@@ -67,3 +67,15 @@ print(fields(struct(a = 1, b = 2)))
 print(fields(struct(b = 3, a = 4, c = 5)))
 print(fields(struct(a = "x", b = None)))
 print(fields(struct(a = 1, b = 2) + struct(c = 3)))
+
+# structs with the same fields share a layout (rt_struct_new): made in any
+# order, among others with other fields, read in one place
+def pair(i):
+    return struct(a = i, b = -i) if i % 2 else struct(b = i, a = -i)
+
+def triple(i):
+    return struct(c = i, a = i * 10, b = i * 100)
+
+print([fields(pair(i)) for i in range(4)], [fields(triple(i)) for i in range(2)], [fields(pair(i)) for i in range(2)])
+print([fields(struct(**{"a": i, "b": i, ("x%d" % i): i})) for i in range(70)][-3:])  # (more layouts than are kept)
+print(pair(1) == pair(1), pair(1) == pair(3), pair(2) + triple(1), triple(2))

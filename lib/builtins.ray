@@ -49,6 +49,7 @@ load(
     "seq_of",
     "set",
     "setfield",
+    "tee",
     "while_",
 )
 load("literal.ray", "add_literal")
@@ -1414,7 +1415,14 @@ def _intrinsics(m):
     ))
 
     # _struct_new(d): a struct with the entries of dict d (fields sorted;
-    # by insertion: they are few, and often sorted already)
+    # by insertion: they are few, and often sorted already). Structs with
+    # the same fields share one layout: their dicts' keys, hashes and index
+    # (never changed in place: rt_struct_put copies them first). The last
+    # struct made with each of 64 layouts (by the hash of its fields) is in
+    # struct_layouts, and a new one with its fields takes its layout: so
+    # fields are found by comparing keys arrays (typed_field's inline cache,
+    # compiler/codegen.ray), and each struct holds only its values.
+    add_global(m, "struct_layouts", ref("Vals", True), True, null("Vals"))
     add_func(m, "rt_struct_new", [("d", V)], [V], locals = [
         ("s", DICT),  # d
         ("n", I32),
@@ -1430,6 +1438,9 @@ def _intrinsics(m):
         ("nv", VALS),
         ("nh", I32A),
         ("idx", I32A),
+        ("h", I32),  # the hash of the fields, in order
+        ("t", ref("Dict", True)),  # the dict of the struct with that layout, made last
+        ("x", V),
     ], body = seq(
         set("s", as_("Dict", get("d"))),
         set("n", i32(0)),
@@ -1449,6 +1460,26 @@ def _intrinsics(m):
                 inc("n"),
             )),
         )),
+        # the layout of the last struct made with these fields, if it is
+        if_(is_null(gget("struct_layouts")), gset("struct_layouts", arr_new_default("Vals", i32(64)))),
+        set("h", get("n")),
+        for_i32("i", i32(0), get("n"), set("h", op("i32.add", op("i32.mul", get("h"), i32(31)),
+            arr_get("I32A", field("Dict", "hashes", get("s")), arr_get("I32A", get("order"), get("i")))))),
+        set("x", arr_get("Vals", gget("struct_layouts"), op("i32.and", get("h"), i32(63)))),
+        if_(and_(is_("Struct", get("x")), op("i32.eq", field("Dict", "len", tee("t", field("Struct", "d", as_("Struct", get("x"))))), get("n"))), seq(
+            for_i32("i", i32(0), get("n"), seq(
+                set("e", arr_get("I32A", get("order"), get("i"))),
+                set("k", arr_get("Vals", field("Dict", "keys", get("s")), get("e"))),
+                if_(eqz(and_(
+                    op("i32.eq", arr_get("I32A", field("Dict", "hashes", get("t")), get("i")), arr_get("I32A", field("Dict", "hashes", get("s")), get("e"))),
+                    or_(ref_eq(arr_get("Vals", field("Dict", "keys", get("t")), get("i")), get("k")),
+                        call("rt_eq", arr_get("Vals", field("Dict", "keys", get("t")), get("i")), get("k"))),
+                )), br("other")),
+            )),
+            set("nv", arr_new_default("Vals", arr_len(field("Dict", "keys", get("t"))))),
+            for_i32("i", i32(0), get("n"), arr_set("Vals", get("nv"), get("i"), arr_get("Vals", field("Dict", "vals", get("s")), arr_get("I32A", get("order"), get("i"))))),
+            ret(new("Struct", new("Dict", get("n"), get("n"), field("Dict", "keys", get("t")), get("nv"), field("Dict", "hashes", get("t")), field("Dict", "index", get("t")), i32(0), i32(0)))),
+        ), label = "other"),
         # (as rt_dict_set makes it: at most half of the index is used)
         set("size", i32(8)),
         while_(op("i32.lt_s", get("size"), op("i32.shl", get("n"), i32(1))), set("size", op("i32.shl", get("size"), i32(1))), label = "size"),
@@ -1467,13 +1498,23 @@ def _intrinsics(m):
                    set("p", op("i32.and", op("i32.add", get("p"), i32(1)), get("mask"))), label = "slot"),
             arr_set("I32A", get("idx"), get("p"), get("i")),
         )),
-        new("Struct", new("Dict", get("n"), get("n"), get("nk"), get("nv"), get("nh"), get("idx"), i32(0), i32(0))),
+        set("x", new("Struct", new("Dict", get("n"), get("n"), get("nk"), get("nv"), get("nh"), get("idx"), i32(0), i32(0)))),
+        arr_set("Vals", gget("struct_layouts"), op("i32.and", get("h"), i32(63)), get("x")),
+        get("x"),
     ))
 
     # _struct_put(x, name, v): gives struct x, which nothing else holds,
-    # another value for its field name, in place. Returns x.
-    add_func(m, "rt_struct_put", [("x", V), ("name", V), ("v", V)], [V], seq(
-        call("rt_dict_set", field("Struct", "d", as_("Struct", get("x"))), get("name"), get("v")),
+    # another value for its field name, in place. Returns x. (A field it
+    # hasn't changes its layout, which other structs may share: a copy.)
+    add_func(m, "rt_struct_put", [("x", V), ("name", V), ("v", V)], [V], locals = [("d", DICT), ("c", DICT)], body = seq(
+        set("d", field("Struct", "d", as_("Struct", get("x")))),
+        if_(op("i32.lt_s", call("rt_dict_find", get("d"), get("name"), call("rt_hash", get("name"))), i32(0)), seq(
+            set("c", call("rt_dict_copy", get("d"))),
+            setfield("Dict", "frozen", get("c"), field("Dict", "frozen", get("d"))),
+            setfield("Struct", "d", as_("Struct", get("x")), get("c")),
+            set("d", get("c")),
+        )),
+        call("rt_dict_set", get("d"), get("name"), get("v")),
         get("x"),
     ))
 

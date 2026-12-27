@@ -2118,6 +2118,25 @@ Fast paths for d.get, d.pop, l.append, d["literal"] (an inline cache) and
 d["literal"] = v were tried as well, and made nothing faster that the runs
 could tell, for more code: they were left out.
 
+Then rows, and every struct, with a fixed layout. A struct's fields were a
+dict of its own: keys, hashes and an index made for each struct (a row of a
+relation, a fill, ...). Now structs with the same fields share one layout,
+those three arrays (lib/builtins.ray's rt_struct_new: the last struct made
+with each of 64 layouts is kept, by the hash of its fields, and a new one
+with the same fields takes its arrays), and each holds only its values. The
+arrays are never changed in place: _struct_put copies them before it adds
+a field. A field read with a hint (typed_field's inline cache) then
+compares the struct's keys array with the one it found the field in last
+time, and reads the value at the same place: no string compare. With
+--optimize, the same measure, 7 interleaved runs against the steps above:
+rests and trades about 3% less (0.46 ms, 1.07 ms).
+
+What is left is the reactive runtime's own work for each event, on dicts
+of any type: rt_dict_find alone is 14% of a trade, most of it from
+_r_made (making a relation's sorted list again: an index of the book by
+price would be the next step) and the indexes' upkeep (_r_ix_note,
+_r_ix_put).
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

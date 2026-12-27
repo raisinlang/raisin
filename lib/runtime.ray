@@ -302,7 +302,7 @@ def add_value_types(m):
     add_type(m, "Buf", struct_type([("len", I32, True), ("b", U8A, True)]))
     add_type(m, "Set", struct_type([("d", DICT, False)]))
     add_type(m, "Bytes", struct_type([("hash", I32, True), ("b", U8A, False)]))
-    add_type(m, "Struct", struct_type([("d", DICT, False)]))
+    add_type(m, "Struct", struct_type([("d", DICT, True)]))  # (rt_struct_put sets it)
     add_type(m, "Range", struct_type([("start", I64, False), ("stop", I64, False), ("step", I64, False)]))
     add_type(m, "Lazy", struct_type([("kind", I32, False), ("s", STR, False)]))
     # A library object (see _objects in builtins.ray): a value whose type
