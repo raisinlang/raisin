@@ -423,7 +423,6 @@ root="-b out/serve_ask_root.jar"
   req $ann "$u/?least=x"
   req $ann "$u/?least=-1"
   req $ann $u/bad
-  req $ann $u/counted
   req $ann $u/api/counted
   req $ann $u/api/newest
 } > out/serve_ask.got

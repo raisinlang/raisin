@@ -217,7 +217,7 @@ def test_page_reads():
         ("d/round.html", "$include back.html"),
         ("d/back.html", "$g\n$include round.html"),
     ]
-    got = sorted(["%s:%d:%d %s %s %s" % (r["file"], r["pos"][0], r["pos"][1], r["use"], ".".join(r["path"]), ",".join(r["loops"])) for r in page_reads(files)])
+    got = sorted(["%s:%d:%d %s %s %s" % (r["file"], r["pos"][0], r["pos"][1], r["use"] + ("()" if r["call"] != None else ""), ".".join(r["path"]), ",".join(r["loops"])) for r in page_reads(files)])
     eq("page_reads", got, [
         "d/back.html:1:1 text g ",
         "d/index.html:1:1 text a.b ",
@@ -227,6 +227,7 @@ def test_page_reads():
         "d/index.html:6:41 text d ",
         "d/index.html:7:28 text f.rows.z f.rows",
         "d/index.html:7:4 argument q.who ",
+        "d/index.html:7:4 for() f.rows ",
         "d/item.html:1:1 text xs.name ",
         "d/item.html:1:1 text xs.name xs",
         "d/other.html:1:1 if e ",

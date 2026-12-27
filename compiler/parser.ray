@@ -296,26 +296,30 @@ def parse_stmt(p, out):
         parse_simple_stmt(p, out, True)
 
 def _starts_ref(p):
-    """At the `ref` of `ref x : value`, `ref a x:`, not at a variable of that
-    name (`ref : 1`, `ref on cond: 1`)?"""
+    """At the `ref` of `ref x : value`, `ref a x:`, `ref def c(...):`, not at
+    a variable of that name (`ref : 1`, `ref on cond: 1`)?"""
     i = p["i"]
     t = p["toks"][i + 1]
     if t["kind"] == "def":
-        return True  # (an error: _parse_ref)
+        return True
     return t["kind"] == "name" and (t["val"] != "on" or p["toks"][i + 2]["kind"] == ":")
 
 def _parse_ref(p, out):
-    """`ref` and a reactive definition, whose name something outside the
-    program refers to (extension: reactive variables; what it must fit is
-    the type checker's to say, typecheck/refs.ray)."""
+    """`ref` and a reactive definition, or a component's def, whose name
+    something outside the program refers to (extension: reactive
+    variables; what it must fit is the type checker's to say,
+    typecheck/refs.ray)."""
     t = advance(p)
     start = peek(p)
     first = len(out)
-    if start["kind"] == "name":
+    if start["kind"] == "name" or start["kind"] == "def":
         parse_stmt(p, out)
-    if len(out) == first or out[first]["kind"] != "reactive":
-        error_at(p, start, "`ref` goes before a reactive definition: `ref x : value`, or `ref a x:`")
-    out[first]["ref"] = pos(t)
+    if len(out) == first or out[first]["kind"] not in ("reactive", "def"):
+        error_at(p, start, "`ref` goes before a reactive definition, `ref x : value` or `ref a x:`, or a component's, `ref def c(...): return:`")
+    d = out[first]
+    if d["kind"] == "def" and not (len(d["body"]) > 0 and d["body"][-1].get("block_return", False)):
+        error_at(p, start, "`ref def` is for a component, a def whose body is `return:` + a struct block, which a page asks; a function is no name that something outside refers to")
+    d["ref"] = pos(t)
 
 def _parse_once(p):
     """`once fill.id`: an event of input fill whose id has come before is

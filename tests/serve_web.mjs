@@ -111,7 +111,7 @@ def positive(v):
     if v < 0:
         fail("too small")
     return v
-def least(v = 0):
+ref def least(v = 0):
     return:
         rows: [m for m in n if m.v >= v]
         of: len(n)

@@ -20,6 +20,9 @@ Place_call_error: list[struct[id: int, Place_call_id: int | None, trigger: str, 
 def f[T](ref: T) -> T
 ref: int
 b: int
+def orders_of(sku: str, least: int = ...) -> struct[rows: list[struct[id: int, sku: str]], total: int]:
+    rows: list[struct[id: int, sku: str]]
+    total: int
 Place_request: list[struct[id: int, customer: str, side: .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int), items: list[struct[sku: str, qty: int]], notes: list[struct[key: str, value: str]], contact: .email(str) | .phone(str) | None]]
 Place_request_error: list[struct[id: int, Place_request_id: int | None, trigger: str, field: str, value: None]]
 Quote_reply: list[struct[id: int, Quote_call_id: int, sku: str, price: float, customer: str, **Any]]

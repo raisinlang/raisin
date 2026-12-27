@@ -22,11 +22,11 @@ cp tests/grpc_refire/refire.ray $d/client/p.ray
 echo '<h1>old</h1><p $for="quote">$quote.text</p><form action="/ask"><input name="sku"></form><form action="/note"><input name="note"></form>' > $d/client/index.html
 # (the server answers when it is told to)
 cat > $d/server/p.ray <<'P'
-an asked:
+ref an asked:
     id id: Quote_request.id
     sku: Quote_request.sku
 
-a Quote_response:
+ref a Quote_response:
     id Quote_request_id: go.request
     sku: "old"
     price: 1.0

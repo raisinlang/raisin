@@ -53,7 +53,7 @@ load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "server_fields")
-load("refs.ray", "check_refs", "refs_of")
+load("refs.ray", "check_refs", "components_of", "refs_of")
 load(
     "stubs.ray",
     "child_scope",
@@ -280,6 +280,7 @@ def check_module(st, path, from_ctx = None):
         # x.f(y), f a function of the module: f(x, y), as the compiler has it
         method_calls(written)
     refs = refs_of(written)
+    comps = components_of(written)
     # components (compiler/ext/component.ray): instances expanded
     expanded, errors = expand_components(written, _form_fields(st) if type(from_ctx) == "NoneType" else {}, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType", st["repl"])
     for at, msg in errors:
@@ -359,8 +360,8 @@ def check_module(st, path, from_ctx = None):
         _grpc_outputs(st, fc, scope)
     if type(st["forms"]) != "NoneType":
         _form_outputs(st, scope, stmts, path)
-    if type(from_ctx) == "NoneType" and refs:
-        check_refs(st, scope, stmts, refs, path)
+    if type(from_ctx) == "NoneType":
+        check_refs(st, scope, stmts, refs, comps, path)
     default_pending(st, -1)
     fam_check(st)
     if st["contagious"]:
@@ -661,6 +662,9 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 report(st, _ctx(fc, at), msg)
             # (in a session, one asked has been reported: not undefined, too)
             for s in [s for s in stmts if s["kind"] == "def" and why_not(s) != "" and not st["repl"]]:
+                if "ref" in s:
+                    # (it is dropped here: refs.ray can't say so)
+                    report(st, _ctx(fc, s["namepos"]), "ref def " + s["name"] + ": a page can't ask it: " + why_not(s))
                 stmts.remove(s)
                 bound.pop(s["name"])
                 order.remove(s["name"])

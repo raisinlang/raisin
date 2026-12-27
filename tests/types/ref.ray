@@ -51,3 +51,10 @@ def f(ref):
 
 ref : f(1)
 b : ref + 1
+
+# A component that a page asks (`$for="orders_of(page.next).rows"`): the
+# arguments are its parameters, and what the page reads of it is there.
+ref def orders_of(sku, least = 0):
+    return:
+        rows: [struct(id = o.id, sku = o.sku) for o in order if o.sku == sku and o.id >= least]
+        total: len(rows)

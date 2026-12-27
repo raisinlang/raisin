@@ -22,6 +22,12 @@ tests/types/err_ref.ray:20:5: error: Quote_response is int, not a struct of shop
 tests/types/err_ref.ray:22:5: error: ref totals: no page reads $totals or posts to /totals, and it is no gRPC method's M_response or M_call (did you mean 'total'?)
    22 | ref totals : 1                  # the page has $total
       |     ^
+tests/types/err_ref.ray:41:9: error: ref def unasked: no page asks unasked(...)
+   41 | ref def unasked(x = 0):         # no page asks it
+      |         ^
+tests/types/err_ref.ray:45:9: error: ref def moving: a page can't ask it: its parameter press is an event or a row (it reads press.x)
+   45 | ref def moving(press):          # it reads a field of a parameter
+      |         ^
 tests/types/err_ref/index.html:1:18: error: $page.titel: page has no field 'titel' (did you mean 'title'?)
     1 | <p>$total $count $page.titel $page.at.x</p>
       |                  ^
@@ -76,6 +82,30 @@ tests/types/err_ref/index.html:11:1: error: the form that posts to /shown has no
 tests/types/err_ref.ray:24:5: note: shown is defined here
    24 | ref shown : "all"
       |     ^
+tests/types/err_ref/index.html:12:27: error: $stock.rows.skuu: stock.rows has no field 'skuu' (did you mean 'sku'?)
+   12 | <i $for="stock('a').rows">$stock.rows.skuu</i>
+      |                           ^
+tests/types/err_ref.ray:36:9: note: stock is defined here
+   36 | ref def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+      |         ^
+tests/types/err_ref/index.html:13:4: error: stock(...): it doesn't give sku, which has no default
+   13 | <b $if="stock()">none</b> <b $if="stock('a', 1, 2)">three</b> <b $if="stock('a', m = 1)">m</b>
+      |    ^
+tests/types/err_ref.ray:36:9: note: stock is defined here
+   36 | ref def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+      |         ^
+tests/types/err_ref/index.html:13:30: error: stock(...): stock takes 2 arguments, not 3
+   13 | <b $if="stock()">none</b> <b $if="stock('a', 1, 2)">three</b> <b $if="stock('a', m = 1)">m</b>
+      |                              ^
+tests/types/err_ref.ray:36:9: note: stock is defined here
+   36 | ref def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+      |         ^
+tests/types/err_ref/index.html:13:66: error: stock(...): stock has no parameter m
+   13 | <b $if="stock()">none</b> <b $if="stock('a', 1, 2)">three</b> <b $if="stock('a', m = 1)">m</b>
+      |                                                                  ^
+tests/types/err_ref.ray:36:9: note: stock is defined here
+   36 | ref def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+      |         ^
 tests/types/err_ref/part.html:1:1: error: $order: order is list[struct[id: int, symbol: str, lines: list[struct[sku: str, qty: int]]]]: only text, a number or a bool can be shown
     1 | $order $order.lines.sku
       | ^
@@ -88,4 +118,4 @@ tests/types/err_ref/part.html:1:8: error: $order.lines.sku: order.lines is list[
 tests/types/err_ref.ray:32:8: note: order is defined here
    32 | ref an order:
       |        ^
-19 type errors in tests/types/err_ref.ray
+25 type errors in tests/types/err_ref.ray
