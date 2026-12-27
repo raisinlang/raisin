@@ -8,3 +8,4 @@ def x(x): return x.x
 print(a)
 print(a)
 print(a.b)
+def q(x): return x is None
