@@ -16,7 +16,7 @@
 # own past, has "why" instead of a body, which whoever asks is told: it is no
 # error, as the program may only instantiate it.
 #
-# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# What the compiler (ext/reactive.ray), the type checker and
 # reflect.ray share. At run time: ext/reactive.ray, `_r_ask_component`.
 
 load("../resolve.ray", "free_names", "plain_name")

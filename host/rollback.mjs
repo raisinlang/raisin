@@ -293,8 +293,10 @@ export function rollback(path, mode, print, server = null, into = null) {
 function releaseBefore(path, cur) {
   const prev = releaseAt(path, cur.number - 1);
   if (!prev) throw new Error(`${day(cur)} is the first one kept: there is none to go back to`);
+  const old = [cur, prev].find((r) => r.shards);
+  if (old) throw new Error(`${day(old)} ran with --shards, which there is no more`);
   if (!existsSync(endStatePath(prev))) throw new Error(`${day(prev)} has no saved state to go back to`);
-  if (cur.site && (prev.shards || !callable(loadModule(releaseProgram(prev))))) throw new Error(`${day(prev)} ${prev.shards ? `ran with --shards=${prev.shards.n}` : "was compiled before December 25, 2026"}: bin/raisinserve can't serve it any more`);
+  if (cur.site && !callable(loadModule(releaseProgram(prev)))) throw new Error(`${day(prev)} was compiled before December 25, 2026: bin/raisinserve can't serve it any more`);
   if (cur.site && !prev.site) throw new Error(`${day(prev)} was recorded without what bin/raisinserve serves it from`);
   return prev;
 }
@@ -323,7 +325,7 @@ function change(path, cur, r, say, write = true) {
   const { release: next, why } = switchTo(path, cur, {
     ...rec, date: new Date().toISOString(), cwd: cur.cwd, rolledBack: { number: cur.number, id: cur.id, of: rolledBack?.of ?? prev.number },
   }, releaseProgram(prev), contents, {
-    last: r.last, state: r.state, endState: r.theirs, shards: prev.shards?.n, writes: r.writes,
+    last: r.last, state: r.state, endState: r.theirs, writes: r.writes,
     more: { aside: Buffer.concat(r.aside.flatMap((l) => [l, Buffer.from("\n")])) },
   }, write);
   say(`Rolled back: ${day(next)} is release ${next.rolledBack.of}'s program. Starting release ${next.rolledBack.number}'s runs this one instead, until the program is changed (--release runs it as it is).`);

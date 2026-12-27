@@ -1,7 +1,7 @@
 # Keeping the load even
 
 **Status: proposed.** It is for a program that is split into groups ([load.md](load.md)), on one
-server or several.
+server or several. What a group's copies are is in [failover.md](failover.md#which-copies-there-are).
 
 Each server notes how its groups do, minute by minute, for the last seven days. Once a night,
 in the quietest hour of the week, one server looks at the busiest minutes and changes one thing if it
@@ -70,8 +70,9 @@ the table above, the orders that fit, against equal numbers (20 cases each):
 | 8, 8, 4, 2, 2; 16 groups | flat | 1.00 | 1.34 | 1.88 | 2.21 |
 | 8, 8, 4, 2, 2; 16 groups | steep | 1.00 | 1.13 | 1.21 | 1.73 |
 
-Swapping only who leads gives nothing, as a full backup of the exchange works 96% as
-much as the leader. Who only keeps the journal (a tenth of the work) is what counts. (Each figure is what a simple
+Swapping only who leads gives nothing, as a full backup works nearly as
+much as the leader. Which server only keeps the journal, the *keeper* here, is what counts ([failover.md](failover.md#the-third-copy-only-keeps-the-journal)
+says what that copy does and costs). (Each figure is what a simple
 search found, so 1.66 beside 1.78 only means that it stopped early.) It took 4 to 8 changes on the
 unlike servers, so a server's cores should count when it joins, and not only at night.
 
@@ -270,7 +271,7 @@ If many look at one book, these two are full while other cores are idle. Then an
 follows its journal, answers, and never leads or votes. The leader doesn't wait for it
 ([load.md](load.md#slower-servers-for-reading), not built yet).
 
-**Such a copy isn't free.** It runs every order of its group, which is about 90% of the leader's work for the exchange. So it only
+**Such a copy isn't free.** It runs every order of its group, as a full backup does. So it only
 helps with what its core has left after that, and a server that is kept for reading alone spends that
 on every group that it holds, while the others have no pages to fill their idle time. Simulated like the tables above, with
 servers of four cores ("slow": cores at 40% of the speed), the orders and pages that fit together, against no such copies:

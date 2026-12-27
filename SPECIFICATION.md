@@ -682,10 +682,7 @@ members.
 A relation `x`'s members are keyed by their field `id`, which outside
 `x` is called `x_id`. A new member's key is what the block computes for
 `id`, else the one that an event names it by, else the largest int key
-plus 1. A key can be any value, but not that of another member. (A
-program run partitioned by key, `--shards`, never gives a key twice
-instead, and each shard gives other keys than the others: EXTENSIONS.md,
-"Partitions".)
+plus 1. A key can be any value, but not that of another member.
 
 #### Matching
 
@@ -1154,7 +1151,7 @@ member of a relation that was added, changed or removed. Relations of
 errors are relations like any other, so a failed update shows as its
 `x_error` member. After a restore from a snapshot, every variable is
 listed again. A line the program prints that starts with `%` is printed
-with another `%` before it. bin/raisinserve, the REPL and `--shards`
+with another `%` before it. bin/raisinserve and the REPL
 read the feed (EXTENSIONS.md, "The change feed").
 
 ### The `transaction` variable

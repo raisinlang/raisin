@@ -297,9 +297,6 @@ func main() {
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
 			run = append(run, "--keys="+group)
-		case strings.HasPrefix(a, "--shards="):
-			fmt.Fprintln(os.Stderr, "raisinserve: there is no --shards (only host/run.mjs has it): requests that wait are taken together without it, and --split=FIELD uses several cores")
-			os.Exit(2)
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)

@@ -1,3 +1,0 @@
-partition 1 order order_request
-key order id
-root order_request id

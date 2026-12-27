@@ -1,10 +1,11 @@
 # Taking more load
 
 **Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Several cores", "Several copies", "Groups"
-and "Groups on several servers"), but for what [is left](#what-is-left). It continues
-[failover.md](failover.md), where one of three copies does all the work.
+and "Groups on several servers"), but for what [is left](#what-is-left). Servers that go on when a
+machine fails run copies of the program: what those are, and what they cost, is in [failover.md](failover.md).
 
-A server does one thing at a time, on about one core. There are two ways past that.
+A program takes one event at a time, on about one core. That limit is for each group and not for each machine: a program
+that can be split into groups uses as many cores as it has groups, on one machine or many. So there are two ways past it.
 One keeps the program whole, and does the work around it on more cores and copies. The
 other runs the program once for each group of keys, which is the only way to
 take more events than one core can work out.
@@ -13,7 +14,7 @@ take more events than one core can work out.
 | --- | --- | --- |
 | No option: [several requests in one call](#several-requests-in-one-call) | 1.7 times the simple requests, and 3.2 times with three copies | All, but those with a source `time` |
 | `--readers=N`: [pages on every core](#pages-on-every-core) | 2.4 times the pages, and twice the events while pages are asked for | All |
-| `--copies`: [pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
+| `--copies`: [pages from every copy](failover.md#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
 | `--split=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
 
 With one machine of three down, the other two do its share. So plan for what
@@ -23,11 +24,8 @@ two can do.
 
 ### What limits it
 
-A simple journaled request took 1.4 ms with one server and 2.6 with three copies, with a client that asks alone.
-
-- **A backup's work is nearly the leader's,** as it runs the program too, and
-  has to be ready to lead. It skips only reading the request and writing the answer.
-- **One event at a time.** The program is on one core.
+The program takes one event at a time, on one core. Copies don't change that: each full one
+[does nearly the leader's work](failover.md#the-third-copy-only-keeps-the-journal), and all do it for the same events.
 
 ### Several requests in one call
 
@@ -67,50 +65,12 @@ orders got less.
   the reader took in what it printed. An answer from a later moment than the rest
   of the page would be wrong, so then the server's own process makes that page.
 
-### Pages from every copy
-
-A copy that doesn't lead has the state already. It answers `GET` itself (pages,
-`/api` and static files), and passes on what changes something. It also passes
-on `/admin`, whose history is kept by the copy that made the changes.
-
-| 12 clients, a page of 100 rows, three copies | Passed on to the leader | Each copy answers |
-| --- | --- | --- |
-| Pages a second | 510 to 670 | 1600 to 1720 |
-| Median time | 17 to 23 ms | 7 to 8 ms |
-| Pages a second, while 2 clients send requests | 340, 370 | 850, 900 |
-| Those requests a second | 29, 32 | 55, 62 |
-
-**The catch is age.** A copy hears that a line is agreed on with the next one,
-or after 50 to 100 ms if none comes. Someone who posts a form would often not see
-what they posted. So a copy makes sure first:
-
-1. It asks the leader what the last line is that it has applied. Pages that are
-   asked for meanwhile wait for the next question, and share it.
-2. The leader notes that, and then makes sure that it still leads, by hearing
-   from most of the copies. (One that was held up may not know that another has
-   led since.)
-3. If the one that asks isn't that far, and no line follows within 2 ms, the
-   leader adds an empty entry to the log, which has the others hear of
-   the last line at once.
-4. The copy waits until its program has had that line, and answers.
-5. If there is no leader, or this takes over 250 ms, it passes
-   the request on, or refuses it. A copy that is far behind then passes all
-   requests on until it has caught up.
-
-So pages are never older than with one server. In a trial, 300 of 300 pages
-asked for right after a change were old without the question, and none with it. Such
-a page takes 12 ms (median), and 3.5 ms at the leader.
-
-**Copies with different pages:** a page of one may have a form that the
-other's program doesn't know, so a copy whose program or templates differ from the
-leader's passes pages on.
-
 ## Groups
 
 `raisinserve --split=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
 group of its symbol. A group is like a server without groups: one program, with one
-journal and, on several servers, three copies of which one leads. The groups are
+journal and, on three servers or more, [copies](failover.md#which-copies-there-are). The groups are
 spread over the servers, so each server leads some.
 
 - **The language doesn't change,** and nothing changes for a server without the option.
@@ -251,43 +211,24 @@ a round trip between machines, which gives back what splitting gained.
 
 ### How many servers
 
-Each group has three copies, on three of the servers. With 9 servers and 9
-groups, each server has three groups and leads one.
+With three servers or more each group has three copies, on different ones, so that any server can fail. With 9 servers and 9
+groups, each server has three groups and leads one. For that, an order costs about twice the CPU time
+([failover.md](failover.md#the-third-copy-only-keeps-the-journal) says why), so a cluster takes about half of what its cores could without failover:
 
-**A backup of the exchange does nearly the leader's work:** 6.4 ms of CPU time an
-order, where the leader takes 6.7 (three copies, 12 clients). It runs the
-program too, which is most of it. So with three full copies the servers spend
-three times the work on each order, and three servers together take no more
-orders than one.
+| Servers | Orders, against one leader |
+| --- | --- |
+| 3 | 1.5 times |
+| 5 | 2.5 |
+| 9 | 4.4 |
+| 15 | 7.4 |
 
-**So the third copy only keeps the journal.** It acknowledges lines, and
-writes them to disk, but doesn't run the program. With one such
-copy, the leader takes 7.7 ms an order, the full backup 7.3, and this one 0.8.
-
-| Servers | Three full copies | Two, and one that keeps the journal |
-| --- | --- | --- |
-| 3 | 1.0 times one leader | 1.5 times |
-| 5 | 1.7 | 2.5 |
-| 9 | 3.1 | 4.4 |
-| 15 | 5.1 | 7.4 |
-
-This is orders a second for each core, worked out from those times. Several machines
+This is orders a second for one core of each server, worked out from the CPU times of the exchange's copies. Several machines
 haven't been measured.
-
-What the third copy gives up is little. If the leader fails, the full backup
-leads, within a second. If that one lacks the last lines, it gets them from
-the third copy first, which leads for a moment to give them, and then has the
-full backup lead. If both full copies fail, the group stops, but with
-two of three gone it would stop anyway. The answered orders are safe on the third
-disk, and one more copy brings the group back.
 
 **More cores count too.** A group leads on about one core,
 however many the machine has. Three servers with four cores each, all running
 groups, can take about six times the orders of one group (worked out, not measured).
 
-- **A machine fails:** the groups that it led are led by others within a second,
-  and all other symbols go on trading meanwhile. Each group can lose one of its
-  three servers. If two servers fail, only the groups with copies on both stop.
 - **The number of groups** is fixed at the start, so choose more than there are
   servers: two or three for each server that there may one day be. For one server
   alone, one for each core is best. Each full copy
@@ -342,10 +283,10 @@ Backups acknowledge an event before their program has it, but their program stil
 has to keep up. One at a quarter of a core fell 2,400 events behind in 5 seconds
 of full load, and with both backups slow the leader had to wait.
 
-So a slow server should not hold one of the two full copies. It can keep the
-third, the journal, which needs a fast disk rather than a fast processor. Now
-each server has first, second and third copies. Servers that say when they join that they
-only want third copies are [still to be built](#what-is-left).
+So a slow server should not hold one of the two copies that run the program. It can hold those that
+[only keep the journal](failover.md#the-third-copy-only-keeps-the-journal). Now
+each server has copies of every kind. Servers that say when they join that they
+only want to keep journals are [still to be built](#what-is-left).
 
 For pages there is another kind: *readers* of a group. They are sent its
 journal, but the leader never waits for them and they never lead (the library has this, as non-voters). They can be few or
@@ -357,11 +298,6 @@ How many of them each group should have, and where, is for the servers to work o
 A machine that holds all groups can also answer a page over all of them alone.
 It must run every event itself, though, so a cluster whose events are more than
 one machine's work has no such machine.
-
-**Acknowledging before the disk write** would be possible, as an option that is
-off: an answered order is then lost if two machines lose power at once. With a
-fast disk on two of the three it gains nothing, as the leader waits only for the
-faster backup. So it isn't planned.
 
 ### Rolling back, backup, upgrades
 
@@ -398,9 +334,8 @@ the cancel is refused: that group doesn't know the order.
 a second and one 352, and more groups than cores took fewer
 (EXTENSIONS.md, "Groups"). Finding the group of an order costs about 6%.
 
-Three servers with three groups, all on one machine of four cores, took 166 orders a second,
-and 89 when each third copy ran the program too. Six programs share the cores
-there, not nine. What more machines gain hasn't been measured:
+Three servers with three groups, all on one machine of four cores, took 166 orders a second:
+six programs share the cores there. What more machines gain hasn't been measured:
 tools/groups/trial.mjs does that, on machines that it is given.
 
 ## What is left
@@ -415,8 +350,7 @@ tools/groups/trial.mjs does that, on machines that it is given.
 
 ## How it was measured
 
-On one 4-core machine with one disk. For "What limits it" and "Pages from every copy" each copy was
-held to a core of its own, so it stands for a machine with one core. Real machines
+On one 4-core machine with one disk. Real machines
 have more cores, disks of their own, and a network between them, which adds to each request's
 time. The program keeps one row for each request and answers with a line of text; "Groups"
 is about the exchange. Each figure is from 5 to 10 seconds of requests after a warm-up, and

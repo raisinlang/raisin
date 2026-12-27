@@ -201,18 +201,13 @@ node "$run" --journal=j --rollback > out.txt 2>&1 || bad "rolling back an upgrad
 backup || bad "after rolling back an upgrade: $(cat out.txt)"
 restore; is "after rolling back an upgrade" "$(total r/j p1)" 10
 
-# ---- a journal with snapshots, and one of a program in shards
+# ---- a journal with snapshots
 rm -rf b j j.*
 (ask 1 1; ask 2 2; echo .snapshot; ask 3 3) | start p1 > /dev/null 2>&1
 backup; (ask 4 4; echo .snapshot; ask 5 5) | start p1 > /dev/null 2>&1
 backup || bad "after a snapshot: $(cat out.txt)"
 restore; is "after a snapshot" "$(total r/j p1) $(lines r/j)" "15 1"
 check || bad "a journal with a snapshot: $(cat out.txt)"
-rm -rf b j j.*
-sed '/^total/d' p1.ray > p3.ray
-for i in $(seq 1 30); do ask $i $i; done | saving p3 --shards=3 > /dev/null 2>&1
-backup; check || bad "in shards: $(cat out.txt)"
-has "in shards" "came to its saved state again"
 
 [ $fail = 0 ] && echo "backup: ok"
 exit $fail

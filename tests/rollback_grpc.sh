@@ -127,7 +127,7 @@ ask fig 8
 has 'fig 3.0' "the server with --release"
 stop $server
 
-# a release that ran with --shards, when a server had them, can't be served
+# a release that ran with --shards, which there was once, can't be served
 serve; stop $server
 sed -i 's/3.0/4.0/' $d/server/p.ray
 serve; stop $server
@@ -135,7 +135,7 @@ n=$(cat $d/server.j.releases/current)
 record=$d/server.j.releases/$((n - 1))/release.json
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), shards: { n: 2 } }))' $record
 back server --rollback && bad "a release with --shards is rolled back to"
-has "ran with --shards=2: bin/raisinserve can't serve it any more" "a release with --shards"
+has "ran with --shards, which there is no more" "a release with --shards"
 
 # a request that waits for its answer while the server is rolled back gets
 # it from the old release

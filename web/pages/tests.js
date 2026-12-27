@@ -64,7 +64,7 @@ const DIALECT = ["globalreassign", "globalredefine", "recursion"];
 /** The compiler's options that a file of the repository is compiled with. */
 export function flagsOf(path, text) {
   // (the tools, and the unit tests, which starlark-go runs too)
-  if (/^(compiler|lib|typecheck|template|partition)\//.test(path) || /^tests\/\w+_test\.ray$/.test(path)) return ["--recursion", "--starlarkcompat"];
+  if (/^(compiler|lib|typecheck|template)\//.test(path) || /^tests\/\w+_test\.ray$/.test(path)) return ["--recursion", "--starlarkcompat"];
   const flags = optionsOf(text, [...DIALECT, "starlarkcompat"]);
   if (/^tests\/(compile|errors|compile_errors)\//.test(path) && !flags.includes("--starlarkcompat")) flags.push("--starlarkcompat");
   return flags;

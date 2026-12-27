@@ -98,31 +98,5 @@ saving $d/in3 "" 0 $d/files.ray
 run --savestate=1000000 $d/files.ray < /dev/null > $d/got 2>&1
 grep -q '%total = 6' $d/got && ! grep -q '%fill +' $d/got || bad "the state wasn't used: $(cat $d/got)"
 [ "$(cat $d/total)" = 6 ] || bad "the file after a restart: $(cat $d/total)"
-# in shards: each copy's state, and the router's
-rm -f $d/j $d/j.*
-cat > $d/shards.ray <<'P'
-an order:
-    id id: request.id
-    id request_id: request.id
-    qty: request.qty
-    n: (order.n ?? 0) + 1
-word : "none"
-said : struct(text = word)
-P
-{ echo 'word : "a"'; awk 'BEGIN { for (i = 1; i <= 60; i++) printf "request : struct(qty = %d)\n", i; for (i = 3; i <= 60; i += 4) printf "request : struct(id = %d, qty = 0)\n", i }'; echo 'word : "b"'; } > $d/in4
-saving $d/in4 "" 0 "--shards=3 $d/shards.ray"; [ -s $d/j.state ] || bad "shards: no state saved: $(cat $d/err)"
-cmp -s <(grep -c . $d/j) <(grep -c . $d/in4) || bad "shards: the journal isn't the whole input"
-echo 'request : struct(qty = 7)' > $d/more
-after() { # after <shards> <used|replayed> [option]
-  cp $d/j $d/j0; run --shards=$1 --savestate=1000000 $3 $d/shards.ray < $d/more 2> $d/goterr | grep '^%order +' > $d/got; mv $d/j0 $d/j
-  if [ $(grep -c . $d/got) = 1 ]; then u=used; else u=replayed; fi
-  [ $u = $2 ] || bad "$1 shards $3: the state was $u, want $2: $(cat $d/goterr)"
-  [ "$(tail -1 $d/got)" = '%order + struct(id = 61, n = 1, qty = 7, request_id = 61)' ] || bad "$1 shards $3: after a restart: $(tail -1 $d/got)"
-}
-after 3 used; after 3 used --releases; after 2 replayed; rm -rf $d/j.releases
-rm -f $d/k $d/k.*
-head -c $(head -1 $d/j.state | sed 's/.*"offset":\([0-9]*\).*/\1/') $d/j > $d/k
-echo .snapshot | node host/run.mjs --journal=$d/k --shards=3 $d/shards.ray > /dev/null 2>&1
-cmp -s <(tail -n +2 $d/j.state) <(tail -n +2 $d/k.snapshot) || bad "shards: not the state of the lines it holds"
 [ $fail = 0 ] && echo "savestate: ok"
 exit $fail
