@@ -2,14 +2,14 @@
 # the decoded schema (compiler/descriptors.ray, decode_pool), which infer.ray and
 # unify.ray read from the checker's state, a dict they can't see into.
 
-type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str]
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str, presence: bool]
 type Msg = dict[full: str, name: str, fields: list[Field], by_name: dict[str, Field], members: dict[str, tuple[str, str]],
                 exts: list[Field], map_entry: bool, required: bool, oneofs: list[str], oneof_fields: dict[str, Field]]
 type Enum = dict[full: str, name: str, values: list[str], by_name: dict[str, int], numbers: dict[int, str]]
 type File = dict[name: str, package: str, members: dict[str, tuple[str, str]]]
 type Method = dict[service: str, name: str, input: str, output: str, client_streaming: bool]
 type Schema = dict[files: dict[str, File], msgs: dict[str, Msg], enums: dict[str, Enum], exts: list[Field],
-                   ext_fields: dict[str, Field], methods: dict[str, list[Method]], cases: bool]
+                   ext_fields: dict[str, Field], methods: dict[str, list[Method]], cases: bool, proto3: bool]
 
 # (a parameter with no type is a node, a type term: inferred)
 def schema(data, cases: bool) -> Schema
