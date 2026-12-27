@@ -132,6 +132,12 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "read": read if type(read) != "NoneType" else _no_file,
         "has_start": has_start if type(has_start) != "NoneType" else _no_start,
         "builtins": None,
+        # hints for the compiler (main.ray's --hints, hints.ray): each
+        # expression inferred, (file, kind, pos, its type), and the copies
+        # that instantiate made of each quantified variable, by its id
+        "hinting": False,
+        "inferred": [],
+        "instances": {},
     }
 
 def _no_file(path):
@@ -3614,6 +3620,8 @@ def _inst(st, t, level, memo):
         if t.get("soft", False):
             v["soft"] = True
         memo[t["id"]] = v
+        if st["hinting"]:
+            st["instances"].setdefault(t["id"], []).append(v)
         for p in t["preds"]:
             if type(p) != "dict":
                 fail("typecheck: a bound that isn't a constraint")

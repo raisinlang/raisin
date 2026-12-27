@@ -39,7 +39,7 @@
 # Not yet supported (clear compile errors): keyword args to generated
 # builtins other than sorted(), floats.
 
-load("../lib/wasm.ray", "EQREF", "I32", "I64", "add_custom", "add_func", "add_global", "encode", "new_module", "ref", "uleb", "utf8")
+load("../lib/wasm.ray", "EQREF", "F64", "I32", "I64", "add_custom", "add_func", "add_global", "encode", "new_module", "ref", "uleb", "utf8")
 load(
     "../lib/dsl.ray",
     "I",
@@ -66,6 +66,7 @@ load(
     "i64",
     "if_",
     "inc",
+    "is_",
     "is_null",
     "loop",
     "new",
@@ -74,6 +75,7 @@ load(
     "null",
     "op",
     "or_",
+    "ref_eq",
     "ret",
     "select_",
     "seq",
@@ -107,6 +109,7 @@ load("../lib/prelude.ray", "PRELUDE")
 load("../lib/proto.ray", "PROTO_PRELUDE")
 load("../lib/time.ray", "TIME_PRELUDE")
 load("../lib/math.ray", "MATH_PRELUDE")
+load("../lib/hints.ray", "PRELUDE_HINTS")
 
 def _text(x):
     """x, a value in a syntax tree (a node's kind, a name: Any to the
@@ -696,6 +699,9 @@ def gen(mc, fc, e):
     if k == "call":
         return gen_call(mc, fc, e)
     if k == "index":
+        typed = typed_index(mc, fc, e)
+        if type(typed) != "NoneType":
+            return typed
         return callat(mc, e["pos"], "rt_index", gen(mc, fc, e["x"]), gen(mc, fc, e["i"]))
     if k == "slice":
         parts = [gen(mc, fc, e["x"])]
@@ -720,9 +726,10 @@ def gen(mc, fc, e):
         key = mc["prelude"]["funcs"]["_attr"]
         t = temp(fc, V)
         v = temp(fc, V)
+        found = typed_field(mc, fc, get(t), e["name"]) if hint(mc, e["x"]) == "struct" else call("rt_field", get(t), S(m, e["name"]))
         return seq(
             set(t, gen(mc, fc, e["x"])),
-            set(v, call("rt_field", get(t), S(m, e["name"]))),
+            set(v, found),
             if_(is_null(get(v)), callmeth(mc, e["pos"], e["pos"], "", "f_" + key, get(t), S(m, e["name"])), get(v), result = V),
         )
     cerr(mc, e["pos"], "internal error: unknown expression kind " + _text(k))
@@ -922,6 +929,9 @@ def gen_binop(mc, fc, e):
         return if_(x, get(t), y, result = V)
     if type(COMPARE.get(op_)) != "NoneType":
         return call("rt_bool", gen_cond(mc, fc, e))
+    typed = typed_arith(mc, fc, e)
+    if type(typed) != "NoneType":
+        return typed
     return callat(mc, e["pos"], arith_fn(mc, op_), gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
 
 def arith_fn(mc, op_):
@@ -943,6 +953,9 @@ def gen_cond(mc, fc, e):
         cmp = COMPARE.get(op_)
         if type(cmp) != "NoneType":
             fn, negate = cmp
+            typed = typed_compare(mc, fc, e)
+            if type(typed) != "NoneType":
+                return typed
             c = callat(mc, e["pos"], fn, gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
             return eqz(c) if negate else c
         if op_ == "and":
@@ -952,6 +965,244 @@ def gen_cond(mc, fc, e):
     if k == "unop" and e["op"] == "not":
         return eqz(gen_cond(mc, fc, e["x"]))
     return call("rt_truth", gen(mc, fc, e))
+
+# ---------------------------------------------------------------- hints
+#
+# The type checker can say what type of value an expression has
+# (typecheck/hints.ray): a hint, "int", "str", ... For an operation whose
+# operands have hints, the code first tests that they are of those types,
+# and does the operation itself, without calling the runtime's function
+# for any values; else it calls that function, as without hints. So a
+# hint makes code faster, never different: a wrong one (the prelude's
+# come from code that doesn't type-check, lib/hints.ray) costs a test.
+
+def read_hints(text):
+    """The hints of text, as typecheck/hints.ray writes them: a dict,
+    "file:line:col kind" -> hint."""
+    out = {}
+    file = ""
+    for line in text.split("\n"):
+        if line.startswith("@"):
+            file = line[1:] + ":"
+            continue
+        key, _, h = line.rpartition(" ")
+        if key:
+            out[file + key] = h
+    return out
+
+# the types of literals (which have no hints: the compiler knows them)
+_LITERAL_HINTS = {"int": "int", "float": "float", "string": "str"}
+
+# the prelude's hints (lib/hints.ray), read once
+_PRELUDE_HINTS = read_hints(PRELUDE_HINTS)
+
+def hint(mc, e):
+    """The checker's hint for the value of expression e, or "" if it has
+    none."""
+    k = e["kind"]
+    if k == "%code":
+        # an operand evaluated beforehand: its node's hint, or its own
+        orig = e["orig"]
+        return hint(mc, orig) if type(orig) != "NoneType" else e["hint"]
+    lit = _LITERAL_HINTS.get(k)
+    if type(lit) != "NoneType":
+        return lit
+    p = e["pos"]
+    key = mc["hint_file"] + ":" + str(p[0]) + ":" + str(p[1]) + " " + k
+    h = _PRELUDE_HINTS.get(key)
+    if type(h) != "NoneType":
+        return h
+    return mc["hints"].get(key, "")
+
+def _i31(v):
+    return op("i31.get_s", seq(v, Iref("ref.cast", ref("i31"))))
+
+def _f64(v):
+    return field("Float", "v", as_("Float", v))
+
+def typed_compare(mc, fc, e):
+    """Code leaving the i32 truth of comparison e (==, !=, <, >, <=, >=)
+    of two ints, floats or strings, as their hints say: or None."""
+    op_ = e["op"]
+    if op_ in ("in", "not in"):
+        return typed_in(mc, fc, e)
+    h = hint(mc, e["x"])
+    if h not in ("int", "float", "str") or hint(mc, e["y"]) != h:
+        return None
+    fn, negate = COMPARE[op_]
+    a = temp(fc, V)
+    b = temp(fc, V)
+    x, y = get(a), get(b)
+    if h == "int":
+        guard = and_(is_("i31", x), is_("i31", y))
+        if op_ in ("==", "!="):
+            fast = ref_eq(x, y)
+        else:
+            fast = op({"<": "i32.lt_s", ">": "i32.gt_s", "<=": "i32.le_s", ">=": "i32.ge_s"}[op_], _i31(x), _i31(y))
+    elif h == "float":
+        # (as rt_num_cmp: NaN is above every other float, and equal to itself)
+        guard = and_(is_("Float", x), is_("Float", y))
+        c = call("rt_cmp_ff", _f64(x), _f64(y))
+        fast = op({"==": "i32.eq", "!=": "i32.eq", "<": "i32.lt_s", ">": "i32.gt_s", "<=": "i32.le_s", ">=": "i32.ge_s"}[op_], c, i32(0))
+    else:
+        guard = and_(is_("Str", x), is_("Str", y))
+        if op_ in ("==", "!="):
+            fast = call("rt_str_eq", as_("Str", x), as_("Str", y))
+        elif op_ == "<":
+            fast = call("rt_str_lt", as_("Str", x), as_("Str", y))
+        elif op_ == ">":
+            fast = call("rt_str_lt", as_("Str", y), as_("Str", x))
+        elif op_ == "<=":
+            fast = eqz(call("rt_str_lt", as_("Str", y), as_("Str", x)))
+        else:
+            fast = eqz(call("rt_str_lt", as_("Str", x), as_("Str", y)))
+    if op_ == "!=":
+        fast = eqz(fast)
+    slow = callat(mc, e["pos"], fn, x, y)
+    return seq(
+        set(a, gen(mc, fc, e["x"])),
+        set(b, gen(mc, fc, e["y"])),
+        if_(guard, fast, eqz(slow) if negate else slow, result = I32),
+    )
+
+def _key(v):
+    """i32: is v a string or a small int, a key that hashes without fail?"""
+    return or_(is_("Str", v), is_("i31", v))
+
+def typed_in(mc, fc, e):
+    """Code leaving the i32 truth of x in c (or x not in c), c a dict or a
+    list, as its hint says: or None."""
+    h = hint(mc, e["y"])
+    if h not in ("dict", "list"):
+        return None
+    fn, negate = COMPARE[e["op"]]
+    a = temp(fc, V)
+    b = temp(fc, V)
+    x, c = get(a), get(b)
+    if h == "dict":
+        guard = and_(is_("Dict", c), _key(x))
+        fast = op("i32.ge_s", call("rt_dict_find", as_("Dict", c), x, call("rt_hash", x)), i32(0))
+    else:
+        guard = is_("List", c)
+        fast = call("rt_vals_contains", field("List", "items", as_("List", c)), field("List", "len", as_("List", c)), x)
+    slow = callat(mc, e["pos"], fn, x, c)
+    return seq(
+        set(a, gen(mc, fc, e["x"])),
+        set(b, gen(mc, fc, e["y"])),
+        if_(guard, eqz(fast) if negate else fast, eqz(slow) if negate else slow, result = I32),
+    )
+
+def typed_index(mc, fc, e):
+    """Code for x[i], x a dict (i a string or small int) or a list (i an
+    int), as their hints say: or None."""
+    h = hint(mc, e["x"])
+    if h != "dict" and (h != "list" or hint(mc, e["i"]) != "int"):
+        return None
+    a = temp(fc, V)
+    b = temp(fc, V)
+    x, i = get(a), get(b)
+    slow = callat(mc, e["pos"], "rt_index", x, i)
+    parts = [set(a, gen(mc, fc, e["x"])), set(b, gen(mc, fc, e["i"]))]
+    if h == "dict":
+        v = temp(fc, V)
+        parts.append(if_(and_(is_("Dict", x), _key(i)), seq(
+            set(v, call("rt_dict_get", as_("Dict", x), i)),
+            if_(is_null(get(v)), slow, get(v), result = V),
+        ), slow, result = V))
+    else:
+        # (an index from 0 to the length, unsigned: no negative one)
+        items = field("List", "items", as_("List", x))
+        parts.append(if_(
+            and_(and_(is_("List", x), is_("i31", i)), op("i32.lt_u", _i31(i), field("List", "len", as_("List", x)))),
+            arr_get("Vals", items, _i31(i)),
+            slow,
+            result = V,
+        ))
+    return seq_of(parts)
+
+def typed_field(mc, fc, x, name):
+    """Code for the value of field name of x (code: a local), if x is a
+    struct with that field, else null, as rt_field: for an x whose hint
+    says it is a struct. The place of the field among the struct's entries
+    where it was found last time is kept in a global of its own (an inline
+    cache: structs made in one place have their fields in one order), and
+    looked at first."""
+    m = mc["m"]
+    ic = "ic" + str(mc["ics"])
+    mc["ics"] += 1
+    add_global(m, ic, I32, True, i32(-1))
+    d = temp(fc, ref("Dict", True))
+    i = temp(fc, I32)
+    k = temp(fc, V)
+    keys = field("Dict", "keys", get(d))
+    vals = field("Dict", "vals", get(d))
+    return if_(is_("Struct", x), seq(
+        set(d, field("Struct", "d", as_("Struct", x))),
+        set(i, gget(ic)),
+        if_(
+            and_(op("i32.lt_u", get(i), field("Dict", "used", get(d))), and_(is_("Str", tee(k, arr_get("Vals", keys, get(i)))), call("rt_str_eq", as_("Str", get(k)), S(m, name)))),
+            arr_get("Vals", vals, get(i)),
+            seq(
+                set(i, call("rt_dict_find", non_null(get(d)), S(m, name), call("rt_hash", S(m, name)))),
+                if_(op("i32.ge_s", get(i), i32(0)), seq(gset(ic, get(i)), arr_get("Vals", vals, get(i))), null("eq"), result = V),
+            ),
+            result = V,
+        ),
+    ), null("eq"), result = V)
+
+# i32 ops of the int arithmetic done inline: of two small ints (i31), whose
+# result is one too unless it overflows
+_I31_OPS = {"+": "i32.add", "-": "i32.sub"}
+_F64_OPS = {"+": "f64.add", "-": "f64.sub", "*": "f64.mul"}
+
+def typed_arith(mc, fc, e):
+    """Code for arithmetic e (+, -, *) of two ints or floats, as their
+    hints say: or None."""
+    op_ = e["op"]
+    h = hint(mc, e["x"])
+    if hint(mc, e["y"]) != h or not ((h == "int" and op_ in _I31_OPS) or (h == "float" and op_ in _F64_OPS)):
+        return None
+    a = temp(fc, V)
+    b = temp(fc, V)
+    x, y = get(a), get(b)
+    slow = callat(mc, e["pos"], arith_fn(mc, op_), x, y)
+    parts = [set(a, gen(mc, fc, e["x"])), set(b, gen(mc, fc, e["y"]))]
+    if h == "float":
+        parts.append(if_(and_(is_("Float", x), is_("Float", y)), new("Float", op(_F64_OPS[op_], _f64(x), _f64(y))), slow, result = V))
+        return seq_of(parts)
+    r = temp(fc, I32)
+    # (r, the sum of two i31s, is an i31 if r + 2^30 is below 2^31, unsigned)
+    parts.append(if_(
+        and_(and_(is_("i31", x), is_("i31", y)), op("i32.lt_u", op("i32.add", tee(r, op(_I31_OPS[op_], _i31(x), _i31(y))), i32(1 << 30)), i32(-(1 << 31)))),
+        op("ref.i31", get(r)),
+        slow,
+        result = V,
+    ))
+    return seq_of(parts)
+
+def typed_method(mc, fc, e, recv):
+    """Code for x.startswith(p) or x.endswith(p) of two strings, as their
+    hints say (recv: code for x): or None."""
+    fn = e["fn"]
+    if fn["kind"] != "dot":
+        return None
+    name = fn["name"]
+    args = e["args"]
+    if name not in ("startswith", "endswith") or len(args) != 1 or args[0]["star"] != "" or type(args[0]["name"]) != "NoneType":
+        return None
+    if hint(mc, fn["x"]) != "str" or hint(mc, args[0]["value"]) != "str":
+        return None
+    a = temp(fc, V)
+    b = temp(fc, V)
+    x, y = get(a), get(b)
+    arg = {"name": None, "star": "", "value": {"kind": "%code", "code": y, "pos": args[0]["value"]["pos"], "orig": None, "hint": ""}, "pos": args[0]["pos"]}
+    # (the argument as code: then this has no hint, and is the usual call)
+    slow = gen_method_call(mc, fc, {"kind": "call", "fn": fn, "args": [arg], "pos": e["pos"], "lparen": e["lparen"], "dot": fn["pos"]}, x)
+    return seq(
+        set(a, recv),
+        set(b, gen(mc, fc, args[0]["value"])),
+        if_(and_(is_("Str", x), is_("Str", y)), call("rt_bool", call("rt_str_affix", as_("Str", x), as_("Str", y), i32(1 if name == "endswith" else 0))), slow, result = V),
+    )
 
 # ---------------------------------------------------------------- calls
 
@@ -991,7 +1242,7 @@ def gen_call(mc, fc, e, no_obj = False):
             t = temp(fc, V)
             obj_call = gen_dynamic_call(mc, fc, callmeth(mc, fn["pos"], fn["pos"], "", "f_" + mc["prelude"]["funcs"]["_attr"], get(t), S(m, name)), e)
             fn2 = dict(fn)
-            fn2["x"] = {"kind": "%code", "code": get(t), "pos": x["pos"], "orig": None}
+            fn2["x"] = {"kind": "%code", "code": get(t), "pos": x["pos"], "orig": None, "hint": hint(mc, x)}
             e2 = dict(e)
             e2["fn"] = fn2
             return seq(
@@ -1042,12 +1293,15 @@ def gen_method_call(mc, fc, e, recv):
         fail("internal error: a method call of a " + fn["kind"])
     name = fn["name"]
     args = e["args"]
+    typed = typed_method(mc, fc, e, recv)
+    if type(typed) != "NoneType":
+        return typed
     arity = METHODS.get(name)
     if type(arity) == "NoneType":
         # A method written in Starlark: call _m_<name>(receiver, args...).
         key = mc["prelude"]["funcs"]["_m_" + name]
         if not has_star_args(e):
-            rx = {"name": None, "star": "", "value": {"kind": "%code", "code": recv, "pos": fn["x"]["pos"], "orig": None}, "pos": fn["x"]["pos"]}
+            rx = {"name": None, "star": "", "value": {"kind": "%code", "code": recv, "pos": fn["x"]["pos"], "orig": None, "hint": hint(mc, fn["x"])}, "pos": fn["x"]["pos"]}
             mcall = {"kind": "call", "fn": fn, "args": [rx] + args, "pos": e["pos"], "lparen": e["lparen"], "dot": fn["pos"]}
             code = gen_user_call(mc, fc, _as_def(mc["allfuncs"][key]), mcall, name)
             if type(code) != "NoneType":
@@ -2210,6 +2464,7 @@ def compile_module_funcs(mc, mod):
                 add_sig(mc, "sig_" + key, _display(d), shape, prelude_kind(d), 1 if _text(d["name"]).startswith("_m_") else 0)
             else:
                 add_sig(mc, "sig_" + key, d["name"], shape)
+            mc["hint_file"] = mc["hint_files"].get(_text(d["name"]), mod["path"])
             gen_function(mc, d, "f_" + key, False, False)
             gen_dyn_entry(mc, "dyn_" + key, "f_" + key, False, len(shape["slots"]), d)
 
@@ -2219,6 +2474,7 @@ def compile_module_init(mc, mod):
     m = mc["m"]
     mc["mod"] = mod
     mc["file"] = mod["path"]
+    mc["hint_file"] = mod["path"]
     flag = "inited" + str(mod["id"])
     add_global(m, flag, I32, True, i32(0))
     fc = new_fc("init" + str(mod["id"]), None, False)
@@ -2274,6 +2530,13 @@ def collect_refs(x, refs):
             if _text(key) != "scope":
                 collect_refs(x[key], refs)
 
+def _from_file(mc, stmts, path):
+    """stmts, whose defs' hints are those of file path (mc["hint_files"])."""
+    for x in stmts:
+        if x["kind"] == "def":
+            mc["hint_files"][x["name"]] = path
+    return stmts
+
 def add_prelude(mc):
     """Add lib/prelude.ray (builtins and methods written in Starlark) as a
     module, keeping only the functions the program can reach, so every
@@ -2282,8 +2545,9 @@ def add_prelude(mc):
     have structs (mc["has_struct"])."""
     # (parsed once: kept where the prelude's names were looked up first)
     stmts = mc["prelude_stmts"] if type(mc["prelude_stmts"]) != "NoneType" else parse_file(PRELUDE, "lib/prelude.ray")
-    ext_stmts, ext_roots = ext_prelude(mc)  # runtime support of extensions in use
+    ext_stmts, ext_roots, ext_files = ext_prelude(mc)  # runtime support of extensions in use
     stmts = stmts + ext_stmts
+    mc["hint_files"].update(ext_files)
     # the proto module (lib/proto.ray), if the program names it
     # and the time and math modules (lib/time.ray, lib/math.ray), likewise
     uses_proto = False
@@ -2299,11 +2563,11 @@ def add_prelude(mc):
         if r["names"].get("math", False):
             uses_math = True
     if uses_proto:
-        stmts = stmts + parse_file(PROTO_PRELUDE, "lib/proto.ray")
+        stmts = stmts + _from_file(mc, parse_file(PROTO_PRELUDE, "lib/proto.ray"), "lib/proto.ray")
     if uses_time:
-        stmts = stmts + parse_file(TIME_PRELUDE, "lib/time.ray")
+        stmts = stmts + _from_file(mc, parse_file(TIME_PRELUDE, "lib/time.ray"), "lib/time.ray")
     if uses_math:
-        stmts = stmts + parse_file(MATH_PRELUDE, "lib/math.ray")
+        stmts = stmts + _from_file(mc, parse_file(MATH_PRELUDE, "lib/math.ray"), "lib/math.ray")
     # case values: the cases that the program and its .proto files create
     # (ext/case.ray), and whether the proto module's values have them
     cases = mc["ext"].get("cases", {})
@@ -2426,7 +2690,7 @@ def add_prelude(mc):
     return mod
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    globalredefine = False, starlarkcompat = False):
+                    globalredefine = False, starlarkcompat = False, hints = ""):
     mc = {
         # the "contagious None" extension (ext/none.ray): on, but with
         # --starlarkcompat
@@ -2465,6 +2729,12 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         "ext": {},  # extensions' state (compiler/extensions.ray)
         "prelude_stmts": None,  # the prelude, parsed (is_builtin, add_prelude)
         "prelude_names": None,  # the names it defines (is_builtin)
+        # the checker's hints for the program (see "Hints"): "file:line:col
+        # kind" -> hint
+        "hints": read_hints(hints),
+        "hint_file": filename,  # the file whose positions the code being compiled has
+        "hint_files": {},  # a prelude def's name -> the file it is from, if not lib/prelude.ray
+        "ics": 0,  # the inline caches of struct fields so far (typed_field)
     }
     discover(mc, filename, src)
     ext_transform(CG, mc)  # may rewrite the parsed modules
@@ -2550,7 +2820,7 @@ def debug_section(mc):
     return list(text.elem_ords())
 
 def compile(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-            globalredefine = False, starlarkcompat = False):
+            globalredefine = False, starlarkcompat = False, hints = ""):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to Wasm bytes (a list of ints). test: make the test-only
     builtins (TEST_BUILTINS) visible. descriptor_set: the contents of a
@@ -2566,5 +2836,9 @@ def compile(src, filename, test = False, descriptor_set = None, globalreassign =
     expression statements with no effect allowed (check_effects). globalredefine:
     globalreassign, and top-level functions may be bound again too (by
     another def, an assignment or a load), as starlark-go's
+    AllowGlobalReassign lets them.
+    hints: the checker's hints for the program (typecheck/hints.ray), as
+    its --hints=FILE writes them (the prelude's, lib/hints.ray, are always
+    used).
     AllowGlobalReassign lets them."""
-    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, globalredefine, starlarkcompat))
+    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, globalredefine, starlarkcompat, hints))

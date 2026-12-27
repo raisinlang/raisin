@@ -26,7 +26,9 @@
 // values) and doesn't check it again. (A .wasm file is run as it is: one
 // compiled from a program with type errors, by `--compile` or the
 // compiler itself, is unchecked, and what it does then is the run time's
-// backstops: freezing, the snapshot's own check.)
+// backstops: freezing, the snapshot's own check.) It is checked before it
+// is compiled, and compiled with the checker's hints, into faster code
+// (NOTES.md, "Hints").
 //   --journal=FILE  (also for .wasm files) a program with reactive variables
 //                   appends each line of standard input to FILE before
 //                   applying it, and on start replays FILE's lines first,
@@ -153,11 +155,12 @@
 //
 // Programs with reactive variables read standard input line by line
 // (synchronously, from the worker: the module runs to completion in one call).
-import { existsSync, readFileSync, readSync, writeSync } from "node:fs";
+import { existsSync, readFileSync, readSync, statSync, writeSync } from "node:fs";
+import { resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
-import { checkOptions, checkProgram } from "./check.mjs";
+import { checkOptions, checkProgram, hintsPath } from "./check.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { journalLines, readFrom, readSnapshot, readState, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
@@ -824,17 +827,27 @@ export function main(cli, called = null) {
     if (recording && mode !== "play") refusePlayed(journal);
     current = recording ? theirRelease(journal) : null;
     if (resuming && !current) throw new Error(`${journal}.releases has no release to run`);
-    bytes = resuming ? null : star ? compileStar(file, flags, compiler && readFileSync(compiler)) : readFileSync(file);
-    if (compileOnly) return 0;
-    if (star) {
-      const res = checkProgram(file, bytes, flags, forms, (text) => write(2, text));
+    const compilerBytes = compiler && readFileSync(compiler);
+    // checked before it is compiled, so that it is compiled once, with the
+    // checker's hints, into code as fast as its types allow (NOTES.md, "Hints")
+    const hints = star && !compileOnly ? hintsPath(file, flags) : null;
+    let warnings = "";
+    if (hints) {
+      statSync(file); // (a missing file: ENOENT, as compileStar has it)
+      const res = checkProgram(file, flags, forms, (text) => (warnings += text));
       if (res) {
-        write(2, res.text);
+        compileStar(file, flags, compilerBytes); // (a compile error is told first)
+        write(2, warnings + res.text);
         write(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
       }
+    }
+    bytes = resuming ? null : star ? compileStar(file, hints && existsSync(hints) ? [...flags, `--hints=${hints}`] : flags, compilerBytes) : readFileSync(file);
+    if (warnings) write(2, warnings); // (once it compiles, as before)
+    if (compileOnly) return 0;
+    if (star) {
       const options = checkOptions(flags, forms);
-      if (recording) sources = readSources(file, options, readHeader(bytes)?.deps.map(([p]) => p) ?? []);
+      if (recording) sources = readSources(file, options, (readHeader(bytes)?.deps.map(([p]) => p) ?? []).filter((p) => p !== resolve(hints)));
       // (a journal's last release says more than the file)
       const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
       if (why) {

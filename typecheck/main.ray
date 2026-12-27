@@ -20,6 +20,10 @@
 # EXTENSIONS.md ("Static types") documents the type system and the
 # language of the two files.
 #
+# --hints=FILE: also write the hints for the compiler to FILE (hints.ray),
+# whatever type errors there are (but not with --reactive_only, for a
+# program without reactive variables).
+#
 # --reactive_only: a program without reactive variables isn't checked
 # (host/run.mjs checks the ones with: their values must be data).
 #
@@ -53,6 +57,7 @@
 
 load("builtins.ray", "load_builtins")
 load("definitions.ray", "definitions")
+load("hints.ray", "hint_lines")
 load("infer.ray", "builtin_binding", "check_casts", "check_module", "maybe_none", "new_module", "new_scope", "path_join", "var_binding")
 load("proto.ray", "REPEATED", "TYPE", "schema", pb_all_fields = "all_fields", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
 load("unify.ray", "method_type", "new_state")
@@ -301,7 +306,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = ""):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", hinting = False):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"), as
     the compiler has it unless --starlarkcompat.
@@ -315,14 +320,15 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     has too (builtins.ray, HOSTS), or ""."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, hinting)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = ""):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", hinting = False):
     st = new_state(contagious, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
+    st["hinting"] = hinting
     builtins = new_scope(None, 0, new_module("<builtins>", contagious))
     for name, (kind, t) in load_builtins(st).items():
         b = builtin_binding(t, (0, 0)) if kind == "def" else var_binding(t, (0, 0))
@@ -362,12 +368,15 @@ def main():
     reactive_only = False
     types_too = False
     defining = False
+    hints = ""
     host = ""
     for a in argv:
         if a == "--print":
             printing = True
         elif a == "--definitions":
             defining = True
+        elif a.startswith("--hints="):
+            hints = a[len("--hints="):]
         elif a == "--types-too":
             types_too = True
         elif a == "--start=*":
@@ -403,7 +412,11 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.ray>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, hints != "")
+    if hints != "" and not mod["skipped"]:
+        # (whatever type errors there are: the compiler tests a hint before
+        # it uses it, hints.ray)
+        write_file(hints, "\n".join(hint_lines(st)) + "\n")
     if mod["skipped"]:
         return  # (--reactive_only, and the program has no reactive variables: not checked)
     if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing != "":
