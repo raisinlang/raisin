@@ -615,7 +615,8 @@ async function pages() {
 
   // while copies come and go
   let done = false, posted = note, wrong = 0;
-  const seen = [0, 0, 0];
+  const seen = [0, 0, 0]; // the pages that each copy answered itself
+  const asked = [0, 0, 0]; // the pages that each was asked for, and answered (itself or not)
   const writer = async () => {
     for (let k = 0; !done; k++) {
       const n = ++note;
@@ -629,7 +630,10 @@ async function pages() {
       const got = await read(i);
       if (got === null) await sleep(20);
       else if (got.note < least && ++wrong < 5) bad(`pages: copy ${i} (${got.by} answered) showed ${got.note} after ${least} was posted`);
-      else if (got.by === i) seen[i]++;
+      else {
+        asked[i]++;
+        if (got.by === i) seen[i]++;
+      }
     }
   };
   const work = [writer(), ...[0, 1, 2, 0, 1, 2].map(reader)];
@@ -656,7 +660,13 @@ async function pages() {
   const newer = backup;
   done = true;
   await Promise.all(work);
-  if (seen.some((n, i) => i !== keeper && n < 50)) bad(`pages: the copies answered ${seen}`);
+  // Each copy that runs the program answered pages itself, while the others
+  // came and went (how many depends on the machine: a busy one makes a
+  // backup pass more of them on, those it waits for over 250 ms)
+  if (seen.some((n, i) => i !== keeper && n === 0)) {
+    bad(`pages: of the pages asked of each copy (${asked}), it answered ${seen} itself (copy ${keeper} only keeps the journal)`);
+    [0, 1, 2].forEach((i) => console.log(c.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
+  }
   const { by, says } = await read(newer) ?? {};
   same("pages: with other pages", { by, says }, { by: newer, says: "first" });
   await c.settled();
