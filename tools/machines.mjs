@@ -3,9 +3,8 @@
 // nothing installed there. What is made here is in kind.out; there, everything
 // is in trial.dir, in the home directory.
 import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { isIP } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -21,13 +20,16 @@ export const fail = (text) => {
 export const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 
 // what the trial is: { out, script, dir (the default), most (machines), ports (how many
-// from the port on it may use), clients: [[name, directory in host/]], files }
+// from the port on it may use), peers (which of them the servers use among themselves), clients: [[name, directory in host/]], files }
 let kind;
 export const kindIs = (k) => (kind = k);
 
 // ---- the machines
 
 export let trial; // out/trial.json: { dir, port, machines: [{ ssh, address, arch, cores, memory (MB) }] }
+
+// peer is where the other servers reach a machine's.
+export const peer = (m) => `${m.address}:${trial.port + kind.peers}`;
 
 // remote runs a shell script on a machine, and returns its status and output.
 // Its input is a file's, if one is named.
@@ -106,19 +108,22 @@ export async function setup(args) {
     }
   }
   const tar = (...args) => execFileSync("tar", args, { stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } });
-  const files = execFileSync("git", ["ls-files", "compiler", "host", "lib", "partition", "serve", "template", "typecheck", ...kind.files], { encoding: "utf8" });
+  const files = execFileSync("git", ["ls-files", "compiler", "host", "journal", "lib", "partition", "serve", "system", "template", "typecheck", ...kind.files], { encoding: "utf8" });
   writeFileSync(`${out}/files`, files);
   tar("-czf", `${out}/raisin.tgz`, "-T", `${out}/files`);
   for (const arch of new Set(trial.machines.filter((m) => !m.node).map((m) => m.arch))) await fetchNode(arch);
-  certificates();
+
+  // (raisinserve's --cluster: where the first server is, and what lets the others in)
+  writeFileSync(`${out}/cluster`, `join = ${peer(trial.machines[0])}\nsecret = ${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
 
   console.log("copying it to the machines");
   await all(async (m, i) => {
     const dir = quote(trial.dir);
     await must(m, "making its directory", `rm -rf ${dir} && mkdir -m 700 ${dir} && touch ${dir}/${marker}`);
     await must(m, "copying Raisin", `tar -xzf - -C ${dir}`, { input: `${out}/raisin.tgz`, seconds: 600 });
-    tar("-czf", `${out}/${i}.tgz`, "-C", `${out}/${m.arch}`, "bin", "-C", join(root, out, `keys${i}`), "copy.pem", "copy.key", "ca.pem");
+    tar("-czf", `${out}/${i}.tgz`, "-C", `${out}/${m.arch}`, "bin");
     await must(m, "copying the server", `tar -xzf - -C ${dir}`, { input: `${out}/${i}.tgz`, seconds: 600 });
+    await must(m, "copying the secret", `umask 077; cat > ${dir}/cluster`, { input: `${out}/cluster` });
     if (!m.node) await must(m, "copying Node", `mkdir ${dir}/node && tar -xzf - -C ${dir}/node --strip-components=1`, { input: `${out}/node-${m.arch}.tgz`, seconds: 600 });
   });
   writeFileSync(`${out}/trial.json`, JSON.stringify(trial, null, 2) + "\n");
@@ -140,28 +145,20 @@ async function fetchNode(arch) {
   writeFileSync(`${kind.out}/node-${arch}.tgz`, data);
 }
 
-// certificates makes an authority for this trial, and a certificate for each
-// machine.
-function certificates() {
-  const ssl = (...args) => execFileSync("openssl", args, { cwd: kind.out, stdio: ["ignore", "ignore", "pipe"] });
-  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-sha256"];
-  ssl("req", "-x509", ...key, "-days", "30", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=raisin trial");
-  trial.machines.forEach((m, i) => {
-    mkdirSync(`${kind.out}/keys${i}`, { recursive: true });
-    ssl("req", "-new", ...key, "-keyout", `keys${i}/copy.key`, "-out", `keys${i}/copy.csr`, "-subj", "/CN=copy");
-    writeFileSync(`${kind.out}/keys${i}/ext`, `subjectAltName=${isIP(m.address) ? "IP" : "DNS"}:${m.address}\nbasicConstraints=critical,CA:FALSE\n`);
-    ssl("x509", "-req", "-days", "30", "-in", `keys${i}/copy.csr`, "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", `${Date.now()}${i}`, "-extfile", `keys${i}/ext`, "-out", `keys${i}/copy.pem`);
-    writeFileSync(`${kind.out}/keys${i}/ca.pem`, readFileSync(`${kind.out}/ca.pem`));
-  });
-}
-
 // ---- the servers
 
 // ending ends the server, if it runs, and waits for it. (/proc/PID/exe: the
-// number may be another program's after a restart of the machine.)
+// number may be another program's after a restart of the machine.) KILL ends every
+// process of it at once, as when its machine fails.
+const isOurs = (pid) => `case "$(readlink /proc/${pid}/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*)`;
+const processes = `$(for p in /proc/[0-9]*; do ${isOurs("${p#/proc/}")} echo \${p#/proc/};; esac; done)`;
 export const ending = (signal) =>
-  `p=$(cat pid 2>/dev/null); case "$(readlink /proc/$p/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*) kill -${signal} $p; while kill -0 $p 2>/dev/null; do sleep 0.05; done;; esac; rm -f pid`;
-export const running = `p=$(cat pid 2>/dev/null); case "$(readlink /proc/$p/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*) true;; *) false;; esac`;
+  signal === "KILL"
+    ? `while p=${processes}; [ -n "$p" ]; do kill -KILL $p 2>/dev/null; sleep 0.05; done; rm -f pid`
+    : `p=$(cat pid 2>/dev/null); ${isOurs("$p")} kill -${signal} $p; while kill -0 $p 2>/dev/null; do sleep 0.05; done;; esac; rm -f pid`;
+// freezing holds every process of the server for some seconds.
+export const freezing = (seconds) => `p=${processes}; kill -STOP $p && sleep ${seconds}; kill -CONT $p`;
+export const running = `p=$(cat pid 2>/dev/null); ${isOurs("$p")} true;; *) false;; esac`;
 
 // remove deletes what setup made, there and here.
 export async function remove() {

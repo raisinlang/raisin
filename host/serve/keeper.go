@@ -1,4 +1,4 @@
-// A copy that only keeps the journal (--copies_keeps; the third copy of a
+// A copy that only keeps the journal (the third copy of a
 // group on several servers; EXTENSIONS.md, "Groups on several servers";
 // design/load.md, "How many servers").
 //
@@ -68,7 +68,6 @@ func runKeeper(c *copies) {
 	c.lead = func() error { return errNotLeading } // (it is never asked: hold)
 	c.yield, c.reached = func() {}, func() {}
 	c.noteOver = func(string, bool) {}
-	c.secret, c.setSecret = func() string { return "" }, func(string) error { return nil } // (groups are given --secret)
 	if err := c.open(); err != nil {
 		die(err)
 	}
@@ -82,12 +81,10 @@ func runKeeper(c *copies) {
 
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	if c.moves != nil {
-		go func() {
-			c.moves.orphaned()
-			signals <- syscall.SIGTERM // (that server is gone)
-		}()
-	}
+	go func() {
+		c.moves.orphaned()
+		signals <- syscall.SIGTERM // (that server is gone)
+	}()
 	<-signals
 	c.stop()
 	k.mu.Lock() // (not in the middle of a line)
@@ -125,9 +122,7 @@ func (k *keeper) reload(_ bool, change func() error) error {
 	if err := change(); err != nil {
 		return err
 	}
-	if k.c.moves != nil {
-		sayRelease(k.c.journal)
-	}
+	sayRelease(k.c.journal)
 	return k.open()
 }
 
@@ -356,21 +351,15 @@ func (h holdBack) RequestPreVote(id raft.ServerID, target raft.ServerAddress, ar
 	return h.NetworkTransport.RequestPreVote(id, target, args, resp)
 }
 
-// full is the other copies that run the program (or may: their hello says
-// whether they only keep the journal).
-func (c *copies) full() []string {
-	return slices.DeleteFunc(c.others(), func(n string) bool { return n == c.keeps })
-}
-
 // needed says whether this copy, which only keeps the journal up to that
 // entry, has to lead for a moment: each of the others that is there lacks
 // some of it (or one that doesn't could have led for long, and hasn't).
 func (c *copies) needed(term, last uint64) bool {
-	full := c.full()
-	said := make(chan *hello, len(full))
-	for _, n := range full {
+	others := c.others()
+	said := make(chan *hello, len(others))
+	for _, n := range others {
 		go func() {
-			if h, err := c.net.askHello(n, ""); err == nil && h.Last > 0 && !h.Keeps { // (0: it isn't ready to lead)
+			if h, err := c.net.askHello(n); err == nil && h.Last > 0 && !h.Keeps { // (0: it isn't ready to lead)
 				said <- &h
 			} else {
 				said <- nil
@@ -380,7 +369,7 @@ func (c *copies) needed(term, last uint64) bool {
 	there := 0
 	limit := time.After(c.silence / 2) // (one whose machine is gone may not answer at all)
 tally:
-	for range full {
+	for range others {
 		select {
 		case h := <-said:
 			if h == nil {
@@ -427,14 +416,14 @@ func (c *copies) giveOver() error {
 	if err := conf.Error(); err != nil {
 		return err
 	}
-	full := c.full()
+	others := c.others()
 	var to *raft.Server
 	most := uint64(0)
 	for _, s := range conf.Configuration().Servers {
-		if s.Suffrage != raft.Voter || !slices.Contains(full, string(s.Address)) {
+		if s.Suffrage != raft.Voter || !slices.Contains(others, string(s.Address)) {
 			continue
 		}
-		if h, err := c.net.askHello(string(s.Address), ""); err == nil && !h.Keeps && (to == nil || h.Last > most) {
+		if h, err := c.net.askHello(string(s.Address)); err == nil && !h.Keeps && (to == nil || h.Last > most) {
 			to, most = &s, h.Last
 		}
 	}

@@ -1,5 +1,5 @@
-// Tries three copies of a server (EXTENSIONS.md, "Several copies") on three
-// Linux machines, which are stopped, killed, frozen and cut off from each other
+// Tries a server on three Linux machines (EXTENSIONS.md, "Several copies"), which
+// are stopped, killed, frozen and cut off from each other
 // while clients place orders. Run it from a checkout, on a machine that can
 // reach the three with ssh (EXTENSIONS.md, "Trying copies on three machines"):
 //
@@ -14,10 +14,9 @@
 // makes here is in out/trial; there, everything is in DIR, in the home
 // directory. It needs no root, but for `cut`, which uses iptables with sudo.
 // The program is tests/copies/ledger.ray, which numbers orders.
-import { ending, delay, fail, inDir, all, kindIs, load, must, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
+import { all, delay, ending, fail, freezing, inDir, kindIs, load, must, peer, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
 
-kindIs({ out: "out/trial", script: "tools/copies/trial.mjs", dir: "raisin-trial", most: 3, ports: 3, clients: [["copiesclient", "./serve/copiesclient"]], files: ["examples/grpc", "tests/copies"] });
-const peer = (m) => `${m.address}:${trial.port}`;
+kindIs({ out: "out/trial", script: "tools/copies/trial.mjs", dir: "raisin-trial", most: 3, ports: 3, peers: 0, clients: [["copiesclient", "./serve/copiesclient"]], files: ["examples/grpc", "tests/copies"] });
 const grpc = (m) => `${m.address}:${trial.port + 1}`;
 
 // ---- the copies
@@ -25,7 +24,7 @@ const grpc = (m) => `${m.address}:${trial.port + 1}`;
 const startOne = (m) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
     nohup setsid bin/raisinserve --addr=localhost:${trial.port + 2} --grpc=:${trial.port + 1} --descriptor_set=examples/grpc/shop.binpb --journal=trial.journal \
-      --copies=${trial.machines.map(peer)} --copy=${peer(m)} --copies_cert=copy.pem --copies_key=copy.key --copies_ca=ca.pem \
+      --cluster=cluster --address=${peer(m)} \
       tests/copies/ledger.ray > server.log 2>&1 < /dev/null &
     echo $! > pid
   fi`);
@@ -37,7 +36,16 @@ async function health(m) {
   return { serves: serves === "SERVING", leads: leads === "SERVING", said: r.stdout.trim().replace("\n", ", ") || r.stderr.trim() };
 }
 
-// up waits until the copies serve and one leads, and returns that one's index.
+// placed says whether machine m's server leads as it is to, with the other two as its backups.
+async function placed(m) {
+  const r = await remote(m, `${inDir()}cat trial.journal.cluster/state.json`);
+  if (r.status !== 0) return false;
+  const [group] = JSON.parse(r.stdout).groups;
+  return group.settled && group.copies.length === 3 && group.copies[0].server === peer(m);
+}
+
+// up waits until the copies serve and the one leads that is to (another one does
+// for some seconds after that one was away), and returns its index.
 async function up(seconds = 300) {
   let states;
   const from = Date.now();
@@ -49,7 +57,8 @@ async function up(seconds = 300) {
   };
   for (let told = false; Date.now() < from + seconds * 1000; await sleep(500)) {
     states = await all(health);
-    if (states.every((s) => s.serves) && states.filter((s) => s.leads).length === 1) return states.findIndex((s) => s.leads);
+    const at = states.findIndex((s) => s.leads);
+    if (states.every((s) => s.serves) && states.filter((s) => s.leads).length === 1 && (await placed(trial.machines[at]))) return at;
     if (!told && Date.now() > from + 60000) {
       told = true;
       console.error("this takes long: here is what the copies say");
@@ -58,6 +67,19 @@ async function up(seconds = 300) {
   }
   await tell();
   fail(`the copies don't all serve after ${seconds} s`);
+}
+
+// begin starts the first, and once it serves the others, which join it.
+async function begin() {
+  const [first, ...others] = trial.machines;
+  await startOne(first);
+  const end = Date.now() + 600000;
+  while (!(await health(first)).serves) {
+    const ended = (await remote(first, `${inDir()}${running}`)).status !== 0;
+    if (ended || Date.now() > end) fail(`${first.ssh} ${ended ? "has ended" : "doesn't serve after 10 minutes"}:\n${(await remote(first, `${inDir()}tail -n 5 server.log`)).stdout}`);
+    await sleep(500);
+  }
+  await Promise.all(others.map(startOne));
 }
 
 // ---- the trial
@@ -129,7 +151,7 @@ const steps = {
   freeze: {
     what: "the leader is frozen for 5 s, and goes on",
     async do(l) {
-      await must(l, "freezing it", `${inDir()}p=$(cat pid) && kill -STOP $p && sleep 5; kill -CONT $p`);
+      await must(l, "freezing it", `${inDir()}${freezing(5)}`);
     },
   },
   cut: {
@@ -179,8 +201,7 @@ async function step(name) {
   await act(l, o);
   const { answers, said } = await clients;
   console.log(`  ${said}`);
-  const now = await up();
-  if (name !== "plain" && name !== "lose") console.log(`  led by ${l.ssh}, then ${trial.machines[now].ssh}`);
+  await up();
   await check(answers);
 }
 
@@ -226,8 +247,8 @@ if (command === "setup") {
 } else {
   load();
   if (command === "start") {
-    await all(startOne);
     console.log("starting: the first time, each machine compiles the program");
+    await begin();
     console.log(`${trial.machines[await up(600)].ssh} leads. Next: node tools/copies/trial.mjs run`);
   } else if (command === "run") await run(args);
   else if (command === "load") await hold(Number(args[0]));

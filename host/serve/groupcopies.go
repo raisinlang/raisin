@@ -63,14 +63,13 @@ type moves struct {
 	orphan chan struct{} // closed: the server that started this copy is gone
 }
 
-// newGroupCopies is newCopies for a copy of group `group` (K/N), which is at the
+// newGroupCopies is this process's copy of group `group` (K/N), which is at the
 // Unix socket given.
 func newGroupCopies(name, socket, group, journal string, founds, keeps bool, conf *tls.Config, silence time.Duration, keep, every int) (*copies, error) {
 	c, err := someCopies(name, journal, silence, keep, every)
 	if err != nil {
 		return nil, err
 	}
-	c.names = []string{name}
 	c.moves = &moves{founds: founds, keeps: keeps, told: make(chan struct{}), orphan: make(chan struct{})}
 	go c.moves.listen(os.Stdin)
 	select {
@@ -211,7 +210,7 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 			whole = whole && a.Keeps == c.moves.keeps
 			continue
 		}
-		h, err := c.net.askHello(a.Server, "")
+		h, err := c.net.askHello(a.Server)
 		last := c.raft.LastIndex()
 		caught := err == nil && h.Ready && h.Keeps == a.Keeps && h.Last+behind >= last
 		if caught && !h.Keeps && h.Has+near < c.reads.has() {
@@ -243,7 +242,7 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 	// might have no majority with which to take them out)
 	for _, answers := range []bool{false, true} {
 		for name, s := range there {
-			if _, err := c.net.askHello(name, ""); (err == nil) != answers {
+			if _, err := c.net.askHello(name); (err == nil) != answers {
 				continue
 			}
 			if c.raft.RemoveServer(s.ID, 0, 5*time.Second).Error() != nil {
