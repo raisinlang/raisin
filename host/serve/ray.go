@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,9 +33,16 @@ type serveRay struct {
 	ask   func(q, arg string) (*string, error)
 	// gone (optional) is called once the program that runs there (together)
 	// has ended by itself, as child's is
-	gone     func()
+	gone func()
+	// told (optional) is given what the program that runs there prints, and for
+	// how many lines that is (-1: there is more), one after another
+	told     func(text string, lines int)
 	stopping atomic.Bool
 	ended    chan struct{} // closed when node has
+	came     chan *message // what it says, but for that; closed when it ends
+	why      error         // ... and why
+	tmu      sync.Mutex
+	telling  chan struct{} // it has more to tell than was told yet: closed when that is over; or nil
 }
 
 // message is a line from host/serve_node.mjs.
@@ -51,6 +57,11 @@ type message struct {
 	// of the program, if it runs there
 	Gone    *string `json:"gone"`
 	Stopped bool    `json:"stopped"`
+	// what the program printed: to others
+	Told    *string `json:"told"`
+	Lines   int     `json:"lines"`
+	Telling bool    `json:"telling"`
+	Done    bool    `json:"done"`
 }
 
 // startServeRay starts it. together: it runs the program too, if it can, in
@@ -78,7 +89,8 @@ func startServeRay(root string, together bool, ask func(q, arg string) (*string,
 	}
 	toNode.Close()
 	fromNode.Close()
-	s := &serveRay{cmd: cmd, in: inW, out: bufio.NewReaderSize(outR, 1<<16), ask: ask}
+	s := &serveRay{cmd: cmd, in: inW, out: bufio.NewReaderSize(outR, 1<<16), ask: ask, came: make(chan *message, 1)}
+	go s.listen()
 	m, err := s.next()
 	if err != nil {
 		return nil, err
@@ -104,7 +116,62 @@ func errorText(m *message) string {
 	return "an unexpected answer from host/serve_node.mjs"
 }
 
+// listen takes what node says, until it ends.
+func (s *serveRay) listen() {
+	for {
+		m, err := s.read()
+		switch {
+		case err != nil:
+			s.why = err
+			s.toldAll()
+			close(s.came)
+			return
+		case m.Told != nil:
+			if s.told != nil {
+				s.told(*m.Told, m.Lines)
+			}
+		case m.Done:
+			s.toldAll()
+		default:
+			if m.Telling { // (before anyone hears of the answer)
+				s.tmu.Lock()
+				s.telling = make(chan struct{})
+				s.tmu.Unlock()
+			}
+			s.came <- m
+		}
+	}
+}
+
+func (s *serveRay) toldAll() {
+	s.tmu.Lock()
+	defer s.tmu.Unlock()
+	if s.telling != nil {
+		close(s.telling)
+		s.telling = nil
+	}
+}
+
+// waitTold waits until told was given what the program printed for all the
+// calls that have been answered.
+func (s *serveRay) waitTold() {
+	s.tmu.Lock()
+	telling := s.telling
+	s.tmu.Unlock()
+	if telling != nil {
+		<-telling
+	}
+}
+
 func (s *serveRay) next() (*message, error) {
+	m, ok := <-s.came
+	if !ok {
+		return nil, s.why
+	}
+	return m, nil
+}
+
+func (s *serveRay) read() (*message, error) {
 	line, err := s.out.ReadBytes('\n')
 	if err != nil {
 		return nil, fmt.Errorf("serve.ray (host/serve_node.mjs) ended: %v", err)
@@ -353,27 +420,6 @@ func (c *child) converse(until, lines string) (*string, error) {
 	}
 	c.readers.said(c.saying, s)
 	return &s, nil
-}
-
-// asked writes lines, which only ask a component, and returns all that the
-// program prints up to the line that is until.
-func (c *child) asked(until, lines string) (string, error) {
-	var all strings.Builder
-	for {
-		s, err := c.converse(until, lines)
-		if err != nil {
-			return "", err
-		}
-		if s == nil {
-			return "", errors.New("the program has stopped")
-		}
-		all.WriteString(*s)
-		if *s == until || strings.HasSuffix(*s, "\n"+until) {
-			return all.String(), nil
-		}
-		all.WriteByte('\n')
-		lines = "" // (there is more: it must all be read)
-	}
 }
 
 // stop ends the program by ending its input, as it ends normally.
