@@ -1141,9 +1141,6 @@ func (c *copies) sends(sent string) {
 
 // line has the copies agree on the journal's next line.
 func (c *copies) line(text string) error {
-	if c.moves != nil && c.moves.slows.Load() {
-		time.Sleep(slower)
-	}
 	e := entry{Line: &text, Over: c.over}
 	c.over = ""
 	if err := c.propose(e); err != nil {
@@ -1301,7 +1298,12 @@ func (c *copies) mend() {
 func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
 	c.mu, c.die = mu, die
 	c.apart = func() bool { return prog.cmd != nil }
-	sv.sent, sv.agree = c.sends, c.agree
+	sv.sent, sv.agree = c.sends, func(lines []string) int {
+		if c.moves != nil && c.moves.slows.Load() { // (once the program is done too)
+			sv.pause += time.Duration(len(lines)) * slower
+		}
+		return c.agree(lines)
+	}
 	following := false // (the line comes from the log)
 	prog.line = func(line string) error {
 		if following {

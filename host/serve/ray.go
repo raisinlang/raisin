@@ -40,6 +40,8 @@ type serveRay struct {
 	told func(text string, lines int, more bool)
 	// agree says how many of the journal's next lines count (copies.agree)
 	agree func(lines []string) int
+	// pause is how long the call that is made is to wait at its end (under mu)
+	pause time.Duration
 	// sent (optional) is given what the other copies are to know was sent
 	sent     func(record string)
 	stopping atomic.Bool
@@ -257,6 +259,10 @@ func (s *serveRay) result() (any, []byte, error) {
 			body, err := base64.StdEncoding.DecodeString(*m.Body)
 			if err != nil {
 				return nil, nil, err
+			}
+			if s.pause > 0 {
+				time.Sleep(s.pause)
+				s.pause = 0
 			}
 			v, err := decode(m.Value)
 			return v, body, err
