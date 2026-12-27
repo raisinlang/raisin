@@ -10,7 +10,7 @@ if ! command -v curl > /dev/null; then
 fi
 d=out/rollback_grpc
 rm -rf $d; mkdir -p $d/client $d/server
-base=${ROLLBACK_GRPC_PORT:-18590}
+base=${ROLLBACK_GRPC_PORT:-18540} # (ports of their own: tests/parts.txt runs the scripts side by side)
 p1=$((base + 1)); http=$((base + 2)); shttp=$((base + 3))
 u=http://localhost:$http
 s=http://localhost:$shttp

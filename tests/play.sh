@@ -145,7 +145,7 @@ node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.tx
 
 # ---- a server
 if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
-  port=${PLAY_PORT:-18560}
+  port=${PLAY_PORT:-18530} # (ports of their own: tests/parts.txt runs the scripts side by side)
   u=http://localhost:$port
   mkdir $d/site; cp $d/shop1 $d/site/shop.ray
   echo '<p $for="order">$order.qty;</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/site/index.html

@@ -19,6 +19,10 @@
 # node host/run.mjs, with the options RUNFLAGS as in tests/compile.sh.
 cd "$(dirname "$0")/.."
 mkdir -p out
+# its files: out/ext_NAME.*, and out/ext_globalreassign_NAME.* with RUNFLAGS=--globalreassign
+# (the two run side by side: tests/parts.txt)
+o=out/ext_
+[ -n "$RUNFLAGS" ] && o=out/ext_$(printf '%s' "$RUNFLAGS" | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')_
 fail=0
 nerr=0
 for src in tests/extensions/*.ray; do
@@ -29,17 +33,17 @@ for src in tests/extensions/*.ray; do
   prog=$src
   grep -q '^# option:unchecked' "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $opts)
   if [ -n "$want" ]; then
-    if node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "out/ext_$name.cerr"; then
+    if node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
       echo "extensions/$name: compiled, but expected error: $want"; fail=1
-    elif ! grep -qF -- "$want" "out/ext_$name.cerr"; then
-      echo "extensions/$name: wrong error"; echo "    want: $want"; echo "    got:  $(tail -1 "out/ext_$name.cerr")"; fail=1
+    elif ! grep -qF -- "$want" "$o$name.cerr"; then
+      echo "extensions/$name: wrong error"; echo "    want: $want"; echo "    got:  $(tail -1 "$o$name.cerr")"; fail=1
     else
       nerr=$((nerr+1))
     fi
     continue
   fi
-  if ! node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "out/ext_$name.cerr"; then
-    echo "extensions/$name: COMPILE FAILED"; sed 's/^/    /' "out/ext_$name.cerr"; fail=1; continue
+  if ! node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
+    echo "extensions/$name: COMPILE FAILED"; sed 's/^/    /' "$o$name.cerr"; fail=1; continue
   fi
   input=/dev/null
   [ -f "tests/extensions/$name.in" ] && input="tests/extensions/$name.in"
@@ -47,22 +51,22 @@ for src in tests/extensions/*.ray; do
   wantst=$(sed -n 's/^# status: //p' "$src" | head -1)
   [ "$prog" = "$src" ] && popts="$RUNFLAGS $opts" || popts=""
   grep -q '^# option:changes' "$src" && popts="$popts --changes"
-  st=0; node host/run.mjs $popts "$prog" < "$input" > "out/ext_$name.got" 2> "out/ext_$name.goterr" || st=$?
+  st=0; node host/run.mjs $popts "$prog" < "$input" > "$o$name.got" 2> "$o$name.goterr" || st=$?
   if [ "$st" != "${wantst:-0}" ]; then
-    echo "extensions/$name: FAILED (exit status $st)"; sed 's/^/    /' "out/ext_$name.goterr"; fail=1; continue
+    echo "extensions/$name: FAILED (exit status $st)"; sed 's/^/    /' "$o$name.goterr"; fail=1; continue
   fi
   experr=/dev/null
   [ -f "tests/extensions/$name.err" ] && experr="tests/extensions/$name.err"
-  if ! cmp -s "tests/extensions/$name.out" "out/ext_$name.got"; then
+  if ! cmp -s "tests/extensions/$name.out" "$o$name.got"; then
     echo "extensions/$name: OUTPUT MISMATCH (expected vs got)"
-    diff "tests/extensions/$name.out" "out/ext_$name.got" | head -20 | sed 's/^/    /'
+    diff "tests/extensions/$name.out" "$o$name.got" | head -20 | sed 's/^/    /'
     fail=1
-  elif ! cmp -s "$experr" "out/ext_$name.goterr"; then
+  elif ! cmp -s "$experr" "$o$name.goterr"; then
     echo "extensions/$name: STDERR MISMATCH (expected vs got)"
-    diff "$experr" "out/ext_$name.goterr" | head -20 | sed 's/^/    /'
+    diff "$experr" "$o$name.goterr" | head -20 | sed 's/^/    /'
     fail=1
   else
-    echo "extensions/$name: ok ($(wc -l < "out/ext_$name.got" | tr -d ' ') lines)"
+    echo "extensions/$name: ok ($(wc -l < "$o$name.got" | tr -d ' ') lines)"
   fi
 done
 [ $nerr -gt 0 ] && echo "extensions: $nerr compile-error tests ok"
