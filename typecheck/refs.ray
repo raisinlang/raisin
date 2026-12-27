@@ -114,7 +114,7 @@ def _check_message(st, b, s, role, at, reads):
         if t["kind"] == "tcon" and not is_con(t, "Any") and not is_con(t, "None"):
             report(st, at, name + " is " + show(t) + ", not a struct of " + role[2] + "'s fields")
         return
-    own = {_str(a["name"]): a for a in s["value"]["args"] if type(a["name"]) != "NoneType"} if s["value"]["kind"] == "call" and "block" in s["value"] else {}
+    own = _written(s["value"])
     # what isn't sent: the keys, `del`, what a field template copies, and
     # what something reads (a call's fields come back in its reply)
     apart = {"id": True, "del": True, role[0]["name"] + "_request_id": True}
@@ -125,11 +125,25 @@ def _check_message(st, b, s, role, at, reads):
     places = {f: {"file": at["file"], "pos": a["pos"], "role": ""} for f, a in own.items()}
     _check_fields(st, t, role[2], name, at, places, apart)
 
+def _written(value):
+    """{name: argument}, of the fields in the block that a definition's
+    value is; {} if it is none."""
+    if value["kind"] != "call":
+        return {}
+    if "block" not in value:
+        return {}
+    return {_str(a["name"]): a for a in value["args"] if type(a["name"]) != "NoneType"}
+
+def _message(st, full):
+    """Message full of the services', None if there is none."""
+    return st["pb"]["msgs"].get(full)
+
 def _fields_read(x, out):
     """out[f] = True for each field f that AST x reads, of anything."""
     if type(x) == "dict":
-        if type(x.get("kind")) == "string" and x["kind"] == "dot" and type(x.get("name")) == "string":
-            out[x["name"]] = True
+        kind, name = x.get("kind"), x.get("name")
+        if type(kind) == "string" and kind == "dot" and type(name) == "string":
+            out[name] = True
         for v in x.values():
             _fields_read(v, out)
     elif type(x) == "list" or type(x) == "tuple":
@@ -141,7 +155,7 @@ def _check_fields(st, t, full, what, at, places, apart):
     message's, and those that it lacks can be told from their default.
     what: which struct it is; places: where its fields are written; apart:
     those that aren't sent."""
-    m = st["pb"]["msgs"].get(full)
+    m = _message(st, full)
     if type(m) == "NoneType":
         return
     items = flatten(t["row"])
@@ -160,24 +174,25 @@ def _check_fields(st, t, full, what, at, places, apart):
                 if near.endswith("'" + n + "'?)"):
                     meant[n] = True
             report(st, places.get(f, at), what + "." + f + " isn't sent: " + full + " has no such field" + near + ", and nothing reads it")
-    for f in m["fields"]:
-        name = f["name"]
+    for field in m["fields"]:
+        name = field["name"]
         if name in have:
             for it in items:
                 if it["kind"] == "tf" and label_name(it["label"]) == name:
-                    _check_inside(st, it["type"], f["type_name"], what + "." + name, places.get(name, at))
-        elif f["oneof"] != "":
+                    _check_inside(st, it["type"], field["type_name"], what + "." + name, places.get(name, at))
+        elif field["oneof"] != "":
             for it in items:
-                if it["kind"] == "tf" and label_name(it["label"]) == f["oneof"]:
-                    _check_case(st, it["type"], f, what + "." + f["oneof"], places.get(f["oneof"], at))
-        elif not f["presence"] and name not in meant and len([it for it in items if it["kind"] != "tf"]) == 0:
+                if it["kind"] == "tf" and label_name(it["label"]) == field["oneof"]:
+                    _check_case(st, it["type"], field, what + "." + field["oneof"], places.get(field["oneof"], at))
+        elif not field["presence"] and name not in meant and len([it for it in items if it["kind"] != "tf"]) == 0:
             report(st, at, what + " leaves out " + name + ", which " + full + " has" +
-                           (" and requires" if f["required"] else ": whoever reads it can't tell that from " + ("an empty list" if f["label"] == 3 else "its default")))
+                           (" and requires" if field["required"] else ": whoever reads it can't tell that from " + ("an empty list" if field["label"] == 3 else "its default")))
 
 def _check_inside(st, t, full, what, at):
     """The structs in t, the type of a field that holds messages full (or
     a list of them)."""
-    if full not in st["pb"]["msgs"] or st["pb"]["msgs"][full]["map_entry"]:
+    m = _message(st, full)
+    if type(m) == "NoneType" or m["map_entry"]:
         return
     t = _plain(st, t)
     if t["kind"] == "tcon" and t["name"] in ("list", "vtuple", "set"):
@@ -225,7 +240,7 @@ def _check_read(st, b, name, r, at):
                 found = [it for it in items if it["kind"] == "tf" and label_name(it["label"]) == f]
                 if not found:
                     if len([it for it in items if it["kind"] != "tf"]) == 0:
-                        fields = [label_name(it["label"]) for it in items]
+                        fields = [label_name(it["label"]) for it in items if it["kind"] == "tf"]
                         report(st, here, "$" + ".".join(path) + ": " + said + " has no field '" + f + "'" + hint(f, fields), notes)
                     return
                 t = _plain(st, found[0]["type"])
@@ -275,7 +290,7 @@ def _check_form(st, b, name, form, at):
     items = flatten(t["row"])
     if len([it for it in items if it["kind"] != "tf"]) > 0:
         return
-    have = [label_name(it["label"]) for it in items]
+    have = [label_name(it["label"]) for it in items if it["kind"] == "tf"]
     for f, _, _ in form["fields"]:
         if f not in have:
             file, posn = form["at"][f]
@@ -293,6 +308,8 @@ def ref_names(st):
     out = []
     for name in sorted(_grpc_names(pool)):
         role = grpc_role(pool, name)
+        if type(role) == "NoneType":
+            continue
         out.append(name)
         t = grpc_struct(pool, role[2])
         for it in flatten(t["row"]) if t["kind"] == "trec" else []:

@@ -98,12 +98,17 @@ await like("the `lib/dsl|.ray` file", /^lib\/dsl\.ray: /, "README.md");
 await is("[gone|](nope.md)", null, "README.md");
 await is("just wor|ds", null, "README.md");
 
+// `ref` in front of a reactive definition, and as a name
+await is("ref total : 3\nx : total|", "1:4");
+await is("ref a row:\n    n: 1\nx : row|.n", "1:6");
+await is("ref : 3\nx : ref|", "1:0");
+
 // HTML
 await like("<a class=x hre|f=\"pick_time.html?a=1\">", /^examples\/spa\/pick_time\.html: /, "examples/spa/index.html");
 await like("<form action=\"/pick_ti|me\">", /^examples\/spa\/pick_time\.html: /, "examples/spa/index.html");
 await like("<img src='static/dai|sy.svg'>", /^examples\/spa\/static\/daisy\.svg: /, "examples/spa/index.html");
 await like("$include header|.html", /^examples\/spa\/header\.html: /, "examples/spa/index.html");
-await like("<p $for=\"days\">$da|ys</p>", /^examples\/spa\/spa\.ray: days/, "examples/spa/index.html");
+await like("<p $for=\"days\">$da|ys</p>", /^examples\/spa\/spa\.ray: ref days/, "examples/spa/index.html");
 await is("<a href=\"#mo|re\">\n<p id=\"more\">", "2:3", "examples/spa/index.html");
 
 assert.equal(normalize("a/../../b"), null);

@@ -1152,6 +1152,10 @@ tests/extensions/reactive_time.ray: ok
 tests/extensions/reactive_transaction.ray: ok
 tests/extensions/reactive_transaction_write.ray: 2 type errors
 tests/extensions/reactive_undo.ray: ok
+tests/extensions/ref.ray: 7 type errors
+tests/extensions/ref_err_assign.ray: tests/extensions/ref_err_assign.ray:2:5: `ref` goes before a reactive definition: `ref x : value`, or `ref a x:`
+tests/extensions/ref_err_def.ray: tests/extensions/ref_err_def.ray:3:5: `ref` goes before a reactive definition: `ref x : value`, or `ref a x:`
+tests/extensions/ref_name.ray: 1 type error
 tests/extensions/rows.ray: ok
 tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
@@ -1333,6 +1337,7 @@ tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_reads.ray: 18 type errors
+tests/types/err_ref.ray: 19 type errors
 tests/types/err_some_fields.ray: 9 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
@@ -1402,6 +1407,7 @@ tests/types/records.ray: ok
 tests/types/records_any.ray: ok
 tests/types/recursion.ray: ok
 tests/types/redefine.ray: ok
+tests/types/ref.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
 tests/types/some_fields.ray: ok

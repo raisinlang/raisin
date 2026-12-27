@@ -823,13 +823,15 @@ def page_reads(files):
                     continue
                 inside = sorted({l: True for l in around + loops})
                 pos = _pos_at(texts[file], tok["at"])
-                if k != "include":
-                    for a in tok["args"] if k != "var" else []:
+                if tok["kind"] == "var":
+                    out.append({"path": tok["path"], "use": "text", "loops": inside, "file": file, "pos": pos})
+                elif tok["kind"] == "for" or tok["kind"] == "if" or tok["kind"] == "alt":
+                    for a in tok["args"]:
                         if a["path"]:
                             out.append({"path": a["path"], "use": "argument", "loops": inside, "file": file, "pos": pos})
-                    if k == "var" or not tok["called"]:
-                        out.append({"path": tok["path"], "use": {"var": "text", "for": "for"}.get(k, "if"), "loops": inside, "file": file, "pos": pos})
-                if k == "for":
+                    if not tok["called"]:
+                        out.append({"path": tok["path"], "use": "for" if k == "for" else "if", "loops": inside, "file": file, "pos": pos})
+                if tok["kind"] == "for":
                     loops.append(".".join(tok["path"]))
                 for f in _included(tok):
                     todo.append((file[:file.rfind("/") + 1] + f, inside))
