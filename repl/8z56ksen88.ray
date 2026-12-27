@@ -7,3 +7,4 @@ print(d)
 def x(x): return x.x
 print(a)
 print(a)
+print(a.b)
