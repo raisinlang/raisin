@@ -6,3 +6,4 @@ d=c[2]
 print(d)
 def x(x): return x.x
 print(a)
+print(a)
