@@ -18,3 +18,5 @@ button:hover:not(:disabled) { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 a { color: var(--accent); }
 code { font: 13px ui-monospace, Menlo, Consolas, monospace; }
+/* the GitHub Pages build, by "raisin" (web/build.mjs) */
+.build { margin-left: 2px; font-size: 11px; font-weight: normal; color: var(--muted); vertical-align: super; }
