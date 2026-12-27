@@ -4,9 +4,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { shardsState } from "./apart.mjs";
 import { askJournal } from "./askjournal.mjs";
-import { journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, stateAfter, validLines } from "./journal.mjs";
+import { linesBefore, readFrom, readSnapshot, readState, restoreLine, stateAfter, validLines } from "./journal.mjs";
 import { currentRelease, recordedInputs, recordedKey, releaseProgram } from "./release.mjs";
 import { loadModule } from "./wasmhost.mjs";
 
@@ -43,16 +42,12 @@ function replayed(path, segment, print) {
     print("It has no release of the program (--releases), so nothing was run.\n");
     return 0;
   }
-  const shards = rel.shards ?? null;
-  const saved = readState(path, segment, rel.program, recordedKey(rel), shards);
+  const saved = readState(path, segment, rel.program, recordedKey(rel));
   const module = loadModule(releaseProgram(rel));
   // The state after the base (null: from the start) and lines
-  const stateOf = (base, ls) => {
-    if (shards) return shardsState(module, rel.args, shards, base, ls, recordedInputs(rel));
-    return stateAfter(module, rel.args, [...(base ? [restoreLine(base)] : []), ...ls], recordedInputs(rel));
-  };
-  const from = readSnapshot(path, shards?.n ?? 0);
-  const before = shards ? journalLines(path, from?.through ?? 0) : linesBefore(path).slice(from ? 1 : 0);
+  const stateOf = (base, ls) => stateAfter(module, rel.args, [...(base ? [restoreLine(base)] : []), ...ls], recordedInputs(rel));
+  const from = readSnapshot(path);
+  const before = linesBefore(path).slice(from ? 1 : 0);
   const upTo = validLines(readFrom(path, 0, saved?.offset ?? Infinity));
   const started = performance.now();
   const took = () => `${((performance.now() - started) / 1000).toFixed(1)} s`;

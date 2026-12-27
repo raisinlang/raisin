@@ -80,15 +80,36 @@ node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "
 play --fresh < /dev/null || bad "play after an upgrade"
 has "play after an upgrade" "%total = 5"
 
-# ---- the state isn't divided anew
-grep -v "^total" $d/shop1 > $d/apart.ray
-{ in_ 1 2; in_ 2 3; } | run --journal=$d/a --releases --changes --shards=2 $d/apart.ray || bad "--shards=2"
-sed -i 's/^    qty: .*/&\n    twice: order.qty * 2/' $d/apart.ray
-run --journal=$d/a --releases --shards=3 $d/apart.ray < /dev/null && bad "another number of --shards"
-has "another number of --shards" "ran with --shards=2, and this program with --shards=3"
-run --journal=$d/a --releases --changes --shards=2 $d/apart.ray < /dev/null || bad "the same --shards"
-has "the same --shards" "twice = 6"
-run --journal=$d/a --releases --changes --shards=3 --replay $d/apart.ray < /dev/null || bad "another number of --shards, with --replay"
+# ---- a journal from --shards, which there was once: only --replay goes on from it
+shards() { # shards FILE: as if its release had run with --shards=2
+  node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), shards: { n: 2 } }))' $1.releases/$(cat $1.releases/current)/release.json
+}
+cp $d/shop1 $d/old.ray
+{ in_ 1 2; in_ 2 3; echo .snapshot; in_ 3 4; } | run --journal=$d/a --releases --changes $d/old.ray || bad "a program to change"
+for i in $(seq 50); do [ -e $d/a.snapshot ] && break; sleep 0.1; done
+shards $d/a
+sed -i '1s/snapshot 1 1/shards snapshot 1 1 2/' $d/a.snapshot
+rm -f $d/a.state
+cp $d/old.ray $d/new.ray
+sed -i 's/^    qty: .*/&\n    twice: order.qty * 2/' $d/new.ray
+run --journal=$d/a --releases $d/new.ray < /dev/null && bad "goes on from --shards"
+has "goes on from --shards" "Release 1 ran with --shards, which there is no more"
+run --journal=$d/a --releases $d/old.ray < /dev/null && bad "the same program goes on from --shards"
+run --journal=$d/a --releases --resume < /dev/null && bad "resumed with --shards"
+has "resumed with --shards" "release 1 ran with --shards"
+run --journal=$d/a --releases --changes --replay $d/new.ray < /dev/null || bad "--replay after --shards"
+has "--replay after --shards" "%total = 9"
+has "--replay after --shards" "twice = 8"
+run --journal=$d/a --rollback=check && bad "rolled back to --shards"
+has "rolled back to --shards" "ran with --shards, which there is no more"
+in_ 4 1 | run --journal=$d/a --releases --changes $d/new.ray || bad "on after --shards"
+has "on after --shards" "%total = 10"
+# ... without a snapshot, the same program replays it by itself
+rm -rf $d/a $d/a.*
+{ in_ 1 2; in_ 2 3; } | run --journal=$d/a --releases --changes --savestate=0 $d/old.ray || bad "another program"
+shards $d/a
+run --journal=$d/a --releases --changes $d/old.ray < /dev/null || bad "the same program after --shards"
+has "the same program after --shards" "%total = 5"
 
 # ---- what is safe
 sed -i 's/^    dear: .*/&\n    tip: order_in.tip ?? 0/; s/^total: .*/total: sum([o.qty + o.tip for o in order])/' $d/shop.ray

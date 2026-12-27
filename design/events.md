@@ -52,7 +52,7 @@ keep quote.id for 30 * DAY     # for 30 days, by the program's `time`
 
 ### What it does to existing programs
 
-I tried the block rule in a throwaway patch. All 61 book scenarios, the extension tests and the partition tests gave the same output. My search found no program in the repo that lists an undefined input.
+I tried the block rule in a throwaway patch. All 61 book scenarios and the extension tests gave the same output. My search found no program in the repo that lists an undefined input.
 
 | Example | Change needed |
 | --- | --- |
@@ -104,8 +104,8 @@ Forgetting removes events from the running program. The journal is separate, and
 
 1. **Make the change feed and snapshot loading fast.** Done in PR 121.
 2. **Saved state in `raisinserve`.** Done in PR 121.
-3. **Forgetting by default, with `keep x.id`.** Done in PR 123, with the checker rules, the remembered highest key, `--shards`, and ids that outlive their events for `once`.
-4. **`keep x.id for ...` and `once x.id for ...`.** Done in PR 123. An input with `keep ... for` isn’t partitioned by `--shards`.
+3. **Forgetting by default, with `keep x.id`.** Done in PR 123, with the checker rules, the remembered highest key, and ids that outlive their events for `once`.
+4. **`keep x.id for ...` and `once x.id for ...`.** Done in PR 123.
 5. **gRPC calls and responses.** The program defines these, so they stay, and each request leaves some behind.
 
 ## Limits

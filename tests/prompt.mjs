@@ -80,31 +80,12 @@ writeFileSync(`${journal}.state`, saved, "latin1");
 check("no hashes", ask("str(user)"), /\(hidden\)/);
 check("no hashes, of the state", ask("[u.password for u in user]"), '["(hidden)"]');
 
-// in shards: a member's place is that of its id, whichever shard has it
-for (const f of ["", ".state"]) rmSync(journal + f);
-rmSync(`${journal}.releases`, { recursive: true });
-rmSync(program.replace(/ray$/, "release"), { force: true }); // (another program, not a release after it)
-const orders = (n) => Array.from({ length: n }, (_, i) => `order_in : struct(qty = ${i % 7})`).join("\n") + "\n";
-const split = src.replace("an order:\n", "an order:\n    id id: order_in.id\n    id order_in_id: order_in.id\n").replace(/^total.*\n/m, "");
-writeFileSync(program, split);
-run(`${lines[0]}\n` + orders(30), "--shards=3");
-const shards = { src: `${split}def question():\n    return:\n        answer: (\n[(o.id, o.qty) for o in order], user\n        )\n` };
-const whole = ask("", shards);
-check("in shards, the journal alone", whole, /^\(\[\(1, 0\), \(2, 1\), .*, \(30, 1\)\], .*\(hidden\)/);
-runSaved(orders(200), "--shards=3");
-const more = 230;
-check("in shards, a state is saved", readFileSync(`${journal}.state`, "utf8").split("\n").length, 7);
-const all = ask("", shards);
-check("in shards, a saved state", all, new RegExp(`^${whole.slice(0, whole.indexOf("(30, 1)")).replace(/[()[\]]/g, "\\$&")}.*\\(${more}, 3\\)\\], .*\\(hidden\\)`));
-const kept = readFileSync(`${journal}.state`);
-rmSync(`${journal}.state`);
-check("in shards, as without the state", ask("", shards), all);
-writeFileSync(`${journal}.state`, kept);
-otherName();
-check("in shards, the state is used", ask("", shards), /name = "bob"/);
-execFileSync("node", ["host/run.mjs", "--shards=3", `--journal=${journal}`, "--releases", program], { input: ".snapshot\n" });
-check("in shards, a snapshot", ask("", shards), all);
-writeFileSync(program, src);
+// a snapshot, with no saved state
+run(".snapshot\n");
+rmSync(`${journal}.state`, { force: true });
+check("a snapshot is made", existsSync(`${journal}.snapshot`), true);
+check("a snapshot", ask("total"), String(sum));
+check("no hashes, of the snapshot", ask("[u.password for u in user]"), '["(hidden)"]');
 for (const f of ["", ".snapshot"]) rmSync(journal + f, { force: true });
 rmSync(`${journal}.releases`, { recursive: true });
 rmSync(program.replace(/ray$/, "release"), { force: true });

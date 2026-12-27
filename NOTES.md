@@ -652,7 +652,7 @@ all, in a service worker, and keeps the site's data.
   of a first visit's with 503, so the worker asks for those again (get()).
 - Alarms (a program's `alarm`) fire on the next request after they are
   due (tick before each), not on their own: nothing runs between requests.
-- Not covered: gRPC; `--shards`; a site's own pages linking elsewhere on
+- Not covered: gRPC; a site's own pages linking elsewhere on
   the host by root-relative URLs in JavaScript (only HTML and CSS are
   rebased).
 - Tests: tests/serve_web.mjs (in test.sh), in Node: tests/serve.sh's
@@ -1854,6 +1854,10 @@ The servers were first a fixed list (`--split` with `--copies=LIST`), with a
 certificate for each server and a port for each group. Servers that join
 (`--split` with `--join`, design/load.md) replaced it.
 
+The third copy of a group ran the program too at first. A full backup of the exchange took 6.4 ms of CPU time an order where the leader took 6.7, so
+three servers with three full copies would take no more orders than one leader (3.1 times with 9 servers, where it is 4.4 now that the third copy only
+keeps the journal; worked out from those times). On one machine of four cores, three servers with three groups took 89 orders a second, and 166 with it.
+
 ## Calls instead of processes (December 2026)
 
 How a server runs its program now is in design/calls.md. Before, it was three
@@ -1915,7 +1919,10 @@ Servers had `--shards=N` too, which split the program inside and gave it request
 often as a server without it then did (991 a second, and 310), more than several requests in one call do (1.7 times). In a trial
 with 12 clients on one day, a simple request was taken 658 times a second one at a time, 1,061 to 1,382 several in a call, 1,357 to
 1,666 with `--shards=2`, and 1,393 with three groups; one with 6 ms of work 132, 144, 251 and 327 times. So it was taken out: it needed a second way to run a program, with code and tests of
-its own for copies, releases and rollbacks.
+its own for copies, releases and rollbacks. `node host/run.mjs --shards=N` went soon after, with about 1,500 lines (partition/, host/partition.mjs, router.mjs,
+shards.mjs) and commands in the compiler's runtime that only it used. It found the relations that could run apart by itself, made from one input by its key and read by
+nothing else, and ran them in N copies of the program, each in a thread: 200 updates of a few milliseconds each took 2.4 s as one, 0.9 s with four. The
+journals and releases it left are recognized: their events count, but not their states.
 
 - A request that a server in front of groups passed on just as the other server stopped was refused, though nothing had been
   sent: gRPC says that a connection is ready until it is used. It is sent again now.

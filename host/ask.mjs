@@ -28,20 +28,14 @@
 // They are given to the program with the question in it: a component keeps
 // nothing, so its state is that of the program that is served. The hashes
 // of users' passwords are taken out of both before.
-// A program that is partitioned (--shards: shards.mjs) and has such a state
-// (or a snapshot) is run apart in as many copies on the lines after it, and
-// the program with the question gets the state that copy 0 has then, and
-// the members that the shards have.
 import { readFileSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { shardsState, splitLines } from "./apart.mjs";
 import { formOptions, runChecker } from "./check.mjs";
 import { hostLines } from "./changes.mjs";
-import { journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, validLines } from "./journal.mjs";
+import { linesBefore, readFrom, readState, restoreLine, segments, snapshotThrough, validLines } from "./journal.mjs";
 import { editStrings, withoutHashes } from "./pack.mjs";
 import { contentOf, currentRelease, recordedInputs, recordedKey, releaseProgram, sameJournal } from "./release.mjs";
-import { Router } from "./router.mjs";
 import { CompileError, compileFrom } from "./wasmcache.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -56,21 +50,9 @@ const cleanState = (text) => (text.includes("pbkdf2_sha256$") ? editStrings(text
 
 // What gives the state that the journal at path has now.
 function stateLines(path, rel) {
-  const through = snapshotThrough(path);
-  const seq = Math.max(through, ...segments(path));
-  const shards = rel?.shards ?? null;
-  const saved = rel ? readState(path, seq, rel.program, recordedKey(rel), shards) : null;
+  const seq = Math.max(snapshotThrough(path), ...segments(path));
+  const saved = rel ? readState(path, seq, rel.program, recordedKey(rel)) : null;
   const after = validLines(readFrom(path, saved?.offset ?? 0));
-  if (shards && (saved || through > 0)) {
-    const snapshot = saved ? null : readSnapshot(path, shards.n);
-    const lines = saved ? after : [...journalLines(path, through), ...after];
-    const text = shardsState(loadModule(releaseProgram(rel)), rel.args, shards, (saved ?? snapshot).text, lines, recordedInputs(rel));
-    const [head, first, ...others] = splitLines(text.subarray(0, -1));
-    const router = new Router(shards);
-    router.restore(JSON.parse(head));
-    const names = Object.keys(router.keys).flatMap((n) => [n, `${n}_error`]).join(",");
-    return [restoreLine(cleanState(first)), ...others.map((t) => Buffer.concat([Buffer.from(`\0members ${names} `), cleanState(t)]))];
-  }
   try {
     const before = saved ? [restoreLine(saved.text)] : linesBefore(path);
     return [...before, ...after].map((l) => (isRestore(l) ? restoreLine(cleanState(l.subarray(restoreLine(NONE).length))) : withoutHashes(l)));
