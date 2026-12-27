@@ -1127,28 +1127,27 @@ def typed_index(mc, fc, e):
 def typed_field(mc, fc, x, name):
     """Code for the value of field name of x (code: a local), if x is a
     struct with that field, else null, as rt_field: for an x whose hint
-    says it is a struct. The place of the field among the struct's entries
-    where it was found last time is kept in a global of its own (an inline
-    cache: structs made in one place have their fields in one order), and
-    looked at first."""
+    says it is a struct. Where the field was found last time, the layout of
+    the struct (its dict's keys, which structs with the same fields share:
+    rt_struct_new) and the place of the field in it, is kept in globals of
+    its own (an inline cache), and looked at first."""
     m = mc["m"]
     ic = "ic" + str(mc["ics"])
     mc["ics"] += 1
     add_global(m, ic, I32, True, i32(-1))
+    add_global(m, ic + "_keys", ref("Vals", True), True, null("Vals"))
     d = temp(fc, ref("Dict", True))
     i = temp(fc, I32)
-    k = temp(fc, V)
     keys = field("Dict", "keys", get(d))
     vals = field("Dict", "vals", get(d))
     return if_(is_("Struct", x), seq(
         set(d, field("Struct", "d", as_("Struct", x))),
-        set(i, gget(ic)),
         if_(
-            and_(op("i32.lt_u", get(i), field("Dict", "used", get(d))), and_(is_("Str", tee(k, arr_get("Vals", keys, get(i)))), call("rt_str_eq", as_("Str", get(k)), S(m, name)))),
-            arr_get("Vals", vals, get(i)),
+            ref_eq(keys, gget(ic + "_keys")),
+            arr_get("Vals", vals, gget(ic)),
             seq(
                 set(i, call("rt_dict_find", non_null(get(d)), S(m, name), call("rt_hash", S(m, name)))),
-                if_(op("i32.ge_s", get(i), i32(0)), seq(gset(ic, get(i)), arr_get("Vals", vals, get(i))), null("eq"), result = V),
+                if_(op("i32.ge_s", get(i), i32(0)), seq(gset(ic, get(i)), gset(ic + "_keys", keys), arr_get("Vals", vals, get(i))), null("eq"), result = V),
             ),
             result = V,
         ),
