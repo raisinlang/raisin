@@ -35,7 +35,9 @@ those on the whole file at the top, and those on lines that a later commit
 changed ("outdated") at the end. Signed in, one can answer a thread, and
 change or delete one's own comments. Text selected, in the rendered file or
 in a block of code, can have a new comment ("comment" by the selection), on
-its lines; "comment on the file", on the file. GitHub takes a comment only
+its lines; "comment on the file", on the file. (The button stays a moment
+after the selection goes, since on a phone tapping it can take the
+selection away first; and where it can't comment, it says why.) GitHub takes a comment only
 on lines that the pull request's diff shows (those changed, and three around
 them: all of a new file's), and on the file as it is there: not while the
 file here has changes that aren't saved in it. Resolving a thread is

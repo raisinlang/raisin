@@ -50,7 +50,7 @@ export class Comments {
     this.add = el("button", { type: "button", className: "comment-add", hidden: true, textContent: "comment" });
     // (pressing it would take the selection away)
     this.add.addEventListener("pointerdown", (e) => e.preventDefault());
-    this.add.addEventListener("click", () => this.write(this.selected));
+    this.add.addEventListener("click", () => this.selected && this.write(this.selected));
     const moved = () => this.select();
     document.addEventListener("selectionchange", moved);
     for (const type of ["pointerup", "keyup", "select"]) document.addEventListener(type, moved, true);
@@ -204,7 +204,7 @@ export class Comments {
   write(at) {
     if (!this.github.review.user()) return document.getElementById("github-open")?.click();
     if (!this.review || (at && !at.lines)) return;
-    this.add.hidden = true;
+    this.hide();
     getSelection()?.removeAllRanges();
     const form = this.form("Comment", "", (body) => this.review.add(body, at?.lines ?? null), () => this.show());
     form.prepend(el("p", { className: "where", textContent: at ? `On ${lines(at.lines)}` : "On the file" }));
@@ -215,27 +215,43 @@ export class Comments {
   // The selection moved: what a new comment would be on, and the button
   // for it by the selection.
   select() {
-    const at = this.shown && this.review?.changed && !this.hidden ? this.selection() : null;
+    const can = this.shown && this.review?.changed && !this.hidden;
+    const at = can ? this.selection() : null;
+    clearTimeout(this.hiding);
+    if (!at) {
+      // (a tap on the button may take the selection away before the tap
+      // gets there, as on an iPhone: the button stays a moment)
+      if (can && this.selected && !this.add.hidden) this.hiding = setTimeout(() => this.hide(), 1000);
+      else this.hide();
+      return;
+    }
     this.selected = at;
-    this.add.hidden = !at;
-    if (!at) return;
-    const r = this.review;
-    let why = "";
-    if (!this.github.review.user()) why = "Sign in (save on GitHub…) to comment";
+    this.add.hidden = false;
+    const r = this.review, user = this.github.review.user();
+    let why = null; // [the button's words, its title]
+    if (!user) why = null;
     else if (lf(this.text()) !== r.text) {
-      why = this.github.files.isEdited(this.path) ? `The file here has changes that pull request #${r.pull.number} doesn't have (yet): a comment goes on its lines as they are there`
-        : `Pull request #${r.pull.number} has changed since the page was opened: reload it to comment`;
-    }
-    else {
+      why = this.github.files.isEdited(this.path) ? ["comment once your change is saved", `The file here has changes that pull request #${r.pull.number} doesn't have (yet): a comment goes on its lines as they are there`]
+        : ["reload to comment", `Pull request #${r.pull.number} has changed since the page was opened: reload it to comment`];
+    } else {
       at.lines = clip(at.from, at.to, r.ranges);
-      if (!at.lines) why = "GitHub takes comments only on the lines that the pull request changes, and a few around them";
+      if (!at.lines) why = ["no comments here: not changed in the pull request", "GitHub takes comments only on the lines that the pull request changes, and a few around them"];
     }
-    const user = this.github.review.user();
-    Object.assign(this.add, { disabled: !!why && !!user, title: why || `Comment on ${lines(at.lines)}`, textContent: user ? "comment" : "sign in to comment" });
+    // (the reason is in the words too: a touch screen shows no title)
+    Object.assign(this.add, { disabled: why !== null, textContent: !user ? "sign in to comment" : why?.[0] ?? "comment", title: !user ? "Sign in (save on GitHub…) to comment" : why?.[1] ?? `Comment on ${lines(at.lines)}` });
+    // (below the selection's end, where a touch screen has the handle to drag
+    // it by: further down there)
     const box = this.shown.article.parentElement.getBoundingClientRect();
-    this.add.style.top = `${at.rect.bottom - box.top + 4}px`;
-    this.add.style.left = `${Math.max(0, Math.min(at.rect.right - box.left - 70, box.width - 90))}px`;
+    const touch = globalThis.matchMedia?.("(pointer: coarse)").matches;
+    this.add.style.top = `${at.rect.bottom - box.top + (touch ? 28 : 4)}px`;
+    this.add.style.left = `${Math.max(0, Math.min(at.rect.right - box.left - (touch ? 40 : 70), box.width - this.add.offsetWidth - 4))}px`;
   }
+  hide() {
+    clearTimeout(this.hiding);
+    this.selected = null;
+    this.add.hidden = true;
+  }
+
 
   // {from, to, here (the line to put a form after), rect} of what is
   // selected in the file (in its lines as rendered), or null.
