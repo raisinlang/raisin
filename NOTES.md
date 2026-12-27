@@ -2064,26 +2064,29 @@ Where hints come from:
   quantified variable is the one that all its copies agree on: the
   exchange's match_order, called once with the book's lists, has hints for
   its orders' fields; a def called with ints and with strings has none.
-- The program. host/run.mjs has a program with reactive variables checked
-  before it runs, as before, and the checker now writes its hints next to
-  the program's Wasm (check.mjs's hintsPath, __wasmcache__/<prog>.hints).
-  run.mjs then compiles it again with them (`--hints=FILE`; cached as
-  __wasmcache__/<prog>.<options>-hints.wasm), so a program's first run
-  compiles it twice. A program without reactive variables isn't checked,
-  and has no hints of its own.
+- The program, with `--optimize` (host/run.mjs, bin/raisinserve). run.mjs
+  has a program with reactive variables checked before it is compiled, as
+  it always does, and with --optimize the checker writes its hints next to
+  the program's Wasm (check.mjs's hintsPath, __wasmcache__/<prog>.hints);
+  a program without reactive variables, which isn't checked, is checked
+  then for its hints only, whatever its type errors. run.mjs compiles it
+  once, with them (`--hints=FILE`; cached as
+  __wasmcache__/<prog>.<options>-hints.wasm). Without --optimize there are
+  no hints, the prelude's neither, and the code is as it was before them:
+  less of it, compiled sooner.
 - The prelude: lib/prelude.ray's, the reactive runtime
   (compiler/ext/reactive.ray's RUNTIME), the proto, time and math modules.
   It is kept in strings, and is never checked. tools/gen_hints.mjs checks
   it, as one program in plain Starlark (--starlarkcompat), with about 100
   type errors (its primitives are undefined to the checker; much of it is
   written for values of any type), and writes its hints to lib/hints.ray,
-  which every compile uses. Its positions move with every change to that
+  which every compile with hints uses. Its positions move with every change to that
   code: `node tools/gen_hints.mjs` after one; tests/hints.mjs fails while
   lib/hints.ray isn't up to date (a stale hint would only cost a test).
 
-The compiler grew by 330 KB (lib/hints.ray is 280 KB of it), the
-exchange's Wasm by 18% (each operation with hints is there twice), and
-compiling the exchange takes 10 to 15% longer.
+The compiler grew by 330 KB (lib/hints.ray is 280 KB of it). With
+--optimize, the exchange's Wasm is 19% larger (each operation with hints is
+there twice), and compiling it takes 10 to 15% longer.
 
 Of an order of examples/exchange/ with 500 in the book, the program alone
 (called in one thread, as in "Less work for each event"), on a 4-core
@@ -2093,7 +2096,7 @@ interleaved runs of 2,000 orders each, in ms (rests / trades):
 | | median | mean |
 | --- | --- | --- |
 | before | 0.62 / 1.37 | 0.72 / 1.53 |
-| with hints | 0.53 / 1.17 | 0.61 / 1.29 |
+| with hints (--optimize) | 0.53 / 1.17 | 0.61 / 1.29 |
 
 about 15% less for both, and each of the 5 runs was faster. The largest
 part is the reactive runtime's _r_names, which tests the name of every

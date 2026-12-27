@@ -990,15 +990,20 @@ def read_hints(text):
             out[file + key] = h
     return out
 
+def _all_hints(hints):
+    """The hints of the program, hints (text), and of the prelude."""
+    out = read_hints(PRELUDE_HINTS)
+    out.update(read_hints(hints))
+    return out
+
 # the types of literals (which have no hints: the compiler knows them)
 _LITERAL_HINTS = {"int": "int", "float": "float", "string": "str"}
-
-# the prelude's hints (lib/hints.ray), read once
-_PRELUDE_HINTS = read_hints(PRELUDE_HINTS)
 
 def hint(mc, e):
     """The checker's hint for the value of expression e, or "" if it has
     none."""
+    if not mc["hinting"]:
+        return ""
     k = e["kind"]
     if k == "%code":
         # an operand evaluated beforehand: its node's hint, or its own
@@ -1009,9 +1014,6 @@ def hint(mc, e):
         return lit
     p = e["pos"]
     key = mc["hint_file"] + ":" + str(p[0]) + ":" + str(p[1]) + " " + k
-    h = _PRELUDE_HINTS.get(key)
-    if type(h) != "NoneType":
-        return h
     return mc["hints"].get(key, "")
 
 def _i31(v):
@@ -2729,9 +2731,11 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         "ext": {},  # extensions' state (compiler/extensions.ray)
         "prelude_stmts": None,  # the prelude, parsed (is_builtin, add_prelude)
         "prelude_names": None,  # the names it defines (is_builtin)
-        # the checker's hints for the program (see "Hints"): "file:line:col
-        # kind" -> hint
-        "hints": read_hints(hints),
+        # the checker's hints (see "Hints"): "file:line:col kind" -> hint,
+        # the program's and the prelude's (lib/hints.ray); none if hints is
+        # "" (no --hints: the code made is as it was without them)
+        "hinting": hints != "",
+        "hints": _all_hints(hints) if hints != "" else {},
         "hint_file": filename,  # the file whose positions the code being compiled has
         "hint_files": {},  # a prelude def's name -> the file it is from, if not lib/prelude.ray
         "ics": 0,  # the inline caches of struct fields so far (typed_field)
@@ -2838,7 +2842,6 @@ def compile(src, filename, test = False, descriptor_set = None, globalreassign =
     another def, an assignment or a load), as starlark-go's
     AllowGlobalReassign lets them.
     hints: the checker's hints for the program (typecheck/hints.ray), as
-    its --hints=FILE writes them (the prelude's, lib/hints.ray, are always
-    used).
-    AllowGlobalReassign lets them."""
+    its --hints=FILE writes them, for faster code, with the prelude's
+    (lib/hints.ray); "": none, and code as without them."""
     return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, globalredefine, starlarkcompat, hints))

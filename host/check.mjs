@@ -122,17 +122,20 @@ function stamp(path) {
  * has no reactive variables), else {status, text} as runChecker's. warn is
  * given the text of its warnings, if it passes with some (each time: they
  * are kept with the cached result). It is checked before it is compiled,
- * so that it is compiled once, with the hints that the check wrote
- * (hintsPath).
+ * so that it is compiled once: if optimize (run.mjs's --optimize), with
+ * the hints that the check writes (hintsPath). A program without reactive
+ * variables, which isn't checked, is then checked for its hints only, and
+ * passes whatever its type errors.
  */
-export function checkProgram(file, flags, forms = null, warn = () => {}) {
+export function checkProgram(file, flags, forms = null, warn = () => {}, optimize = false) {
   const hints = hintsPath(file, flags);
   const options = ["--print", "--reactive_only", ...checkOptions(flags, forms)];
-  const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
+  const path = cachePath(file, flags).replace(/\.wasm$/, optimize ? ".optimize.check.json" : ".check.json");
   const want = {
     checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
     name: file,
     options,
+    optimize,
   };
   try {
     const { warnings, deps, ...was } = JSON.parse(readFileSync(path, "utf8"));
@@ -147,23 +150,30 @@ export function checkProgram(file, flags, forms = null, warn = () => {}) {
   // .ray_t files, which may not be there, the forms, the descriptor set):
   // each stamped before it is read, so that a change meanwhile checks again
   const deps = new Map();
+  const reading = (p) => {
+    const s = stamp(resolve(p));
+    deps.set(s[0], s);
+    return readFileSync(p);
+  };
   // (the hints are written beside, then put in place at once: copies of a
   // server, or groups, start the same program together, and may be
   // compiling it with them)
   const written = `${hints}.${process.pid}.tmp`;
-  const res = runChecker(file, [...options, `--hints=${written}`], (p) => {
-    const s = stamp(resolve(p));
-    deps.set(s[0], s);
-    return readFileSync(p);
-  });
-  try {
-    // (left as they are if they are the same: a compile with them stays fresh)
-    if (res.status === 0 && existsSync(written) && !(existsSync(hints) && readFileSync(written).equals(readFileSync(hints)))) renameSync(written, hints);
-    else if (res.status === 0 && !existsSync(written)) unlinkSync(hints); // (a program that isn't checked any more has none)
-  } catch {}
-  try { unlinkSync(written); } catch {}
+  let res = runChecker(file, optimize ? [...options, `--hints=${written}`] : options, reading);
+  let warnings = res.status === 0 ? warningsIn(res.out) : "";
+  if (optimize && res.status === 0 && !existsSync(written)) {
+    // (not checked: no reactive variables)
+    const only = runChecker(file, [...checkOptions(flags, forms), `--hints=${written}`], reading);
+    if (only.status === 3) res = only;
+  }
+  if (optimize) {
+    try {
+      // (left as they are if they are the same: a compile with them stays fresh)
+      if (res.status === 0 && existsSync(written) && !(existsSync(hints) && readFileSync(written).equals(readFileSync(hints)))) renameSync(written, hints);
+    } catch {}
+    try { unlinkSync(written); } catch {}
+  }
   if (res.status !== 0) return res;
-  const warnings = warningsIn(res.out);
   if (warnings) warn(warnings);
   // (atomically; if the cache can't be written, the next run checks again)
   const tmp = `${path}.${process.pid}.tmp`;

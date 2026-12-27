@@ -39,8 +39,9 @@
 #
 # --hints=FILE: the type checker's hints for the program (its --hints=FILE
 # writes them: typecheck/hints.ray), for faster code where they say what
-# type a value is (codegen.ray, "Hints"); a wrong one costs time, never a
-# wrong result.
+# type a value is (codegen.ray, "Hints"), and the prelude's hints with them
+# (lib/hints.ray); a wrong one costs time, never a wrong result. Without it,
+# the code is as without hints: less of it, sooner.
 
 load("codegen.ray", "compile")
 
