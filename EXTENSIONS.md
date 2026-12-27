@@ -4936,8 +4936,7 @@ reads no other becomes a line of the program's standard input.
   that process, a program that never ends an update, or one that uses up
   the memory, stops the pages too. The program is a process of its own,
   as with `node host/run.mjs`, whose input and output are raisinserve's
-  pipes, where more than serve.ray takes part in what it is given:
-  with `--copies`, `--join` and `--shards`; and if it
+  pipes, with `--shards`; and if it
   is a release from before programs could be called.
 
   Pages beside gRPC: a server that serves gRPC methods and pages follows only
@@ -4947,8 +4946,8 @@ reads no other becomes a line of the program's standard input.
   `/api`) has it follow all of them, which costs their values once, and after
   1,000 lines given to the program with no page between it stops again
   (serve/serve.ray's `_follow`, `rest` and `IDLE`). Pages show the same as if
-  it always did. Not where the program is a process of its own (above): there
-  all are followed. Test: tests/pages.mjs.
+  it always did. With several copies, with `--readers`, and where the program is a
+  process of its own (above), all are followed. Test: tests/pages.mjs.
 
   In that one thread the feed gives serve.ray the values themselves, in
   place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
@@ -5957,7 +5956,8 @@ given `--copies`, and a program is the same for both.
   compares a checksum of what its program's variables became with the one that
   leads. If they differ, it says so and stops with status 1, rather than lead
   one day with another state. It is to be replaced in the same way. What was wrong before a copy started is noticed only once it
-  shows in a change.
+  shows in a change. (It is of the text of the changes, which is written
+  once an event's answer is out: serve.ray, `_untold`.)
 - Every copy writes the files of `write_file`, each on its own machine, and
   one that can't be written isn't told to the program (`write_failed`), which
   would then differ from the others'. The admin's history (FILE.history) is of
@@ -5997,7 +5997,8 @@ given `--copies`, and a program is the same for both.
   (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
   host/serve/reads.go (pages from every copy),
-  serve/serve.ray (`follow`, `lead`). Why it is
+  serve/serve.ray (`follow`, `lead`, and `_agree`, with which it asks that a line be
+  agreed on before the program is called for it). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
   kills, stops and holds copies while clients place orders and ask for pages,
   has one lose its files, and rolls the program back.

@@ -42,12 +42,11 @@ flowchart LR
   the variables that gRPC needs only.
 - **What still is text:** the input lines, as the journal has them, and the JSON
   between Go and Node. So is all that the program says where it is a process of its own, and what the
-  readers are sent (`--readers`), which is written after the answer.
+  readers are sent (`--readers`) or several copies compare, which is written after the answer.
 
 ## Where the program is a process of its own
 
-With `--copies`, `--join` and `--shards`, Go takes
-part in what the program is given. So it is also for a
+With `--shards`, whose requests overlap; and for a
 release compiled before programs could be called, after a rollback to it.
 [calls_copies.md](calls_copies.md) says how the program is to be called there too, and how far that is.
 

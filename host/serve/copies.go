@@ -125,6 +125,7 @@ type copies struct {
 	// followMany does follow's work without waiting for the program, or
 	// returns false: it can't for this entry (pipeline.go; nil: never)
 	followMany func(e entry) bool
+	apart      func() bool  // whether the program is a process of its own
 	lead       func() error // takes the lead (under mu)
 	yield      func()       // no longer leads (under mu)
 	die        func(error)
@@ -140,7 +141,8 @@ type copies struct {
 	seq      int
 	over     string // what the next line proposed says is over (under mu)
 
-	// the checks (under mu)
+	// the checks (under cmu)
+	cmu   sync.Mutex
 	every int64     // how many lines a check is for (--copies_check)
 	fed   int64     // how many of the log's lines the program has had
 	new   bool      // it had one since it was last heard
@@ -252,16 +254,27 @@ func say(format string, args ...any) {
 
 func (c *copies) statePath() string { return filepath.Join(c.dir, "state.json") }
 
-// open reads what this copy has, before its program starts. A copy that has
-// no log yet begins one when all the others are there, with the same journal.
-func (c *copies) open() error {
+// lockDir has this server, and the processes given c.lock, be the only one with
+// this copy's files.
+func (c *copies) lockDir() error {
+	if c.lock != nil {
+		return nil
+	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
 		return err
 	}
 	var err error
-	if c.lock, err = lockFile(filepath.Join(c.dir, "lock")); err != nil {
+	c.lock, err = lockFile(filepath.Join(c.dir, "lock"))
+	return err
+}
+
+// open reads what this copy has, before its program starts. A copy that has
+// no log yet begins one when all the others are there, with the same journal.
+func (c *copies) open() error {
+	if err := c.lockDir(); err != nil {
 		return err
 	}
+	var err error
 	c.id = c.name
 	if id, err := os.ReadFile(filepath.Join(c.dir, "id")); err == nil {
 		c.id = strings.TrimSpace(string(id))
@@ -349,7 +362,7 @@ func (c *copies) goOn(st *copyState) error {
 	c.state = st
 	c.smu.Unlock()
 	c.skip = n - c.count
-	c.fed, c.whole = n, n%c.every == 0
+	c.counts(n, n%c.every == 0)
 	return nil
 }
 
@@ -950,15 +963,16 @@ func (c *copies) Restore(r io.ReadCloser) error {
 	say("copies: %s was away for long: it goes on from another's journal", c.name)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.reload(false, func() error { return c.snaps.install(n) }); err != nil {
+	if err := c.reload(false, func() error {
+		c.counts(n.Lines, n.Lines%c.every == 0)
+		return c.snaps.install(n)
+	}); err != nil {
 		c.die(fmt.Errorf("copies: %v", err))
 		return err
 	}
 	go c.renote()
 	c.count, c.skip = n.Lines, 0
 	c.reads.passed(n.Index)
-	c.fed, c.whole = n.Lines, n.Lines%c.every == 0
-	c.sum.Reset()
 	return nil
 }
 
@@ -1059,9 +1073,11 @@ func (c *copies) note(e entry) {
 		c.noteOver(e.Over, e.Line != nil)
 	}
 	if e.Line != nil {
-		c.past = c.past || c.new && c.fed%c.every == 0
-		c.fed++
-		c.new = true
+		if c.apart() { // (else its output says it: told)
+			c.cmu.Lock()
+			c.gets()
+			c.cmu.Unlock()
+		}
 		if rest, ok := strings.CutPrefix(*e.Line, "time : "); ok {
 			t, _, _ := strings.Cut(rest, ";")
 			if v, err := strconv.ParseFloat(strings.TrimSpace(t), 64); err == nil {
@@ -1071,9 +1087,28 @@ func (c *copies) note(e entry) {
 	}
 }
 
+// gets notes that the program has another of the log's lines. Under cmu.
+func (c *copies) gets() {
+	c.past = c.past || c.new && c.fed%c.every == 0
+	c.fed++
+	c.new = true
+}
+
+// told takes in what the program said for its next lines (serveRay.told).
+func (c *copies) told(text string, lines int, more bool) {
+	c.cmu.Lock()
+	for range lines {
+		c.gets()
+	}
+	c.cmu.Unlock()
+	c.heard(text, !more)
+}
+
 // heard takes in what the program said (its change feed, for the checks); end:
 // that was all of it.
 func (c *copies) heard(text string, end bool) {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
 	if !c.new {
 		return // (no line made it say that: it started, say, which other copies did at other lines)
 	}
@@ -1122,23 +1157,41 @@ func (c *copies) programIs(journal string, feed any, run []any) {
 			shards = t
 		}
 	}
+	c.cmu.Lock()
 	c.of = fmt.Sprint(rec.ID, " ", feed, " ", shards)
+	c.cmu.Unlock()
 	c.reads.serves(journal)
 }
 
 // compare stops this copy if its state isn't the leader's.
 func (c *copies) compare(k check) error {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
 	if k.At != c.last.At || k.Of != c.last.Of || c.last.Sum == "" || k.Sum == c.last.Sum {
 		return nil
 	}
 	return fmt.Errorf("the state of %s isn't that of the copy that leads, though they had the same %d lines: it takes no part any more. Remove its %s and %s, and it gets the others' (if it differs again, the program may not be the same everywhere)", c.name, k.At, c.journal, c.dir)
 }
 
-// serve ties this copy to the program that it serves (main's): prog is given
-// the lines that the copies agree on.
+// agree has the copies agree on the journal's next lines, one after another, and
+// says how many of them, the first ones, they did: fewer than all if this copy
+// leads no more. Under mu.
+func (c *copies) agree(lines []string) int {
+	for i, l := range lines {
+		if c.line(l) != nil {
+			return i
+		}
+	}
+	return len(lines)
+}
+
+// serve ties this copy to the program that it serves (main's), which is given
+// the lines that the copies agree on: by serve.ray, which asks them (agree), or
+// prog, if it is a process of its own.
 func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
 	c.mu, c.die = mu, die
-	prog.extra = append(prog.extra, c.lock)
+	c.apart = func() bool { return prog.cmd != nil }
+	sv.sent = c.sends
 	following := false // (the line comes from the log)
 	prog.line = func(line string) error {
 		if following {
@@ -1153,12 +1206,15 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, d
 		}
 	}
 	// a copy whose program has ended is of no use: another leads
-	prog.gone = func() {
-		if g != nil {
-			g.health.Shutdown()
+	gone := func(how *string) func() {
+		return func() {
+			if g != nil {
+				g.health.Shutdown()
+			}
+			go die(fmt.Errorf("copies: the program has ended (%s)", *how))
 		}
-		go die(fmt.Errorf("copies: the program has ended (%s)", prog.how))
 	}
+	prog.gone, sv.gone = gone(&prog.how), gone(&sv.how)
 	c.noteOver = func(key string, told bool) {
 		if g != nil {
 			g.calls.over(key, told)
@@ -1166,6 +1222,7 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, d
 	}
 	c.follow = func(e entry) error {
 		if e.Check != nil {
+			sv.waitTold()
 			if err := c.compare(*e.Check); err != nil {
 				return err
 			}

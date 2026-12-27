@@ -20,7 +20,8 @@
 //
 // and after a value with "telling": true, once the answer is out:
 //
-//   node: {"told": text, "lines": n}       (any number) what the program printed
+//   node: {"told": text, "lines": n, "more": b}
+//                                           (any number) what the program printed
 //                                           (serve/host.ray's tell), which may
 //                                           come within a call too
 //   node: {"done": true}                   that was all
@@ -31,6 +32,8 @@
 //
 //   Go:   {"stop": true}                   end the program (another may be
 //   node: {"stopped": true}                  spawned: a rollback)
+//   node: {"sent": record}                 for the other copies (host.ray's note_sent),
+//                                           before the call's value
 //   node: {"gone": how}                    during a call: it has ended by
 //                                           itself ("exit status 1")
 //
@@ -102,6 +105,7 @@ function serve() {
   const answers = new Map(); // question -> answer (bytes), until read
   const values = new Values(); // that the program gives serve.ray
   let program = null; // called, if it runs here
+  const notes = []; // {"sent"}'s, not sent yet
   let gone = false; // has Go been told that it has ended?
   const stop = () => {
     program?.stop();
@@ -111,7 +115,10 @@ function serve() {
 
   /** Is all that the program was given on disk, if it has a journal? If it can't be, it has ended: Go is told. */
   function settled() {
-    if (!program || program.settle()) return true;
+    if (!program || program.settle()) {
+      for (const record of notes.splice(0)) send({ sent: record });
+      return true;
+    }
     if (!gone) {
       gone = true;
       send({ gone: program.how() });
@@ -152,9 +159,12 @@ function serve() {
       case "told": {
         const nl = arg.indexOf("\n");
         settle();
-        send({ told: arg.slice(nl + 1), lines: Number(arg.slice(0, nl)) });
+        send({ told: arg.slice(nl + 1), lines: parseInt(arg), more: arg[nl - 1] === "+" });
         return "";
       }
+      case "sent":
+        notes.push(arg);
+        return "";
       case "converse": {
         if (!program) return ask(q, arg);
         const nl = arg.indexOf("\n");

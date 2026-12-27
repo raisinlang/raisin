@@ -520,11 +520,33 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(1)
 	}
-	// The program runs where serve.ray does, which calls it, unless something
-	// else here takes part in what it is given: the other copies; or --shards,
+	if isCopy {
+		if several, err = asCopy(); err == nil {
+			err = several.lockDir()
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+			os.Exit(1)
+		}
+	}
+	// The program runs where serve.ray does, which calls it; not with --shards,
 	// whose lines overlap.
-	together := !isCopy && shards == 0
-	sv, err := startServeRay(root, together, answers(prog, nowFn, sig))
+	together := shards == 0
+	if several != nil {
+		prog.extra = append(prog.extra, several.lock)
+	}
+	asks := answers(prog, nowFn, sig)
+	if several != nil {
+		others := asks
+		asks = func(q, arg string) (*string, error) {
+			if q == "agree" {
+				n := strconv.Itoa(several.agree(strings.Split(arg, "\n")))
+				return &n, nil
+			}
+			return others(q, arg)
+		}
+	}
+	sv, err := startServeRay(root, together, prog.extra, asks)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		prog.stop()
@@ -573,12 +595,8 @@ func main() {
 		if prog.readers, err = newReaders(root, readers, sv, &mu, answers(prog, nowFn, sig)); err != nil {
 			die(err)
 		}
-		sv.told = func(text string, _ int) { prog.readers.said("", text) }
 	}
 	if isCopy {
-		if several, err = asCopy(); err != nil {
-			die(err)
-		}
 		if several.quiet = func() bool { return true }; g != nil {
 			g.copies, several.quiet = several, g.quiet
 		}
@@ -608,6 +626,12 @@ func main() {
 			}
 		}
 	}
+	sv.told = func(text string, lines int, more bool) {
+		prog.readers.said("", text)
+		if several != nil {
+			several.told(text, lines, more)
+		}
+	}
 	// prepare says what to run: the program given; or, recorded, the
 	// journal's current release, as recorded, whatever the program is now.
 	var config map[string]any
@@ -616,13 +640,13 @@ func main() {
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release && several == nil, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
-		} else if ok && together && readers == 0 && g != nil && len(g.served) > 0 {
+		} else if ok && together && readers == 0 && several == nil && g != nil && len(g.served) > 0 {
 			config["lazy"] = plan["feed"] // (only that, while no page is asked for)
 		}
 		if several != nil && err == nil {
 			config["follows"] = true
 		}
-		if prog.readers != nil && err == nil {
+		if (prog.readers != nil || several != nil) && err == nil {
 			config["tells"] = true
 		}
 		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
@@ -670,7 +694,7 @@ func main() {
 	}
 	if several != nil {
 		several.reload = func(rollback bool, change func() error) error {
-			prog.stop()
+			stopProgram()
 			if err := change(); err != nil {
 				return err
 			}
@@ -1186,7 +1210,7 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 	if err := typeCheck(root, program, templates, descriptorSet, out); err != nil {
 		return nil, err
 	}
-	sv, err := startServeRay(root, false, ask)
+	sv, err := startServeRay(root, false, nil, ask)
 	if err != nil {
 		return nil, err
 	}
