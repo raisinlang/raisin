@@ -42,6 +42,7 @@
 #   request(server, m, fields)     a request for served method m
 #   now(server, m, fields)         the same, answered from what the program
 #                                  printed for it, before the state has that
+#   many(server, reqs)             that, for several requests at once
 #   reply(server, m, id, fields, failure)   the answer to a call
 #   after(server)                  what the updates since the last look did:
 #                                  answers to requests, and new calls
@@ -50,7 +51,7 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
-load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_for", "read", "rest", "sending", "sending_text", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
+load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_each", "printed_for", "read", "rest", "sending", "sending_text", "sending_texts", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, service, streaming: is the answer
@@ -282,6 +283,50 @@ def now(server, m, fields):
             after(server)  # (it finds nothing to send)
 
     return rid, None, {"ready": [_ready(m, rid, found["value"])], "calls": []}, due, later
+
+def many(server, reqs):
+    """now(), for several requests that the program is given in one call, each (m,
+    fields): ([a key, or (code, message)], what after() does, due, later)."""
+    g = server["grpc"]
+    rids = [_next_id(server, m) for m, _ in reqs]
+    parts = printed_each(server, [
+        "%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rids[i])
+        for i, (m, fields) in enumerate(reqs)
+    ])
+    # (after() may not have the program given another line meanwhile: what it
+    # printed for the others is there only until then)
+    idle = server["idle"]
+    server["idle"] = 0
+    out, ready, calls, texts, untaken = [], [], [], {}, []
+    for i, (m, _) in enumerate(reqs):
+        found = quick(m, g["keys"][m], rids[i], parts[i])
+        untaken.append(parts[i])
+        if found is not None and not (found["more"] and (g["called"] or g["waiting"])):
+            texts.setdefault(m + "_response", []).append(found["text"])
+            out.append(rids[i])
+            ready.append(_ready(m, rids[i], found["value"]))
+            continue
+        # (the server's state says what came of it: it has to be that of this moment)
+        for part in untaken[:-1]:
+            taken(server, part)
+        changed, log = taken(server, untaken[-1])
+        untaken = []
+        id, refused = _requested(server, m, rids[i], False, changed, log)
+        out.append(refused if refused is not None else id)
+        did = after(server)
+        ready += did["ready"]
+        calls += did["calls"]
+    server["idle"] = idle
+    sending_texts(server, texts)
+    due = g["due"]
+
+    def later():
+        for part in untaken:
+            taken(server, part)
+        if not due:
+            after(server)  # (it finds nothing to send)
+
+    return out, {"ready": ready, "calls": calls}, due, later
 
 def _requested(server, m, rid, again, changed, log):
     """What came of a request for method m: (its key, None), or (None, (code,

@@ -1,10 +1,10 @@
-// Test of a server that has several gRPC requests under way at once
-// (--shards; EXTENSIONS.md, "Several cores"):
+// Test of a server that gets many gRPC requests at once, which it gives its
+// program several in a call (host/serve/grpc.go; or --shards; EXTENSIONS.md, "Several cores"):
 //
-//   node tests/many.mjs [raisinserve's options: --readers=2]
+//   node tests/many.mjs [raisinserve's options: --readers=2 --shards=2]
 //
 // Many clients at once place orders with tests/many/orders.ray, whose orders
-// run in shards, and with tests/copies/ledger.ray, which can't be split:
+// can run in shards, and with tests/copies/ledger.ray, which can't be split:
 // each must get the answer to its own request, or the text of its refusal.
 // Pages asked for meanwhile show every order answered before, and forms are
 // taken. Then the server is stopped, and killed, under load: every order
@@ -140,7 +140,7 @@ const holds = (what, page, answers) => {
 };
 
 async function shards() {
-  const s = new Server("orders", base, "tests/many/orders.ray", "--shards=2");
+  const s = new Server("orders", base, "tests/many/orders.ray");
   await s.start();
   const answered = [];
   let over = false;
@@ -187,9 +187,9 @@ async function shards() {
 }
 
 async function whole() {
-  const s = new Server("ledger", base + 2, "tests/copies/ledger.ray", "--shards=2");
+  const s = new Server("ledger", base + 2, "tests/copies/ledger.ray");
   await s.start();
-  if (!readFileSync(s.log, "utf8").includes("run as one")) bad("ledger.ray can be split");
+  if (options.some((o) => o.startsWith("--shards=")) && !readFileSync(s.log, "utf8").includes("run as one")) bad("ledger.ray can be split");
   const got = (await load(s, "a", 16, 2)).filter((a) => !a.customer.startsWith("bad"));
   const all = await load(s, "b", 1, 0.1);
   for (const a of got.concat(all)) if (a.code !== 0) bad(`ledger: ${a.customer}: ${a.code} ${a.text}`);

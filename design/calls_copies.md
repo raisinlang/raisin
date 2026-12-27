@@ -1,6 +1,6 @@
 # Calls with several cores and copies
 
-**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first four are.
+**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first five are.
 The [decisions](#decisions) are at the end. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
@@ -178,7 +178,10 @@ Each is a pull request, and useful without the next.
 4. **Working while the copies agree,** and one synced file instead of two. The test cuts the leader off from the others at random moments under
    load, besides killing it, and checks that all copies end up the same and every answered order is there once. Built: an order with
    one client takes 3.3 ms (4.6 on main the same day), a simple request 2.6 (3.4); 12 clients get 213 orders a second (163).
-5. **Several requests in one call,** also as one entry in the copies' log.
+5. **Several requests in one call.** In the copies' log each line stays an entry of its own, so copies of this version and the one before
+   understand each other. They are proposed together, and Raft sends and syncs them together. Built: with 16 clients a simple request is
+   taken 1,410 times a second by one server (840 on main), and 880 times by three copies (280); an order with 12 clients 745 times (587)
+   and 262 times (171).
 6. **Taking out** `--shards` from the server, and the program as a process.
 
 I expect about 900 lines to go and 400 to come, a guess from the files concerned.
