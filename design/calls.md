@@ -41,12 +41,13 @@ flowchart LR
 - **Pages cost nothing while no one asks for one.** Until then the program tells of
   the variables that gRPC needs only.
 - **What still is text:** the input lines, as the journal has them, and the JSON
-  between Go and Node. So is all that the program says where it is a process of its own.
+  between Go and Node. So is all that the program says where it is a process of its own, and what the
+  readers are sent (`--readers`), which is written after the answer.
 
 ## Where the program is a process of its own
 
-With `--copies`, `--join`, `--readers` and `--shards`, Go or other processes take
-part in what the program is given, or read what it prints. So it is also for a
+With `--copies`, `--join` and `--shards`, Go takes
+part in what the program is given. So it is also for a
 release compiled before programs could be called, after a rollback to it.
 [calls_copies.md](calls_copies.md) says how the program is to be called there too, and how far that is.
 

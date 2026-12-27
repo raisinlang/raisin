@@ -33,7 +33,7 @@ const (
 var errMoved = errors.New("the program is further than this page")
 
 type readers struct {
-	prog *child
+	sv   *serveRay // the server's own
 	lock *programLock
 	free chan *reader // those that answer no page
 
@@ -60,8 +60,8 @@ type reader struct {
 
 // newReaders starts n readers. answers: what the server's own process is
 // answered (ray.go).
-func newReaders(root string, n int, prog *child, lock *programLock, answers func(q, arg string) (*string, error)) (*readers, error) {
-	rs := &readers{prog: prog, lock: lock, free: make(chan *reader, n)}
+func newReaders(root string, n int, sv *serveRay, lock *programLock, answers func(q, arg string) (*string, error)) (*readers, error) {
+	rs := &readers{sv: sv, lock: lock, free: make(chan *reader, n)}
 	type started struct {
 		r   *reader
 		err error
@@ -102,6 +102,7 @@ func newReaders(root string, n int, prog *child, lock *programLock, answers func
 // converse is asked by a reader's start(), which is given what the program
 // printed when the server's own did, and by a page that asks a component.
 func (r *reader) converse(arg string) (*string, error) {
+	until, line, _ := strings.Cut(arg, "\n")
 	if r.starts != nil {
 		if len(r.starts) == 0 {
 			return nil, nil
@@ -110,17 +111,22 @@ func (r *reader) converse(arg string) (*string, error) {
 		r.starts = r.starts[1:]
 		return &s, nil
 	}
-	until, lines, _ := strings.Cut(arg, "\n")
+	line, _, _ = strings.Cut(line, "\n") // (and .echo until)
+	if !asks(line) {
+		return nil, errMoved
+	}
 	r.rs.lock.Lock()
 	defer r.rs.lock.Unlock()
+	r.rs.sv.waitTold()
 	r.rs.mu.Lock()
 	same := r.rs.ready && r.run == r.rs.run && r.at == r.rs.at
 	r.rs.mu.Unlock()
-	if !same || !asks(lines) {
+	if !same {
 		return nil, errMoved
 	}
-	said, err := r.rs.prog.asked(until, lines)
-	return &said, err
+	_, said, err := r.rs.sv.call("said", line)
+	text := string(said) + until
+	return &text, err
 }
 
 // asks says whether lines only ask a component.
@@ -150,7 +156,8 @@ func (rs *readers) started(conf any) {
 	}
 }
 
-// said notes what the program printed (sent: for these lines).
+// said notes what the program printed (sent: for these lines, if it is a
+// process of its own).
 func (rs *readers) said(sent, text string) {
 	if rs == nil || asks(sent) {
 		return
@@ -198,6 +205,7 @@ func (r *reader) catchUp() {
 // hear has r take in all that the program printed until now. r isn't free.
 func (r *reader) hear() error {
 	rs := r.rs
+	rs.sv.waitTold()
 	rs.mu.Lock()
 	if !rs.ready || r.stopped {
 		rs.mu.Unlock()

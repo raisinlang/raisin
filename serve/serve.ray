@@ -40,7 +40,7 @@
 # run of the server too: a journal replays the lines of earlier runs.)
 
 load("../system/host.ray", "json_decode", "json_encode", "same")
-load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "now", "sign", "spawn", "unsign")
+load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "now", "sign", "spawn", "tell", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
@@ -298,6 +298,8 @@ def start(config):
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
     (host/serve/copies.go), and gives the program no line until lead().
+    config["tells"] (optional): others follow what the program prints, besides
+    the server itself (_untold).
     config["keys"] (optional): "k/n" if the server is group k of n, which
     gives the keys k, k + n, k + 2n...;
     config["split"] (optional): the server is in front of groups, split by
@@ -322,8 +324,9 @@ def start(config):
     if split != "" and USERS in forms:
         fail("a server with users can't be split (yet): each would be in one group, which the others don't know")
     lazy = config.get("lazy", []) if split == "" else []
+    called = False
     if split == "":
-        spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
+        called = spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
@@ -361,6 +364,10 @@ def start(config):
         "run": config["id"],
         "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
         "split": split,
+        # what the program printed that others are to be told of (_untold): only
+        # where it is called, as those who follow a process read its output
+        "tells": called and config.get("tells", False),
+        "untold": [],
         "given": {},  # relation -> its members, of all groups, for the page being made
         "seq": 0,
         "events": 0,  # how often the program was given lines that may change something (part)
@@ -501,8 +508,11 @@ def printed_for(server, lines, whole = False):
     for them: serve.ray's state hasn't taken it in (taken)."""
     server["seq"] += 1
     server["idle"] += 1
-    if [line for line in lines if not line.startswith(".")]:
+    events = len([line for line in lines if not line.startswith(".")])
+    if events > 0:
         server["events"] += 1
+    if server["untold"] and [line for line in lines if not line.startswith(".sent ")]:
+        tell_all(server)
     sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
     to_send = []
     for line in lines:
@@ -516,6 +526,8 @@ def printed_for(server, lines, whole = False):
     for _ in range(1 << 30):
         got = converse(sync, to_send)
         to_send = []
+        if server["tells"] and got is not None:
+            _untold(server, lines, events, got, got[-1] == sync)
         if got is None:
             # (what it said last tells why)
             for line in out:
@@ -527,6 +539,35 @@ def printed_for(server, lines, whole = False):
         if got[-1] == sync:
             break
     return out
+
+# What the program prints is also for others: the processes that answer pages
+# (host/serve/readers.go). They want its text, and there is none: the values
+# themselves are here (given). It is written after the answer is out, which it
+# mustn't hold up, or before the program is given another line, as the values are gone
+# then.
+
+def _untold(server, lines, events, got, ends):
+    """Notes what the program printed for lines, of which that many are
+    events. ends: it is all."""
+    if events == 0 and (lines and lines[0].startswith(".ask ") or len(got) == 1 and ends):
+        return
+    server["untold"].append((events if ends else -1, got))
+    if events == 0:  # (startup: it may be long)
+        tell_all(server)
+
+def tell_all(server):
+    """Tells what was noted."""
+    untold = server["untold"]
+    server["untold"] = []
+    for n, lines in untold:
+        tell(n, [_with_text(line) for line in lines])
+
+def _with_text(line):
+    """A line that the program printed, with its value as text (given)."""
+    if not line.startswith("%"):
+        return line
+    head, nul, n = line.partition("\x00")
+    return head + _repr_of(given(nul + n))
 
 def taken(server, lines):
     """Takes in what the program printed for an event (printed_for; or that
@@ -783,13 +824,7 @@ def part(server, names, asks):
 def said_text(server, line):
     """What the program prints for a line that only asks a component: lines,
     each with its "\n"."""
-    out = []
-    for l in printed_for(server, [line], whole = True):
-        if l.startswith("%"):
-            l, nul, n = l.partition("\x00")  # (a value: given)
-            l += _repr_of(given(nul + n))
-        out.append(l + "\n")
-    return "".join(out)
+    return "".join([_with_text(l) + "\n" for l in printed_for(server, [line], whole = True)])
 
 def _held(server, name):
     """Relation name's members: {_key(id): [member]} (several, if they have

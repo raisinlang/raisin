@@ -4936,8 +4936,8 @@ reads no other becomes a line of the program's standard input.
   that process, a program that never ends an update, or one that uses up
   the memory, stops the pages too. The program is a process of its own,
   as with `node host/run.mjs`, whose input and output are raisinserve's
-  pipes, where more than serve.ray takes part in what it is given or
-  prints: with `--copies`, `--join`, `--readers` and `--shards`; and if it
+  pipes, where more than serve.ray takes part in what it is given:
+  with `--copies`, `--join` and `--shards`; and if it
   is a release from before programs could be called.
 
   Pages beside gRPC: a server that serves gRPC methods and pages follows only
@@ -5570,6 +5570,8 @@ holds up no event and no other page:
 - What a visitor sees doesn't change: a page shows every event that was
   answered before it was asked for. Each of the processes has the server's
   state, and is given what the program printed before it makes a page.
+  serve.ray writes that text (serve.ray, `_untold`) once an event's answer is out,
+  so the answer doesn't wait for it.
 - A component that a page asks ("Asking a component") is answered by the
   program, between two events. So such pages gain less.
 - gRPC gains nothing by itself, as each request is an event, also one that only
@@ -5584,6 +5586,8 @@ holds up no event and no other page:
 - Speed, on 4 cores that the clients share, a page of 100 rows for 12 of them:
   1034 a second without, 1951 with 2, 2528 with 3. While orders come in
   too, 660 pages and 167 orders a second without, 1490 and 378 with 2.
+  While no page is asked for, a reader costs an order of examples/exchange/ little:
+  2.0 ms, as without.
 - Code: host/serve/readers.go, serve/main.ray (`_hear`). Test:
   `node tests/many.mjs --readers=2`.
 

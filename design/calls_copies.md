@@ -1,7 +1,7 @@
 # Calls with several cores and copies
 
-**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first is.
-The [decisions at the end](#decisions-i-guessed) are guesses that nobody has confirmed. It extends [calls.md](calls.md) to the servers that it leaves out: those with
+**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first two are.
+The [decisions](#decisions) are at the end. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
 A server that runs alone calls its program in the thread of `serve.ray`. With any of those four
@@ -9,8 +9,8 @@ options, the program is a process of its own, which is sent lines of text and pr
 So there are two ways to run a program, and the slower one is for the servers with the most to do.
 
 The proposal: **every copy of a program is called, always.** What the other processes need from it becomes
-three small questions between Node and Go. Programs and commands stay the same, but for `--shards`, which I would
-[take out of the server](#shards-several-requests-in-one-call-instead).
+three small questions between Node and Go. Programs and commands stay the same, but for `--shards`, which
+[leaves the server](#shards-several-requests-in-one-call-instead).
 
 | An order of the exchange | Now | Called |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ trip between Go and Node. A client that asks alone waits as long as now.
 **Relations on several cores** is what groups do too. With little work of the program's own, a call for several requests
 gets most of what shards gain, and with much of it groups get about as much.
 
-So I would take `--shards` out of the server, once this is built. What it costs:
+So `--shards` leaves the server, once this is built. What it costs:
 
 - **A program that groups can't split, with one costly relation that shards could,** goes back to one core.
   I know of no such program of ours.
@@ -165,7 +165,7 @@ A server with a journal from `--shards` starts once with `--replay`.
 ## Programs from before
 
 A release that was compiled before programs could be called (before 25 December 2026) can't run this way. Now a rollback to one
-starts it as a process. I would refuse such a rollback, with a message, so that the process and the text
+starts it as a process. Such a rollback is to be refused, with a message, so that the process and the text
 between can go. Upgrading once gives a server a release that can be called.
 
 ## Steps
@@ -173,7 +173,8 @@ between can go. Upgrading once gives a server a release that can be called.
 Each is a pull request, and useful without the next.
 
 1. **Groups on one server** are called: built. The smallest step, and a quarter more orders (527 a second before, 661 after).
-2. **Readers** get their text from Node.
+2. **Readers** get their text from Node: built. With one reader, one client gets 424 to 443 orders a second (325 to 340
+   before), and 12 get 473 to 486 (354 to 375). Without a reader it is 482 for one client.
 3. **Copies** are called, and still agree first. This moves the checksums, joining, upgrades and rollbacks over
    (4.4 to 4.9 ms instead of 5.2 to 5.6). Groups on several servers come with it.
 4. **Working while the copies agree,** and one synced file instead of two. The test cuts the leader off from the others at random moments under
@@ -183,13 +184,18 @@ Each is a pull request, and useful without the next.
 
 I expect about 900 lines to go and 400 to come, a guess from the files concerned.
 
-## Decisions I guessed
+## Decisions
 
-1. `--shards` leaves the server, though a few programs could lose by it. Without this, a second way to run a program stays for its sake.
+Josh decided these:
+
+1. `--shards` leaves the server, though a few programs could lose by it.
 2. A leader that lost the lead in the middle of an event may need some seconds to be a backup again. In return every order
-   is answered sooner. Stopping after step 3 avoids it.
-3. The journal of a copy isn't synced for each line, as Raft's log is.
-4. No rollback to releases from before 25 December 2026.
+   is answered sooner.
+3. No rollback to releases from before 25 December 2026.
+
+These are guesses that nobody has confirmed:
+
+4. The journal of a copy isn't synced for each line, as Raft's log is.
 5. Each group keeps its own two processes, for now.
 
 ## How it was measured

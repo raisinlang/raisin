@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("../system/host.ray", "entry")
-load("serve.ray", "answered", "follow", "handle", "lead", "part", "release_args", "sent", "start", "taken", "tick")
+load("serve.ray", "answered", "follow", "handle", "lead", "part", "release_args", "said_text", "sent", "start", "taken", "tell_all", "tick")
 load("grpc.ray", "after", "forget", "now", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
@@ -59,6 +59,10 @@ def _part(state, names, asks):
     with how many lines that has."""
     events, held, said = part(state["server"], names, asks)
     return events, "".join([t + "\n" for t in held] + ["%d\n%s" % (t.count("\n"), t) for t in said])
+
+def _said(state, line):
+    """What the program prints for a line that only asks a component: the body."""
+    return None, said_text(state["server"], line)
 
 def _lead(state):
     lead(state["server"])
@@ -121,6 +125,7 @@ FUNCTIONS = {
     "follow": _follow,
     "hear": _hear,
     "part": _part,
+    "said": _said,
     "sent": _sent,
     "lead": _lead,
     "grpc.plan": _plan,
@@ -137,5 +142,26 @@ FUNCTIONS = {
     "grpc.after": _after,
 }
 
+def _telling(f):
+    """f, after which what the program printed is told, if it is to be
+    (serve.ray's tell_all): once the answer is out."""
+
+    def call(state, *args):
+        out = f(state, *args)
+        server = state.get("server")
+        if server is not None and len(server["untold"] ?? []) > 0:
+            first = state.pop("later", None)
+
+            def later():
+                if first is not None:
+                    first()
+                state.pop("telling")
+                tell_all(server)
+
+            state["later"], state["telling"] = later, True
+        return out
+
+    return call
+
 # (the host keeps what test_catch is given: host.ray's entry)
-_kept = test_catch(entry(FUNCTIONS))
+_kept = test_catch(entry({name: _telling(f) for name, f in FUNCTIONS.items()}))

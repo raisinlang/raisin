@@ -18,6 +18,13 @@
 //                                           an image's)
 //   node: {"error": text}                  or its failure (a traceback)
 //
+// and after a value with "telling": true, once the answer is out:
+//
+//   node: {"told": text, "lines": n}       (any number) what the program printed
+//                                           (serve/host.ray's tell), which may
+//                                           come within a call too
+//   node: {"done": true}                   that was all
+//
 // The reactive program itself runs here too, called by serve.ray's spawn and
 // converse (host/called.mjs), if this is started with "--together" and it can
 // be; else those are Go's questions as well. Then there are also:
@@ -91,7 +98,7 @@ function serve() {
   let response = null;
   let body = null;
   let err = "";
-  let later = false; // is there more to do, once Go has the answer?
+  let later = null; // is there more to do, once Go has the answer?
   const answers = new Map(); // question -> answer (bytes), until read
   const values = new Values(); // that the program gives serve.ray
   let program = null; // called, if it runs here
@@ -140,7 +147,13 @@ function serve() {
         if (program) throw new Error("spawn: the program is already running");
         const [node, run, ...cli] = arg.split("\n");
         program = node === "node" && realpathSync(run) === RUN ? start(cli, values, module) : null;
-        return program ? "" : ask(q, arg);
+        return program ? "called" : ask(q, arg);
+      }
+      case "told": {
+        const nl = arg.indexOf("\n");
+        settle();
+        send({ told: arg.slice(nl + 1), lines: Number(arg.slice(0, nl)) });
+        return "";
       }
       case "converse": {
         if (!program) return ask(q, arg);
@@ -189,7 +202,7 @@ function serve() {
     writeFile: (p, data) => {
       if (p === HOST + "response") response = data;
       else if (p === HOST + "body") body = data;
-      else if (p === HOST + "later") later = true;
+      else if (p === HOST + "later") later = text(data);
       else if (p.startsWith(HOST)) {
         const q = p.slice(HOST.length);
         const a = answer(q, text(data));
@@ -238,11 +251,13 @@ function serve() {
     const st = run(c);
     if (!settled()) send({ error: "the program has ended: its journal can't be written" });
     else if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
-    else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"}`);
-    if (later) {
-      later = false;
+    else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"${later === "telling" ? ',"telling":true' : ""}}`);
+    if (later !== null) {
+      const telling = later === "telling";
+      later = null;
       if (run("!") !== 0) writeSync(2, `raisinserve: ${err.trim()}\n`);
       settled();
+      if (telling) send({ done: true });
     }
   }
   stop();

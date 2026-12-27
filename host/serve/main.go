@@ -521,9 +521,9 @@ func main() {
 		os.Exit(1)
 	}
 	// The program runs where serve.ray does, which calls it, unless something
-	// else here takes part in what it is given or prints: the other copies, or
-	// the readers; or --shards, whose lines overlap.
-	together := !isCopy && readers == 0 && shards == 0
+	// else here takes part in what it is given: the other copies; or --shards,
+	// whose lines overlap.
+	together := !isCopy && shards == 0
 	sv, err := startServeRay(root, together, answers(prog, nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
@@ -570,9 +570,10 @@ func main() {
 		prog.gone, sv.gone = g.health.Shutdown, g.health.Shutdown
 	}
 	if readers > 0 && addr != "none" {
-		if prog.readers, err = newReaders(root, readers, prog, &mu, answers(prog, nowFn, sig)); err != nil {
+		if prog.readers, err = newReaders(root, readers, sv, &mu, answers(prog, nowFn, sig)); err != nil {
 			die(err)
 		}
+		sv.told = func(text string, _ int) { prog.readers.said("", text) }
 	}
 	if isCopy {
 		if several, err = asCopy(); err != nil {
@@ -615,11 +616,14 @@ func main() {
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release && several == nil, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
-		} else if ok && together && g != nil && len(g.served) > 0 {
+		} else if ok && together && readers == 0 && g != nil && len(g.served) > 0 {
 			config["lazy"] = plan["feed"] // (only that, while no page is asked for)
 		}
 		if several != nil && err == nil {
 			config["follows"] = true
+		}
+		if prog.readers != nil && err == nil {
+			config["tells"] = true
 		}
 		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
 			err = fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)")

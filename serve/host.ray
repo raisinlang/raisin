@@ -30,7 +30,13 @@ def append_file(path, data):
     ask_str("append_file", path + "\n" + data)
 
 def spawn(argv):
-    ask_str("spawn", "\n".join(argv))
+    """Whether the host calls the program, in this thread."""
+    return ask_str("spawn", "\n".join(argv)) == "called"
+
+def tell(n, lines):
+    """What the program printed, lines, for its next n lines of input: for others
+    that follow it (host/serve/readers.go). n is -1 if there is more to come."""
+    ask_str("told", "%d\n%s" % (n, "\n".join(lines)))
 
 def converse(until, lines):
     """Writes lines to the program's standard input, and returns the lines
