@@ -143,5 +143,5 @@ network disk, restarted elsewhere if its machine dies, needs none of this.
 3. Built: passing requests on to the leader, for gRPC and web pages, and handing over
    on a planned stop.
 4. Built: replacing a copy, and comparing the copies' checksums.
-5. Built: rollback with three copies, and `--shards` with them. `.snapshot` isn't
+5. Built: rollback with three copies. `.snapshot` isn't
    needed: a server's program can't be given it, with one copy or three.

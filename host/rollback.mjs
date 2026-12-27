@@ -32,6 +32,7 @@ import {
   contentOf, contentsNow, currentRelease, endStatePath, finishSwitch, notRunning, nowRunning, readReplaced, readSent, releaseAt,
   releaseProgram, runningNow, switchTo,
 } from "./release.mjs";
+import { callable, loadModule } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const MAX_CRASHES = 20;
@@ -293,6 +294,7 @@ function releaseBefore(path, cur) {
   const prev = releaseAt(path, cur.number - 1);
   if (!prev) throw new Error(`${day(cur)} is the first one kept: there is none to go back to`);
   if (!existsSync(endStatePath(prev))) throw new Error(`${day(prev)} has no saved state to go back to`);
+  if (cur.site && (prev.shards || !callable(loadModule(releaseProgram(prev))))) throw new Error(`${day(prev)} ${prev.shards ? `ran with --shards=${prev.shards.n}` : "was compiled before December 25, 2026"}: bin/raisinserve can't serve it any more`);
   if (cur.site && !prev.site) throw new Error(`${day(prev)} was recorded without what bin/raisinserve serves it from`);
   return prev;
 }

@@ -3,20 +3,18 @@
 # does in general): a client of examples/grpc's shop.Prices, and the server
 # it calls. The calls and answers that the old version sent stay as they were
 # sent, and none is made again; a request that waits is answered by the new
-# version, which may have another descriptor set. Options (--shards=2) are
-# given to both servers.
+# version, which may have another descriptor set.
 cd "$(dirname "$0")/.."
 command -v curl > /dev/null || { echo "upgrade grpc: skipped (no curl)"; exit 0; }
-d=out/upgrade_grpc${1:+_shards}
+d=out/upgrade_grpc
 rm -rf $d; mkdir -p $d/client $d/server
-base=${UPGRADE_GRPC_PORT:-$((18520 + 5 * $#))}
+base=${UPGRADE_GRPC_PORT:-18520}
 p1=$((base + 1)); http=$((base + 2)); shttp=$((base + 3))
 u=http://localhost:$http
 s=http://localhost:$shttp
 ds=--descriptor_set=examples/grpc/shop.binpb
 fail=0
-name="upgrade grpc${1:+ $1}"
-opts=("$@")
+name="upgrade grpc"
 bad() { echo "$name: $*"; fail=1; }
 has() { grep -qF -- "$1" $d/out.txt || { bad "$2: no \"$1\""; sed 's/^/    /' $d/out.txt; }; }
 
@@ -43,13 +41,13 @@ up() { # until $1 answers
 }
 serve() {
   bin/raisinserve --addr=localhost:$shttp --templates=$d/server "${1:-$ds}" --grpc=localhost:$p1 \
-    --journal=$d/server.j "${opts[@]}" $d/server/p.ray >> $d/server.log 2>&1 &
+    --journal=$d/server.j $d/server/p.ray >> $d/server.log 2>&1 &
   server=$!
   up $s
 }
 call() {
   bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=60s \
-    --journal=$d/client.j "${opts[@]}" $d/client/p.ray >> $d/client.log 2>&1 &
+    --journal=$d/client.j $d/client/p.ray >> $d/client.log 2>&1 &
   client=$!
   up $u
 }

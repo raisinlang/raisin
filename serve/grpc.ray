@@ -46,8 +46,6 @@
 #   reply(server, m, id, fields, failure)   the answer to a call
 #   after(server)                  what the updates since the last look did:
 #                                  answers to requests, and new calls
-# and, for requests that are under way at once (host/serve/pipeline.go):
-# quick, take, settle and top, below.
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
@@ -373,17 +371,14 @@ def _requested(server, m, rid, again, changed, log):
             g["waiting"].pop(repr((m, id)))
     return id, None
 
-# ---- the answer in what the program printed (quick): for now(), and for
-# requests under way at once (host/serve/pipeline.go): there Go gives the
-# program the line of a request, and quick() finds its answer in what the
-# program printed for it, in a process that knows nothing else. The server's
-# own state takes that in later (taken, settle).
+# ---- the answer in what the program printed (for now() and many(), before the
+# server's state has taken that in: taken)
 
 def quick(m, key, rid, lines):
     """The answer to request rid of method m, if what the program printed for
     it says it plainly: {value: M_response's member, text: as the program's
     line has it (serve.ray's given), more: does it say what the server must see to at once: a call,
-    another's answer}. None if not: settle() then finds what to say. key:
+    another's answer}. None if not: _requested() then finds what to say. key:
     M_response's field that names its request."""
     rel, resp = m + "_request", m + "_response"
     came = False
@@ -413,25 +408,6 @@ def quick(m, key, rid, lines):
     if not came or found is None:
         return None
     return dict(found, more = more)
-
-def take(server, events):
-    """Takes in what the program printed for each of events."""
-    for lines in events:
-        taken(server, lines)
-
-def settle(server, m, rid, lines):
-    """What request() returns, for a request that has had its line."""
-    changed, log = taken(server, lines)
-    id, refused = _requested(server, m, rid, False, changed, log)
-    return refused if refused is not None else id
-
-def top(server, m, used):
-    """The largest key that a request for m has had; used: one that was
-    given to a request since."""
-    g = server["grpc"]
-    last = _next_id(server, m) - 1
-    g["next"][m] = max(last, used)
-    return g["next"][m]
 
 def _failure(server, resp, e):
     """The error of a request whose answer (of resp) failed: e, the member

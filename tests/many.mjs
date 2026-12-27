@@ -1,10 +1,10 @@
 // Test of a server that gets many gRPC requests at once, which it gives its
-// program several in a call (host/serve/grpc.go; or --shards; EXTENSIONS.md, "Several cores"):
+// program several in a call (host/serve/grpc.go; EXTENSIONS.md, "gRPC"):
 //
-//   node tests/many.mjs [raisinserve's options: --readers=2 --shards=2]
+//   node tests/many.mjs [raisinserve's options: --readers=2]
 //
-// Many clients at once place orders with tests/many/orders.ray, whose orders
-// can run in shards, and with tests/copies/ledger.ray, which can't be split:
+// Many clients at once place orders with tests/many/orders.ray, and with
+// tests/copies/ledger.ray, to which an order can be sent again:
 // each must get the answer to its own request, or the text of its refusal.
 // Pages asked for meanwhile show every order answered before, and forms are
 // taken. Then the server is stopped, and killed, under load: every order
@@ -139,7 +139,7 @@ const holds = (what, page, answers) => {
   for (const { text } of accepted(answers)) if (!there.has(text)) return bad(`${what}: an order that was answered is gone: ${text}`);
 };
 
-async function shards() {
+async function placing() {
   const s = new Server("orders", base, "tests/many/orders.ray");
   await s.start();
   const answered = [];
@@ -186,10 +186,9 @@ async function shards() {
   return all.length;
 }
 
-async function whole() {
+async function sentAgain() {
   const s = new Server("ledger", base + 2, "tests/copies/ledger.ray");
   await s.start();
-  if (options.some((o) => o.startsWith("--shards=")) && !readFileSync(s.log, "utf8").includes("run as one")) bad("ledger.ray can be split");
   const got = (await load(s, "a", 16, 2)).filter((a) => !a.customer.startsWith("bad"));
   const all = await load(s, "b", 1, 0.1);
   for (const a of got.concat(all)) if (a.code !== 0) bad(`ledger: ${a.customer}: ${a.code} ${a.text}`);
@@ -250,6 +249,6 @@ async function reading() {
   same("the exit status with no readers", await s.stop("SIGTERM"), 0);
 }
 
-const counts = (await Promise.all([shards(), whole(), ...(readers && process.platform === "linux" ? [reading()] : [])])).slice(0, 2);
+const counts = (await Promise.all([placing(), sentAgain(), ...(readers && process.platform === "linux" ? [reading()] : [])])).slice(0, 2);
 if (!failed) console.log(`many: ok (${counts.join(" and ")} requests)`);
 process.exit(failed ? 1 : 0);

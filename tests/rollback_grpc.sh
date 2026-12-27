@@ -3,8 +3,7 @@
 # it does in general): a client of examples/grpc's shop.Prices, and the
 # server it calls. The calls and answers that the new release sent stay as
 # they were sent, and none is made again; the old release's pages are
-# served, though the new one's program and templates are given. Options
-# (--shards=2) are given to both servers.
+# served, though the new one's program and templates are given.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "rollback grpc: skipped (no curl)"; exit 0
@@ -17,8 +16,7 @@ u=http://localhost:$http
 s=http://localhost:$shttp
 ds=--descriptor_set=examples/grpc/shop.binpb
 fail=0
-name="rollback grpc${1:+ $1}"
-opts=("$@")
+name="rollback grpc"
 bad() { echo "$name: $*"; fail=1; }
 has() { grep -qF -- "$1" $d/out.txt || { bad "$2: no \"$1\""; sed 's/^/    /' $d/out.txt; }; }
 
@@ -36,13 +34,13 @@ up() { # until $1 answers
 }
 serve() {
   bin/raisinserve --addr=localhost:$shttp --templates=$d/server $ds --grpc=localhost:$p1 \
-    --journal=$d/server.j "${opts[@]}" "$@" $d/server/p.ray >> $d/server.log 2>&1 &
+    --journal=$d/server.j "$@" $d/server/p.ray >> $d/server.log 2>&1 &
   server=$!
   up $s
 }
 call() {
   bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=10s \
-    --journal=$d/client.j "${opts[@]}" "$@" $d/client/p.ray >> $d/client.log 2>&1 &
+    --journal=$d/client.j "$@" $d/client/p.ray >> $d/client.log 2>&1 &
   client=$!
   up $u
 }
@@ -128,6 +126,16 @@ serve --release
 ask fig 8
 has 'fig 3.0' "the server with --release"
 stop $server
+
+# a release that ran with --shards, when a server had them, can't be served
+serve; stop $server
+sed -i 's/3.0/4.0/' $d/server/p.ray
+serve; stop $server
+n=$(cat $d/server.j.releases/current)
+record=$d/server.j.releases/$((n - 1))/release.json
+node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, "utf8")), shards: { n: 2 } }))' $record
+back server --rollback && bad "a release with --shards is rolled back to"
+has "ran with --shards=2: bin/raisinserve can't serve it any more" "a release with --shards"
 
 # a request that waits for its answer while the server is rolled back gets
 # it from the old release

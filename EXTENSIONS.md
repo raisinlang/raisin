@@ -3030,8 +3030,7 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
 
 ### Partitions
 
-`node host/run.mjs --shards=N prog.ray` (and `bin/raisinserve
---shards=N`) runs the relations that can run apart in N shards, each a
+`node host/run.mjs --shards=N prog.ray` runs the relations that can run apart in N shards, each a
 copy of the program in a thread of its own, on as many cores. No
 annotation says which: partition/partition.ray finds them, as sets of
 relations that
@@ -3155,11 +3154,7 @@ With `--changes` each copy prints its change feed, and the router prints
 it with the output of the line that made it, as one program would: the
 shard's and copy 0's lines in the order the variables are defined in,
 and, on startup and after a restore, a relation's value as every
-copy's members. `transaction` being copy 0's,
-each page gets the transaction of its own POST, as with one program.
-(gRPC works the same: tests/grpc.sh passes with `--shards`, its request
-ids being the server's. raisinserve then also has several requests under way
-at once: "Several cores".)
+copy's members.
 
 200 updates of a relation that each cost a few milliseconds
 (`result: work(...)`) take 2.4 s as one program, 1.3 s with
@@ -4934,10 +4929,7 @@ reads no other becomes a line of the program's standard input.
   releases and all, but called when there is a line in place of waiting for
   one), so that a request goes between two processes, not three. Killing
   that process, a program that never ends an update, or one that uses up
-  the memory, stops the pages too. The program is a process of its own,
-  as with `node host/run.mjs`, whose input and output are raisinserve's
-  pipes, with `--shards`; and if it
-  is a release from before programs could be called.
+  the memory, stops the pages too.
 
   Pages beside gRPC: a server that serves gRPC methods and pages follows only
   the variables that gRPC needs (serve/grpc.ray's `plan`, its `feed`) while no
@@ -4988,8 +4980,7 @@ reads no other becomes a line of the program's standard input.
   host/serve/journal.go; test: tests/journal_serve.sh)
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
-  back"), `--shards=N`
-  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), `--split=FIELD --groups=N`
+  back"), `--readers=N` ("Several cores"), `--split=FIELD --groups=N`
   ("Groups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
@@ -5188,9 +5179,7 @@ reads no other becomes a line of the program's standard input.
     read when it started. It is answered by a process of its own, on a copy of the
     program's state, made from the journal's saved state and the lines after it. So
     the server needs a journal. With 100,000 orders of 10,000 customers, that
-    takes 1.5 s, or 2.5 s with `--shards=3`, when the state has them all. (With
-    `--shards`, the members that the shards have come in the order of their ids if
-    those are ints that rose as they came, and else shard by shard.)
+    takes 1.5 s, when the state has them all.
   - It is stopped after 10 seconds, or when it takes over 1 GB of memory,
     and before that if compiling it, or copying the state, takes over a
     minute. One question is answered at a time; another is told to
@@ -5514,12 +5503,13 @@ reading these relations:
   `--addr=none` the server follows only the variables that gRPC needs, and with
   pages too while none is asked for ("Pages beside gRPC", above).
 - One update at a time, as for HTTP (a form posted, a request, a reply
-  are each an update), unless "Several cores" (below) says otherwise; a program may serve HTTP and gRPC at once
+  are each an update); a program may serve HTTP and gRPC at once
   (`--addr=none`: gRPC only), and serve and call.
 - Requests that come while the program is busy wait, and the program is then given all of them (up to 64, and about 5 ms of its
   work) in one call, in the order in which they came. They share one sync of the journal, and with several copies what
   these have to say to each other. Each is still an event of its own, with its own id, line of
-  the journal and answer, and one that is refused has no effect on the others. With 16 clients asking at once, a simple journaled
+  the journal and answer, and one that is refused has no effect on the others. Given one at a time are streams, requests
+  whose message has an `id`, those that are `once M_request.id`, and all in a program with a source `time`. With 16 clients asking at once, a simple journaled
   request is taken 1,410 times a second (840 one at a time); with three copies on the same 4 cores, 880 (280).
   Code: host/serve/grpc.go (`give`), serve/grpc.ray (`many`). Test: tests/many.mjs.
 - The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
@@ -5562,8 +5552,8 @@ reading these relations:
 ### Several cores
 
 A server does one thing at a time, and so uses little more than one core. Two
-options of bin/raisinserve change that, `--readers=N` for what only reads and
-`--shards=N` for events. A program is the same with them and without.
+options of bin/raisinserve change that: `--readers=N` for what only reads, and
+`--split=FIELD` for events ("Groups", below). A program is the same with them and without.
 
 **Pages.** With `--readers=N`, N more processes answer pages, so that a page
 holds up no event and no other page:
@@ -5596,47 +5586,9 @@ holds up no event and no other page:
 - Code: host/serve/readers.go, serve/main.ray (`_hear`). Test:
   `node tests/many.mjs --readers=2`.
 
-**Events.** With `--shards=N`, many gRPC requests are under way at once:
-
-    raisinserve --shards=3 --descriptor_set=shop.binpb \
-      --grpc=:50051 shop.ray
-
-- The program is given requests as they come, without waiting for the answers
-  to those before. Relations that can be split ("Partitions") run in N shards,
-  on as many cores. N more processes find the answers in what the program
-  prints.
-- A program that can't be split gains too, if its own work is small: it still
-  takes one event after another, but the server's work around it, which is most
-  of a simple request, is done for several at once.
-- What a client sees doesn't change: an answer is sent once its request is in
-  the journal, there is one journal, whose order is the order of the events,
-  and each request has a number of its own.
-- These go one at a time, and wait until no request is under way: forms, pages
-  and `/api` (without `--readers`), replies to calls, requests that are refused or that the program
-  answers later, streams, and requests whose message has an `id` or that
-  are `once M_request.id`. So a server that is asked for pages all the time
-  gains less, unless it has readers too: with `--readers=2 --shards=2`, 1008
-  pages and 713 orders a second at once, with neither 660 and 167.
-- In a program with a source `time`, every request goes one at a time.
-- With several copies, the leader works so. The others give the events to
-  their programs without waiting, and look at what came of them a batch at a
-  time, or when they are to lead (not if the program calls other servers).
-- Each of the N processes takes some memory, as does each shard. Start with
-  one less than the machine's cores.
-- Speed, on 4 cores that the clients share, with 12 of them asking at once:
-  a simple request, 991 a second with `--shards=2` and 310 without; one that
-  takes 6 ms of the program's own work, 328 and 119; tests/copies/ledger.ray,
-  which can't be split, 852 and 258. A client that asks alone waits about as
-  long as without.
-- Code: host/serve/pipeline.go, serve/grpc.ray (`quick`, `take`, `settle`),
-  host/serve/copies.go (`proposeThen`). Why it is so:
-  [design/load.md](design/load.md). Test: tests/many.mjs, in which many
-  clients place orders while pages are asked for and the server is stopped and
-  killed; and `node tests/copies.mjs ledger --shards=2`.
-
 ### Groups
 
-A program that `--shards` can't split can often still be run once for each
+A program can often be run once for each
 group of keys. An exchange is one: its book reads all orders, but no order trades
 with one for another symbol. With `--split=FIELD`, bin/raisinserve
 runs the whole program several times, each on a core of its own, and gives each
@@ -5709,7 +5661,7 @@ event to the group of its FIELD:
   of a server without `--split` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
 - A new version of the program: "Upgrading a server", and back: "Rolling back".
-  Not with it yet: `--shards` and `--backup`.
+  Not with it yet: `--backup`.
 - Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
   without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
   143 and 1086.
@@ -5818,7 +5770,7 @@ The program only says where raisin-cluster is; without one, it is in the current
   answered doesn't need them.
 - A copy that comes gets the journal and the last saved state ("Saved states") from
   the one that leads, and runs the events since. While it catches up, that one takes each event
-  4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
+  7 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
   every core busy and three servers on one machine of four, two servers had their share after
   about 40 s.
 - A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
@@ -5987,8 +5939,6 @@ given `--copies`, and a program is the same for both.
   `--rollback=check` tells of the copy it is run beside.
 - `raisinserve --backup=DIR shop.ray` ("Backup and restore") can be run
   beside any of the copies. Restore it for each of them.
-- `--shards` works as with one server, and has the copies that don't lead do
-  less work: "Several cores".
 - `.snapshot` ("Snapshots") is a command on the standard input of
   host/run.mjs: raisinserve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.

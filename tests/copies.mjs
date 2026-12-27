@@ -2,9 +2,8 @@
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
-// (PART: ledger, caller, keeper, checks, cut, pages, rollback, upgrade or
-// shards; OPTION:
-// raisinserve's, for ledger and pages: --shards=2 has it take many orders at once)
+// (PART: ledger, caller, keeper, checks, cut, pages, rollback or
+// upgrade; OPTION: raisinserve's, for ledger and pages)
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
 // from clients (host/serve/copiesclient) while one after another is killed,
@@ -22,8 +21,7 @@
 // that are asked for pages, each of which answers itself, while a form is posted
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
-// program that is rolled back while clients place orders, as one and with
-// --shards; and one that is upgraded, also while a copy is away or killed.
+// program that is rolled back while clients place orders; and one that is upgraded, also while a copy is away or killed.
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -637,7 +635,10 @@ async function pages() {
   const newer = lead;
   done = true;
   await Promise.all(work);
-  if (Math.min(...seen) < 50) bad(`pages: the copies answered ${seen}`);
+  // (one that was away for long goes on with the pages that the others recorded, so the page
+  // doesn't say that it answered)
+  const away = [0, 1, 2].filter((i) => c.log(i).includes("was away for long"));
+  if (seen.some((n, i) => n < (away.includes(i) ? 1 : 50))) bad(`pages: the copies answered ${seen}, away for long: ${away}`);
   lead = await c.leader();
   if (lead === newer) bad("pages: the one that was started last leads");
   same("pages: of another version", (await read(newer))?.by, `${lead}`);
@@ -653,7 +654,7 @@ async function pages() {
 
 // The program is rolled back (EXTENSIONS.md, "Rolling back") while clients
 // place orders: every copy goes back to the old release at the same event.
-async function rollback(name, at, ...args) {
+async function rollback(name = "rollback", at = base + 30) {
   const src = `${dir}/${name}`;
   mkdirSync(src);
   const program = `an order:
@@ -669,7 +670,7 @@ a Place_response:
   const page = (version) => writeFileSync(`${src}/index.html`, `<h1>${version}</h1><p $for="order">$order.customer</p>`);
   writeFileSync(`${src}/p.ray`, program);
   page("old");
-  const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...args, `${src}/p.ray`]);
+  const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", `${src}/p.ray`]);
   const back = (i, ...options) => c.ask(i, ...options);
   const pages = async (what, version, answers) => {
     // (each is asked while it leads, as the others pass it on)
@@ -680,7 +681,6 @@ a Place_response:
   };
   [0, 1, 2].forEach((i) => c.start(i));
   await c.up();
-  if (args.length && c.log(0).includes("run as one")) bad(`${name}: the program isn't partitioned`);
   let answers = (await client(c, "a", 2, 0.5)).answers;
   // a new version, which one copy is started with: it runs the old one, as
   // the others do, until all are upgraded
@@ -867,7 +867,7 @@ a Place_response:
   return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
 }
 
-const parts = { ledger, caller, keeper, checks, cut, pages, upgrade, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+const parts = { ledger, caller, keeper, checks, cut, pages, upgrade, rollback };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);

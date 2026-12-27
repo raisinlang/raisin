@@ -483,7 +483,6 @@ type answer struct {
 type grpcHost struct {
 	sv        *serveRay // serve.ray (and grpc.ray), whose state is the server's
 	mu        sync.Locker
-	many      *pipeline                // several requests at once (--shards), or nil
 	byName    map[string]*method       // the methods served and called, by name
 	served    map[string]*method       // the methods served, by path
 	methodsMu sync.RWMutex             // held with mu to change byName and served: to read them, one is enough
@@ -959,9 +958,6 @@ func (g *grpcHost) setup(plan any, first bool) error {
 		return err
 	}
 	pd, _ := plan.(map[string]any)
-	if g.many != nil {
-		g.many.serves(pd)
-	}
 	g.quick = map[string]bool{}
 	for _, x := range listOf(pd["quick"]) {
 		g.quick[fmt.Sprint(x)] = true
@@ -1133,20 +1129,6 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
-	// among others that are under way, if it can be (pipeline.go)
-	among := func() (taken bool, err error) {
-		if g.many == nil || m.streaming {
-			return false, nil
-		}
-		waits, taken := g.many.request(m, fields(req, true), ch)
-		if waits != nil {
-			defer g.done() // (settle counted it)
-			return true, g.await(stream, m, waits.id, ch)
-		} else if taken {
-			return true, g.await(stream, m, nil, ch)
-		}
-		return false, nil
-	}
 	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{})}
 	for {
 		if g.copies != nil {
@@ -1164,17 +1146,6 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 				return nil
 			}
 		}
-		if taken, err := among(); taken {
-			return err
-		}
-		if g.many != nil {
-			g.mu.Lock()
-			err := g.many.keyed(m.name)
-			g.mu.Unlock()
-			if err != nil {
-				return internal(err)
-			}
-		}
 		if g.give(r); !r.elsewhere {
 			break
 		}
@@ -1190,30 +1161,6 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		return g.stream(stream, m, r.id, ch)
 	}
 	return g.await(stream, m, r.id, ch)
-}
-
-// settle has the server's state take in what was printed for a request whose
-// answer isn't plain from it (pipeline.go), and says what it is, or has it
-// wait for one. Under the lock.
-func (g *grpcHost) settle(e *event) {
-	w := e.settled
-	g.busy++
-	res, err := g.call("settle", w.m.name, w.id, e.text)
-	both := listOf(res)
-	if err != nil || len(both) != 2 {
-		w.ch <- answer{err: internal(fmt.Errorf("%v", err))}
-		return
-	}
-	if e := listOf(both[0]); e != nil { // (code, message): refused
-		c, _ := e[0].(string)
-		msg, _ := e[1].(string)
-		w.ch <- answer{err: status.Error(codeOf(c), msg)}
-	} else {
-		w.id = both[0]
-		key := waitKey(w.m.name, w.id)
-		g.waiting[key] = append(g.waiting[key], w.ch)
-	}
-	g.deliver(both[1])
 }
 
 // await sends the answer to request id of m, which comes on ch.

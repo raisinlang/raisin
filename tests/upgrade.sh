@@ -3,16 +3,15 @@
 # host/upgrade.mjs): the new version takes over with the state of the old one
 # (or, with --replay as this test's first argument, with the one that all
 # events give it), while orders come in, and the old one stays if it
-# can't. Other options (--shards=2) are given to the server.
+# can't.
 cd "$(dirname "$0")/.."
 command -v curl > /dev/null || { echo "upgrade: skipped (no curl)"; exit 0; }
-name="upgrade${1:+ $*}"
+name="upgrade${1:+ $1}"
 replay=
-[ "$1" = --replay ] && { replay=--replay; shift; }
-opts=("$@")
-d=out/upgrade${replay:+_replay}${1:+_shards}
+[ "$1" = --replay ] && { replay=--replay; }
+d=out/upgrade${replay:+_replay}
 rm -rf $d; mkdir -p $d/shop
-port=${UPGRADE_PORT:-$((18510 + ${#opts[@]} + ${#replay}))}
+port=${UPGRADE_PORT:-$((18510 + ${#replay}))}
 u=http://localhost:$port
 fail=0
 bad() { echo "$name: $*"; fail=1; }
@@ -32,7 +31,7 @@ sed -i "s#REPORT#$d/report.txt#" $d/shop/shop.ray
 printf 'events on from(transaction): (events ?? 0) + 1\nsaid : report(events ?? 0)\n' >> $d/shop/shop.ray
 echo '<h1>old</h1><p $for="order">$order.id: $order.fee</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/shop/index.html
 serve() {
-  bin/raisinserve --addr=localhost:$port --journal=$d/j "${opts[@]}" $d/shop/shop.ray >> $d/server.log 2>&1 &
+  bin/raisinserve --addr=localhost:$port --journal=$d/j $d/shop/shop.ray >> $d/server.log 2>&1 &
   pid=$!
   for _ in $(seq 1200); do curl -s -o /dev/null $u/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
   echo "$name: no server"; cat $d/server.log; exit 1
@@ -40,8 +39,7 @@ serve() {
 trap 'kill $pid 2> /dev/null; wait $pid 2> /dev/null' EXIT
 order() { curl -s -o /dev/null -w '%{http_code}\n' -e $u/ -d "qty=$1" $u/order_in; }
 upgrade() { bin/raisinserve --journal=$d/j --upgrade $replay "$@" > $d/out.txt 2>&1; }
-# (in the order of the ids: from a state, the members are listed shard by shard)
-fees() { curl -s $u/ | sed 's/<p>/\n/g' | sed -n 's/^\([0-9]*\): \([0-9]*\).*/\1:\2/p' | sort -n | tr '\n' ' '; }
+fees() { curl -s $u/ | sed 's/<p>/\n/g' | sed -n 's/^\([0-9]*\): \([0-9]*\).*/\1:\2/p' | tr '\n' ' '; }
 title() { curl -s $u/ | grep -o '<h1>[^<]*' | sed 's/<h1>//'; }
 release() { cat $d/j.releases/current; }
 
@@ -50,7 +48,6 @@ has "no server" "no server runs on $d/j"
 serve
 order 1 > /dev/null; order 2 > /dev/null
 is "the old version" "$(title): $(fees)" "old: 1:1 2:2 "
-grep "run as one" $d/server.log && bad "it isn't partitioned"
 
 # ---- the old one stays
 upgrade $d/shop/shop.ray || bad "the same version: $(cat $d/out.txt)"
@@ -77,7 +74,7 @@ if [ ! "$replay" ]; then
   has "--upgrade=check" "order.twice: 0 in 2 of 2 rows"
   has "--upgrade=check" "It can take the place of release 1. Nothing was changed."
 fi
-upgrade --shards=3 $d/new/shop.ray && bad "--shards can change"
+upgrade --readers=2 $d/new/shop.ray && bad "another option can change"
 has "another option" "can't change while the server runs"
 is "the old version stays" "$(release) $(title): $(fees)" "1 old: 1:1 2:2 "
 order 3 | grep -q 303 || bad "the old version takes no orders"

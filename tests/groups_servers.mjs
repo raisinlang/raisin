@@ -232,7 +232,8 @@ if (!(await servers[3].start())) bad(`the last one doesn't start again: ${log(se
 // the first joins again, with the same command as at first
 under = load([2, 3]);
 if (!(await servers[0].start())) bad(`the first doesn't join again: ${log(servers[0]).slice(-600)}`);
-await until("three servers share the groups again", () => spread([0, 2, 3], 3));
+// (its copies run all the events so far, which are more the faster the servers are)
+await until("three servers share the groups again", () => spread([0, 2, 3], 3), 90000);
 await under.stop();
 same("orders refused while the first joins again", under.refused, []);
 await there("at the end", [0, 2, 3]);

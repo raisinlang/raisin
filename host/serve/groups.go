@@ -237,7 +237,7 @@ func runGroups(args []string) {
 			remove = v
 		case "--copies", "--copy", "--copies_cert", "--copies_key", "--copies_ca":
 			die(fmt.Errorf("%s isn't for --split: --join=HOST:PORT has several servers share the groups", name))
-		case "--shards", "--rollback", "--upgrade", "--backup", "--restore", "--until":
+		case "--rollback", "--upgrade", "--backup", "--restore", "--until":
 			die(fmt.Errorf("%s can't be used with --split (yet)", name))
 		default:
 			if name == "--descriptor_set" {
@@ -1291,7 +1291,7 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 	for i := range n {
 		go func() {
 			f := &front{g: g}
-			rest := answers(&child{}, nowFn, sig)
+			rest := answers(nowFn, sig)
 			sv, err := startServeRay(root, false, false, nil, func(q, arg string) (*string, error) {
 				if a, err, ok := f.answer(q, arg); ok {
 					return a, err
@@ -1484,7 +1484,7 @@ var errNotThere = errors.New("it can't be reached")
 // answerFront answers what the server in front of the groups asks this one, a
 // group. config is what it was started with (serve.ray's start()). It returns
 // false, having done nothing, if another copy of the group is to.
-func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *programLock, sv *serveRay, prog *child, root, journal, release string, config map[string]any) bool {
+func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *programLock, sv *serveRay, rs *readers, root, journal, release string, config map[string]any) bool {
 	var body []byte
 	arg, err := io.ReadAll(r.Body)
 	if err == nil {
@@ -1502,7 +1502,7 @@ func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *
 			var want [2][]string
 			var s *state
 			if err = json.Unmarshal(arg, &want); err == nil {
-				s, err = stateOf(want[0], want[1], takes, mu, sv, prog)
+				s, err = stateOf(want[0], want[1], takes, mu, sv, rs)
 			}
 			if err == errNotLeading {
 				return false
@@ -1526,7 +1526,7 @@ func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *
 
 // stateOf is what this server, a group, has of the relations names, and its
 // answers to the components asked.
-func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serveRay, prog *child) (*state, error) {
+func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serveRay, rs *readers) (*state, error) {
 	for _, ask := range asked {
 		if !asks(ask) || strings.Contains(ask, "\n") {
 			return nil, errors.New("only a component can be asked")
@@ -1534,7 +1534,7 @@ func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serv
 	}
 	names, asked = append([]string{}, names...), append([]string{}, asked...) // (not null, in JSON)
 	if len(asked) == 0 && takes() {
-		if _, body, at, done := prog.readers.callAt("part", names, asked); done {
+		if _, body, at, done := rs.callAt("part", names, asked); done {
 			return partOf(names, asked, body, at)
 		}
 	}
@@ -1547,7 +1547,7 @@ func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serv
 	if err != nil {
 		return nil, err
 	}
-	if rs := prog.readers; rs != nil {
+	if rs != nil {
 		rs.mu.Lock()
 		at = rs.at // (as a reader counts)
 		rs.mu.Unlock()
