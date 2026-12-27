@@ -4937,7 +4937,7 @@ reads no other becomes a line of the program's standard input.
   the memory, stops the pages too. The program is a process of its own,
   as with `node host/run.mjs`, whose input and output are raisinserve's
   pipes, where more than serve.ray takes part in what it is given or
-  prints: with `--copies`, `--readers`, `--groups` and `--shards`; and if it
+  prints: with `--copies`, `--join`, `--readers` and `--shards`; and if it
   is a release from before programs could be called.
 
   Pages beside gRPC: a server that serves gRPC methods and pages follows only
@@ -5705,7 +5705,7 @@ event to the group of its FIELD:
   without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
   143 and 1086.
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
-  second with 3 groups, and 217 without. Each group takes the memory of a
+  second with 3 groups, and 217 without, when the groups' programs were still processes of their own; calling them took it from 527 to 661 on another day. Each group takes the memory of a
   server: for the exchange about 450 MB at the start, and 550 under full load.
 - Code: host/serve/groups.go; the check, host/splitcheck.mjs; the keys, host/wasmhost.mjs (`%keys=`) and
   serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,

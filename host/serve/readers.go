@@ -281,7 +281,7 @@ func (rs *readers) call(fn string, arg any) (res any, body []byte, ok bool) {
 
 // callAt is call, and also returns at which moment the reader's state was
 // (readers.at).
-func (rs *readers) callAt(fn string, arg any) (res any, body []byte, at int64, ok bool) {
+func (rs *readers) callAt(fn string, args ...any) (res any, body []byte, at int64, ok bool) {
 	if rs == nil {
 		return nil, nil, 0, false
 	}
@@ -306,7 +306,7 @@ func (rs *readers) callAt(fn string, arg any) (res any, body []byte, at int64, o
 		r.failed(err)
 		return nil, nil, 0, false
 	}
-	res, body, err := r.sv.call(fn, arg)
+	res, body, err := r.sv.call(fn, args...)
 	if err != nil {
 		return nil, nil, 0, false // (the server itself says why)
 	}

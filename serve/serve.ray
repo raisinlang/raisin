@@ -363,6 +363,7 @@ def start(config):
         "split": split,
         "given": {},  # relation -> its members, of all groups, for the page being made
         "seq": 0,
+        "events": 0,  # how often the program was given lines that may change something (part)
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
         # what grpc.ray sends is recorded (sending()): the values as the
         # program wrote them, of the variables it may send, since it last
@@ -500,6 +501,8 @@ def printed_for(server, lines, whole = False):
     for them: serve.ray's state hasn't taken it in (taken)."""
     server["seq"] += 1
     server["idle"] += 1
+    if [line for line in lines if not line.startswith(".")]:
+        server["events"] += 1
     sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
     to_send = []
     for line in lines:
@@ -767,10 +770,26 @@ def _from_groups(server, name):
 def _no_one_value(server, name):
     return "%s has no one value, since this server is split by %s: a page can show relations, and ask components for one %s" % (name, server["split"], server["split"])
 
-def held_text(server, name):
-    """The members of relation name, as source: what this server, a group,
-    has of it (_from_groups)."""
-    return _source(_value(server, name) ?? [])
+def part(server, names, asks):
+    """What a page of the server in front of the groups needs of this one, a group
+    (_from_groups): (after how many events; the members of each of the relations
+    names, as source; what the program says for each of asks, a line `.ask ...`)."""
+    if names:
+        _follow(server)
+    held = [_source(_value(server, n) ?? []) for n in names]
+    said = [said_text(server, line) for line in asks]
+    return server["events"], held, said
+
+def said_text(server, line):
+    """What the program prints for a line that only asks a component: lines,
+    each with its "\n"."""
+    out = []
+    for l in printed_for(server, [line], whole = True):
+        if l.startswith("%"):
+            l, nul, n = l.partition("\x00")  # (a value: given)
+            l += _repr_of(given(nul + n))
+        out.append(l + "\n")
+    return "".join(out)
 
 def _held(server, name):
     """Relation name's members: {_key(id): [member]} (several, if they have

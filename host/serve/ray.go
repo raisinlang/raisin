@@ -253,8 +253,6 @@ type child struct {
 	// readers are told what it prints, too, and for which lines (saying)
 	readers *readers
 	saying  string
-	asks    int64 // how many components the server in front of the groups had asked (groups.go)
-	given   int64 // how often it was given lines, but for those that only ask a component
 }
 
 func (c *child) spawn(words []string) error {
@@ -312,9 +310,6 @@ func (c *child) converse(until, lines string) (*string, error) {
 	}
 	if lines != "" {
 		c.saying = lines
-		if !asks(lines) {
-			c.given++
-		}
 	}
 	if lines != "" && c.line != nil {
 		for l := range strings.SplitSeq(lines, "\n") {
