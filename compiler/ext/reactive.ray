@@ -3101,8 +3101,6 @@ def _r_lines(values, nodes, state, before):
         if line.startswith("\x00"):
             _r_command(values, nodes, state, line[1:])  # (from the host: not a line of standard input)
             continue
-        quiet = state.get("quiet", False)  # (the host's "quiet": for this line only)
-        state["quiet"] = False
         state["lineno"] += 1
         p = {"s": line, "i": 0, "err": None, "depth": 0, "lineno": state["lineno"]}
         assigns = _r_line(p, values, nodes, state)
@@ -3113,6 +3111,7 @@ def _r_lines(values, nodes, state, before):
             continue
         _r_alarms(values, nodes, state, assigns)
         ats = p["ats"]
+        quiet = False
         given = state.get("given", {})  # ("\x00given": of this line only)
         state["given"] = {}
         if state.get("results", False):
@@ -3130,7 +3129,7 @@ def _r_lines(values, nodes, state, before):
             keep = [i for i in range(len(assigns)) if assigns[i][0] not in given["repeated"]]
             assigns = [assigns[i] for i in keep]
             ats = [ats[i] for i in keep]
-            quiet = quiet or not [n for n, _ in assigns if n != "time"]
+            quiet = not [n for n, _ in assigns if n != "time"]
             if not assigns:
                 continue
         state["keys"] = given.get("keys", {})
@@ -3145,8 +3144,6 @@ def _r_lines(values, nodes, state, before):
                 # (and what is left, if only the time, is no event)
                 quiet = quiet or not [n for n, _ in assigns if n != "time"]
                 if not assigns:
-                    if state.get("report", False) and not state.get("results", False):
-                        _hprint("applied 1")
                     continue
         # (_n_tag, _n_none, _n_skip: ext/none.ray; a None assigned here
         # passed through the variable, at this line)
@@ -3161,7 +3158,7 @@ def _r_lines(values, nodes, state, before):
         ])
         state["quiet_event"] = False
         state["telling"] = False
-        if state.get("results", False) or state.get("report", False):
+        if state.get("results", False):
             _hprint("applied " + ("1" if ok else "0"))  # (whether the event stood: _r_command)
 
 # ---- snapshots
@@ -3175,29 +3172,12 @@ def _r_lines(values, nodes, state, before):
 #                         (ext/pack.ray) writes it (_r_dump), one line
 #   "\x00restore <text>"  put back the state that text (dump's, after
 #                         "snapshot ") holds (_r_restore)
-#   "\x00members <relation>,... <text>"
-#                         add those relations' members in the state that
-#                         text holds, another copy's of the program
-#                         (host/shards.mjs), to be asked about, no more
-#                         (_r_add_members: host/ask.mjs)
 #   "\x00changes"        from now on, say what changed (_r_feed), first
 #                         every variable's value (_r_baseline)
 #   "\x00changes <a,b>"  the same of those variables only (*_error: every
 #                         relation of errors)
-#   "\x00trydump"        as dump, but a state that can't be written prints
-#                         a NUL byte and "snapshot failed" instead (why: on
-#                         standard error), and the program goes on
-#   "\x00report"         from now on, an event doesn't give transaction its
-#                         value: it prints a NUL byte, "transaction ", and
-#                         repr of [the value, [the provenance of each of its
-#                         errors' Nones]] instead, one line (_r_event);
-#                         and after a line's event, a NUL byte, "applied ",
-#                         and 1 if it stood, else 0 (after "results", as
-#                         that says it)
 #   "\x00keys <k> <n>"   from now on, this copy, one of n, gives new members
 #                         only the keys k, k + n, k + 2n... (_r_free)
-#   "\x00alarms <t>"     fire the alarms due by time t (as a line giving
-#                         time that value would, first: _r_alarms)
 #   "\x00results"        from now on, say what became of each line's event:
 #                         a NUL byte and "key ", a relation's name, and the
 #                         key that its member was given (it had none); then
@@ -3237,15 +3217,6 @@ def _r_lines(values, nodes, state, before):
 #                         now, each in an update of its own, and "sent ",
 #                         the name, the key and "missing" (or "refused" if
 #                         that failed)
-#   "\x00quiet"          the next line's event (not its alarms') gives
-#                         transaction no value
-#   "\x00transaction <text>"  give transaction the value that text, as
-#                         "\x00report" prints it, holds, in an update of its
-#                         own (as an event does: _r_event); text may have a
-#                         third item, a struct(event, event_name) to take
-#                         the place of the value's (_r_said)
-# (host/shards.mjs runs a program partitioned: an event that one copy
-# applies has its transaction given in another, by these.)
 # The state is what updates change: the reactive values (%reactive: the
 # variables, each relation's members and its members' hidden fields) and
 # the number of input lines read (positions in messages and in the
@@ -3278,26 +3249,13 @@ def _r_command(values, nodes, state, cmd):
         _r_restore(values, state, cmd[len("restore "):])
     elif cmd.startswith("upgrade "):
         _r_upgrade(values, nodes, state, cmd[len("upgrade "):])
-    elif cmd.startswith("members "):
-        names = cmd[len("members "):].split(" ")[0]
-        _r_add_members(values, state, names.split(","), cmd[len("members ") + len(names) + 1:])
     elif cmd == "changes" or cmd.startswith("changes "):
         state["feed"] = True
         state["feed_of"] = {k: True for k in cmd[len("changes "):].split(",")} if cmd != "changes" else {}
         _r_baseline(values, state)
-    elif cmd == "trydump":
-        out = []
-        if _try(lambda: out.append(_r_dump(values, state))):
-            _hprint("snapshot " + out[0])
-        else:
-            _hprint("snapshot failed")  # (why: on standard error, by _try)
-    elif cmd == "report":
-        state["report"] = True
     elif cmd.startswith("keys "):
         k, n = cmd[len("keys "):].split(" ")
         state["every"] = (int(k), int(n))
-    elif cmd == "quiet":
-        state["quiet"] = True
     elif cmd == "results":
         state["results"] = True
     elif cmd == "inputs":
@@ -3313,11 +3271,6 @@ def _r_command(values, nodes, state, cmd):
         _r_ask_component(values, state, cmd[len("ask "):])
     elif cmd == "settle":
         _r_settle(values, nodes, state)
-    elif cmd.startswith("alarms "):
-        _r_alarms(values, nodes, state, [("time", unrepr(cmd[len("alarms "):]))])
-    elif cmd.startswith("transaction "):
-        if state["txn"]:
-            _r_transact(values, nodes, state, [("transaction", _r_said(unrepr(cmd[len("transaction "):])))], 0)
     else:
         fail("unknown command from the host: " + repr(cmd))
 
@@ -3465,20 +3418,6 @@ def _r_q_none(v):
     """`v ?? None`, asked: a None is meant, wherever it came from."""
     return None if _r_isnone(v) else v
 
-def _r_said(parts):
-    """The value of transaction that another copy of the program said
-    ("\x00report"): parts is [the value, the trace of each of its errors'
-    Nones], and maybe a struct(event, event_name) to have instead of its."""
-    said = parts[0]
-    errors = []
-    for e, trace in zip(said.errors, parts[1]):
-        x = None
-        for t in reversed(trace):  # (oldest first)
-            x = _n_tag(x, *t)
-        errors.append(_r_txn_error(e.variable, e.variable_id, e.trigger, e.field, x))
-    event = parts[2] if len(parts) > 2 else said
-    return struct(event = event.event, event_name = event.event_name, errors = errors)
-
 def _r_ids(values, state):
     """{field: True} for those that say which member of which relation an
     event is for, in any event: `id`, `del`, the relations' id fields, and
@@ -3596,41 +3535,6 @@ def _r_unpack_old(text):
 
 def _r_unpack(text):
     return _r_unpack_old(text) if text.startswith("{") else _unpack(text, _r_unliteral)
-
-def _r_add_members(values, state, names, text):
-    """Add relations names' members in text, another copy's state, to those
-    here: in the order of their ids, if those are ints and both have theirs
-    in that order (as members given ids as they come do), else after them."""
-    vs = _r_unpack(text)["values"]
-    _r_lists(values, state)
-    for name in names:
-        a, b = values.get(name + "[]"), vs.get(name + "[]")
-        if type(b) == "list":  # (there may be a mark in its place)
-            if type(a) != "list":
-                a = []
-            values[name + "[]"] = _r_by_id(a, b) if _r_ascending(a) and _r_ascending(b) else a + b
-        if type(vs.get(name + "~came[]")) == "dict":
-            values[name + "~came[]"].update(vs[name + "~came[]"])
-    _r_reindex(state)
-
-def _r_ascending(ms):
-    last = None
-    for m in ms:
-        id = getattr(m, "id", None)
-        if type(id) != "int" or (last != None and id <= last):
-            return False
-        last = id
-    return True
-
-def _r_by_id(a, b):
-    out = []
-    i = 0
-    for m in b:
-        while i < len(a) and a[i].id < m.id:
-            out.append(a[i])
-            i += 1
-        out.append(m)
-    return out + a[i:]
 
 def _r_reindex(state):
     """The relations' lists are new: what is worked out from them is again."""
@@ -4545,12 +4449,7 @@ def _r_event(values, nodes, state, assigns):
     if state["txn"] and not state.get("quiet_event", False):
         name, v = state["event"] if state["event"] != None else assigns[-1]
         said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
-        if state.get("report", False):
-            # (the host gives it in another copy: _r_command. repr leaves out
-            # where the errors' Nones came from)
-            _hprint("transaction " + repr([said, [_n_trace(e.value) for e in said.errors]]))
-        else:
-            _r_transact(values, nodes, state, [("transaction", said)], 0)
+        _r_transact(values, nodes, state, [("transaction", said)], 0)
     return ok
 
 def _r_transaction(values, state, file, line, col):
@@ -8076,9 +7975,9 @@ def _r_rel_id(values, state, name):
     return _r_free(state, _r_top(_r_ix(values, state, name)))
 
 def _r_free(state, top):
-    """The key of a new member, top being the largest so far: top + 1; in a
-    shard k of n, the next one that is k more than a multiple of n, so that
-    no two shards give the same ("\x00keys")."""
+    """The key of a new member, top being the largest so far: top + 1; in
+    copy k of n, the next one that is k more than a multiple of n, so that
+    no two copies give the same ("\x00keys")."""
     k, n = state.get("every", (0, 1))
     return top + 1 + (k - top - 1) % n
 

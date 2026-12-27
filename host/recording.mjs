@@ -1,7 +1,6 @@
 // recording.mjs — the releases that a run of a program adds to its
 // journal's record (host/run.mjs's --releases: "Releases" there;
-// release.mjs says how the record is laid out), whether it runs as one
-// (journaled() in run.mjs) or partitioned (shards.mjs).
+// release.mjs says how the record is laid out).
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,8 +43,9 @@ export function capturing() {
   };
 }
 
-// Is the program with that key, partitioned so, the one that release rel runs?
-export const isProgram = (rel, key, shards) => rel.program === key && JSON.stringify(rel.shards ?? null) === JSON.stringify(shards ?? null);
+// Is the program with that key the one that release rel runs? (One that ran
+// with --shards, which there was once, is another: its state is no program's now.)
+export const isProgram = (rel, key) => rel.program === key && !rel.shards;
 
 // Tells whether two programs were made of the same files, wherever those
 // are: of a release's record, or {sources: readSources()'s, files:
@@ -120,8 +120,7 @@ export function releaseFields({ reads, clock, publishes, site, sources }, conten
 }
 
 // The journal at path's releases, for a run of a program on it: {bytes,
-// progArgs, shards: how it is partitioned (router.mjs's shardsOf()) or
-// null, stderr, resume: the recorded release that is run, or null, given: what
+// progArgs, stderr, resume: the recorded release that is run, or null, given: what
 // given() returned before (optional), releases:
 // {files: those of --release_with, publishes, site, and, by the time of
 // begin(), reads and clock: what the top level read, sources: readSources()
@@ -160,8 +159,8 @@ export class Recording {
   // Is this one (given()'s) the current one? The same files by other names
   // (from another directory, say) make no other release.
   isCurrent({ id, program, files }) {
-    const { release, run } = this;
-    if (!release || JSON.stringify(release.shards ?? null) !== JSON.stringify(run.shards ?? null)) return false;
+    const { release } = this;
+    if (!release || release.shards) return false;
     const whole = (fs, cwd) => JSON.stringify(fs.map(([p, key]) => [resolve(cwd, p), key]).sort());
     return release.id === id || (release.program === program && whole(release.files, release.cwd ?? ".") === whole(files, "."));
   }
@@ -193,7 +192,7 @@ export class Recording {
       return;
     }
     let endState = null;
-    if (this.release) {
+    if (this.release && !this.release.shards) {
       try {
         endState = run.endState(this.release, segment, size);
       } catch (e) {
@@ -203,7 +202,7 @@ export class Recording {
     const through = snapshotThrough(path);
     const before = this.release;
     this.release = beginRelease(path, this.release, {
-      date: new Date().toISOString(), id, program, args: run.progArgs, ...(run.shards && { shards: run.shards }), files, ...now,
+      date: new Date().toISOString(), id, program, args: run.progArgs, files, ...now,
       start: { segment, offset: size, check: checkAt(path, size) }, through,
     }, run.bytes, contents, { endState }); // (this removes the segments that only the release before it needed)
     if (before) this.warn(before, this.release);

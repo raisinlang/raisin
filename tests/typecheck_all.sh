@@ -22,7 +22,7 @@
 # checked as it is run:
 #   --starlarkcompat  for the tools run by starlark-go (the compiler, the
 #                     libraries, the checker, the template language, the
-#                     partitioner, the unit tests); and for
+#                     unit tests); and for
 #                     starlark-go's programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
@@ -58,7 +58,7 @@
 cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
-DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/ext/case.ray compiler/descriptors.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/loop.ray compiler/ext/matching.ray compiler/ext/method.ray compiler/ext/none.ray compiler/ext/pack.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/literal.ray lib/builtins.ray compiler/ext/reads.ray compiler/ext/ask.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/stalls.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray typecheck/names.ray typecheck/definitions.ray typecheck/infer.ray typecheck/main.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/prompt.ray serve/serve.ray serve/grpc.ray serve/main.ray system/host.ray system/programs.ray system/files.ray system/wanted.ray system/make.ray system/clock.ray journal/times.ray journal/journal.ray journal/backup.ray journal/copy.ray journal/release.ray journal/states.ray journal/running.ray journal/main.ray session/text.ray session/marks.ray session/updates.ray session/feed.ray session/help.ray session/program.ray session/complete.ray session/session.ray session/main.ray release/nodes.ray release/program.ray release/values.ray release/facts.ray release/safe.ray release/compare.ray release/rollback.ray release/main.ray"
+DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/ext/case.ray compiler/descriptors.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/loop.ray compiler/ext/matching.ray compiler/ext/method.ray compiler/ext/none.ray compiler/ext/pack.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/literal.ray lib/builtins.ray compiler/ext/reads.ray compiler/ext/ask.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/stalls.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray typecheck/names.ray typecheck/definitions.ray typecheck/infer.ray typecheck/main.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray serve/admin.ray serve/host.ray serve/prompt.ray serve/serve.ray serve/grpc.ray serve/main.ray system/host.ray system/programs.ray system/files.ray system/wanted.ray system/make.ray system/clock.ray journal/times.ray journal/journal.ray journal/backup.ray journal/copy.ray journal/release.ray journal/states.ray journal/running.ray journal/main.ray session/text.ray session/marks.ray session/updates.ray session/feed.ray session/help.ray session/program.ray session/complete.ray session/session.ray session/main.ray release/nodes.ray release/program.ray release/values.ray release/facts.ray release/safe.ray release/compare.ray release/rollback.ray release/main.ray"
 
 # implementation <file>: is it raisin's code, not a test program?
 implementation() {
@@ -72,7 +72,7 @@ implementation() {
 one() {
   src=$1
   case "$src" in
-    compiler/*|lib/*|typecheck/*|template/*.ray|partition/*|tests/*_test.ray|\
+    compiler/*|lib/*|typecheck/*|template/*.ray|tests/*_test.ray|\
     tests/selfhost/*|tests/runtime/*|tests/upstream/*|\
     tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
     *) sc="" ;;

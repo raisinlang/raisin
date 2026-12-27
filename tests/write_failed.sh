@@ -1,8 +1,8 @@
 #!/bin/sh
 # Files that an update writes and that can't be written: none of them is,
 # the update stands, the program goes on and is told (write_failed), once,
-# also with a journal, whose replay gives the same state, and with
-# --shards. On startup, the program ends (exit status 1).
+# also with a journal, whose replay gives the same state.
+# On startup, the program ends (exit status 1).
 cd "$(dirname "$0")/.."
 src=tests/write_failed.ray
 d=out/write_failed
@@ -19,7 +19,7 @@ save : struct(dir = "none", text = "third")
 .echo done
 save : struct(dir = "none", text = "fourth")'
 why='cannot write /none/two.txt: ENOENT: no such file or directory'
-for opts in "" "--journal" "--shards=2 --journal"; do
+for opts in "" "--journal"; do
   r=$d/run$(echo "$opts" | tr -dc 'a-z')
   mkdir -p $r/sub
   case "$opts" in *--journal) opts="$opts=$r/j";; esac
@@ -42,7 +42,7 @@ for opts in "" "--journal" "--shards=2 --journal"; do
     cmp -s $r/j $r.j || { echo "write_failed: $opts: the replay changed the journal"; fail=1; }
   fi
 done
-# without shards, the program is told before the next line
+# the program is told before the next line
 check "order" '%problem done' "$(grep -o '^%problem +\|^done' $d/run.out | head -2 | tr -d '+\n')"
 # a crash between a line and the event about it: given on restart
 sed -i.bak '$d' $d/runjournal/j

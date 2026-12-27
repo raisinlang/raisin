@@ -194,8 +194,8 @@ every host has to pass, on a real disk.
 
 ## What stays outside Raisin
 
-- **Running programs.** `host/run.mjs` and `shards.mjs` hand a program its lines, and
-  decide when a snapshot or a saved state is due. For those, and to rehearse a
+- **Running programs.** `host/run.mjs` hands a program its lines, and
+  decides when a snapshot or a saved state is due. For those, and to rehearse a
   rollback or an upgrade, `host/apart.mjs` runs a program apart: from a given
   state, on given lines, with recorded reads. They work with states of many
   megabytes, which the journal's program only names.

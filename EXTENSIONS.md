@@ -200,8 +200,8 @@ top level with exactly two parameters:
 - How: compiler/ext/method.ray rewrites the calls in each module's syntax
   tree as soon as it is parsed (`discover` in codegen.ray), so everything
   after it, reactive definitions included, sees an ordinary call. The
-  type checker (`check_module` in typecheck/infer.ray) and the
-  partitioner run the same pass, so types and errors are those of
+  type checker (`check_module` in typecheck/infer.ray) runs
+  the same pass, so types and errors are those of
   `f(x, y)`. Where a local variable may have the function's name, the
   rewritten call names it `%module.f` (`MODULE_NAME` in resolve.ray).
 - Not covered: the REPL's tab completion after `x.` doesn't list such
@@ -677,13 +677,11 @@ diagnostics.
     - Its type is the member's or None. The key's must be that of x's
       `id`. `x[key] is not None` narrows it, if key is a name, a field
       of one or a literal.
-    - A relation that looks up its own members, or its source's, isn't
-      partitioned ("Partitions").
     - Code: compiler/ext/matching.ray (`mark_lookups`), reactive.ray (`_lookup`;
       at run time `_r_lookup`, and `_r_rows_noted` for what is kept),
       typecheck/infer.ray (`_infer_lookup`, `lookup_path`). Tests:
       tests/extensions/lookup*.ray, tests/types/err_lookup.ray,
-      tests/rework.mjs, tests/partition/edge.ray.
+      tests/rework.mjs.
   - Automatic indexes: where a comprehension over a relation goes on with an
     `if` that compares a field for equality, the members are found by an index
     on that field, not by reading each:
@@ -1141,7 +1139,6 @@ diagnostics.
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
-  - With `--shards`, each shard does this for its own members.
   - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
     time `_r_rework`, `_r_rows_quick` for sums, and `_r_rows_*`, whose log is the value
     `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
@@ -1192,13 +1189,11 @@ diagnostics.
     that repeats one (`once Place_request.order_ref`) has its answer, when
     it comes if it hasn't yet; one with another content is
     `ALREADY_EXISTS`.
-  - With `--shards`, an input with `once x.id` is partitioned as any; one
-    with another field isn't (the event it repeats could be in any shard).
   - Code: compiler/ext/once.ray (`once_fields`, `once_errors`),
     parser.ray (`_parse_once`), reactive.ray (at run time `_r_once`,
     `_r_repeated`), serve/serve.ray (`_came`, `_post`), serve/grpc.ray
     (`request`). Tests: tests/extensions/once*.ray, tests/types/once.ray,
-    err_once.ray, tests/partition/once.ray, tests/serve/once/,
+    err_once.ray, tests/serve/once/,
     tests/grpc_once.sh.
 - Which events are kept: an input that the program doesn't define (an
   implicit relation) is a stream of events, and what matters of them is
@@ -1282,10 +1277,6 @@ diagnostics.
     state. A snapshot (or a saved state) has what the program has: with
     `keep` added to the program later, those forgotten before the
     snapshot don't come back.
-  - With `--shards`, each shard has its newest one (the change feed is
-    one program's, but after a restart from a snapshot it starts with
-    each shard's). An input with a `for` isn't partitioned, nor one that
-    `keep` tells apart by another field than `id`.
   - The change feed (`--changes`) says nothing when an event goes because
     the next has come: a host knows that a `+` of such an input replaces
     what it had. One that `for` lets go is a `-`.
@@ -1295,7 +1286,7 @@ diagnostics.
     `_r_forget`, `_r_upsert`, `_r_matching`), typecheck/infer.ray
     (`_infer_on_relation`), serve/serve.ray (`_check_edits`). Tests:
     tests/extensions/keep*.ray, tests/types/keep.ray, err_keep.ray,
-    tests/partition/keep.ray, tests/serve/keep/.
+    tests/serve/keep/.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
   last definition replaces the earlier one everywhere:
@@ -1620,7 +1611,6 @@ diagnostics.
       where it is called, as those made of `from` are ("Matching events
       to members"): `def rose(x): return x > previous(x)`. A program that
       binds `previous` has its own.
-    - A relation that reads it isn't partitioned ("Partitions").
     - Code: compiler/ext/matching.ray (`expand_previous` gives
       `previous(x)` a name of its own, which no other analysis takes for a
       read of x; `check_previous`), reactive.ray (`_previous`; at run time
@@ -1728,7 +1718,6 @@ diagnostics.
     x itself; an `on` as well; a list over a whole relation, `for o in
     order` (that is `a x from(order):`); rows whose list reads several
     relations (a member of another is read by its key, `product[line.sku]`).
-  - With `--shards`, x isn't partitioned, nor what it reads.
   - Code: parser.ray (`_parse_loop`), compiler/ext/loop.ray
     (`expand_loops`: x becomes a hidden definition `x~for`, with the
     elements, and an x that is `from` it), reactive.ray (at run time
@@ -1955,7 +1944,7 @@ diagnostics.
     reactive.ray (`_ask_def`; `_r_ask_component` answers the command
     `\0ask`). Tests: tests/extensions/component_ask*.ray,
     tests/types/component_ask.ray and err_ask.ray, tests/journal.sh,
-    tests/partition/ask.ray, tests/serve/ask/.
+    tests/serve/ask/.
 - The change feed: what each update changed, which the program tells its
   host on a channel of its own (Wasm fd 4: `_hprint` in
   compiler/ext/reactive.ray, the `host` option of host/wasmhost.mjs's
@@ -1981,11 +1970,9 @@ diagnostics.
   program prints that starts with `%` gets another `%` before it, so
   the feed's lines are told apart. A host can keep every value up to
   date from it: bin/raisinserve does ("Serving reactive programs"), and
-  so does the REPL (its echoes), and `--shards` merges its copies' feeds
-  ("Partitions"). Two options say less, for a host that only wants what is
+  so does the REPL (its echoes). Two options say less, for a host that only wants what is
   so now: with `--changes=live` the journal's replay isn't told, only every
-  value after it and then each update's changes (with `--shards`, it is
-  `--changes`); and `--changes_of=order,total,*_error` tells of those
+  value after it and then each update's changes; and `--changes_of=order,total,*_error` tells of those
   variables only (`*_error`: every relation of errors), by the command
   `\0changes order,total,*_error`. A line `.changes order,total` of
   standard input, which isn't an event nor journaled either, has the feed go
@@ -2083,17 +2070,13 @@ diagnostics.
   - A worker makes it, which runs the program apart, as for a snapshot,
     from the last one. One that fails is reported on stderr, and that run
     makes no more.
-  - With `--shards`, it has each copy's state and the router's, and the time
-    that counts is that of the copy with the most to do. It is used with
-    the same number of shards only.
   Code: "Saved states" in host/run.mjs, host/savestate.mjs, `readState`
   in host/journal.mjs; tests: tests/savestate.sh, tests/prompt.mjs.
 - Releases: with `--journal=FILE --releases` (bin/raisinserve gives it),
   running a changed program on a journal is a new release, and
   FILE.releases keeps what going back to the one before it takes ("Rolling
   back", below).
-  - A release is the program as compiled, its arguments, how it is
-    partitioned (`--shards`, "Partitions"), and the files given with
+  - A release is the program as compiled, its arguments, and the files given with
     `--release_with=FILE`: bin/raisinserve gives the program's
     source, its templates, the files served as they are (but .txt, .json
     and .pdf files beside the templates, which may be data) and the
@@ -2132,8 +2115,6 @@ diagnostics.
   - What each file held before the release first wrote it is recorded too.
   - The current release and the one before it are kept. If FILE is replaced
     by another journal, or removed, they are forgotten, with a message.
-  - With `--shards`, standard input is read once every copy has replayed
-    the journal; the state saved is every copy's, and the router's.
   Code: "Releases" in host/run.mjs, host/recording.mjs, host/release.mjs,
   `sending` in serve/serve.ray; tests: tests/releases.sh,
   tests/grpc_refire.sh.
@@ -2207,13 +2188,9 @@ diagnostics.
     them. Nothing is said if either release was recorded before raisin
     had this.
   - A release recorded by a version of raisin before this can't be gone back
-    to: its program doesn't have the commands that this takes.
-  - With `--shards`, each release is worked out as it ran: its copies one
-    after another, each from its own state. What was sent goes to the shard
-    that has its key. The old release runs with its own number of shards
-    afterwards (or as one, if it did), whatever `--shards` says; as after a
-    `.snapshot`, a program that follows it on the journal has to be run
-    with that number too.
+    to: its program doesn't have the commands that this takes. Nor can one
+    that ran with `--shards`, an option that raisin no longer has. A changed program
+    takes `--replay` to go on from the journal of one.
   - Of a server with groups ("Groups"), or several, give it once, beside any of
     them; also `--rollback=check`, so the
     server has to run. All groups are checked first, and if one has a problem,
@@ -2235,7 +2212,7 @@ diagnostics.
   host/serve/rollback.go (a server that runs), copyback.go (several copies),
   grouprollback.go (groups),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
-  tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh,
+  tests: tests/rollback.sh, tests/rollback_grpc.sh,
   tests/groups_upgrade.mjs.
 - Backup and restore: `bin/raisinserve --backup=DIR shop.ray` copies
   the journal, and what is beside it, to DIR, while the program runs or
@@ -2382,9 +2359,7 @@ diagnostics.
     with `--release`.
   - `--templates=DIR` is where its pages are (default: next to the program),
     and `--descriptor_set=FILE` its descriptor set, if it has another one.
-    The server's other options can't change: restart it for those. With
-    `--shards`, the rows aren't divided anew, so another number of shards, or
-    another field to divide by, takes a start with `--replay` (not of several copies).
+    The server's other options can't change: restart it for those.
   - gRPC: calls and answers that were sent stay as they were sent, and none is
     made again, also where the new version would have sent others. A request
     that waits for its answer gets the new version's.
@@ -2924,7 +2899,6 @@ its lists: "Several from one"):
 - `transaction` gets no value for a `write_failed` event: it goes on
   saying what the event before did (bin/raisinserve shows it as the
   answer to a POST).
-- With `--shards`, the event comes after the lines already read.
 - On startup, a file that can't be written makes startup fail (exit
   status 1), and none is written. In the REPL, the input is refused.
 - In a program that isn't reactive, `write_file` is done at once, and
@@ -3027,148 +3001,6 @@ Code: ext/reactive.ray (`_r_event`, `_r_transaction`, `_r_transact`,
 `_reactive_update`), typecheck/infer.ray (`_implicit_transaction`). Tests:
 tests/extensions/reactive_transaction.ray, reactive_transaction_write.ray,
 tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
-
-### Partitions
-
-`node host/run.mjs --shards=N prog.ray` runs the relations that can run apart in N shards, each a
-copy of the program in a thread of its own, on as many cores. No
-annotation says which: partition/partition.ray finds them, as sets of
-relations that
-
-- are made from one input relation (a *root*: an implicit relation, or a
-  source relation, a struct block that reads nothing), each by its
-  key: a relation with one id field, `id k: src.g` (or that and `id id:
-  src.g`), src in the set, that
-  reads no reactive variable but src and itself (`on` and
-  fields), of those no other members (`[o for o in x]`, `src[key]`), nor `previous(...)` but a field of its own member before
-  (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
-  makes one for each of src's. So each event of it is an event of the
-  root, for one key;
-- are read by nothing else: no lone variable, no component that can be asked, no relation outside the
-  set, nor are their `x_error`s (a host sees them whole: the change
-  feed, see below);
-- don't make files written (`write_file`: which shard's write would be
-  the last?).
-
-`transaction` ("Transactions") and a source `time` (with its alarms)
-are the global copy's (below).
-
-    an order:                         # a partition: order_request (its root) and order
-        id id: order_request.id
-        id order_request_id: order_request.id
-        total: PRICES[order_request.size]
-
-    a shipment:                       # another: fill, routed by order_id, and shipment
-        id order_id: fill.order_id
-        fills: (shipment.fills ?? 0) + 1
-
-    price : 10                        # global
-    said : "price is %d" % price
-
-`node host/partition.mjs prog.ray` prints the plan: `partition <n>
-<relations>`, `root <relation> <field>` (the field its members are
-routed by: `id`, or the `g` of `id k: root.g`), `key <relation> <field>`
-for each other relation of it (its field that holds the root's key), and
-`excluded <relation> <why>` for each relation left out (`board reads task`),
-`transaction` if the program reads it, `time` if it has a source
-`time`; or `off <why>`. A plan with no partition runs the program as one, with a
-message (`run.mjs: --shards: no relations can be partitioned: run as
-one`).
-
-How it runs (host/shards.mjs): N + 1 copies of the module, copy 0 the
-global one. Each line of standard input that gives a root a member goes
-to the shard its key hashes to (FNV-1a of the key's literal), every
-other line to copy 0; the other copies get an empty line instead, so each
-counts lines as one program does (`<stdin>:12:9: ...`). The copies run
-at once; output is put back in the order of the lines (a line's output is
-its copy's; startup's, copy 0's).
-
-- `transaction`: each event gives it a value, which the rest of the
-  program may read (`failed on transaction ...`, raisinserve's
-  pages). A shard doesn't give it: it says what it would give (the
-  host's command `\0report`: ext/reactive.ray, "snapshots"), and copy 0
-  gives it (`\0transaction <text>`: the value, and the provenance of its
-  errors' Nones, which a literal lacks) in the order of the lines. So copy
-  0 takes a line that a shard applies only once the shard is done with
-  it; the shards don't wait (the benchmark below takes the same time
-  with raisinserve reading `transaction`).
-- `time`: bin/raisinserve gives the time with each event, `time : t; x :
-  ...`. The router gives the event to its shard, and the time to copy 0
-  (each part blanked out in the other's line, so columns in messages
-  stay), once the shard says whether the event stood (`\0applied`): the
-  alarms due by t fire then (`\0alarms t`), and the time is given if the
-  event stood, as one program, which applies the line as one update,
-  does. (A line whose last value is the time has the time as its
-  transaction's event, as in one program, with the errors of the
-  shard's event.) What copy 0 prints for the line's time comes before
-  what the shard prints, and what the update giving transaction prints
-  after.
-
-What differs from a run as one:
-
-- Keys: the router gives a root member without a key its key, one more
-  than any it has seen for that root, so a key is never given twice,
-  even when its update failed or its member was deleted (where one
-  program would give the largest + 1 again: "Atomic updates"). The
-  journal records the members with their keys.
-- A shard numbers the members that aren't keyed by their root's key (a
-  shipment's `id`, which shipment doesn't route by: `id order_id: ...`)
-  so that no other gives the same key: of three, the first gives 1, 4,
-  7..., the second 2, 5, 8... (the host's command `\0keys`:
-  ext/reactive.ray, "snapshots"). A journal's snapshot from before that
-  may hold members of two shards with one key.
-- Lines the router refuses, with a message on stderr (`run.mjs: line
-  19: it gives values to variables that run apart (...): not applied`):
-  one that gives values to more than one copy's variables (`fill :
-  struct(order_id = 2); price : 12`), a root's member that isn't a
-  `struct(...)`, that lacks the field it is routed by, whose key isn't a
-  plain literal (a number, a string, a bool), or that would move a key
-  to another shard (a member given again with another routing field); and
-  a line with a root's part that it can't read: a syntax error (which one
-  program would report as such), or what the router doesn't read (an
-  escape such as `\x` in a string, bytes).
-
-`--journal=FILE` journals each line as routed (with the key the router
-gave it), and `.snapshot` works as without shards ("Snapshots", above:
-segments FILE.<n>, then FILE.snapshot, the segments it holds removed;
-a crash leaves nothing that a restart doesn't sort out), with each copy's
-state: the router sends each copy `\0trydump` at the place of the
-`.snapshot` among its lines (copy 0's after the transactions of the lines
-before it), so the copies don't wait for each other, nor stop: each
-takes the time to print its state, and goes on. Once each has, the
-router writes FILE.snapshot: a first line `raisin shards snapshot 1
-<segment> <N>`, the router's state (as JSON: the lines counted, the keys
-given, which shard a key routed by another field went to, the merged
-relations), then each copy's state (as `\0dump` prints it). A restart
-restores each copy's state, and the router's, then replays the segments
-after it and FILE. It takes the same `--shards=N`, and a snapshot taken
-with N or without shards isn't restored with another (the message says
-how it was taken). A copy whose state can't be written (a `time` value,
-a proto message) says so, and goes on; the snapshot isn't written (its
-segments stay: the next takes them in). tests/partition.sh checks the
-state after one run, after a restart replaying the journal, after one
-from snapshots, and after a crash's leftovers. States are saved, too
-("Saved states").
-
-With `--changes` each copy prints its change feed, and the router prints
-it with the output of the line that made it, as one program would: the
-shard's and copy 0's lines in the order the variables are defined in,
-and, on startup and after a restore, a relation's value as every
-copy's members.
-
-200 updates of a relation that each cost a few milliseconds
-(`result: work(...)`) take 2.4 s as one program, 1.3 s with
-`--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included),
-and the same with a variable that reads `transaction`.
-
-Releases are recorded and rolled back as without shards ("Rolling back").
-
-Code: partition/partition.ray (`plan`), host/partition.mjs
-(`partitionPlan`), host/router.mjs (which copy a line goes to),
-host/shards.mjs (`runSharded`), host/run.mjs (`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
-tests/partition/shop.ray with its output, a run as one, and a journal's
-restart; tests/partition/timed.ray, with time, alarms and a reader of
-`transaction`).
 
 ### The rest
 
@@ -3607,7 +3439,7 @@ Why it is so: [design/enums.md](design/enums.md).
   one place, for the compiler and the type checker; a value is a heap
   object of its own kind (lib/prelude.ray). Types: "Cases", under "Static
   types". Tests: tests/extensions/case_*.ray, tests/types/cases.ray,
-  err_cases.ray, tests/partition/cases.ray, tests/serve/cases/,
+  err_cases.ray, tests/serve/cases/,
   tests/repl/cases.in.
 
 ### Protocol buffers as case values
@@ -5784,8 +5616,8 @@ The program only says where raisin-cluster is; without one, it is in the current
 - A server that finds that it was given another `--split`, `--groups` or secret
   than the others stops, and says so. One that was given another program runs
   what the others do, with their pages, until `--upgrade` ("Upgrading a server").
-- If both servers that run a group's program lose their disks, the third still has every
-  event that was answered, but can't go on alone. Its files for the group
+- If both servers that run a group's program lose their disks, the third still has the
+  journal, but maybe not the last events that were answered (two disks are enough for an answer), and it can't go on alone. Its files for the group
   (FILE.groupK and what begins with that name, but for FILE.groupK.copies) are
   what a server that runs alone has.
 - Two copies run the program, so a server needs the memory of two groups for each that

@@ -161,7 +161,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   };
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
   const giving = (more) => (disk) => Object.assign(disk, { given: { ...GIVEN, ...more } });
-  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, null), sorted({
+  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, false), sorted({
     ...common, "j.releases/3/start": BEGUN["d/j.snapshot"], "j.releases/2/release.json": "two",
   }), giving({}));
   const START = "raisin snapshot 1 3\nnew\n";
@@ -171,7 +171,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
     ...others, j: "", "j.snapshot": START, "j.releases/3/start": START,
     [`${aside}/1`]: "a\n", [`${aside}/2`]: "b\n", [`${aside}/3`]: "c\n", [`${aside}/times`]: times,
   });
-  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 3, DATE, 0), switched, giving({ state: "new\n" }));
+  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 3, DATE, true), switched, giving({ state: "new\n" }));
 
   // An older raisin's release began, and then its switch was cut short, after
   // any of its steps.
@@ -207,27 +207,28 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   cutEverywhere("a segment", () => new Disk(unheld), (disk) => running(disk).call("rotate"), { j: "", "j.2": "b\n", "j.3": "c\n", "j.snapshot": there["j.snapshot"], "j.state": "old" });
   const snapshot = "raisin snapshot 1 2\nabc\n";
   const { "j.1": _1, "j.2": _2, ...rest } = there;
-  cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, 0, false), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
+  cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, false), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
   const release = { "d/j.releases/current": "2\n", "d/j.releases/2/release.json": '{"number":2,"through":1}' };
-  cutEverywhere("a snapshot, with a release since segment 1", () => new Disk({ ...parts, ...release }), (disk) => on(disk).call("take_snapshot", "d/j", 2, 0, true),
+  cutEverywhere("a snapshot, with a release since segment 1", () => new Disk({ ...parts, ...release }), (disk) => on(disk).call("take_snapshot", "d/j", 2, true),
     { j: "c\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }, giving,
     [{ j: "c\n", "j.1": "a\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }]);
 
   const { createHash } = await import("node:crypto");
   const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-  const save = (disk) => on(disk).call("save_state", "d/j", 2, 2, "program", null, [["f", null]], sha256("abc\n"));
+  const save = (disk) => on(disk).call("save_state", "d/j", 2, 2, "program", [["f", null]], sha256("abc\n"));
   const saved = giving(new Disk(parts));
   save(saved);
   cutEverywhere("a saved state", () => new Disk(parts), save, of(saved, "d"), giving);
   const read = (disk, ...args) => on(disk).call("read_state", "d/j", ...args);
-  const state = read(saved, 2, "program", null);
+  const state = read(saved, 2, "program");
   assert.deepEqual([state.offset, state.reads, of(saved, "d")["j.state"].slice(state.start, state.end)], [2, [["f", null]], "abc\n"]);
-  for (const args of [[3, "program", null], [2, "another", null], [2, "program", "shards"]]) assert.equal(read(saved, ...args), null);
-  const other = (name, text) => read(new Disk({ ...saved.contents(), [name]: text }), 2, "program", null);
+  for (const args of [[3, "program"], [2, "another"]]) assert.equal(read(saved, ...args), null);
+  const other = (name, text) => read(new Disk({ ...saved.contents(), [name]: text }), 2, "program");
   assert(other("d/j", "c\nd\n"));
   assert.equal(other("d/j", "x\n"), null);
   assert.equal(other("d/j", ""), null);
   assert.equal(other("d/j.state", saved.contents()["d/j.state"].toString().replace("abc", "abd")), null);
+  assert.equal(other("d/j.state", saved.contents()["d/j.state"].toString().replace('"program":', '"shards":"x","program":')), null);
   assert.equal(other("d/j.state", "raisin state 2 {\nx\n"), null);
   assert.equal(other("d/j.state", "raisin state 1\nx\n"), null);
 
@@ -237,7 +238,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   for (let k = 1; !later?.at.has("d/j.snapshot.change"); k++) {
     const cut = giving(new Disk(parts));
     cut.cutAt = k;
-    assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, 0, false));
+    assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, false));
     later = giving(cut.afterKill());
   }
   save(later);
@@ -246,7 +247,8 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   assert(!later.at.has("d/j.snapshot.change"));
 
   const read_snapshot = (text) => on(new Disk({ "d/s": text })).call("read_snapshot", "d/s");
-  assert.deepEqual(read_snapshot("raisin shards snapshot 1 12 3\nx\n"), { through: 12, shards: 3, start: 30, end: 32 });
+  assert.deepEqual(read_snapshot("raisin snapshot 1 12\nx\n"), { through: 12, start: 21, end: 23 });
+  assert.throws(() => read_snapshot("raisin shards snapshot 1 12 3\nx\n"), /was taken with --shards/);
   assert.equal(on(new Disk({ "d/x": "" })).call("read_snapshot", "d/s"), null);
   for (const bad of ["", "raisin snapshot 1 2", "raisin snapshot 1 x\n", "raisin snapshot 2 2\n", "raisin snapshot 1 02\n", "raisin shards snapshot 1 2\nx\n"]) {
     assert.throws(() => read_snapshot(bad), /is not a snapshot/, bad);
@@ -275,7 +277,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
       if (i % 3 === 1) {
         const segment = j.call("rotate");
         disk.given = { state: text(LINES.slice(0, i + 1)) };
-        if (i > 1) j.call("take_snapshot", "d/j", segment, 0, false);
+        if (i > 1) j.call("take_snapshot", "d/j", segment, false);
       }
     }
     j.call("close");

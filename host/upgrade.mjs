@@ -23,23 +23,21 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { runApart, splitLines, stateOf } from "./apart.mjs";
+import { runApart, stateOf } from "./apart.mjs";
 import { hostLines } from "./changes.mjs";
 import { definitionsOf } from "./check.mjs";
 import { compare, located } from "./compare.mjs";
 import { fileKey, journalLines, readFrom, readSnapshot, readState, segments, snapshotThrough, validLines, wholeSize } from "./journal.mjs";
-import { Recording, capturing, programKey, releaseFields, sourceReader } from "./recording.mjs";
+import { Recording, capturing, isProgram, programKey, releaseFields, sourceReader } from "./recording.mjs";
 import {
   addReplaced, contentsNow, currentRelease, history, notRunning, nowRunning, readReplaced, runningNow, switchTo,
 } from "./release.mjs";
-import { Router } from "./router.mjs";
 import { writeState } from "./savestate.mjs";
 import { loadModule, runModule, writeFiles } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const HELD_BACK = 100; // lines: few enough to be left for the pause
 const text = (n) => n.toLocaleString("en-US");
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /** Why an upgrade is refused: message has a line for each reason. */
 export class Refused extends Error {}
@@ -49,76 +47,53 @@ const PLAY = "(--mode=play tries it on a copy of the journal, and --replay works
 /**
  * What release cur defines, and the program to come ({sources: readSources()'s,
  * publishes: --publishes's, mode, recursion}), compared: {plan, notes}, or
- * throws Refused. sharded, args: how it is to run.
+ * throws Refused.
  */
-function planned(cur, { sources, publishes, recursion, sharded, mode }) {
+function planned(cur, { sources, publishes, recursion, mode }) {
+  if (cur.shards) throw new Refused(`Release ${cur.number} ran with --shards, which there is no more, and no program can go on from its state ${PLAY}`);
   const names = (list) => (list ?? []).map((p) => p.split(":")[0]);
   const at = (o) => o.replace(/^(--(?:form|descriptor_set)=)(.*)$/s, (_, k, p) => k + resolve(cur.cwd ?? ".", p));
   const old = definitionsOf(resolve(cur.cwd ?? ".", cur.sources.file), cur.sources.options.map(at), sourceReader(cur));
   const next = definitionsOf(sources.file, sources.options);
   const { plan, errors, notes } = compare(old, next, new Set([...names(cur.publishes), ...names(publishes)]), { recursion, safe: mode === "safe" });
   if (errors.length > 0) throw new Refused([...errors.map((e) => located(sources.file, e)), `The program can't take the place of release ${cur.number} ${PLAY}`].join("\n"));
-  parted(cur, sharded, old, next);
   return { plan, notes: notes.map((n) => located(sources.file, n)) };
-}
-
-// Refuses to go on from the states of cur's copies if the new program's
-// have other rows (--shards: router.mjs's shardsOf()).
-function parted(cur, sharded, old, next) {
-  const [a, b] = [cur.shards ?? null, sharded ?? null];
-  if (a === null && b === null) return;
-  const why = (t) => new Refused(`${t}, and the state isn't divided anew ${PLAY}`);
-  if (a?.n !== b?.n) throw why(`release ${cur.number} ran ${a ? `with --shards=${a.n}` : "as one"}, and this program ${b ? `with --shards=${b.n}` : "as one"}`);
-  const [was, is] = [new Router(a), new Router(b)];
-  const both = (n) => [old, next].every((p) => p.defs.some((d) => d.node.name === n) || p.inputs.some((i) => i.name === n));
-  for (const n of new Set([...Object.keys(was.keys), ...Object.keys(is.keys)])) {
-    if (both(n) && (n in was.keys !== n in is.keys || was.roots[n] !== is.roots[n])) throw why(`with --shards, the rows of ${n} are in other copies than before`);
-  }
 }
 
 /**
  * The state old (a Buffer, a "\n" at its end) of the release before, carried
- * over by plan (compare()'s) to program ({module, args, shards}): {state,
+ * over by plan (compare()'s) to program ({module, args}): {state,
  * writes: Map, path -> contents, said: [text]}. opts: what its top level reads
  * (runModule's).
  */
-export function carry({ module, args, shards }, plan, old, opts) {
-  const states = shards ? splitLines(old.subarray(0, -1)) : [null, old.subarray(0, -1)];
+export function carry({ module, args }, plan, old, opts) {
   const writes = new Map();
   const counts = new Map(); // what is said of each -> [numbers]
-  const router = shards && new Router(shards);
-  const out = states.slice(1).map((state, k) => {
-    const first = router && k > 0 ? [Buffer.from(router.keysOf(k))] : [];
-    const queue = [...first, Buffer.concat([Buffer.from(`\0upgrade ${JSON.stringify(plan)}\0`), state]), Buffer.from("\0dump")];
-    let got = null;
-    let err = "";
-    let begun = false;
-    const status = runModule(module, {
-      ...opts,
-      progArgs: args,
-      stderr: (t) => (err += t),
-      host: hostLines((l) => {
-        const [kind, name, ...n] = l.split(" ");
-        if (kind === "snapshot") got = Buffer.from(l.slice("snapshot ".length) + "\n");
-        else if (kind === "unmatched" || kind === "count") {
-          const key = `${kind} ${name}`;
-          counts.set(key, n.map((v, i) => Number(v) + (counts.get(key)?.[i] ?? 0)));
-        }
-      }),
-      writeFile: (p, data) => writes.set(p, Buffer.from(data)),
-      beforeWrite: () => k === 0 && begun,
-      readLine: (before) => {
-        if (before !== 0) return null;
-        begun = true;
-        return queue.shift() ?? null;
-      },
-    });
-    if (status !== 0 || !got) {
-      const why = err.trim().split("\n").filter((l) => l.startsWith("not upgraded: ")).map((l) => l.slice("not upgraded: ".length));
-      throw new Error(why.join("\n") || err.trim().split("\n").pop() || `the program ended with status ${status}`);
-    }
-    return got;
+  const queue = [Buffer.concat([Buffer.from(`\0upgrade ${JSON.stringify(plan)}\0`), old.subarray(0, -1)]), Buffer.from("\0dump")];
+  let state = null;
+  let err = "";
+  let begun = false;
+  const status = runModule(module, {
+    ...opts,
+    progArgs: args,
+    stderr: (t) => (err += t),
+    host: hostLines((l) => {
+      const [kind, name, ...n] = l.split(" ");
+      if (kind === "snapshot") state = Buffer.from(l.slice("snapshot ".length) + "\n");
+      else if (kind === "unmatched" || kind === "count") counts.set(`${kind} ${name}`, n.map(Number));
+    }),
+    writeFile: (p, data) => writes.set(p, Buffer.from(data)),
+    beforeWrite: () => begun,
+    readLine: (before) => {
+      if (before !== 0) return null;
+      begun = true;
+      return queue.shift() ?? null;
+    },
   });
+  if (status !== 0 || !state) {
+    const why = err.trim().split("\n").filter((l) => l.startsWith("not upgraded: ")).map((l) => l.slice("not upgraded: ".length));
+    throw new Error(why.join("\n") || err.trim().split("\n").pop() || `the program ended with status ${status}`);
+  }
   const said = [];
   for (const [key, [n, of]] of counts) {
     const [kind, name] = key.split(" ");
@@ -128,39 +103,39 @@ export function carry({ module, args, shards }, plan, old, opts) {
       said.push(`${name}: ${v} in ${text(n)} of ${text(of)} rows`);
     } else said.push(`${name}: its \`on\` takes none of ${text(n)} of the rows that are there`);
   }
-  return { state: shards ? Buffer.concat([states[0], Buffer.from("\n"), ...out]) : out[0], writes, said };
+  return { state, writes, said };
 }
 
 // Upgrading what runs on the journal at path (or ran, at a start) to a program: {path,
-// bytes, progArgs, sharded: as router.mjs's shardsOf(), or null, releases:
+// bytes, progArgs, releases:
 // {files, publishes, site, sources}, as run.mjs's, anew: although it was rolled back,
 // replay: from all events, mode: "releasable" or "safe", recursion: --recursion was given,
 // endState(release, segment, size): the state a release has there}.
 class Upgrade {
   constructor(run, print) {
-    const { path, bytes, progArgs, sharded, releases, replay } = run;
+    const { path, bytes, progArgs, releases, replay } = run;
     Object.assign(this, { path, run, print });
     this.cur = currentRelease(path);
-    this.recording = new Recording(path, { bytes, progArgs, shards: sharded, stderr: print, releases });
+    this.recording = new Recording(path, { bytes, progArgs, stderr: print, releases });
     this.recording.release = this.cur;
     this.given = this.recording.given();
     this.segment = Math.max(snapshotThrough(path), ...segments(path));
-    this.unchanged = this.given.program === this.cur.program && same(this.cur.shards, sharded);
+    this.unchanged = isProgram(this.cur, this.given.program);
     this.old = { size: 0, state: null }; // the old release's
     this.plan = null;
     this.next = null; // a Candidate, or carried's
     this.said = [];
-    const candidate = (anew) => new Candidate(path, this.segment, { bytes, progArgs, sharded }, anew);
+    const candidate = (anew) => new Candidate(path, this.segment, { bytes, progArgs }, anew);
     if (this.unchanged) this.next = candidate(false);
     else if (replay) this.next = candidate(true);
     else if (!this.cur.sources || !releases.sources) {
       this.said.push(`Release ${this.cur.number} was recorded without its source, so the new version works out all events again.`);
       this.next = candidate(true);
     } else {
-      const { plan, notes } = planned(this.cur, { ...releases, recursion: run.recursion, mode: run.mode, sharded });
+      const { plan, notes } = planned(this.cur, { ...releases, recursion: run.recursion, mode: run.mode });
       this.plan = plan;
       this.said.push(...notes);
-      this.program = { module: loadModule(bytes), args: progArgs, shards: sharded };
+      this.program = { module: loadModule(bytes), args: progArgs };
       this.captured = null;
     }
   }
@@ -170,6 +145,11 @@ class Upgrade {
   follow() {
     const { cur, old, path, segment } = this;
     const size = wholeSize(path);
+    if (cur.shards) { // (it can't be rolled back to: its state isn't needed)
+      const n = validLines(readFrom(path, old.size, size)).length;
+      old.size = size;
+      return n;
+    }
     if (old.state && size === old.size) return 0;
     const lines = old.state ? validLines(readFrom(path, old.size, size)) : [];
     try {
@@ -227,7 +207,7 @@ class Upgrade {
     const { run, next, old, given, recording, segment } = this;
     const path = into ?? this.path;
     const cur = into ? currentRelease(into) : this.cur;
-    const { bytes, progArgs, sharded, releases } = run;
+    const { bytes, progArgs, releases } = run;
     const fields = { ...releases, reads: next.reads, clock: [] };
     if (!into && next instanceof Candidate && (!next.anew || snapshotThrough(path) === 0)) {
       // (its state is that of a replay of the journal, as it is)
@@ -239,8 +219,8 @@ class Upgrade {
     const now = releaseFields(fields, contents);
     const writes = [...next.writes].filter(([p, data]) => !contentsNow(p)?.equals(data));
     const { release, why } = switchTo(path, cur, {
-      date: new Date().toISOString(), id: given.id, program: given.program, args: progArgs, ...(sharded && { shards: sharded }), files: given.files, ...now, upgraded: true,
-    }, bytes, contents, { last: segment, state: next.state, endState: old.state, shards: sharded?.n, writes }, !into);
+      date: new Date().toISOString(), id: given.id, program: given.program, args: progArgs, files: given.files, ...now, upgraded: true,
+    }, bytes, contents, { last: segment, state: next.state, endState: old.state, writes }, !into);
     recording.warn(cur, release);
     releases.began?.(release);
     if (why) this.say(`Files not written: ${why}`);
@@ -252,7 +232,7 @@ class Upgrade {
   settle(release) {
     const { path, run, next, old, segment } = this;
     try {
-      writeState(path, { offset: old.size, seq: segment, key: programKey(run.bytes, run.progArgs), sharded: run.sharded, reads: next.readKeys(), text: next.state });
+      writeState(path, { offset: old.size, seq: segment, key: programKey(run.bytes, run.progArgs), reads: next.readKeys(), text: next.state });
     } catch (e) {
       this.say(`The state wasn't saved, so the journal is replayed: ${e.message}`);
     }
@@ -289,7 +269,7 @@ export function upgrade(run, server, print, checking = false, into = null) {
   const { path } = run;
   const cur = currentRelease(path);
   if (!cur || cur.pending) throw new Error(`${path}.releases has no current release`);
-  const recording = new Recording(path, { ...run, shards: run.sharded });
+  const recording = new Recording(path, run);
   recording.release = cur;
   const given = recording.given();
   if (recording.isCurrent(given)) {
@@ -326,7 +306,7 @@ export function upgrade(run, server, print, checking = false, into = null) {
     if (!into) notRunning(path);
   }
   up.tell();
-  say(`Upgraded: release ${release.number} takes the place of release ${cur.number}. --rollback goes back to it.`);
+  say(`Upgraded: release ${release.number} takes the place of release ${cur.number}.${cur.shards ? "" : " --rollback goes back to it."}`);
   return 0;
 }
 
@@ -337,11 +317,11 @@ export function upgrade(run, server, print, checking = false, into = null) {
  * alone hasn't them). Returns whether the journal was changed.
  */
 export function atStart(run, cur, print) {
-  const recording = new Recording(run.path, { ...run, shards: run.sharded });
+  const recording = new Recording(run.path, run);
   recording.release = cur;
   const given = recording.given();
   const whole = snapshotThrough(run.path) === 0;
-  if (recording.isCurrent(given) || (given.program === cur.program && same(cur.shards, run.sharded))) return false;
+  if (recording.isCurrent(given) || isProgram(cur, given.program)) return false;
   // (the journal is replayed as it starts, then)
   if (whole && (run.replay || given.program === cur.program || !cur.sources || !run.releases.sources)) return false;
   const other = runningNow(run.path);
@@ -353,7 +333,7 @@ export function atStart(run, cur, print) {
     up.check();
     const release = up.finish();
     up.tell();
-    up.say(`Release ${release.number} goes on from ${up.plan ? `the state of release ${cur.number}` : "all the events"}. --rollback goes back to release ${cur.number}.`);
+    up.say(`Release ${release.number} goes on from ${up.plan ? `the state of release ${cur.number}` : "all the events"}.${cur.shards ? "" : ` --rollback goes back to release ${cur.number}.`}`);
   } finally {
     notRunning(run.path);
   }
@@ -363,17 +343,17 @@ export function atStart(run, cur, print) {
 // The new program, on the journal's lines so far; anew: on all that ever came
 // (else from the journal's snapshot, which is of the same program).
 class Candidate {
-  constructor(path, segment, { bytes, progArgs, sharded }, anew) {
+  constructor(path, segment, { bytes, progArgs }, anew) {
     this.path = path;
     this.anew = anew;
-    this.program = { module: loadModule(bytes), args: progArgs, shards: sharded };
+    this.program = { module: loadModule(bytes), args: progArgs };
     this.reads = new Map(); // what its top level reads: path -> contents, or null
     this.captured = false; // is `reads` complete?
     this.writes = new Map();
     this.size = 0;
     this.state = null;
     // (the same program, with other pages, has a state already)
-    const saved = readState(path, segment, programKey(bytes, progArgs), fileKey, sharded);
+    const saved = readState(path, segment, programKey(bytes, progArgs), fileKey);
     if (saved) {
       this.size = saved.offset;
       this.state = Buffer.concat([saved.text, Buffer.from("\n")]);
@@ -388,7 +368,7 @@ class Candidate {
     let base = this.state?.subarray(0, -1) ?? null;
     const lines = [];
     if (!this.state && !this.anew) {
-      const snapshot = readSnapshot(path, program.shards?.n ?? 0);
+      const snapshot = readSnapshot(path);
       base = snapshot?.text ?? null;
       lines.push(...journalLines(path, snapshot?.through ?? 0));
     } else if (!this.state) {

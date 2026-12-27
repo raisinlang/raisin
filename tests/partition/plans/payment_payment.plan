@@ -1,4 +1,0 @@
-off no relations can be partitioned
-excluded bank paid reads bank
-excluded card paid reads card
-excluded payment it is made from paid, which can't be partitioned

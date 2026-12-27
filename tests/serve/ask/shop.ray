@@ -15,7 +15,6 @@ an order:
     product_id: order_in.product_id
     qty: order_in.qty
 
-# (no component reads it: it can be partitioned)
 a visit:
     id id: visit_in.id
     page: visit_in.page

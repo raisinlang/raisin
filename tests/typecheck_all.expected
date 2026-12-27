@@ -1233,14 +1233,6 @@ tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/many/orders.ray: ok
 tests/parser_test.ray: ok
-tests/partition/ask.ray: ok
-tests/partition/cases.ray: ok
-tests/partition/edge.ray: ok
-tests/partition/for.ray: ok
-tests/partition/keep.ray: ok
-tests/partition/once.ray: ok
-tests/partition/shop.ray: ok
-tests/partition/timed.ray: ok
 tests/precedence_test.ray: ok
 tests/reflect_test.ray: ok
 tests/runtime/build.ray: ok

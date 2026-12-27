@@ -34,11 +34,11 @@ def rotate(path, segment):
     """The journal's lines so far become that segment, and FILE is empty."""
     _tell(path, "", ["rotated : " + repr(struct(segment = segment + 1))], segment)
 
-def take_snapshot(path, through, shards, releases):
+def take_snapshot(path, through, releases):
     """The state after the segments up to through, given as "state", becomes
     the journal's snapshot, and the segments that it holds go."""
     if snapshot_through(path) < through:
-        _tell(path, ".snapshot", ["saved : " + repr(struct(name = ".snapshot", head = snapshot_head(through, shards)))])
+        _tell(path, ".snapshot", ["saved : " + repr(struct(name = ".snapshot", head = snapshot_head(through)))])
     drop_held(path, releases)
 
 def drop_held(path, releases):
@@ -52,7 +52,7 @@ def drop_held(path, releases):
         _tell(path, ".snapshot", ["held : " + repr(struct(through = through))])
 
 def read_snapshot(file):
-    """{through, shards, start: where its state starts, end}: the snapshot at
+    """{through, start: where its state starts, end}: the snapshot at
     the path file; None if there is none. It fails if it isn't one."""
     i = info(file)
     if i is None:
@@ -60,7 +60,9 @@ def read_snapshot(file):
     s = snapshot_info(file)
     if s is None:
         fail("%s is not a snapshot" % file)
-    return {"through": s.through, "shards": s.shards, "start": s.start, "end": i.size}
+    if s.sharded:
+        fail("%s was taken with --shards, which there is no more: start the program with --replay" % file)
+    return {"through": s.through, "start": s.start, "end": i.size}
 
 # ---- saved states: FILE.state, "raisin state 2 {...}\n", then the state
 
@@ -70,15 +72,14 @@ def _size(file):
     i = info(file)
     return i.size if i is not None else 0
 
-def save_state(path, offset, segment, program, shards, reads, key):
+def save_state(path, offset, segment, program, reads, key):
     """Saves the state given as "state", whose hash is key: the one after the
-    first offset bytes of FILE, which comes after that segment. program,
-    shards: what tells that it is the same program, partitioned the same way;
-    reads: [[path, hash]], what its top level read."""
-    head = {"offset": offset, "journal": hash(path, offset), "segment": segment, "program": program, "shards": shards, "reads": reads, "state": key}
+    first offset bytes of FILE, which comes after that segment. program:
+    what tells that it is the same program; reads: [[path, hash]], what its top level read."""
+    head = {"offset": offset, "journal": hash(path, offset), "segment": segment, "program": program, "reads": reads, "state": key}
     _tell(path, ".state", ["saved : " + repr(struct(name = ".state", head = _HEAD + json_encode(head) + "\n"))])
 
-def read_state(path, segment, program, shards):
+def read_state(path, segment, program):
     """{offset, reads, start: where it starts, end}: the journal's saved
     state, if it can stand for a replay of the first offset bytes of FILE;
     None if there is none, or it is of another program or journal, or
@@ -89,7 +90,9 @@ def read_state(path, segment, program, shards):
         return None
     head = cast(json_decode(line[len(_HEAD):], default = None), dict) ?? {}
     offset = int_of(head.get("offset"))
-    if int_of(head.get("segment")) != segment or str_of(head.get("program")) != program or str_of(head.get("shards")) != (shards ?? ""):
+    if int_of(head.get("segment")) != segment or str_of(head.get("program")) != program:
+        return None
+    if head.get("shards") is not None:  # (it ran with --shards, which there was once)
         return None
     if (hash(path, offset) ?? "") != str_of(head.get("journal")):
         return None

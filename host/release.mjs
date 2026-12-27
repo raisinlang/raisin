@@ -49,8 +49,8 @@
 //   id             tells releases apart: a hash of the program, its
 //                  arguments and the files of --release_with
 //   program, args  recording.mjs's programKey, and the arguments
-//   shards         how it was partitioned (--shards: router.mjs's shardsOf()),
-//                  if it was; a run partitioned otherwise is a new release
+//   shards         only if it ran with --shards, which there was once: its
+//                  state is no program's now
 //   files, reads   [[path, sha256 or null if it couldn't be read]]: those
 //                  of --release_with, and those the top level read, as of
 //                  the release's last start (another content of the latter
@@ -151,9 +151,9 @@ const recordText = (rec) => JSON.stringify(rec, null, 1) + "\n";
 // fields but the number, bytes, the program, and contents, those of its
 // files by hash. endState: that of the release before it (or null). more: other
 // files of its directory, by name. Its `start` is FILE.snapshot; or, if state is
-// given, the journal goes on empty from that, one of shards copies (0: one).
+// given, the journal goes on empty from that.
 // All of that is on disk, or (after a crash) none of it.
-export function beginRelease(path, before, rec, bytes, contents, { endState = null, more = {}, state = null, shards = 0 } = {}) {
+export function beginRelease(path, before, rec, bytes, contents, { endState = null, more = {}, state = null } = {}) {
   const number = (before?.number ?? 0) + 1;
   const files = contentFiles(number, [...rec.files, ...rec.reads, ...(rec.sources?.files ?? [])], contents);
   files.set(`.releases/${number}/program.wasm`, bytes);
@@ -161,7 +161,7 @@ export function beginRelease(path, before, rec, bytes, contents, { endState = nu
   if (endState) files.set(`.releases/${before.number}/state`, endState);
   const names = [...files.keys()];
   if (state) files.set("state", state);
-  giveJournal(files, "begin_release", path, number, recordText({ number, ...rec }), names, rec.through, rec.date, state && shards);
+  giveJournal(files, "begin_release", path, number, recordText({ number, ...rec }), names, rec.through, rec.date, state !== null);
   return { number, ...rec, dir: dirOf(path, number) };
 }
 
@@ -227,17 +227,16 @@ export const contentOf = (rel, key) => readFileSync(join(rel.dir, "files", key))
 // Have the journal at path go on, empty, from a state worked out apart, with
 // another release than its current one, cur: a rollback's, or an upgrade's.
 // rec, bytes, contents: as beginRelease's (but where it starts); last: the
-// journal's last segment before FILE; state: a Buffer; shards: how many copies
-// it is of (0: one); endState: cur's; writes: the files to write then, [[path,
+// journal's last segment before FILE; state: a Buffer; endState: cur's; writes: the files to write then, [[path,
 // contents]]; more: other files of the release's directory. Returns the
 // release, and why files couldn't be written, or null. write: false leaves the
 // files to the next start.
-export function switchTo(path, cur, rec, bytes, contents, { last, state, shards = 0, endState, writes, more = {} }, write = true) {
+export function switchTo(path, cur, rec, bytes, contents, { last, state, endState, writes, more = {} }, write = true) {
   const through = last + 1;
   const held = writes.map(([p]) => [p, contentsNow(resolve(rec.cwd ?? ".", p))]);
   const release = beginRelease(path, cur, { ...rec, start: { segment: through, offset: 0, check: sha256("") }, through, pending: true }, bytes, contents, {
     endState,
-    state, shards,
+    state,
     more: {
       ...more,
       writes: Buffer.from(JSON.stringify(writes.map(([p, data]) => [p, sha256(data)]))),

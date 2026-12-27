@@ -12,8 +12,8 @@ it was decided; what the language does now is in
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups, and upgrades that go on from the stored rows and are checked when compiling built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
-| [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
-| [load.md](load.md) | More than one core and one server: several requests at once, pages on every core and from every copy, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built, but for slower servers for reading, and backup of all groups |
+| [failover.md](failover.md) | Copies of a server, or of each group, so that a machine can fail: what each does and costs, pages from every copy, and what happens when one is lost | Built |
+| [load.md](load.md) | More than one core and one server: several requests at once, pages on every core, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built, but for slower servers for reading, and backup of all groups |
 | [balance.md](balance.md) | How groups do over the last week, measured by the servers, bursts included, and a job that replaces lost copies, keeps servers from running out of disk or memory, and each night changes who leads, backs up and keeps what, how many cores each server uses, how many copies only answer pages, and divides busy groups | Proposed |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and what running it in Go would cost | Built, but for running it in Go |
 | [calls_copies.md](calls_copies.md) | The same with several cores and copies, so that there is one way to run a program | Proposed |

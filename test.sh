@@ -84,15 +84,12 @@ tests/compile_errors.sh || fail=1
 tests/extensions.sh || fail=1
 tests/journal.sh || fail=1
 tests/write_failed.sh || fail=1
-# Partitions: plans, and runs with --shards.
-tests/partition.sh || fail=1
 tests/snapshot.sh || fail=1
 tests/savestate.sh || fail=1
 # the admins' prompt: where a question gets the state, and its limits
 node tests/prompt.mjs || fail=1
 tests/releases.sh || fail=1
 tests/rollback.sh || fail=1
-tests/rollback_shards.sh || fail=1
 # Playing, what a release is checked against, upgrades from the state
 # against replays, and which releases are safe.
 tests/play.sh || fail=1

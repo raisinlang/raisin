@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: approved, and mostly built** ([PR 122](https://github.com/raisinlang/raisin/pull/122), [PR 126](https://github.com/raisinlang/raisin/pull/126), [PR 128](https://github.com/raisinlang/raisin/pull/128), and [PR 130](https://github.com/raisinlang/raisin/pull/130) for `--shards`). The reference is “Rolling back” in [EXTENSIONS.md](../EXTENSIONS.md). Still to do: running the old release alongside. The release-time warning compares which inputs and fields the two programs read, by name, not their types. This is the design as it was approved, so “today” means before it was built. One thing was built differently: what was sent is recorded beside the journal, in `FILE.releases/<n>/sent`, not in it.
+**Status: approved, and mostly built** ([PR 122](https://github.com/raisinlang/raisin/pull/122), [PR 126](https://github.com/raisinlang/raisin/pull/126) and [PR 128](https://github.com/raisinlang/raisin/pull/128)). The reference is “Rolling back” in [EXTENSIONS.md](../EXTENSIONS.md). Still to do: running the old release alongside. The release-time warning compares which inputs and fields the two programs read, by name, not their types. This is the design as it was approved, so “today” means before it was built. One thing was built differently: what was sent is recorded beside the journal, in `FILE.releases/<n>/sent`, not in it.
 
 **Proposal:** a rollback reverses the new code and everything it computed, but keeps what users and other systems sent in. The old release starts from its own state, saved at the moment of the release, and is given the events that have arrived since. Anything already published to the outside keeps the state it was published with. Nothing converts the new release’s state back into the old one’s, so nobody writes a “down” migration.
 
@@ -50,7 +50,7 @@ From then on, `.snapshot` keeps the events since the release instead of deleting
 
 ### 2. Each event’s result can be found again
 
-The journal holds what came in, but not what became of it. A rollback finds out by running the new release’s own saved program over its events again, which gives the same results and the same keys. So nothing extra is written for each event. `--shards` already journals the keys.
+The journal holds what came in, but not what became of it. A rollback finds out by running the new release’s own saved program over its events again, which gives the same results and the same keys. So nothing extra is written for each event.
 
 ### 3. Rolling back gives the old release the accepted events
 
@@ -159,7 +159,7 @@ I tried the core of it with a throwaway script on random order events, 12 sequen
 | New release stricter | wrong in 12 of 12 | right in 12 of 12 |
 | New release looser | no single right answer to compare with | 45 events set aside, and every order that differed was one they touched |
 
-This covered one small program and only its state. Files, calls, crashes and `--shards` were not tried.
+This covered one small program and only its state. Files, calls and crashes were not tried.
 
 **Published events** were tried separately, in a patched copy of the runtime. The new release doubled a fee, refused some orders and left out some reports. Over 200 random sequences:
 
@@ -171,7 +171,7 @@ This covered one small program and only its state. Files, calls, crashes and `--
 
 The value has to go in at the moment the update reaches the relation. Correcting it afterwards would come too late for a running total, which would already have counted the old release’s value.
 
-This trial had two published relations and one update per event. Real sending, crashes, alarms, a published relation the old release lacks, and `--shards` were not tried.
+This trial had two published relations and one update per event. Real sending, crashes, alarms and a published relation the old release lacks were not tried.
 
 **The publishing part of the check** was tried in the same prototype, 200 sequences for each new release:
 
@@ -196,8 +196,7 @@ This trial had two published relations and one update per event. Real sending, c
 
 1. **Record releases and published events.** Published values have to be saved from the start, because they can’t be recovered later. Useful alone: old events stop disappearing, and a changed program can no longer load state that doesn’t fit.
 2. **Check and roll back,** for state, files and everything sent over gRPC.
-3. **Support for `--shards`.**
-4. **The release-time warning,** then the old release running alongside.
+3. **The release-time warning,** then the old release running alongside.
 
 ## Questions for you
 

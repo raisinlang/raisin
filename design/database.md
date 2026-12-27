@@ -242,9 +242,8 @@ memory, so that a bad question can’t hold up the program.
 
 - A gRPC call can’t be answered by a component yet ([issue 218](https://github.com/raisinlang/raisin/issues/218)).
 - The copy is made for each question, from the saved state and the journal after
-  it: 1.5 seconds in all with 100,000 orders if the state has them all, 2.5 with
-  `--shards=3`, and up to about 10 seconds more for the lines after it (for each
-  shard). A copy kept up to date between questions would end that
+  it: 1.5 seconds in all with 100,000 orders if the state has them all, and
+  up to about 10 seconds more for the lines after it. A copy kept up to date between questions would end that
   ([issue 219](https://github.com/raisinlang/raisin/issues/219)).
 
 ### Seeing what is slow
