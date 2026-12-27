@@ -11,7 +11,7 @@ take more events than one core can work out.
 
 | Way | Gain, measured on one machine with 4 cores | For which programs |
 | --- | --- | --- |
-| `--shards=N`: [several requests at once](#several-requests-at-once) | 3.2 times the simple requests | All, but those with a source `time` |
+| No option: [several requests in one call](#several-requests-in-one-call) | 1.7 times the simple requests, and 3.2 times with three copies | All, but those with a source `time` |
 | `--readers=N`: [pages on every core](#pages-on-every-core) | 2.4 times the pages, and twice the events while pages are asked for | All |
 | `--copies`: [pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
 | `--split=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
@@ -23,38 +23,26 @@ two can do.
 
 ### What limits it
 
-A simple journaled request, with 12 clients asking at once, on one core for each
-copy: one server took 405 a second, and three copies 313 to 358.
+A simple journaled request took 1.4 ms with one server and 2.6 with three copies, with a client that asks alone.
 
 - **A backup's work is nearly the leader's,** as it runs the program too, and
   has to be ready to lead. It skips only reading the request and writing the answer.
-- **One request at a time.** On four cores instead of one, a server without the options here
-  did 475 a second instead of 405.
+- **One event at a time.** The program is on one core.
 
-### Several requests at once
+### Several requests in one call
 
-With `--shards=N` the program is given requests as they come, without waiting
-for the answers to those before. N processes, which know nothing of the
-server's state, find each answer in what the program printed for its request.
-The server's state takes in what was printed later, a batch at a time.
+Requests that come while the program works wait, and are then given to it in one call. They share
+one sync, one agreement between the copies, and one trip between the server's processes. How it works is in
+[calls_copies.md](calls_copies.md#several-requests-in-one-call).
 
-| 12 clients, 4 cores that they share | Without | `--shards=2` |
-| --- | --- | --- |
-| A simple request | 310 a second | 991 |
-| One with 6 ms of the program's own work | 119 | 328 |
-| A program that can't be split (tests/copies/ledger.ray) | 258 | 852 |
-| Three copies, the leader on two cores, the others on one | 133 | 316 |
-| CPU time of a backup, a request | 3.7 ms | 1.7 ms |
+| Requests a second, on 4 cores that the clients share | One client | 16 | 64 |
+| --- | --- | --- | --- |
+| A simple request | 670 | 1,410 | 1,430 |
+| The same, one at a time | 690 | 840 | 800 |
+| Three copies on that machine | 360 | 880 | 985 |
+| The same, one at a time | 250 | 280 | 280 |
 
-- **One journal for all shards.** So the order of ids, pages at one moment, and rolling
-  back stay as they are, and programs that can't be split gain too. A journal for each part
-  is what groups are for.
-- **What isn't answered at once goes one at a time.** Pages, forms, replies,
-  refusals and streams use the server's state, which first has to have all that
-  was printed. They hold a lock that waits until no request is under way.
-- **Backups** give the events to their programs without waiting, and take in what
-  came of them a batch at a time, once there are 64 events. So one that is to lead
-  usually has little to catch up with.
+This gains nothing where the program's own work is most of a request. That is what groups are for.
 
 ### Pages on every core
 
@@ -66,7 +54,6 @@ reads. Without it, a page is made under the program's lock, between two events.
 | Without | 1034 | 488 | 660 pages, 167 orders |
 | `--readers=2` | 1951 | 413 | 1490, 378 |
 | `--readers=3` | 2528 | 399 | 1909, 296 |
-| `--readers=2 --shards=2` | 2039 | 702 | 1008, 713 |
 
 With three readers and the clients there were more processes than cores, so
 orders got less.
@@ -166,7 +153,7 @@ flowchart LR
 
 ### Why the whole program for each group
 
-`--shards` splits a program inside: it finds the relations that can run apart,
+`node host/run.mjs --shards` splits a program inside: it finds the relations that can run apart,
 and runs the rest once. It can't split the exchange, because `bids`, `asks`,
 `client` and `report` read all orders.
 
@@ -177,9 +164,6 @@ whole program, unchanged, runs once for each group.
 
 A group is a server of its own, with a journal, copies and elections. In front of the
 groups is a process that passes each request on to its group.
-
-`--shards` stays: it needs no claim from anyone, and keeps one journal. A
-program that it can split, on one machine, is better off with it.
 
 ### Where an event goes
 
@@ -209,7 +193,7 @@ Each group has only its own events, so whatever counts or adds up over
 everything does it for its group:
 
 - **Numbers that raisin gives.** An `id` stays unique: with 12 groups, the first
-  gives 1, 13, 25, and so on (as with `--shards`). But a higher id is
+  gives 1, 13, 25, and so on (as in the shards of `node host/run.mjs --shards`). But a higher id is
   no longer a later order, except within a group. In the exchange that is
   enough, since only orders for one symbol are compared.
 - **Numbers that the program counts itself.** `report.id + 1` gives each group a

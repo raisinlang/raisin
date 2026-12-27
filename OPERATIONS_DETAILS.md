@@ -165,7 +165,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--copies_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 
 Those of [one server](#starting-one-server) work too, but for `--secret`, as
-does `--readers`. `--shards` doesn't, nor can a program with users (a form that posts to `/user`) be split yet.
+does `--readers`. A program with users (a form that posts to `/user`) can't be split yet.
 
 **Memory:** each group that a server leads or runs along takes about as much as the program
 alone: about 500 MB for a busy one like
@@ -320,7 +320,6 @@ One server uses little more than one core, unless told otherwise.
 | Option | For |
 | --- | --- |
 | `--readers=N` | pages: N more processes answer them. One less than the machine's cores is a good number if most requests are for pages |
-| `--shards=N` | many gRPC requests at once, on one server or with `--copies`. The number can only change at a start with `--replay` |
 | `--split=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by) |
 
 More: [Several cores](EXTENSIONS.md#several-cores).

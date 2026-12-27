@@ -37,19 +37,15 @@ flowchart LR
   before it is on disk for sure, but nothing that comes of it leaves the process until it is:
   no answer, page or file (`settled` in host/serve_node.mjs). If the disk fails, the event is
   cut off the journal and the program ends. With several copies the event is
-  agreed on meanwhile, in place of synced ([calls_copies.md](calls_copies.md)). Where the program is a process of its own,
-  each event is synced before it is applied.
+  agreed on meanwhile, in place of synced ([calls_copies.md](calls_copies.md)).
 - **Pages cost nothing while no one asks for one.** Until then the program tells of
   the variables that gRPC needs only.
 - **What still is text:** the input lines, as the journal has them, and the JSON
-  between Go and Node. So is all that the program says where it is a process of its own, and what the
+  between Go and Node. So is what the
   readers are sent (`--readers`) or several copies compare, which is written after the answer.
 
-## Where the program is a process of its own
-
-With `--shards`, whose requests overlap; and for a
-release compiled before programs could be called, after a rollback to it.
-[calls_copies.md](calls_copies.md) says how the program is to be called there too, and how far that is.
+With several copies, groups or readers the program is called too, and requests that wait are given to it in one call:
+[calls_copies.md](calls_copies.md).
 
 ## What it costs
 

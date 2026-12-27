@@ -1894,6 +1894,34 @@ after the other, took 0.8: a file system writes its own log for each file.
 - Whether something changed was found by comparing texts; now values are
   compared, and rows that are the same object aren't looked into.
 
+## Calls with several cores and copies (December 2026)
+
+How servers with `--split`, `--copies`, `--join` and `--readers` call their programs is in design/calls_copies.md. Before, with
+any of these the program was a process of its own, which Go sent lines and whose printed text it read, and passed on to readers
+and copies. Each step on its own, on one 4-core machine that the clients share, before and after:
+
+| | before | after |
+| --- | --- | --- |
+| three groups, 12 clients, orders a second | 527 | 661 |
+| one reader, one client | 325 to 340 | 424 to 443 |
+| one reader, 12 clients | 354 to 375 | 473 to 486 |
+| three copies called, one client, ms an order | 5.5 to 5.9 | 5.0 to 5.2 |
+| ... whose leader works while they agree | 4.6 (main) | 3.3 |
+| several requests in one call, 12 clients: one server, orders a second | 587 (main) | 745 |
+| ... three copies | 171 (main) | 262 |
+
+Servers had `--shards=N` too, which split the program inside and gave it requests without waiting for the answers to those before
+(host/serve/pipeline.go), with processes that found each answer in what it printed. It took a simple request 3.2 times as
+often as a server without it then did (991 a second, and 310), more than several requests in one call do (1.7 times). In a trial
+with 12 clients on one day, a simple request was taken 658 times a second one at a time, 1,061 to 1,382 several in a call, 1,357 to
+1,666 with `--shards=2`, and 1,393 with three groups; one with 6 ms of work 132, 144, 251 and 327 times. So it was taken out: it needed a second way to run a program, with code and tests of
+its own for copies, releases and rollbacks.
+
+- A request that a server in front of groups passed on just as the other server stopped was refused, though nothing had been
+  sent: gRPC says that a connection is ready until it is used. It is sent again now.
+- While a new copy catches up, the leader waits 4 ms after each event. Waiting while the program worked, as at first when the two
+  overlapped, slowed nothing, and the copy didn't catch up in 40 s.
+
 ## Less work for each event (December 2026)
 
 Of an order of examples/exchange/ with 500 in the book, the program alone took
