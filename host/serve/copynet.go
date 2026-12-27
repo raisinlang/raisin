@@ -1,12 +1,9 @@
-// What the copies of a server (copies.go) say to each other: one port each,
-// encrypted (TLS 1.3, both sides with a certificate that --copies_ca signed
-// for the host of one of the copies), or in the clear between copies on one
-// machine. A connection's first byte says what it is for.
-//
-// The servers of a cluster (cluster.go) use it too, with one port each: a
-// connection for a group's copy, which is a process that listens at a Unix
-// socket, comes to its server, which passes on what is said. There, both sides
-// have the certificate that the secret of raisin-cluster makes (secretTLS).
+// What the servers of a cluster (cluster.go), and the copies of a group that
+// they have (copies.go), say to each other: one port each, encrypted (TLS 1.3,
+// both sides with the certificate that the secret of raisin-cluster makes:
+// secretTLS). A connection's first byte says what it is for. One for a group's
+// copy, which is a process that listens at a Unix socket, comes to its server,
+// which passes on what is said.
 package main
 
 import (
@@ -19,7 +16,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -47,14 +43,11 @@ const (
 	forBrowser = 'w'
 )
 
-// hello is what a copy says of its log to one that has none.
+// hello is what a copy says of its log to another, or a server of what it has.
 type hello struct {
-	Base  string `json:"base"`          // the hash of the journal that it began with
 	Ready bool   `json:"ready"`         // it has a log
-	Begun bool   `json:"begun"`         // the copies have begun: events may have been taken
 	Has   uint64 `json:"has,omitempty"` // the last of the log's entries that its program has had
-	// Last and Term are the last of the entries in its log, agreed on or not (of
-	// copies of which one only keeps the journal: keeper.go)
+	// Last and Term are the last of the entries in its log, agreed on or not
 	Last  uint64 `json:"last,omitempty"`
 	Term  uint64 `json:"term,omitempty"`
 	Keeps bool   `json:"keeps,omitempty"` // it only keeps the journal
@@ -68,84 +61,21 @@ type hello struct {
 
 type copyNet struct {
 	name    string
-	names   []string
-	conf    *tls.Config // nil: in the clear
+	conf    *tls.Config
 	l       net.Listener
 	conns   map[byte]chan net.Conn // those accepted, by what they are for
 	closed  chan struct{}
 	once    sync.Once
-	mu      sync.Mutex
-	own     string // the hash of this copy's journal, while it has no log
-	answers func(base string) hello
+	answers func() hello
 	joined  func(ask joinAsk, w io.Writer) error
 	staging func(ask stageAsk, r io.Reader, w io.Writer)
 	reading func(conn net.Conn) // answers questions on how far this copy is
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
-	group   int                 // whose copy this is, of a cluster; or 0
+	group   int                 // whose copy this is, or 0: a server's
 	// of a cluster's server:
 	greeted func(asked hello) hello       // answers a hello, in place of answers
 	socket  func(k int, kind byte) string // where the copy of group k is that it has, or ""
 	asked   func(conn net.Conn)           // answers forCluster
-}
-
-// newCopyNet listens at name. What isn't given (nil) isn't answered.
-func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
-	n := &copyNet{name: name, names: names, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers, joined: joined}
-	if cert != "" || key != "" || ca != "" {
-		pair, err := tls.LoadX509KeyPair(cert, key)
-		if err != nil {
-			return nil, fmt.Errorf("--copies_cert, --copies_key: %v", err)
-		}
-		pem, err := os.ReadFile(ca)
-		if err != nil {
-			return nil, fmt.Errorf("--copies_ca: %v", err)
-		}
-		pool := x509.NewCertPool()
-		if !pool.AppendCertsFromPEM(pem) {
-			return nil, fmt.Errorf("--copies_ca: %s: no certificate", ca)
-		}
-		n.conf = &tls.Config{
-			MinVersion:   tls.VersionTLS13,
-			Certificates: []tls.Certificate{pair},
-			RootCAs:      pool,
-			ClientCAs:    pool,
-			ClientAuth:   tls.RequireAndVerifyClientCert,
-			// (the authority may have signed others' too)
-			VerifyConnection: func(s tls.ConnectionState) error {
-				if len(s.PeerCertificates) == 0 {
-					return errors.New("no certificate")
-				}
-				for _, a := range names {
-					host, _, _ := net.SplitHostPort(a)
-					if s.PeerCertificates[0].VerifyHostname(host) == nil {
-						return nil
-					}
-				}
-				return errors.New("the certificate is for none of the copies' hosts")
-			},
-		}
-	}
-	host, port, err := net.SplitHostPort(name)
-	if err != nil {
-		return nil, err
-	}
-	local := true
-	for _, a := range names {
-		h, _, _ := net.SplitHostPort(a)
-		local = local && isLoopback(h)
-	}
-	if n.conf == nil && !local {
-		return nil, errors.New("--copies on several machines need --copies_cert, --copies_key and --copies_ca (whoever could connect to a copy could write events)")
-	}
-	if !isLoopback(host) {
-		host = "" // (the name may be another address's, outside)
-	}
-	n.l, err = net.Listen("tcp", net.JoinHostPort(host, port))
-	if err != nil {
-		return nil, err
-	}
-	go n.accept()
-	return n, nil
 }
 
 // newServerNet listens at name, a cluster's server's address.
@@ -164,7 +94,7 @@ func newServerNet(name string, conf *tls.Config) (*copyNet, error) {
 
 // newGroupNet is that of the copy of group k that the server named has: it is
 // at a Unix socket, where only that server connects to it.
-func newGroupNet(name, socket string, k int, conf *tls.Config, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
+func newGroupNet(name, socket string, k int, conf *tls.Config, answers func() hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
 	n := &copyNet{name: name, group: k, conf: conf, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers, joined: joined}
 	var err error
 	if n.l, err = listen("unix:" + socket); err != nil {
@@ -210,18 +140,6 @@ var errOtherSecret = errors.New("its raisin-cluster file has another secret")
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
-}
-
-func (n *copyNet) setBase(base string) {
-	n.mu.Lock()
-	n.own = base
-	n.mu.Unlock()
-}
-
-func (n *copyNet) base() string {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	return n.own
 }
 
 func (n *copyNet) accept() {
@@ -272,7 +190,7 @@ func (n *copyNet) serve(conn net.Conn) {
 	if cutFile != "" {
 		conn = cuttable{conn}
 	}
-	if n.conf != nil && n.group == 0 {
+	if n.group == 0 {
 		conn = tls.Server(conn, n.conf)
 	}
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
@@ -305,7 +223,7 @@ func (n *copyNet) serve(conn net.Conn) {
 			json.NewEncoder(conn).Encode(n.greeted(asked))
 			return
 		}
-		json.NewEncoder(conn).Encode(n.answers(asked.Base))
+		json.NewEncoder(conn).Encode(n.answers())
 	case forGroup:
 		defer conn.Close()
 		var to [3]byte
@@ -385,14 +303,7 @@ func (p patient) Write(data []byte) (int, error) {
 func (n *copyNet) dial(name string, kind byte, timeout time.Duration) (net.Conn, error) {
 	d := net.Dialer{Timeout: timeout}
 	var conn net.Conn
-	var err error
-	if n.conf != nil {
-		conf := n.conf.Clone()
-		conf.ServerName, _, _ = net.SplitHostPort(name)
-		conn, err = tls.DialWithDialer(&d, "tcp", name, conf)
-	} else {
-		conn, err = d.Dial("tcp", name)
-	}
+	conn, err := tls.DialWithDialer(&d, "tcp", name, n.conf)
 	if err != nil {
 		return nil, err
 	}
@@ -421,11 +332,8 @@ func (n *copyNet) dialGroup(name string, k int, kind byte, timeout time.Duration
 	return (&copyNet{conf: n.conf, group: k}).dial(name, kind, timeout)
 }
 
-// askHello asks the copy named what it has. base: the hash of the journal of
-// this one.
-func (n *copyNet) askHello(name, base string) (hello, error) {
-	return n.greet(name, hello{Base: base})
-}
+// askHello asks the copy named what it has.
+func (n *copyNet) askHello(name string) (hello, error) { return n.greet(name, hello{}) }
 
 // greet asks for a hello, and gives this one's.
 func (n *copyNet) greet(name string, own hello) (hello, error) {

@@ -32,7 +32,7 @@ def checked(qty, price):
         fail("an order's value (qty × price) is at most 1,000,000")
     return qty
 
-an order:
+ref an order:
     id id: order_request.id
     id order_request_id: order_request.id
     clordid: str(order_request.id)

@@ -1,0 +1,53 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/ref
+# `ref` (EXTENSIONS.md, "Names that something outside refers to"): each of
+# these fits the pages, the forms or the message that refer to it.
+
+shop = proto.file("shop.proto")
+
+ref open_count : len([o for o in order])
+ref done : None if open_count > 3 else "not done"
+ref shown : "all"
+ref page:
+    title: "Orders"
+    first: 1
+    next: "more"
+    unused: 1          # a page need not show all there is
+
+ref a note:            # only a form names it
+    text: ""
+
+ref an order:
+    id id: Place_request.id
+    sku: Place_request.items[0].sku
+    items: [struct(sku = i.sku, qty = i.qty) for i in Place_request.items]
+
+# What isn't sent: the call's key and what its reply gives back.
+ref a Quote_call:
+    id id: Place_request.id
+    sku: Place_request.items[0].sku
+    customer: Place_request.customer
+
+answer from(Quote_reply):
+    status: "%s for %s" % (Quote_reply.price, Quote_reply.customer)
+    total_qty: 1
+    more: "copied, not sent"
+
+ref a Place_response:
+    id Place_request_id: Quote_reply.Quote_call_id
+    skus: [Quote_reply.sku]
+    *f: answer.f
+
+# The message's oneof, `contact`, is left out; the rest can't be.
+ref a Place_call:
+    customer: note.text
+    side: shop.Side.BUY
+    items: [struct(sku = "pear", qty = 1)]
+    notes: {"via": "web"}
+
+# `ref` is still a name.
+def f(ref):
+    return ref
+
+ref : f(1)
+b : ref + 1

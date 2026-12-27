@@ -53,7 +53,7 @@ const (
 // clusterState is what the servers agree on.
 type clusterState struct {
 	ID      string   `json:"id"`
-	Split   string   `json:"split"`
+	Split   string   `json:"split"` // "": there is one group, which has all events
 	Version int      `json:"version"`
 	Servers []member `json:"servers"`
 	Groups  []place  `json:"groups"`
@@ -454,6 +454,21 @@ func (c *cluster) target(k int, read bool) string {
 	return best
 }
 
+// ledBy is the server whose copy of group k leads, as far as this one knows, or "".
+func (c *cluster) ledBy(k int) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.leads[k] {
+		return c.name
+	}
+	for name, o := range c.others {
+		if slices.Contains(o.hello.Leads, k) {
+			return name
+		}
+	}
+	return ""
+}
+
 // unreachable notes that the server named couldn't be reached for group k.
 func (c *cluster) unreachable(name string, k int) {
 	c.mu.Lock()
@@ -670,6 +685,9 @@ func (c *cluster) answer(q request) (*response, error) {
 // admit takes in a server that asks to join, or that did and has lost its files.
 func (c *cluster) admit(q request) error {
 	s, _ := c.now()
+	if q.Split != "" && s.Split == "" {
+		return final{fmt.Errorf("the servers there have no --split, and that can't be changed (yet)")}
+	}
 	if q.Split != "" && q.Split != s.Split {
 		return final{fmt.Errorf("the servers there split by --split=%s, not %s", s.Split, q.Split)}
 	}
@@ -912,7 +930,7 @@ func (c *cluster) outside() {
 // enter has this server be in a cluster: the one that it was in; the one
 // that a server at one of the seeds is in; or a new one, if this server is
 // the first of the seeds.
-func (c *cluster) enter(seeds []string, split string, groups int) error {
+func (c *cluster) enter(journal string, seeds []string, split string, groups int) error {
 	if s, err := readState(c.statePath()); err == nil {
 		id, err := os.ReadFile(filepath.Join(c.dir, "id"))
 		if err != nil {
@@ -921,6 +939,9 @@ func (c *cluster) enter(seeds []string, split string, groups int) error {
 		own, _, _ := strings.Cut(string(id), "#")
 		if own != c.name {
 			return fmt.Errorf("this server was at %s, and is now at %s: start it with --address=%s, or, to have it join as a new one, --remove=%s and remove %s", own, c.name, own, own, c.dir)
+		}
+		if split != "" && s.Split == "" {
+			return errors.New("the servers have no --split, and that can't be changed (yet)")
 		}
 		if split != "" && split != s.Split || groups != 0 && groups != len(s.Groups) {
 			return fmt.Errorf("the servers have --split=%s --groups=%d, which can't be changed (yet)", s.Split, len(s.Groups))
@@ -1002,9 +1023,15 @@ func (c *cluster) enter(seeds []string, split string, groups int) error {
 		}
 	}
 	if split == "" {
-		return errors.New("--join: the first server needs --split=FIELD")
-	}
-	if groups == 0 {
+		if groups > 1 {
+			return errors.New("--groups=N needs --split=FIELD")
+		}
+		groups = 1
+		if _, err := os.Stat(journal + ".copies"); err == nil {
+			return fmt.Errorf("%s was one of several copies, of servers that this one doesn't know. To begin with it: stop them all, take the one whose journal is the longest, and remove its %s.copies", journal, journal)
+		}
+		say("servers: one of them takes all events, and another takes its place if it fails (--split=FIELD would have them share the events)")
+	} else if groups == 0 {
 		groups = max(defaultGroups, bestGroups()) // (more servers may come)
 	}
 	s := &clusterState{Split: split, Version: 1, Servers: []member{{Address: c.name}}}
@@ -1028,7 +1055,10 @@ func (c *cluster) left(journal string) error {
 	if err := os.RemoveAll(c.dir + ".left"); err != nil {
 		return err
 	}
-	return errors.Join(os.Rename(c.dir, c.dir+".left"), os.Remove(journal+".groups"))
+	if err := os.Remove(journal + ".groups"); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Rename(c.dir, c.dir+".left")
 }
 
 // leave is for a server that stops: the others ask it for nothing more.

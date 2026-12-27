@@ -9,7 +9,7 @@
 #       _complete_probe_(x), which may be inside a def), --params=NAME
 #       and --params-probe likewise the parameters a call can name, and
 #       --names the
-#       names in scope (for completion)
+#       names in scope, and --refs what `ref` can name (for completion)
 #   node host/typecheck.mjs [--print] prog.ray...        (the usual way)
 #
 # Infers the types of prog.ray (and of the modules it loads), checking
@@ -59,6 +59,7 @@ load("unify.ray", "method_type", "new_state")
 # (after infer.ray: a template's tokens and the syntax tree both have kinds
 # "for" and "if", and the checker of this file must see the tree first)
 load("../template/template.ray", "form_types")
+load("refs.ray", "ref_names")
 load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
 
 MAX_SHOWN = 100  # diagnostics printed for one program
@@ -332,6 +333,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         files = [(f, read_file(f)) for f in forms]
         for f, src in files:
             st["sources"][f] = src
+        st["templates"] = files
         st["forms"], errors = form_types(files)
         for file, pos, msg in errors:
             st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": [], "warning": False})
@@ -350,7 +352,7 @@ def main():
     attrs = None
     params = None
     probe = ""
-    listing = False
+    listing = ""
     starts = {}
     all_starts = False
     contagious = True
@@ -382,8 +384,8 @@ def main():
             probe = a
         elif a.startswith("--params="):
             params = a[len("--params="):]
-        elif a == "--names":
-            listing = True
+        elif a == "--names" or a == "--refs":
+            listing = a
         elif a.startswith("--descriptor_set="):
             pool = schema(read_file(a[len("--descriptor_set="):]), "--starlarkcompat" not in argv)
         elif a.startswith("--form="):
@@ -404,12 +406,14 @@ def main():
     st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host)
     if mod["skipped"]:
         return  # (--reactive_only, and the program has no reactive variables: not checked)
-    if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing:
+    if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing != "":
         # for completion: answered whatever type errors there are
         if type(params) != "NoneType" or probe == "--params-probe":
             lines = parameters(st, mod, params)
         elif type(attrs) != "NoneType" or probe != "":
             lines = attributes(st, mod, attrs)
+        elif listing == "--refs":
+            lines = ref_names(st)
         else:
             lines = names(st, mod)
         print("\n".join(lines))

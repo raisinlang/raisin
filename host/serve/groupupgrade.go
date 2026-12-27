@@ -73,6 +73,9 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 		io.Copy(io.Discard, in)
 		close(gaveUp)
 	}()
+	if g.one() {
+		return g.askOne(line, up, gaveUp, out)
+	}
 	if back {
 		return g.rollback(line, gaveUp, out)
 	}
@@ -125,6 +128,36 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 	return 0
 }
 
+// askOne has the only group do what line says: an upgrade, up, or a rollback.
+func (g *groups) askOne(line string, up upgradeAsk, gaveUp chan struct{}, out io.Writer) int {
+	refuse := func(err error, what string) int {
+		fmt.Fprintf(out, "raisinserve: %v\nNot %s: the servers go on as before.\n", err, what)
+		return 1
+	}
+	g.sayAway(out)
+	if strings.HasPrefix(line, "--upgrade ") {
+		up, err := g.keyed(up)
+		if err != nil {
+			return refuse(err, "upgraded")
+		}
+		line = toAll(up)(1)
+	} else {
+		// (it is told which release is to go: it may be asked again)
+		r := g.all[0].askBack(askRelease, gaveUp)
+		var is releaseNote
+		if r.status != 0 {
+			return refuse(errors.New(strings.TrimPrefix(strings.TrimSpace(r.text), "raisinserve: ")), "rolled back")
+		} else if err := json.Unmarshal([]byte(r.text), &is); err != nil {
+			return refuse(err, "rolled back")
+		}
+		text, _ := json.Marshal(rollbackAsk{Option: line, Of: is.Number})
+		line = "--rollback " + string(text)
+	}
+	r := g.all[0].askBack(line, gaveUp)
+	fmt.Fprint(out, r.text)
+	return r.status
+}
+
 // sayAway names the servers that aren't there.
 func (g *groups) sayAway(out io.Writer) {
 	if g.cluster == nil {
@@ -173,7 +206,7 @@ func (g *groups) keyed(up upgradeAsk) (upgradeAsk, error) {
 		err = json.Unmarshal([]byte(line), &up)
 		return up, err
 	}
-	return up, errors.New("no group's program runs on this server: ask beside another one")
+	return up, errors.New("the program doesn't run on this server, which only keeps the journal, or nothing: ask beside another one (--servers says what each does)")
 }
 
 // reports is what each group said.
@@ -311,7 +344,7 @@ func (g *groups) numbers() []int {
 // if nothing came of it, or nobody said what did: a group that has gone
 // over, or back, already says so.
 func (gr *group) askBack(line string, gaveUp chan struct{}) *report {
-	last := "raisinserve: no server that has the group can be reached\n"
+	last := fmt.Sprintf("raisinserve: no server that has %s can be reached\n", gr)
 	for limit := time.Now().Add(persists); ; {
 		var out bytes.Buffer
 		conn, err := gr.dialBack()
@@ -351,7 +384,7 @@ func (gr *group) askBack(line string, gaveUp chan struct{}) *report {
 func (gr *group) dialBack() (net.Conn, error) {
 	c := gr.g.cluster
 	if c == nil {
-		path, err := os.ReadFile(serverFile(groupJournal(gr.g.journal, gr.number)))
+		path, err := os.ReadFile(serverFile(gr.g.journalOf(gr.number)))
 		if err != nil {
 			return nil, err
 		}
@@ -485,7 +518,7 @@ func (g *groups) show() bool {
 			continue
 		}
 		conf := map[string]any{}
-		if err := releaseServed(g.root, groupJournal(g.journal, gr.number), conf); err != nil {
+		if err := releaseServed(g.root, g.journalOf(gr.number), conf); err != nil {
 			return bad(err)
 		}
 		if at, _ := conf["descriptor"].(string); at != "" {

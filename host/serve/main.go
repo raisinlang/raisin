@@ -72,12 +72,6 @@
 //	                   (journal/backup.ray; EXTENSIONS.md, "Backup and restore")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
-//	--copies=HOST:PORT,...  the server is one of several copies, three or
-//	                   five, that keep the same journal, at these addresses
-//	                   (copies.go; EXTENSIONS.md, "Several copies")
-//	--copy=HOST:PORT   which of them this one is
-//	--copies_cert=FILE, --copies_key=FILE, --copies_ca=FILE  its
-//	                   certificate, its key, and who signed the copies'
 //	--copies_timeout=DURATION  how long the others wait for one that says
 //	                   nothing before another leads (default 300ms)
 //	--copies_log=N     how many events a copy may have missed and be given
@@ -113,7 +107,6 @@ package main
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -153,7 +146,6 @@ func main() {
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
-	copiesList, copyName, copiesCert, copiesKey, copiesCA := "", "", "", "", ""
 	copiesTimeout := 300 * time.Millisecond
 	copiesLog, copiesCheck := 10000, 1000
 	rollback := "" // --rollback[=...]: go back to the last release, and end
@@ -169,9 +161,14 @@ func main() {
 	run := []any{}
 	nReaders := 0
 	group := ""
-	copiesFirst, copiesKeeps := false, ""
-	copySocket, copyFounds, copyKeeps := "", false, false // of a cluster's group
+	copyName, copySocket, copyFounds, copyKeeps := "", "", false, false // of a cluster's group
 	args := os.Args[1:]
+	for _, a := range args {
+		if name, _, _ := strings.Cut(a, "="); slices.Contains([]string{"--copies", "--copies_cert", "--copies_key", "--copies_ca"}, name) {
+			fmt.Fprintf(os.Stderr, "raisinserve: there is no %s any more: --join=HOST:PORT has several servers keep copies (EXTENSIONS.md, \"Several copies\")\n", name)
+			os.Exit(2)
+		}
+	}
 	alone := false // --join=none: not one of a cluster, though its program has the file for it
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
@@ -217,16 +214,8 @@ func main() {
 				os.Exit(2)
 			}
 			timeout = d
-		case strings.HasPrefix(a, "--copies="):
-			copiesList = strings.TrimPrefix(a, "--copies=")
 		case strings.HasPrefix(a, "--copy="):
 			copyName = strings.TrimPrefix(a, "--copy=")
-		case strings.HasPrefix(a, "--copies_cert="):
-			copiesCert = strings.TrimPrefix(a, "--copies_cert=")
-		case strings.HasPrefix(a, "--copies_key="):
-			copiesKey = strings.TrimPrefix(a, "--copies_key=")
-		case strings.HasPrefix(a, "--copies_ca="):
-			copiesCA = strings.TrimPrefix(a, "--copies_ca=")
 		case strings.HasPrefix(a, "--copies_timeout="):
 			d, err := time.ParseDuration(strings.TrimPrefix(a, "--copies_timeout="))
 			if err == nil && d < 50*time.Millisecond {
@@ -284,10 +273,6 @@ func main() {
 			}
 			nReaders = n
 		case a == "--join=none":
-		case a == "--copies_first": // (the first copy leads when it can: for tests)
-			copiesFirst = true
-		case strings.HasPrefix(a, "--copies_keeps="): // (that one only keeps the journal: also)
-			copiesKeeps = strings.TrimPrefix(a, "--copies_keeps=")
 		case strings.HasPrefix(a, "--copies_socket="):
 			copySocket = strings.TrimPrefix(a, "--copies_socket=")
 		case a == "--copies_founds":
@@ -296,7 +281,9 @@ func main() {
 			copyKeeps = true
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
-			run = append(run, "--keys="+group)
+			if strings.Contains(group, "/") {
+				run = append(run, "--keys="+group)
+			}
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
@@ -383,7 +370,7 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --mode=play [--fresh] [--calls] ... <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
@@ -394,10 +381,6 @@ func main() {
 		os.Exit(2)
 	}
 	quiet := false // are calls to other systems off
-	if mode == "play" && copiesList != "" {
-		fmt.Fprintln(os.Stderr, "raisinserve: --mode=play is for one server: leave --copies out (it plays on a copy of the journal)")
-		os.Exit(2)
-	}
 	if mode == "play" && journal != "" {
 		// (the journal of a real server isn't touched: host/play.mjs)
 		argv := []string{runMjs, "--journal=" + journal, "--mode=play", "--play_on"}
@@ -437,11 +420,8 @@ func main() {
 		// anything reads them (system/files.ray)
 		runNode([]string{runMjs, "--journal=" + journal, "--copy", "--finish"})
 	}
-	isCopy := copiesList != "" || copySocket != ""
+	isCopy := copySocket != ""
 	asCopy := func() (*copies, error) {
-		if copySocket == "" {
-			return newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck)
-		}
 		sig, err := newSigner(secret)
 		if err != nil {
 			return nil, err
@@ -452,13 +432,12 @@ func main() {
 		}
 		return newGroupCopies(copyName, copySocket, group, journal, copyFounds, copyKeeps, conf, copiesTimeout, copiesLog, copiesCheck)
 	}
-	if copyKeeps || copiesKeeps != "" && copiesKeeps == copyName {
+	if copyKeeps {
 		c, err := asCopy()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve:", err)
 			os.Exit(1)
 		}
-		c.keeps = copiesKeeps
 		runKeeper(c)
 	}
 	program := args[0]
@@ -479,13 +458,10 @@ func main() {
 
 	if isCopy {
 		run = append(run, "--copy")
-	} else if copyName+copiesCert+copiesKey+copiesCA != "" {
-		fmt.Fprintln(os.Stderr, "raisinserve: --copy and --copies_... need --copies=HOST:PORT,...")
-		os.Exit(2)
 	}
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.ray's tick and EXTENSIONS.md, "Time")
-	var several *copies                              // the server is one of them (--copies), or nil
+	var several *copies                              // this is one of the copies of a cluster's group, or nil
 	fixed, fixedErr := time.Parse(time.RFC3339, now) // (--now: the clock stands still, for tests)
 	nowFn := func() float64 {
 		if now != "" && fixedErr == nil {
@@ -500,7 +476,6 @@ func main() {
 	// the key that signs session cookies: --secret's file, else one next
 	// to the journal (so that sessions outlast a restart, as the data
 	// does), else one for this run
-	secretGiven := secret != ""
 	if secret == "" && journal != "" {
 		secret = journal + ".secret"
 	}
@@ -563,24 +538,8 @@ func main() {
 		if several.quiet = func() bool { return true }; g != nil {
 			g.copies, several.quiet = several, g.quiet
 		}
-		if copiesFirst {
-			several.first = several.names[0]
-		}
-		several.keeps = copiesKeeps
 		several.serve(&mu, sv, g, die)
 		mu.mend = several.mend
-		several.secret = func() string {
-			if secretGiven {
-				return ""
-			}
-			return hex.EncodeToString(sig.key)
-		}
-		several.setSecret = func(key string) error {
-			if secretGiven {
-				return nil
-			}
-			return sig.replace(secret, key)
-		}
 		if err := several.open(); err != nil {
 			die(err)
 		}
@@ -719,7 +678,7 @@ func main() {
 	if several != nil {
 		several.programIs(journal, config["feed"], run)
 		if readsClock(journal) {
-			die(fmt.Errorf("--copies: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
+			die(fmt.Errorf("--join: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
 		}
 		if err := several.start(); err != nil {
 			die(err)
@@ -766,7 +725,9 @@ func main() {
 				}
 			}
 		}
-		if err := back.listen(); err != nil {
+		if group == "1" {
+			// (the server that has this one is asked: groupupgrade.go)
+		} else if err := back.listen(); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
 		}
 	}

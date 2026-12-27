@@ -273,6 +273,9 @@ prints it: `%size = 40`; "The change feed" below); `print` is for
 diagnostics.
 
 - Rules, checked at compile time:
+  - A definition whose name something outside the program refers to (a
+    page, a proto message) can say so with `ref` before it, and is then
+    checked against that: see "Names that something outside refers to".
   - Reactive variables are defined only at the top level of the main file,
     once each, and nothing else (assignment, `for`, `def`, `load`) may bind
     the name.
@@ -2267,7 +2270,7 @@ diagnostics.
     as replaying the journal (28 s with 100,000 orders), and touches nothing
     else.
   - Of several copies ("Several copies"), any one can be backed up. To go on
-    from a backup, restore it for each of them, before they start.
+    from a backup, restore it for one of them, and have the others join that one.
   Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
   (the check) and journal/times.ray;
   tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
@@ -4578,6 +4581,8 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
+- `ref task` in the program has these names checked: "Names that something
+  outside refers to".
 - Components on a page: the program's components ("Asking a component"
   under "Reactive variables") are asked by `$for` and `$if`, with what the
   page has as arguments:
@@ -5202,6 +5207,9 @@ reading these relations:
   `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:
   Quote_reply.Quote_call_id`.
+- `ref a M_response:` and `ref a M_call:` say that the name and the fields are a
+  message's, so that a misspelled one is an error: "Names that something
+  outside refers to".
 - Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
   : struct(...)`. The answer is the member of `M_response` that names
   the request, in that update or a later one: `M_response` must say how,
@@ -5638,7 +5646,7 @@ The program only says where raisin-cluster is; without one, it is in the current
 tools/groups/trial.mjs measures the exchange on three or more Linux machines
 (x86_64 or aarch64) of yours: how many orders a second they take together, and
 what clients notice when a server is killed. Run it from a checkout, on a
-machine with Go, Node, openssl and ssh:
+machine with Go, Node and ssh:
 
     node tools/groups/trial.mjs setup me@a.example me@b.example me@c.example
     node tools/groups/trial.mjs run        # a few minutes
@@ -5651,7 +5659,7 @@ machine with Go, Node, openssl and ssh:
   Let nobody else in: the first is for clients, and open to all who reach it.
 - `run` tries these, one after another, each from an empty journal, and
   prints a table at the end. `run three kill` does only those.
-  - `one`: the exchange not split, with a leader and two backups ("Several copies").
+  - `one`: the exchange not split, with one that leads, one that backs it up, and one that only keeps the journal ("Several copies").
   - `alone`: the first machine alone, split into a group for each core, without
     backups.
   - `three`: split over the first three machines.
@@ -5670,28 +5678,100 @@ machine with Go, Node, openssl and ssh:
   groups that it leads. "Processors busy" says whether they were at work: if
   it is low, try more clients or groups.
 
+## Names that something outside refers to
+
+A page reads a reactive variable by its name, and a gRPC method finds its
+answer by `M_response`. A name or a field that is misspelled on either side is
+otherwise mostly not noticed until the program runs. `ref` before a definition
+says that something outside the program refers to it, and makes it an error if
+they don't correspond:
+
+    ref a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
+        id Place_request_id: Place_request.id
+        status: "ok"
+        totl_qty: 4
+
+    ref open_count : len([t for t in task if not t.done])      # index.html: $open_count
+
+    shop.ray:4:5: error: Place_response.totl_qty isn't sent: shop.OrderReply has no such
+    field (did you mean 'total_qty'?), and nothing reads it
+
+- It goes before any reactive definition (`ref x : ...`, `ref x from(y):`, `ref a
+  x:`, `ref x for v in list:`), and changes nothing when the program runs, nor
+  whether it can be released. `ref` stays an ordinary name elsewhere. A
+  definition without `ref` works as before, with no warning.
+- What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
+  `--templates`), by reading `$name` or by a form that posts to `/name`; and the
+  services of `--descriptor_set=FILE`, whose method M has `M_response`,
+  `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
+  the message's: "gRPC"). If none does, or neither option is given, that is an
+  error. If several do, it has to fit them all.
+- A message (`M_response`, `M_call`), beside its fields' types, which are
+  checked without `ref` too:
+  - A field that the message doesn't have isn't sent, which is an error unless it
+    is the key or another id field, `M_request_id`, `del`, one that a field
+    template copies (`*f: report.f`), or one that something in the program
+    or on a page reads (what a call keeps for its reply:
+    `Quote_reply.customer`).
+  - A field that the definition leaves out is an error if whoever reads the
+    message can't tell that from its default: a plain field of proto3, a list or a
+    map, or a required one. An `optional` field, a oneof and a message can be left out.
+    To send the default, say it: `total_qty: 0`.
+  - A struct for a message inside is checked in the same way, but
+    there any field that the message doesn't have is an error.
+- A page: each read of the name, also in files that `$include` or `$else`
+  brings in, inside the `$for`s around that. `$x.f` needs a field `f`, `$for` a list,
+  and `$x` alone text, a number or a bool; `$order.symbol` outside a `$for`
+  is of the member that the query names (`?order=3`). Fields that no page
+  shows are fine. The error is at the place in the template.
+- A form: a field that the definition doesn't have is an error, as it would be
+  dropped. A lone variable needs a field of its own name.
+- Not checked: what a component gives a page (`$book.selling.price`), the
+  fields that a query selects by (`?slots.day=Monday`), names that only the
+  server reads (`message`, `admins`), and names in a page that the program
+  doesn't define.
+- In the REPL, a name that ends in `_response` or `_call` is checked if
+  the session has a descriptor set; others are taken as they are, as there are
+  no pages. Tab after `ref ` or `ref a ` completes the names that the services have,
+  and in the block the message's fields.
+- Code: typecheck/refs.ray, template.ray's `page_reads`,
+  compiler/parser.ray's `_parse_ref`. Tests: tests/types/ref.ray, err_ref.ray,
+  tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
+
 ## Several copies
 
-A server that must go on when its machine fails can run as three copies,
-each on a machine of its own. Nothing here concerns a server that isn't
-given `--copies`, and a program is the same for both.
+A server that must go on when its machine fails can run on three machines,
+each of which has a copy of it. Nothing here concerns a server that isn't
+given `--join`, and a program is the same for both. Start the first:
 
-    raisinserve --grpc=:50051 \
-      --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
-      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
+    raisinserve --grpc=:50051 --join=a.example:7000 shop.ray
 
-- One of the copies leads: it answers requests, takes the forms and makes
+That one makes the file `raisin-cluster` beside the program. Copy the file to each other
+server, also beside the program, and start those without `--join`, and
+from then on the first too:
+
+    raisinserve --grpc=:50051 shop.ray
+
+The file, addresses, `--servers` and `--remove` are as in "Groups on several servers". The difference
+is `--split`: without it there is one group, which has all events and so any program will do, also one that
+has users or shows lone variables. More servers then take no more events than one.
+
+- **How many servers:** with one or two, one of them has the only copy, and the other passes requests on
+  to it. With three, one leads, one runs the program too and backs it up, and one only keeps the
+  journal, which costs a tenth of that. Any one of them can fail. A
+  fourth has no copy until one of the others is removed.
+- The copy that leads answers requests, takes the forms and makes
   the calls to other servers. Its program works on each line of the journal (a request,
   a form, a reply) while the copies are sent it, and nothing that comes of it leaves
   the server (an answer, a page, a file, a call) until two of the three have it on
   disk. So what was answered is still there when any one machine is lost.
-  The others give the same lines to their own program, and so have the same
+  The backup gives the same lines to its own program, and so has the same
   state: definitions are deterministic.
 - When the leader fails, the others notice after 300 ms without a word from
-  it (`--copies_timeout=DURATION`), and one of them leads, usually within a
-  second. What the old one hadn't answered fails with `UNAVAILABLE`,
+  it (`--copies_timeout=DURATION`), and the backup leads, usually within a
+  second. When the old one is back, and has what it missed, it leads again after about five seconds. What the old one hadn't answered fails with `UNAVAILABLE`,
   whether or not it was taken: a client that sends it again, to another
-  copy, is safe if the program says `once` ("Repeated events"). Streams end
+  server, is safe if the program says `once` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
   (`M_failure`), as after a restart ("gRPC").
 - A leader that is cut off from the others in the middle of an event may have a
@@ -5703,106 +5783,93 @@ given `--copies`, and a program is the same for both.
   missed (`--copies_log=N`, default 10000 events): then it is sent the
   journal, and its program starts again from that.
   When two of three have failed, no request is taken until one is back.
-- Clients may use any copy, and pages are best spread over all of them: each
+- Clients may use any server. The backup too
   answers `GET` itself (pages, `/api`, the components that they ask, static
   files), after it has asked the one that leads how far it is, and has got as far. So no page lacks what was
-  answered, by any copy, before it was asked for. If that takes over 250 ms, or
+  answered, by any server, before it was asked for. If that takes over 250 ms, or
   the copy runs another version of the program or its templates, as during an
   upgrade, it passes the request on.
-- What changes something, gRPC, and `/admin`, a copy that doesn't lead passes
-  on to the one that does, and keeps them for up to 2 s while
-  there is none. Then it refuses them (`UNAVAILABLE`; a page: 503), as it
+- Each server passes on the rest (what changes something, gRPC, and `/admin`) to the
+  copy that leads, and keeps it for up to 2 s while
+  there is none. Then it refuses it (`UNAVAILABLE`; a page: 503), as it
   does one that may have been taken when the leader failed: that it never
-  sends twice. A client that wants to save the way through another copy
+  sends twice. A client that wants to save the way through another server
   asks for the health of the service `raisin.leader`, which only the one that
   leads says is `SERVING`. The others (the server, `""`, and the program's)
-  are `SERVING` at each copy, but when none has led for 2 s.
+  are `SERVING` at each server, but when none has led for 2 s.
 - Stopping the leader (SIGTERM) hands the lead over once its requests are
   answered and its calls replied to. For that it holds new requests back, for
   a second at a time, which the next one then answers: clients of the other
-  copies see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
-  of raisin, or of the machine's system, is brought in by restarting one copy
+  servers see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
+  of raisin, or of the machine's system, is brought in by restarting one server
   after another. One of the program is brought in by `--upgrade`, while they run
   ("Upgrading a server").
-- Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
-  they reach each other at, three (or five: then two can fail), which can't
-  change later; `--copy=HOST:PORT`, which of them this one is; and a
-  certificate for its host, its key, and the authority that signed the copies'
-  certificates (`--copies_cert`, `--copies_key`, `--copies_ca`: PEM files).
-  Whoever has a certificate of that authority for a copy's host can write
-  events, so let it sign nothing else. Copies that are all on localhost may
-  do without.
-- The first start waits until every copy is there. To go on from the journal
-  of a server that ran alone, stop it and give each copy the same files:
-  the journal, and what is beside it (FILE.snapshot, FILE.1, ...).
-- Who is logged in stays so when another copy leads: the first one that does
-  gives the others its key for cookies (FILE.secret), unless `--secret` names
-  one, which is then to be the same for each.
+- **From one server to several, and back:** a server that ran alone goes on from its journal
+  as the first: stop it, and start it with `--join`. Those that join get the journal from it. If one of
+  them has events of its own, they are put aside, in FILE.left. To run one alone from then on, stop them
+  all, and remove `FILE.copies`, `FILE.cluster` and `raisin-cluster` there. Take one whose journal is the longest.
+- Who is logged in stays so when another copy leads: the key for cookies is made from the servers'
+  secret. So people log in again once, when a server that was alone becomes the first of several.
 - Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
   as a server's that runs alone. Only the log is synced to disk for each line. After a
   machine went down, a copy that starts compares the journal's end with the log,
-  and gets from there what the journal lacks. To run one copy alone from then on, stop
-  them all and remove `FILE.copies`.
-- To replace a copy whose machine or disk is lost, start it at the same
-  address, with no files: it is sent the others' journal, and takes the old
-  one's place. That needs the other two (or enough of five) to be there. If
-  it finds a FILE without FILE.copies, it puts that aside, in
-  FILE.aside-TIME. The old one must not come back with its old files: its vote
-  no longer counts.
+  and gets from there what the journal lacks.
+- A server whose disk is lost is started again with the same command, and gets the others' journal. One whose
+  machine is lost for good is removed (`--remove`), and another joins.
 - After every 1000 events (`--copies_check=N`, the same for each) a copy
   compares a checksum of what its program's variables became with the one that
   leads. If they differ, it says so and stops with status 1, rather than lead
-  one day with another state. It is to be replaced in the same way. What was wrong before a copy started is noticed only once it
+  one day with another state. Remove its `FILE.copies`, and it gets the others' journal: its own is put aside, in FILE.aside-TIME. What was wrong before a copy started is noticed only once it
   shows in a change. (It is of the text of the changes, which is written
   once an event's answer is out: serve.ray, `_untold`.)
-- Every copy writes the files of `write_file`, each on its own machine, and
+- Each copy that runs the program writes the files of `write_file`, each on its own machine, and
   one that can't be written isn't told to the program (`write_failed`), which
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
 - `raisinserve --rollback shop.ray` ("Rolling back"), run beside any of
-  the copies, rolls them all back, at the same event, while they run: the one
+  the servers, rolls all copies back, at the same event, while they run: the one
   that leads works it out, sends the result to the others, and they switch
   once most of them have it. One that is away then follows when it is back.
   Requests wait meanwhile, for longer than with one server, as the journal
   is copied too. Files that the rollback changes are written on each machine,
   at the same paths. A new version of the program is a release that begins at
   each copy when that copy was restarted; what the leader's began with counts.
-  `--rollback=check` tells of the copy it is run beside.
+  A command that needs the
+  program (`--upgrade`) is given beside one that runs it, not the one that only keeps the journal: `--servers` says which.
 - `raisinserve --backup=DIR shop.ray` ("Backup and restore") can be run
-  beside any of the copies. Restore it for each of them.
+  beside any server that has a copy. Restore it for one, and start that one first, with `--join` and without a
+  `raisin-cluster` of the servers that were there before; the others join it without files.
 - `.snapshot` ("Snapshots") is a command on the standard input of
   host/run.mjs: raisinserve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.
-- Copies on one machine may share the program's directory: each replaces
+- Servers on one machine may share the program's directory: each replaces
   `<name>.serve.ray`, the program as it is run, as a whole.
-- When restarting one copy after another, wait until the last one's health is
-  `SERVING` again: with one still starting and another stopped, only one is
+- When restarting one server after another, wait until `--servers` shows none `away`, and no copy on the way: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- All the copies share the pages, but each applies all the events. What sharing
-  those would gain: [design/load.md](design/load.md).
+- Two servers share the pages, but the backup applies all the events too. To share
+  those, split the program: [design/load.md](design/load.md).
 - Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
   with three copies, and 1.5 ms with one and a journal; between machines, add
-  the network's round trip. Three copies answer about 2.5 times the pages of
-  one. A page asked for right after a change, on a quiet server, takes about 9
+  the network's round trip. A page asked for right after a change, on a quiet server, takes about 9
   ms longer at a copy that doesn't lead, which first has to hear of the change.
-- Code: host/serve/copies.go (the agreed journal, with
+- Code: host/serve/groups.go (`one`: the server passes on what comes to a process that has the copy), host/serve/copies.go (the agreed journal, with
   [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
   (the journal sent whole, and a copy replaced), host/serve/copyback.go
   (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
-  host/serve/reads.go (pages from every copy),
+  host/serve/reads.go (pages from a backup), keeper.go (the copy that only keeps the journal),
   serve/serve.ray (`follow`, `lead`, and `_agree`, with which it has a line
   agreed on as the program is called for it). Why it is
-  so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
+  so: [design/failover.md](design/failover.md). Tests: tests/join.mjs, in which a server alone becomes the first of several, and one of those is alone again; and tests/copies.mjs, which
   kills, stops and holds copies while clients place orders and ask for pages, cuts
   the leader off from the others, has one lose its files, and rolls the program back.
 
 ### Trying copies on three machines
 
-tools/copies/trial.mjs puts three copies on three Linux machines (x86_64 or
-aarch64) of yours, and says what clients notice while one fails. Run it from a
-checkout, on a machine with Go, Node, openssl and ssh:
+tools/copies/trial.mjs starts a server on each of three Linux machines (x86_64 or
+aarch64) of yours, which join each other, and says what clients notice while one fails. Run it from a
+checkout, on a machine with Go, Node and ssh:
 
     node tools/copies/trial.mjs setup me@a.example me@b.example me@c.example
     node tools/copies/trial.mjs start      # (the first time, about a minute)
@@ -5813,8 +5880,7 @@ checkout, on a machine with Go, Node, openssl and ssh:
   the machines reach each other at other addresses than ssh does, as in most
   clouds, give those too: `me@203.0.113.5=10.0.0.5`.
 - They must reach each other at ports 7001 and 7002 (`--port=N`: N and N + 1).
-  Let nobody else in: the copies talk over TLS, but 7002, for clients, is open
-  to all who reach it. The program (tests/copies/ledger.ray) only numbers the
+  Let nobody else in: 7002, for clients, is open to all who reach it. The program (tests/copies/ledger.ray) only numbers the
   orders that the trial places.
 - They need nothing installed: Node is brought along where there is none of
   version 22 or later. All is in `~/raisin-trial` (`--dir=NAME`), and in

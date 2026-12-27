@@ -1,0 +1,3 @@
+# error: `ref` goes before a reactive definition: `ref x : value`, or `ref a x:`
+ref x = 3
+y : 1

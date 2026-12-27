@@ -68,13 +68,15 @@ def decode_pool(data):
               oneofs: [name] (those the .proto file writes), oneof_fields}
       enum   {full, name, values: [name], by_name: name -> number, numbers: number -> its first name}
       field  {name, label, type, type_name, containing ("" if not given), required,
-              oneof (the name of the one it is a member of, or "")}
+              oneof (the name of the one it is a member of, or ""),
+              presence (can a message that hasn't the field be told from
+              one with its default?)}
     cases, oneof_fields: False and {} here (typecheck/proto.ray, schema).
     members: name -> ("msg" | "enum" | "ext", full name), the nested
     types and extensions (a file's top-level ones); ext_fields: full name
     -> the field of each extension."""
     o = list(data.elem_ords())
-    pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "ext_fields": {}, "methods": {}, "cases": False}
+    pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "ext_fields": {}, "methods": {}, "cases": False, "proto3": False}
     for num, wt, n, v in _fields(data, o, 0, len(o)):
         if num == 1 and wt == 2:
             _file(pool, data, o, v)
@@ -117,6 +119,7 @@ def _file(pool, data, o, span):
             fd["name"] = _str(data, v)
         elif num == 2 and wt == 2:
             fd["package"] = _str(data, v)
+    pool["proto3"] = len([v for num, wt, _, v in raw if num == 12 and wt == 2 and _str(data, v) == "proto3"]) > 0
     for num, wt, n, v in raw:
         if num == 4 and wt == 2:
             m = _message(pool, data, o, v, fd["package"])
@@ -180,7 +183,7 @@ def _message(pool, data, o, span, prefix):
         if wt != 2:
             continue
         if num == 2:
-            f = _field(data, o, v, m["full"], oneofs)
+            f = _field(data, o, v, m["full"], oneofs, pool["proto3"])
             if f["oneof"] != "" and f["oneof"] not in m["oneofs"]:
                 m["oneofs"].append(f["oneof"])
             m["fields"].append(f)
@@ -221,8 +224,8 @@ def _enum(pool, data, o, span, prefix):
     pool["enums"].setdefault(e["full"], e)
     return e
 
-def _field(data, o, span, containing, oneofs = []):
-    f = {"name": "", "label": 1, "type": 0, "type_name": "", "containing": containing, "required": False, "oneof": ""}
+def _field(data, o, span, containing, oneofs = [], proto3 = False):
+    f = {"name": "", "label": 1, "type": 0, "type_name": "", "containing": containing, "required": False, "oneof": "", "presence": False}
     optional = False
     for num, wt, n, v in _fields(data, o, span[0], span[1]):
         if num == 1 and wt == 2:
@@ -250,6 +253,7 @@ def _field(data, o, span, containing, oneofs = []):
     f["containing"] = f["containing"].removeprefix(".")
     if f["label"] == 2:
         f["required"] = True
+    f["presence"] = f["label"] == 1 and not f["required"] and (not proto3 or optional or f["oneof"] != "" or f["type"] == 11)
     if optional:
         f["oneof"] = ""  # (proto3's `optional`: a oneof that no one wrote)
     return f

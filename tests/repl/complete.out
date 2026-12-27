@@ -10,7 +10,7 @@
 "bo" @0: bool | box | boxes
 "ar" @0: area | argv
 "ret" @0: return
-"re" @0: repr | return | reversed
+"re" @0: ref | repr | return | reversed
 "wr" @0: 
 ".t" @0: .type | .types
 "area(box)." @10: 
@@ -36,7 +36,7 @@
 "greet(\"a\" + n" @12: not
 "greet(len(boxes), " @18: punctuation = : str | loud = : bool
 "sorted(boxes, " @14: key = : (T) -> K | reverse = : bool
-"sorted(boxes, key = lambda b: b.width, r" @39: reverse = : bool | range | repr | return | reversed
+"sorted(boxes, key = lambda b: b.width, r" @39: reverse = : bool | range | ref | repr | return | reversed
 "(lambda first, second: first)(" @30: first = : T | second = : U
 "box.name.split(" @15: 
 "print(greet(" @12: name = : str | punctuation = : str | loud = : bool

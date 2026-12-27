@@ -63,7 +63,7 @@ export function runChecker(file, options, readFile = readFileSync, more = {}) {
   const last = err.trimEnd().split("\n").pop() ?? "";
   const m = /^Error(?: in fail)?: (?:fail: )?(.*)$/.exec(last);
   if (code === 1 && m && /^typecheck: \d+ type error/.test(m[1])) return { status: 1, out: "", text: text + m[1].replace(/^typecheck: /, "") + "\n" };
-  if (code === 1 && m && /^[^ ]+:\d+:\d+: /.test(m[1])) return { status: 1, out: "", text: text + m[1] + "\n" };
+  if (code === 1 && m && /^[^ ]+:\d+(:\d+)?: /.test(m[1])) return { status: 1, out: "", text: text + m[1] + "\n" };
   return { status: 3, out: "", text: text + err };
 }
 

@@ -1,7 +1,7 @@
 # Calls with several cores and copies
 
 **Status: built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)). It extends [calls.md](calls.md) to servers with
-`--split`, `--copies`, `--join` and `--readers`. What each step gained, and what this replaced, is in
+`--split`, `--join` and `--readers`. What each step gained, and what this replaced, is in
 [NOTES.md](../NOTES.md) ("Calls with several cores and copies").
 
 **Every copy of a program is called, always,** in the thread of `serve.ray`. What the other processes need from it is
@@ -19,7 +19,7 @@ flowchart LR
 
 | | Who needs it |
 | --- | --- |
-| 1. **Agree:** Node gives Go the lines of events, and Go answers once most copies have them on disk | `--copies`, `--join` |
+| 1. **Agree:** Node gives Go the lines of events, and Go answers once most copies have them on disk | `--join` |
 | 2. **Changed:** after the answer, Node sends the text of what the events changed | `--readers`, and the checks between copies |
 | 3. **State:** Go asks for relations and components, with the number of the last event | `--split`: the pages of the server in front |
 

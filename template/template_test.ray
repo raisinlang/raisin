@@ -1,7 +1,7 @@
 # Tests of template.ray. Run with any Starlark interpreter that resolves
 # load() relative to this file, e.g. bin/raisinhost template/template_test.ray
 
-load("template.ray", "form_types", "refill", "render", "render_string", "input_widgets")
+load("template.ray", "form_types", "page_reads", "refill", "render", "render_string", "input_widgets")
 
 FILES = {
     "dog.html": "the dog barked\n",
@@ -209,6 +209,29 @@ def test_asked():
     t("asked", "$b <i $for=\"a.n\">$a.n</i><u $if=\"none\">x</u><u $if=\"no\">x</u>", v, "b <i>1</i><i>2</i>")
     eq("asked once each", asked, ["a", "none", "no"])
 
+def test_page_reads():
+    files = [
+        ("d/index.html", "$a.b\n$for xs\n  $xs.y\n<div $include=\"item.html\"/>\n$endfor\n<p $if=\"c\" $else=\"other.html item.html\">$d</p>\n<i $for=\"f(q.who, 3).rows\">$f.rows.z</i>"),
+        ("d/item.html", "${xs.name}"),
+        ("d/other.html", "$if e\n$endif\n$include other.html"),
+        ("d/round.html", "$include back.html"),
+        ("d/back.html", "$g\n$include round.html"),
+    ]
+    got = sorted(["%s:%d:%d %s %s %s" % (r["file"], r["pos"][0], r["pos"][1], r["use"], ".".join(r["path"]), ",".join(r["loops"])) for r in page_reads(files)])
+    eq("page_reads", got, [
+        "d/back.html:1:1 text g ",
+        "d/index.html:1:1 text a.b ",
+        "d/index.html:2:1 for xs ",
+        "d/index.html:3:3 text xs.y xs",
+        "d/index.html:6:4 if c ",
+        "d/index.html:6:41 text d ",
+        "d/index.html:7:28 text f.rows.z f.rows",
+        "d/index.html:7:4 argument q.who ",
+        "d/item.html:1:1 text xs.name ",
+        "d/item.html:1:1 text xs.name xs",
+        "d/other.html:1:1 if e ",
+    ])
+
 def test_all():
     """Runs every test (each fails at its first mismatch): what to print."""
     test_vars()
@@ -223,6 +246,7 @@ def test_all():
     test_input_widgets()
     test_calls()
     test_asked()
+    test_page_reads()
     return "template: ok"
 
 print(test_all())

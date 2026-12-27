@@ -309,7 +309,7 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
                 errors.append((a["pos"], "field " + f + " is written by two field templates"))
                 continue
             made[f] = True
-            args.append({"name": f, "star": "", "value": _instance(a["value"], var, f, path), "pos": a["pos"]})
+            args.append({"name": f, "star": "", "value": _instance(a["value"], var, f, path), "pos": a["pos"], "copied": True})
     if len(path) == 1:
         for a in args:
             if _is(a["name"], "id"):

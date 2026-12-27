@@ -109,3 +109,42 @@ func (g *grpcHost) idle(limit time.Time) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// tellsHealth says so for a server that passes all requests on to the one group
+// (groups.one): those services are served as long as a copy leads that it
+// reaches, and leaderService while that is its own.
+func (g *groups) tellsHealth() {
+	said := map[string]bool{}
+	var led time.Time // when one led last
+	for ; ; time.Sleep(50 * time.Millisecond) {
+		select {
+		case <-g.closing:
+			return
+		default:
+		}
+		at := g.cluster.ledBy(1)
+		if at != "" {
+			led = time.Now()
+		}
+		serves := time.Since(led) < holding // (requests wait as long)
+		now := map[string]bool{"": serves, leaderService: at == g.cluster.name}
+		for _, m := range g.routes.Load().methods {
+			now[m.service] = serves
+		}
+		for service := range said {
+			if _, ok := now[service]; !ok {
+				now[service] = false
+			}
+		}
+		for service, is := range now {
+			if was, ok := said[service]; !ok || was != is {
+				said[service] = is
+				as := healthpb.HealthCheckResponse_NOT_SERVING
+				if is {
+					as = healthpb.HealthCheckResponse_SERVING
+				}
+				g.health.SetServingStatus(service, as)
+			}
+		}
+	}
+}

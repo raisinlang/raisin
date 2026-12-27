@@ -131,4 +131,4 @@ def call_at(s):
     return [struct(callee = callee, given = given, positional = positional)]
 
 KEYWORDS = ["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda", "load", "not", "or",
-            "pass", "return", "while", "None", "True", "False"]
+            "pass", "ref", "return", "while", "None", "True", "False"]

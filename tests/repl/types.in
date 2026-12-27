@@ -41,3 +41,10 @@ def fine(x):
 
 fine("a")
 fine(3)
+ref total : 3
+ref a line on line is None and total > 0:
+    n: total
+
+.type total
+.check on
+total: 4

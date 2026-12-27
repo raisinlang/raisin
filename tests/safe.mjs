@@ -248,6 +248,7 @@ const AMEND = [
 const EXCHANGE_EDITS = {
   safe: {
     same: [],
+    unref: [["ref a Enter_response", "a Enter_response"], ["\nbids : ", "\n\nbids : "]],
     iceberg: ICEBERG,
     amend: AMEND,
     both: [...ICEBERG, ...AMEND],

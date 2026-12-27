@@ -148,7 +148,7 @@ function check(env, src, options) {
   if (status === 0) return { status, out: stdout, text: "" };
   const m = /^Error(?: in fail)?: (?:fail: )?(.*)$/.exec(stderr.trimEnd().split("\n").pop() ?? "");
   if (status === 1 && m && /^typecheck: \d+ type error/.test(m[1])) return { status, out: "", text: stdout + m[1].replace(/^typecheck: /, "") + "\n" };
-  if (status === 1 && m && /^[^ ]+:\d+:\d+: /.test(m[1])) return { status, out: "", text: stdout + m[1] + "\n" };
+  if (status === 1 && m && /^[^ ]+:\d+(:\d+)?: /.test(m[1])) return { status, out: "", text: stdout + m[1] + "\n" };
   return { status: 3, out: "", text: stdout + stderr };
 }
 
