@@ -488,6 +488,9 @@ To choose the version, in place of `git pull`: `git fetch && git checkout COMMIT
 4. Otherwise requests wait for a moment, and the old version takes over, pages included. What was sent to other
    systems stays, and nothing is sent again.
 
+- The old version runs from what was kept beside the journal when it was replaced, in
+  `order.journal.releases/`: its compiled program, its source and its pages. The files beside the
+  program aren't read, so there is nothing to put back first.
 - Only one version back is kept.
 - Another `--rollback` undoes it.
 - If you leave the new version's files in place, a restart still runs the old one, and says so. Any
