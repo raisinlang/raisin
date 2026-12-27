@@ -222,14 +222,25 @@ func (c *copies) adoptNext() error {
 // adopt puts the staged files that state.json names in the journal's
 // place, and runs the program again from there. Under the program's lock.
 func (c *copies) adopt() error {
-	err := c.reload(true, c.adopted)
-	c.fed, c.whole, c.new, c.past = c.state.Before, false, false, false
-	c.sum.Reset()
+	err := c.reload(true, func() error {
+		err := c.adopted()
+		c.counts(c.state.Before, false)
+		return err
+	})
 	if err != nil {
 		return err
 	}
 	go c.renote()
 	return nil
+}
+
+// counts has the checks go on from the log's first n lines (whole: copies.whole).
+// The program isn't running.
+func (c *copies) counts(n int64, whole bool) {
+	c.cmu.Lock()
+	defer c.cmu.Unlock()
+	c.fed, c.whole, c.new, c.past = n, whole, false, false
+	c.sum.Reset()
 }
 
 // adopted is adopt's change of the files; done again if it was cut short.

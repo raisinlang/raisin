@@ -33,10 +33,20 @@ def spawn(argv):
     """Whether the host calls the program, in this thread."""
     return ask_str("spawn", "\n".join(argv)) == "called"
 
-def tell(n, lines):
+def agree(lines):
+    """Asks the other copies of the server to agree that lines are the
+    journal's next (host/serve/copies.go): how many of them, the first ones, are."""
+    return int(ask_str("agree", "\n".join(lines)))
+
+def note_sent(record):
+    """Tells them what was sent to other systems, with the next line."""
+    ask_str("sent", record)
+
+def tell(n, more, lines):
     """What the program printed, lines, for its next n lines of input: for others
-    that follow it (host/serve/readers.go). n is -1 if there is more to come."""
-    ask_str("told", "%d\n%s" % (n, "\n".join(lines)))
+    that follow it (host/serve/readers.go, copies.go). more: that isn't all, and
+    the rest comes with an n of 0."""
+    ask_str("told", "%d%s\n%s" % (n, "+" if more else "", "\n".join(lines)))
 
 def converse(until, lines):
     """Writes lines to the program's standard input, and returns the lines

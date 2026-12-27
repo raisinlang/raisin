@@ -40,7 +40,7 @@
 # run of the server too: a journal replays the lines of earlier runs.)
 
 load("../system/host.ray", "json_decode", "json_encode", "same")
-load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "now", "sign", "spawn", "tell", "unsign")
+load("host.ray", "agree", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "note_sent", "now", "sign", "spawn", "tell", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
@@ -297,7 +297,8 @@ def start(config):
     config["extra"] (optional): implicit relations of the program to
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
-    (host/serve/copies.go), and gives the program no line until lead().
+    (host/serve/copies.go), and gives the program no line of its own until
+    lead(), and then only those that they agree on.
     config["tells"] (optional): others follow what the program prints, besides
     the server itself (_untold).
     config["keys"] (optional): "k/n" if the server is group k of n, which
@@ -368,6 +369,9 @@ def start(config):
         # where it is called, as those who follow a process read its output
         "tells": called and config.get("tells", False),
         "untold": [],
+        # whether the other copies are to agree on the program's next line: not
+        # on one that they did (follow). (Go asks them if it isn't called)
+        "agrees": called and config.get("follows", False),
         "given": {},  # relation -> its members, of all groups, for the page being made
         "seq": 0,
         "events": 0,  # how often the program was given lines that may change something (part)
@@ -410,13 +414,20 @@ def start(config):
 def follow(server, line):
     """Gives the program the journal's next line, which another copy of the
     server gave its own (host/serve/copies.go)."""
-    _exchange(server, [line], whole = True)
+    _agreed(server, line, whole = True)
+
+def _agreed(server, line, whole = False):
+    """_exchange of a line that the copies have agreed on."""
+    agrees = server["agrees"]
+    server["agrees"] = False
+    _exchange(server, [line], whole)
+    server["agrees"] = agrees
 
 def sent(server, record):
     """Records what another copy of the server, which leads, sent to other
     systems from the program's values: what its sending() did."""
     if server["records"]:
-        _exchange(server, [".sent " + record])
+        _agreed(server, ".sent " + record)
 
 def lead(server):
     """From now on this copy gives the program its lines: the time, first."""
@@ -521,6 +532,9 @@ def printed_for(server, lines, whole = False):
         # (not if the line gives time itself: a line gives a variable one value)
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
         to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
+    given = _agree(to_send) if server["agrees"] else to_send
+    short = len(given) < len(to_send)
+    to_send = list(given)
     to_send.append(".echo " + sync)
     out = []
     for _ in range(1 << 30):
@@ -528,6 +542,7 @@ def printed_for(server, lines, whole = False):
         to_send = []
         if server["tells"] and got is not None:
             _untold(server, lines, events, got, got[-1] == sync)
+            events = 0
         if got is None:
             # (what it said last tells why)
             for line in out:
@@ -538,20 +553,38 @@ def printed_for(server, lines, whole = False):
         out += [line for line in got if not line.startswith(MARK + "sync ")]
         if got[-1] == sync:
             break
+    if short:
+        fail("this copy of the server doesn't lead any more")
     return out
 
+def _agree(lines):
+    """Has the other copies agree on lines, which are about to be given to the
+    program. If this copy doesn't lead any more, those before the first that
+    they didn't agree on are returned, else all of them."""
+    asked = [i for i, line in enumerate(lines) if not line.startswith(".")]
+    n = agree([lines[i] for i in asked]) if asked else 0
+    if n < len(asked):
+        lines = lines[:asked[n]]
+        if n == 0:
+            fail("this copy of the server doesn't lead any more")
+    for line in lines:
+        if line.startswith(".sent "):
+            note_sent(line[len(".sent "):])
+    return lines
+
 # What the program prints is also for others: the processes that answer pages
-# (host/serve/readers.go). They want its text, and there is none: the values
+# (host/serve/readers.go), and the checks that the copies of a server make
+# (copies.go). They want its text, and there is none: the values
 # themselves are here (given). It is written after the answer is out, which it
 # mustn't hold up, or before the program is given another line, as the values are gone
 # then.
 
 def _untold(server, lines, events, got, ends):
     """Notes what the program printed for lines, of which that many are
-    events. ends: it is all."""
-    if events == 0 and (lines and lines[0].startswith(".ask ") or len(got) == 1 and ends):
+    events (that weren't noted yet). ends: it is all."""
+    if events == 0 and (lines and lines[0].startswith(".ask ") or len(got) == 1 and ends and not server["untold"]):
         return
-    server["untold"].append((events if ends else -1, got))
+    server["untold"].append((events, not ends, got))
     if events == 0:  # (startup: it may be long)
         tell_all(server)
 
@@ -559,8 +592,8 @@ def tell_all(server):
     """Tells what was noted."""
     untold = server["untold"]
     server["untold"] = []
-    for n, lines in untold:
-        tell(n, [_with_text(line) for line in lines])
+    for n, more, lines in untold:
+        tell(n, more, [_with_text(line) for line in lines])
 
 def _with_text(line):
     """A line that the program printed, with its value as text (given)."""

@@ -1,6 +1,6 @@
 # Calls with several cores and copies
 
-**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first two are.
+**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first three are.
 The [decisions](#decisions) are at the end. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
@@ -176,7 +176,7 @@ Each is a pull request, and useful without the next.
 2. **Readers** get their text from Node: built. With one reader, one client gets 424 to 443 orders a second (325 to 340
    before), and 12 get 473 to 486 (354 to 375). Without a reader it is 482 for one client.
 3. **Copies** are called, and still agree first. This moves the checksums, joining, upgrades and rollbacks over
-   (4.4 to 4.9 ms instead of 5.2 to 5.6). Groups on several servers come with it.
+   Groups on several servers come with it. Built: an order with one client takes 5.0 to 5.2 ms (5.5 to 5.9 before, on the same day).
 4. **Working while the copies agree,** and one synced file instead of two. The test cuts the leader off from the others at random moments under
    load, besides killing it, and checks that all copies end up the same and every answered order is there once.
 5. **Several requests in one call,** also as one entry in the copies' log.

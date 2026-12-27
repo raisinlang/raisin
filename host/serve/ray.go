@@ -34,9 +34,12 @@ type serveRay struct {
 	// gone (optional) is called once the program that runs there (together)
 	// has ended by itself, as child's is
 	gone func()
-	// told (optional) is given what the program that runs there prints, and for
-	// how many lines that is (-1: there is more), one after another
-	told     func(text string, lines int)
+	how  string // child's
+	// told (optional) is given what the program that runs there prints, one
+	// after another, and for how many lines of its input that is; more: it isn't all
+	told func(text string, lines int, more bool)
+	// sent (optional) is given what the other copies are to know was sent
+	sent     func(record string)
 	stopping atomic.Bool
 	ended    chan struct{} // closed when node has
 	came     chan *message // what it says, but for that; closed when it ends
@@ -60,13 +63,16 @@ type message struct {
 	// what the program printed: to others
 	Told    *string `json:"told"`
 	Lines   int     `json:"lines"`
+	More    bool    `json:"more"`
+	Sent    *string `json:"sent"`
 	Telling bool    `json:"telling"`
 	Done    bool    `json:"done"`
 }
 
 // startServeRay starts it. together: it runs the program too, if it can, in
-// place of asking for a child (answers) that does.
-func startServeRay(root string, together bool, ask func(q, arg string) (*string, error)) (*serveRay, error) {
+// place of asking for a child (answers) that does. holds: files that it is to
+// keep open as long as it runs.
+func startServeRay(root string, together bool, holds []*os.File, ask func(q, arg string) (*string, error)) (*serveRay, error) {
 	toNode, inW, err := os.Pipe() // (node reads toNode, we write inW)
 	if err != nil {
 		return nil, err
@@ -79,10 +85,7 @@ func startServeRay(root string, together bool, ask func(q, arg string) (*string,
 	if together {
 		cmd.Args = append(cmd.Args, "--together")
 	}
-	cmd.ExtraFiles = []*os.File{toNode, fromNode} // fds 3 and 4
-	if together {                                 // (the program is there)
-		cmd.ExtraFiles = withLock(cmd.ExtraFiles...)
-	}
+	cmd.ExtraFiles = append([]*os.File{toNode, fromNode}, holds...) // (the first two are fds 3 and 4)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err
@@ -102,6 +105,7 @@ func startServeRay(root string, together bool, ask func(q, arg string) (*string,
 	go func() {
 		s.cmd.Wait()
 		if together && !s.stopping.Load() && s.gone != nil {
+			s.how = s.cmd.ProcessState.String()
 			s.gone() // (killed: the program with it)
 		}
 		close(s.ended)
@@ -128,7 +132,11 @@ func (s *serveRay) listen() {
 			return
 		case m.Told != nil:
 			if s.told != nil {
-				s.told(*m.Told, m.Lines)
+				s.told(*m.Told, m.Lines, m.More)
+			}
+		case m.Sent != nil:
+			if s.sent != nil {
+				s.sent(*m.Sent)
 			}
 		case m.Done:
 			s.toldAll()
@@ -230,6 +238,7 @@ func (s *serveRay) result() (any, []byte, error) {
 			}
 		case m.Gone != nil:
 			if s.gone != nil {
+				s.how = *m.Gone
 				s.gone()
 			}
 		case m.Error != nil:
