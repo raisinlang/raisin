@@ -108,7 +108,8 @@ export async function setup(args) {
     }
   }
   const tar = (...args) => execFileSync("tar", args, { stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } });
-  const files = execFileSync("git", ["ls-files", "compiler", "host", "journal", "lib", "partition", "serve", "system", "template", "typecheck", ...kind.files], { encoding: "utf8" });
+  const files = execFileSync("git", ["ls-files", ".", ...["design", "examples", "tests", "tools", "web"].map((d) => `:!${d}`)], { encoding: "utf8" }) +
+    execFileSync("git", ["ls-files", ...kind.files], { encoding: "utf8" });
   writeFileSync(`${out}/files`, files);
   tar("-czf", `${out}/raisin.tgz`, "-T", `${out}/files`);
   for (const arch of new Set(trial.machines.filter((m) => !m.node).map((m) => m.arch))) await fetchNode(arch);
