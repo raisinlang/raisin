@@ -1,6 +1,6 @@
 # raisin
 
-A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark.
+A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark. 
 
 Also: an attempt to make programming better overall! Features on top of Starlark:
 * first class reactivity
