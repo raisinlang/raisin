@@ -144,20 +144,30 @@ export function joinFile(history, gaps = new Map()) {
   return text;
 }
 
-// ---- which file: a name, the page's URL's ?file=, for DIR/<name>.ray
+// ---- which file: a name, the page's URL's ?file=, for DIR/<name>.ray; or
+// ?pull=N, a pull request's files (a page's: web/github/github.js), as the
+// name pull-N
+
+const query = (name) => {
+  const pull = /^pull-(\d+)$/.exec(name ?? "");
+  return name === null ? {} : pull ? { pull: pull[1] } : { file: name };
+};
 
 /** A new one, at random (50 bits). */
 export const newName = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 
 export function nameOfUrl(url) {
-  const name = new URL(url).searchParams.get("file") ?? "";
+  const { searchParams } = new URL(url);
+  const pull = searchParams.get("pull");
+  if (pull !== null) return /^[1-9]\d{0,9}$/.test(pull) ? `pull-${pull}` : null;
+  const name = searchParams.get("file") ?? "";
   return /^[\w-]{1,80}$/.test(name) ? name : null;
 }
 export function urlOfName(base, name) {
   const u = new URL(base);
   u.hash = "";
   const path = u.searchParams.get("path"); // (a page's: below)
-  u.search = new URLSearchParams({ ...(path === null ? {} : { path }), ...(name === null ? {} : { file: name }) });
+  u.search = new URLSearchParams({ ...(path === null ? {} : { path }), ...query(name) });
   return u.href;
 }
 
@@ -167,11 +177,11 @@ export function urlOfName(base, name) {
  * its own at. name: the session's, whose pull request it is seen with.
  */
 export function urlOfPage(root, path, name = null, hash = "") {
-  const query = new URLSearchParams(name === null ? {} : { file: name });
+  const search = new URLSearchParams(query(name));
   const taken = /^(host\/.*\.mjs|index\.html)$/.test(path);
-  if (taken) query.set("path", path);
+  if (taken) search.set("path", path);
   const u = new URL(taken ? "404.html" : path.split("/").map(encodeURIComponent).join("/"), root);
-  u.search = query;
+  u.search = search;
   u.hash = hash;
   return u.href;
 }

@@ -21,6 +21,31 @@ own or in the session's: `?file=` in the URL names it, and is kept from page
 to page. Open tabs share what is changed. Before signing in, changes stay in
 the browser.
 
+## A pull request's files, and its comments
+
+`?pull=236` shows the files as pull request #236 has them (at its last
+commit), kept from page to page like `?file=`: so a design in a pull request
+can be read here as it will be. A change made here goes in that pull request,
+if the user can write to its branch, or else in one of their own.
+
+The page of a Markdown file in a pull request (that one, or the session's)
+has its review comments, the same as GitHub's: each thread after what it is
+about (the paragraph, list item or block of code that has its last line),
+those on the whole file at the top, and those on lines that a later commit
+changed ("outdated") at the end. Signed in, one can answer a thread, and
+change or delete one's own comments. Text selected, in the rendered file or
+in a block of code, can have a new comment ("comment" by the selection), on
+its lines; "comment on the file", on the file. GitHub takes a comment only
+on lines that the pull request's diff shows (those changed, and three around
+them: all of a new file's), and on the file as it is there: not while the
+file here has changes that aren't saved in it. Resolving a thread is
+GitHub's alone (its REST API can't). Reading them is three or four of the 60
+requests an hour that GitHub answers without signing in.
+
+`comments.js` shows them; `../github/review.js` is what GitHub has (where
+each thread is, which lines can have one), and `../github/test/review_test.mjs`
+tests it against the fake GitHub.
+
 ## Tests
 
 The page of a test says whether it passes: a test itself, its expected
@@ -90,7 +115,8 @@ this page has a token: DOMPurify lets only harmless HTML through.
 ## Here
 
     page.html page.css page.js   the page
-    markdown.js      Markdown to HTML, and where its code is in the file
+    markdown.js      Markdown to HTML, and where its code (and each part) is in the file
+    comments.js      a pull request's review comments, by what they are about
     runner.js        runs a program, with a prompt (web/repl_worker.js)
     tests.js         what is a test, and whether it passes
     cases.js         the individual tests in a file, and where they are

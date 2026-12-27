@@ -59,7 +59,8 @@ The site also shows each of the repository's files at its own path
 ([web/pages/](../pages/README.md)), with the same header: what is changed
 there goes in the same kind of pull request, but without a session's file.
 "page" in the pane opens the file's. Tabs with the same pull request keep in
-step (by the browser's storage): the one that is signed in saves for all.
+step (by the browser's storage): the one that is signed in saves for all. A page can also show the files of any pull request, with its
+review comments: `?pull=N` in place of `?file=` (README.md there).
 
 ## The token
 
@@ -106,14 +107,15 @@ that uses `_`, the last value, doesn't run when the file is opened elsewhere.
     github.js       the page: header, dialogs; what web/repl.js calls
     file.js         a session as a file's text, and back; names
     saver.js        when to commit, the branch, the pull request, conflicts
+    review.js       a file's review comments in a pull request (web/pages/)
     definitions.js  what a name, link or path refers to
     viewer.js       the pane with a file of the repository
     api.js auth.js  GitHub's REST API; the token
     site_files.js   the repository's files as published with the site
     repo_reader.js  the repository's files, in the REPL's worker
     config.js       where the files go
-    test/           file_test.mjs, saver_test.mjs and definitions_test.mjs
-                    (test.sh runs them);
+    test/           file_test.mjs, saver_test.mjs, definitions_test.mjs and
+                    review_test.mjs (test.sh runs them);
                     browser_test.mjs, the built site in Chromium
 
 Outside: `start` in session/session.ray, the calls in web/repl.js and

@@ -9,6 +9,7 @@ import * as github from "../github/github.js";
 import { caretAt, onFollow, Viewer } from "../github/viewer.js";
 import { config } from "../github/config.js";
 import { codeBox } from "../text_field.js";
+import { Comments } from "./comments.js";
 import { button, el } from "./dom.js";
 import { render } from "./markdown.js";
 import { Runner } from "./runner.js";
@@ -118,10 +119,13 @@ class Guide {
     const test = testOf(path, exists);
     this.panel = test && new TestPanel({ test, path, pool, exists, onResult: (r) => { this.result = r; this.mark(); } });
     this.result = null;
-    this.bar = el("div", { className: "bar", id: "file-bar" }, this.toggle, el("a", { href: files.url(path), target: "_blank", rel: "noopener", textContent: "GitHub" }), this.revert, this.status);
+    // (the pull request's review comments, by what they are about)
+    this.comments = new Comments({ github, path, text: () => this.text, blocks: () => this.blocks });
+    this.bar = el("div", { className: "bar", id: "file-bar" }, this.comments.element, this.toggle, el("a", { href: files.url(path), target: "_blank", rel: "noopener", textContent: "GitHub" }), this.revert, this.status);
     addEventListener("hashchange", () => { if (/^#L\d+$/.test(location.hash) && !this.source) this.show(true); });
     this.show(/^#L\d+$/.test(location.hash));
     this.panel?.run();
+    this.comments.load();
   }
   fill(text) {
     this.crlf = text.includes("\r\n");
@@ -135,23 +139,25 @@ class Guide {
     if (source) {
       this.source = showText(this.crlf ? this.text.replace(/\n/g, "\r\n") : this.text);
       main.prepend(this.bar);
+      this.comments.place(null);
       return this.update();
     }
     this.source = null;
-    const { element, blocks } = render(this.text, { link, image });
+    const { element, blocks, units } = render(this.text, { link, image });
     this.blocks = blocks;
     // (```text: what a program is given, or prints; all else is taken for Raisin)
     for (const b of blocks) b.element.replaceWith(this.block(b, b.lang !== "text"));
     main.className = "guide";
     main.replaceChildren(this.bar, ...(this.panel ? [this.panel.element] : []), element);
     for (const b of blocks) b.fit();
+    this.comments.place(element, units);
     this.mark();
     this.update();
     if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
   }
 
   block(b, runs) {
-    const ta = el("textarea", { value: b.code, rows: 1, spellcheck: false, readOnly: !b.at, wrap: "off", ariaLabel: runs ? "Raisin code" : "text", title: b.at ? "" : "This one can only be changed in the file's source" });
+    const ta = b.textarea = el("textarea", { value: b.code, rows: 1, spellcheck: false, readOnly: !b.at, wrap: "off", ariaLabel: runs ? "Raisin code" : "text", title: b.at ? "" : "This one can only be changed in the file's source" });
     ta.setAttribute("autocapitalize", "off");
     b.runner = runs ? new Runner({ path, tools, text: () => ta.value }) : null;
     b.fit = codeBox(ta, { run: () => b.runner?.run(), complete: (fit) => (b.runner ? b.runner.complete(ta, fit) : undefined) });
@@ -216,6 +222,7 @@ class Guide {
 
   update() {
     if (this.source) this.source.update();
+    this.comments.update();
     const [text, href, cls] = files.status(path);
     this.status.className = cls || "note";
     this.status.replaceChildren(href ? el("a", { href, target: "_blank", rel: "noopener", textContent: text }) : text);

@@ -11,7 +11,8 @@
 //
 // The pages that show the repository's files (web/pages/) use this too: such
 // a page has no session, but the same pull request, of the files changed.
-// (ofFile below: what differs then.)
+// (ofFile below: what differs then.) Such a page can also show the files
+// of any pull request, with its review comments (?pull=, "reviewing" below).
 import { Api } from "./api.js";
 import { currentToken, setToken } from "./auth.js";
 import { config } from "./config.js";
@@ -41,7 +42,8 @@ const blank = (name) => ({ name, text: "", saved: null, origin: null, sha: null,
 // the session so far, or the last one, or a new one.
 let resumed = false;
 function pickFile() {
-  const named = nameOfUrl(location.href);
+  let named = nameOfUrl(location.href);
+  if (!ofFile && named !== null && PULL.test(named)) named = null; // (not the REPL's)
   if (named !== null || currentToken() === null) return named;
   let name = null;
   // (as repl.js saves it; a file's page leaves it there, unpublished)
@@ -63,7 +65,12 @@ function pickFile() {
   history.replaceState(null, "", urlOfName(location.href, name));
   return name;
 }
+const PULL = /^pull-(\d+)$/; // (file.js's name for ?pull=)
 const file = pickFile();
+// The pull request whose files a page shows (?pull=): its number, or null.
+// Changes go in it, if the user can write to its branch (else in one of
+// their own, as for someone else's file).
+const reviewing = Number(PULL.exec(file ?? "")?.[1] ?? 0) || null;
 
 /** What repl.js puts before the names it saves the session under. */
 export const prefix = file ? prefixOf(file) : "";
@@ -80,6 +87,8 @@ let held = null; // why the file's text isn't running (the session is empty, and
 let notes = []; // what to say once the session has started (null: it has)
 let fresh = false; // the text came from GitHub as it is
 let viewed = null; // {repo, branch} of someone else's pull request, that the URL names (a file's page)
+let viewedPull = null; // ... {number, url}
+let reviewed = null; // {number, url} of the pull request reviewing names, once read
 
 // ---- the session (called by repl.js)
 
@@ -116,6 +125,12 @@ async function openFile() {
   saver = new Saver({ api, login: user, state, say, page: urlOfName(location.href, state.name), onState: () => { keep(); if (saver) show(); } });
   saver.paused = true; // until it runs
   try {
+    if (reviewing) {
+      await openPull(state);
+      prune();
+      keep();
+      return;
+    }
     // where the file is: its pull request, or merged
     let pull = null;
     if (state.pull) {
@@ -124,7 +139,10 @@ async function openFile() {
       else pull = { ...state.pull, ...state.work };
     } else if (!state.work) pull = await findPull(api, state.name);
     if (pull && state.work) await refreshFiles(state);
-    if (ofFile && pull && !state.work && pull.branch !== branchOf(user, state.name)) viewed = { repo: pull.repo, branch: pull.branch };
+    if (ofFile && pull && !state.work && pull.branch !== branchOf(user, state.name)) {
+      viewed = { repo: pull.repo, branch: pull.branch };
+      viewedPull = { number: pull.number, url: pull.url };
+    }
     if (state.over && resumed && !saver.dirty) return startNew(); // (nothing to go on with)
     const at = pull ?? state.work;
     const theirs = state.over ? null : await api.read(at?.repo ?? config.repo, at?.branch ?? config.base, pathOf(state.name));
@@ -158,7 +176,7 @@ async function openFile() {
       }
     }
   } catch (e) {
-    say(`can't read the file on GitHub: ${e.message}`, "err");
+    say(reviewing ? `can't read pull request #${reviewing}: ${e.message}` : `can't read the file on GitHub: ${e.message}`, "err");
     if (kept && !ofFile) say("going on with the copy in this browser");
     else {
       saver = null; // (a session of its own, not saved)
@@ -168,6 +186,23 @@ async function openFile() {
   }
   prune();
   keep();
+}
+
+// Any pull request's files (reviewing), as they are at its head: so are the
+// lines of its comments. A user who can write to its branch saves there.
+async function openPull(state) {
+  const p = await api.pull(config.repo, reviewing);
+  if (!p.head.repo) throw new Error(`the branch of pull request #${reviewing} is gone`);
+  const head = { repo: p.head.repo.full_name, branch: p.head.ref };
+  viewed = { repo: head.repo, branch: p.head.sha }; // (there after the branch is deleted)
+  reviewed = { number: p.number, url: p.html_url };
+  // (decided again: the user may have signed out, or the pull request ended)
+  if (state.work && state.work.repo === head.repo && state.work.branch === head.branch) Object.assign(state, { work: null, pull: null, over: null });
+  if (state.work) {
+    // (the user's own pull request, for those who can't write to this one's)
+  } else if (p.state !== "open") state.over = p.merged ? "merged" : "closed";
+  else if (user !== null && (await api.repo(head.repo)).permissions?.push) Object.assign(state, { work: head, pull: reviewed });
+  if (state.work) await refreshFiles(state);
 }
 
 // The files changed, and saved, as they are now in the pull request.
@@ -272,7 +307,7 @@ export function retry() { held = null; }
 const looseEdits = read(EDITS) ?? {};
 const edited = () => saver?.state.files ?? looseEdits;
 // where they are read: the session's branch, once made
-const branchNow = () => saver?.state.work ?? viewed ?? { repo: config.repo, branch: config.base };
+const branchNow = () => (reviewing && viewed) || (saver?.state.work ?? viewed ?? { repo: config.repo, branch: config.base });
 const site = new SiteFiles(() => api); // (for a file's page)
 const fetched = new Map(); // "branch:path" -> a promise of {text, sha}, or null
 let listed = null; // a promise of all paths
@@ -325,7 +360,7 @@ export const files = {
   status(path) {
     const f = edited()[path];
     const pull = saver?.state.pull;
-    if (!f) return [user ? "changes made here go in your pull request" : "changes made here can go in a pull request, once signed in", null, ""];
+    if (!f) return [!user ? "changes made here can go in a pull request, once signed in" : reviewing && pull?.number === reviewing ? `changes made here go in pull request #${pull.number}` : "changes made here go in your pull request", null, ""];
     if (saver?.state.over) return [`changed; the pull request was ${saver.state.over}`, pull.url, "err"];
     if (f.text === f.saved) return [pull ? `changed, in pull request #${pull.number}` : "changed, and saved", pull?.url ?? null, ""];
     if (saver?.error) return [`changed, not saved: ${saver.error.message}`, null, "err"];
@@ -333,11 +368,13 @@ export const files = {
     return [saver?.running ? "changed; saving…" : "changed; saved in a few seconds", null, ""];
   },
   isEdited: (path) => path in edited(),
+  /** ... and saved as it is here. */
+  isSaved: (path) => path in edited() && edited()[path].text === edited()[path].saved,
   /** Its own page here (web/pages/). */
   page: (path, line) => pageOf(path, line ? `L${line}` : ""),
   /** Its page on GitHub. */
   url(path, line) {
-    const { repo, branch } = edited()[path]?.sha !== edited()[path]?.base ? branchNow() : { repo: config.repo, branch: config.base };
+    const { repo, branch } = reviewing || edited()[path]?.sha !== edited()[path]?.base ? branchNow() : { repo: config.repo, branch: config.base };
     return `${config.web}/${repo}/blob/${branch}/${path}${line ? `${/\.md$/i.test(path) ? "?plain=1" : ""}#L${line}` : ""}`;
   },
 };
@@ -366,6 +403,19 @@ export async function follow(text, offset, { printed = false } = {}) {
   await viewer.go(to);
   return true;
 }
+
+/**
+ * For a file's page, the review comments of the pull request that its files
+ * are in (web/pages/comments.js, review.js): that pull request ({number,
+ * url}, or null for none), and how to read GitHub.
+ */
+export const review = {
+  pull: () => reviewed ?? saver?.state.pull ?? viewedPull,
+  api: () => api,
+  user: () => user,
+  /** {text, sha} of a file at a commit, or null. */
+  at: (repo, sha, path) => (ofFile ? site.fetch({ repo, branch: sha }, path) : api.read(repo, sha, path)),
+};
 
 // ---- the page
 
@@ -417,6 +467,7 @@ function show() {
   if (saver) {
     const { state } = saver;
     const [text, title] = status();
+    if (reviewed && state.pull?.number !== reviewed.number) bar.append(link(reviewed.url, `reviewing pull request #${reviewed.number}`));
     if (state.pull) bar.append(link(state.pull.url, `pull request #${state.pull.number}`));
     bar.append(el("span", { id: "github-status", className: saver.error || held !== null ? "err" : "", textContent: text, title }));
     if (saver.error instanceof Conflict) {
@@ -431,7 +482,7 @@ function show() {
         }),
         button("keep mine", saver.error.path ? `Replace ${saver.error.path} on GitHub with what it is here` : "Replace the file on GitHub with this session's", () => saver.overwrite()),
       );
-    } else if (state.over && user) {
+    } else if (state.over && user && !reviewing) {
       bar.append(button("go on in a new one", "Save this session in a new file, with a pull request of its own", () => {
         const name = newName();
         saver.page = urlOfName(location.href, name);
@@ -439,7 +490,7 @@ function show() {
       }));
     } else if (saver.due) bar.append(button("save now", "Commit now", () => saver.save(), { disabled: saver.running !== null }));
     if (held !== null) bar.append(button("text…", "The file as text", editText));
-    if (!ofFile || state.pull) bar.append(button("new", ofFile ? "Put changes in a new pull request from now on (this one stays as it is)" : "Start another session, in a new file (this one stays in its pull request)", async () => {
+    if (!ofFile || (state.pull && !reviewing)) bar.append(button("new", ofFile ? "Put changes in a new pull request from now on (this one stays as it is)" : "Start another session, in a new file (this one stays in its pull request)", async () => {
       if (saver.due) await saver.save();
       startNew();
     }));
