@@ -40,7 +40,13 @@ after the selection goes, since on a phone tapping it can take the
 selection away first; and where it can't comment, it says why.) GitHub takes a comment only
 on lines that the pull request's diff shows (those changed, and three around
 them: all of a new file's), and on the file as it is there: not while the
-file here has changes that aren't saved in it. Resolving a thread is
+file here has changes that aren't saved in it. Elsewhere, for one who can
+write to the pull request's branch, the comment goes on the selection's last
+lines once a change is there: as the comment is saved, a space at the end of
+its last line (or one taken away, if it ends in one) is committed first
+(`touched()` in review.js). In a block of code it is on the closing ``` if
+that is three lines away or less, or else on the line itself, but for a
+block of what a program prints (```text), where a space would count. Resolving a thread is
 GitHub's alone (its REST API can't). Reading them is three or four of the 60
 requests an hour that GitHub answers without signing in.
 
