@@ -160,7 +160,7 @@ const (
 	// slower is how much later each event is taken while another copy has to
 	// catch up: a program that has all it can do is hardly faster in a copy that
 	// follows than in the one that leads
-	slower = 4 * time.Millisecond
+	slower = 7 * time.Millisecond
 )
 
 // arrange has the copies be where they are to be, while this one leads.

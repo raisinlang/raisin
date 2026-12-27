@@ -635,7 +635,10 @@ async function pages() {
   const newer = lead;
   done = true;
   await Promise.all(work);
-  if (Math.min(...seen) < 50) bad(`pages: the copies answered ${seen}`);
+  // (one that was away for long goes on with the pages that the others recorded, so the page
+  // doesn't say that it answered)
+  const away = [0, 1, 2].filter((i) => c.log(i).includes("was away for long"));
+  if (seen.some((n, i) => n < (away.includes(i) ? 1 : 50))) bad(`pages: the copies answered ${seen}, away for long: ${away}`);
   lead = await c.leader();
   if (lead === newer) bad("pages: the one that was started last leads");
   same("pages: of another version", (await read(newer))?.by, `${lead}`);

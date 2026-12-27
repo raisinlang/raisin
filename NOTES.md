@@ -1919,7 +1919,7 @@ its own for copies, releases and rollbacks.
 
 - A request that a server in front of groups passed on just as the other server stopped was refused, though nothing had been
   sent: gRPC says that a connection is ready until it is used. It is sent again now.
-- While a new copy catches up, the leader waits 4 ms after each event. Waiting while the program worked, as at first when the two
+- While a new copy catches up, the leader waits after each event: 7 ms, where 4 was enough before it worked while the others agreed. Waiting while the program worked, as at first when the two
   overlapped, slowed nothing, and the copy didn't catch up in 40 s.
 
 ## Less work for each event (December 2026)

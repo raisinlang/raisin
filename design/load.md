@@ -153,11 +153,8 @@ flowchart LR
 
 ### Why the whole program for each group
 
-`node host/run.mjs --shards` splits a program inside: it finds the relations that can run apart,
-and runs the rest once. It can't split the exchange, because `bids`, `asks`,
-`client` and `report` read all orders.
-
-But they needn't. `match_order` looks only at orders for the same symbol, so with
+In the exchange, `bids`, `asks`, `client` and `report` read all orders, so the program can't be split inside.
+But they needn't read all. `match_order` looks only at orders for the same symbol, so with
 the orders of some symbols alone it finds the same trades. The compiler can't
 see that in general, but whoever runs the program can say so. Then the
 whole program, unchanged, runs once for each group.
@@ -193,7 +190,7 @@ Each group has only its own events, so whatever counts or adds up over
 everything does it for its group:
 
 - **Numbers that raisin gives.** An `id` stays unique: with 12 groups, the first
-  gives 1, 13, 25, and so on (as in the shards of `node host/run.mjs --shards`). But a higher id is
+  gives 1, 13, 25, and so on. But a higher id is
   no longer a later order, except within a group. In the exchange that is
   enough, since only orders for one symbol are compared.
 - **Numbers that the program counts itself.** `report.id + 1` gives each group a

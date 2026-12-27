@@ -5770,7 +5770,7 @@ The program only says where raisin-cluster is; without one, it is in the current
   answered doesn't need them.
 - A copy that comes gets the journal and the last saved state ("Saved states") from
   the one that leads, and runs the events since. While it catches up, that one takes each event
-  4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
+  7 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
   every core busy and three servers on one machine of four, two servers had their share after
   about 40 s.
 - A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
