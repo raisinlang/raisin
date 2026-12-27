@@ -8,12 +8,11 @@ import { loadModule } from "../../host/wasmhost.mjs";
 import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
-const files = new Map();
 const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
-const session = new Session({
+const start = (descriptorSet, files = new Map()) => new Session({
   session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
-  descriptorSet: "tests/proto/test.binpb",
+  descriptorSet,
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),
@@ -22,6 +21,11 @@ const session = new Session({
   err: (t) => process.stdout.write(t),
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS, compilerBytes)),
 });
+const show = async (session, text) => {
+  const r = await session.complete(text);
+  console.log(`${JSON.stringify(text)} @${r.from}: ` + r.items.map((i) => i.name + (i.detail ? ": " + i.detail : "")).join(" | "));
+};
+const session = start("tests/proto/test.binpb");
 await session.feed('p3 = proto.file("p3.proto")');
 await session.feed('n = p3.Node(name = "x")');
 for (const text of [
@@ -34,7 +38,16 @@ for (const text of [
   "n.kids.", // a repeated field: append
   "proto.", // the module's functions
   "p3.Scalars(i32 = 1, ", // a message's fields, as keyword arguments
-]) {
-  const r = await session.complete(text);
-  console.log(`${JSON.stringify(text)} @${r.from}: ` + r.items.map((i) => i.name + (i.detail ? ": " + i.detail : "")).join(" | "));
-}
+]) await show(session, text);
+
+// after `ref`, what the services' methods take from a program, and the
+// fields of its message
+const shop = start("examples/grpc/shop.binpb");
+await show(shop, "ref ");
+await show(shop, "ref a Pl");
+await show(shop, "x = re");
+await shop.feed("ref a Place_response:");
+await shop.feed('    status: "ok"');
+await show(shop, "    s");
+await show(shop, "    t");
+await show(shop, "    skus: t");

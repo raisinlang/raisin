@@ -131,7 +131,11 @@ function scan(text) {
       return;
     } else if (indent === 0 && a.type === "id" && !KEYWORDS.has(a.text)) {
       // name: expr, a name: ..., name on expr: ..., name from(...) ...: ...
-      const [x, next] = /^an?$/.test(a.text) && b?.type === "id" && b.text !== "on" && b.text !== "from" ? [b, c] : [a, b];
+      // (`ref` may be in front: ref name: expr, ref a name: ...)
+      const word = (w, t) => w.test(t.text) && ts[ts.indexOf(t) + 1]?.type === "id" && !["on", "from"].includes(ts[ts.indexOf(t) + 1].text);
+      let k = word(/^ref$/, a) ? 1 : 0;
+      if (word(/^an?$/, ts[k])) k++;
+      const [x, next] = ts.slice(k);
       if (next && (next.text === ":" || next.text === "on" || next.text === "from")) {
         bind("reactive", x.text, x.from, 0, code.length);
         block = { name: x.text, indent, from: line.from, to: end(n) };

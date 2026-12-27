@@ -92,6 +92,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "reactive_only": reactive_only,
         "pb": pool,
         "forms": None,
+        "templates": None,  # [(name, text)] (refs.ray)
         "widen": dict(widen),
         "repl": repl,
         "contagious": contagious,

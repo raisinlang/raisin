@@ -334,4 +334,4 @@ def grpc_struct(pool, full, depth = 0):
 
 def oneof_field(m, name):
     """Message m's oneof as a field."""
-    return {"name": name, "label": 1, "type": T_ONEOF, "type_name": m["full"], "containing": m["full"], "required": False, "oneof": ""}
+    return {"name": name, "label": 1, "type": T_ONEOF, "type_name": m["full"], "containing": m["full"], "required": False, "oneof": "", "presence": True}

@@ -53,6 +53,7 @@ load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "server_fields")
+load("refs.ray", "check_refs", "refs_of")
 load(
     "stubs.ray",
     "child_scope",
@@ -278,6 +279,7 @@ def check_module(st, path, from_ctx = None):
     if st["contagious"]:
         # x.f(y), f a function of the module: f(x, y), as the compiler has it
         method_calls(written)
+    refs = refs_of(written)
     # components (compiler/ext/component.ray): instances expanded
     expanded, errors = expand_components(written, _form_fields(st) if type(from_ctx) == "NoneType" else {}, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType", st["repl"])
     for at, msg in errors:
@@ -357,6 +359,8 @@ def check_module(st, path, from_ctx = None):
         _grpc_outputs(st, fc, scope)
     if type(st["forms"]) != "NoneType":
         _form_outputs(st, scope, stmts, path)
+    if type(from_ctx) == "NoneType" and refs:
+        check_refs(st, scope, stmts, refs, path)
     default_pending(st, -1)
     fam_check(st)
     if st["contagious"]:
@@ -6857,7 +6861,7 @@ def _pb_callable(st, fc, h, args, ctx):
         return fn(params, ret, h.get("at"))
     if k == "enum":
         if args and type(args[0]["name"]) == "NoneType" and args[0]["star"] == "":
-            _pb_check_value(st, fc, {"name": "", "label": 1, "type": 14, "type_name": t["name"], "containing": "", "required": False, "oneof": ""}, args[0]["x"])
+            _pb_check_value(st, fc, {"name": "", "label": 1, "type": 14, "type_name": t["name"], "containing": "", "required": False, "oneof": "", "presence": False}, args[0]["x"])
         made = enum_type(pool, t["name"]) if has_cases(pool) else con(t["name"], [], _ctx(fc, ctx["pos"], "an enum value made here"))
         return fn([param(None, setter(st, t, level, ctx))], made, h.get("at"))
     return T_ANY

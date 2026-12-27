@@ -164,9 +164,9 @@ def node(kind, line, form):
     or endalt; line its line (0 for text); form how it is written (line:
     $for alone on its line, html: an element's attribute, "" for text and
     variables); desc what an element's directive is, for messages ("" if
-    it isn't one). The type checker tells tokens apart by kind
+    it isn't one); at where it is in the text, of what names a variable. The type checker tells tokens apart by kind
     (typecheck/unify.ray, "Families")."""
-    return {"kind": kind, "line": line, "form": form, "desc": ""}
+    return {"kind": kind, "line": line, "form": form, "desc": "", "at": 0}
 
 def _text_tok(s):
     t = node("text", 0, "")
@@ -206,6 +206,7 @@ def _text(st, a, b):
             toks.append(_text_tok(src[i:d]))
         v = node("var", _line(st, d), "")
         v["path"] = path
+        v["at"] = d
         toks.append(v)
         i = e
     if b > i:
@@ -331,17 +332,20 @@ def _directive(st, pos, kind, words, form, inline, nl):
             _fail(st, pos, "$for takes only a variable name")
         t = node("for", line, form)
         t["path"] = path
+        t["at"] = pos
         t["called"] = called
         t["args"] = args
         return t
     if len(words) == 1:
         t = node("if", line, form)
         t["path"] = path
+        t["at"] = pos
         t["called"] = called
         t["args"] = args
         return t
     t = node("alt", line, form)
     t["path"] = path
+    t["at"] = pos
     t["called"] = called
     t["args"] = args
     t["files"] = [_check_file(st, pos, "$if", w) for w in words[1:]]
@@ -443,6 +447,7 @@ def _html_directive(st, tag, attr, els, p, t0, closes):
     else:
         tok = _directive(st, p, kind, words, "html", not own, own and nl >= 0)
     tok["desc"] = desc
+    tok["at"] = _skip_ws(src, attr["start"], n)
     st["toks"].append(tok)
     if whole:
         return (last, last)
@@ -778,6 +783,65 @@ def render_string(src, vars, read = None, name = "<string>", escape = True):
     only needed if the template includes files; `escape` is as for render.
     """
     return _run(name, vars, read, _compile(name, src), escape)
+
+# ------------------------------------------------------------ what pages read
+
+def page_reads(files):
+    """What the templates files, a list of (name, text), read of the
+    variables they are given: a list of {path (["order", "symbol"]), use
+    ("text", "for", "if", or "argument" of a call), loops (the $for
+    paths, joined by dots, that it is in: there they name an item), file,
+    pos}. A file that others include is read as they include it, inside
+    their loops. What a call gives isn't in it."""
+    progs = {name: _compile(name, src) for name, src in files}
+    texts = {name: src for name, src in files}
+    included = {}
+    for name, prog in progs.items():
+        for tok in prog["toks"]:
+            for f in _included(tok):
+                included[name[:name.rfind("/") + 1] + f] = True
+    out = []
+    seen = {}
+    # (the pages first; then those that only include each other)
+    for name in [n for n in progs if n not in included] + [n for n in progs if n in included]:
+        if name in included and name in seen:
+            continue
+        todo = [(name, [])]
+        for _ in range(_STEPS):
+            if not todo:
+                break
+            file, around = todo.pop()
+            if file not in progs or around in seen.setdefault(file, []):
+                continue
+            seen[file].append(around)
+            loops = []
+            for tok in progs[file]["toks"]:
+                k = tok["kind"]
+                if k == "endfor":
+                    loops.pop()
+                if k not in ("var", "for", "if", "alt", "include"):
+                    continue
+                inside = sorted({l: True for l in around + loops})
+                pos = _pos_at(texts[file], tok["at"])
+                if tok["kind"] == "var":
+                    out.append({"path": tok["path"], "use": "text", "loops": inside, "file": file, "pos": pos})
+                elif tok["kind"] == "for" or tok["kind"] == "if" or tok["kind"] == "alt":
+                    for a in tok["args"]:
+                        if a["path"]:
+                            out.append({"path": a["path"], "use": "argument", "loops": inside, "file": file, "pos": pos})
+                    if not tok["called"]:
+                        out.append({"path": tok["path"], "use": "for" if k == "for" else "if", "loops": inside, "file": file, "pos": pos})
+                if tok["kind"] == "for":
+                    loops.append(".".join(tok["path"]))
+                for f in _included(tok):
+                    todo.append((file[:file.rfind("/") + 1] + f, inside))
+    return out
+
+def _included(tok):
+    """The files that token tok may include."""
+    if tok["kind"] == "include":
+        return [tok["file"]]
+    return tok["files"] if tok["kind"] == "alt" else []
 
 # ------------------------------------------------------------------- forms
 #

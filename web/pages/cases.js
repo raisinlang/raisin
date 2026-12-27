@@ -82,7 +82,7 @@ class Source {
   text({ from, to }) { return short(this.lines.slice(from - 1, to).join("\n")); }
   /** The definition of a name at the top level, with its block; or null. */
   definition(name) {
-    const starts = [`^(?:def |an? )?${name}\\b(?! *[.([]).*[:=]`, `^def ${name}\\b`, `^[^=:#("\\[ ][^=:#("\\[]*\\b${name}\\b[^=:("\\[]*=`].map((p) => new RegExp(p));
+    const starts = [`^(?:def |(?:ref )?(?:an? )?)${name}\\b(?! *[.([]).*[:=]`, `^def ${name}\\b`, `^[^=:#("\\[ ][^=:#("\\[]*\\b${name}\\b[^=:("\\[]*=`].map((p) => new RegExp(p));
     const i = this.lines.findIndex((l) => starts.some((s) => s.test(l)));
     if (i < 0) return null;
     let end = this.statement(i + 1).to;
@@ -282,7 +282,7 @@ function definitions(text) {
     if (/^\s/.test(l) && out.length) {
       out.at(-1).text += `\n${l}`;
       out.at(-1).to = i + 1;
-    } else out.push({ name: /^(?:def |an? )?(\w+)/.exec(l)?.[1] ?? l, text: l, from: i + 1, to: i + 1 });
+    } else out.push({ name: /^(?:def |(?:ref +)?(?:an? +)?)(\w+)/.exec(l)?.[1] ?? l, text: l, from: i + 1, to: i + 1 });
   });
   return out;
 }

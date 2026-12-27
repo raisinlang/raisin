@@ -65,6 +65,8 @@
 #                              [name for v in list if c], a comp node whose
 #                              body is unused (expanded by
 #                              compiler/ext/loop.ray)
+#                              ref: where the `ref` before it is, if it has
+#                              one (typecheck/refs.ray)
 #   once {x, name, field, secs}   `once fill.id` (extension: reactive
 #                              variables, compiler/ext/once.ray): x is the
 #                              dot node, name fill, field id; secs: the
@@ -258,6 +260,8 @@ def parse_stmt(p, out):
         consume(p, ":")
         n["body"] = parse_suite(p)
         out.append(n)
+    elif k == "name" and peek(p)["val"] == "ref" and _starts_ref(p):
+        _parse_ref(p, out)
     elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
@@ -290,6 +294,28 @@ def parse_stmt(p, out):
         out.append(n)
     else:
         parse_simple_stmt(p, out, True)
+
+def _starts_ref(p):
+    """At the `ref` of `ref x : value`, `ref a x:`, not at a variable of that
+    name (`ref : 1`, `ref on cond: 1`)?"""
+    i = p["i"]
+    t = p["toks"][i + 1]
+    if t["kind"] == "def":
+        return True  # (an error: _parse_ref)
+    return t["kind"] == "name" and (t["val"] != "on" or p["toks"][i + 2]["kind"] == ":")
+
+def _parse_ref(p, out):
+    """`ref` and a reactive definition, whose name something outside the
+    program refers to (extension: reactive variables; what it must fit is
+    the type checker's to say, typecheck/refs.ray)."""
+    t = advance(p)
+    start = peek(p)
+    first = len(out)
+    if start["kind"] == "name":
+        parse_stmt(p, out)
+    if len(out) == first or out[first]["kind"] != "reactive":
+        error_at(p, start, "`ref` goes before a reactive definition: `ref x : value`, or `ref a x:`")
+    out[first]["ref"] = pos(t)
 
 def _parse_once(p):
     """`once fill.id`: an event of input fill whose id has come before is
