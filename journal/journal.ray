@@ -28,25 +28,23 @@ def first_line(path):
     line, nl, _ = text.partition("\n")
     return line if nl != "" else None
 
-def snapshot_head(through, shards):
-    """A snapshot's first line: it holds the segments up to through, of a
-    program that runs in shards + 1 copies (0: as one)."""
-    return ("raisin shards snapshot 1 %d %d\n" % (through, shards) if shards > 0 else "raisin snapshot 1 %d\n" % through)
+def snapshot_head(through):
+    """A snapshot's first line: it holds the segments up to through."""
+    return "raisin snapshot 1 %d\n" % through
 
 def snapshot_info(file):
     """What the first line of the snapshot at the path file says:
-    struct(through, shards, start: where its state starts), or None if it
-    isn't one."""
+    struct(through, start: where its state starts, sharded: is it of a program
+    that ran with --shards, which there was once?), or None if it isn't one."""
     line = first_line(file) ?? ""
     words = line.split(" ")
     if len(words) < 4 or [w for w in words[-2:] if not w.isdigit()]:
         return None
     sharded = words[1] == "shards"
     through = int(words[-2] if sharded else words[-1])
-    shards = int(words[-1]) if sharded else 0
-    if snapshot_head(through, shards) != line + "\n":
+    if ("raisin shards snapshot 1 %d %d\n" % (through, int(words[-1])) if sharded else snapshot_head(through)) != line + "\n":
         return None
-    return struct(through = through, shards = shards, start = len(line) + 1)
+    return struct(through = through, start = len(line) + 1, sharded = sharded)
 
 def snapshot_through(path):
     """The last segment that the journal's snapshot holds, or 0."""

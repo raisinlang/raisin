@@ -1,7 +1,7 @@
 # ext/keep.ray — `keep fill.id`, `keep quote.id for 30 * DAY`: inputs whose events
 # stay (EXTENSIONS.md, "Which events are kept").
 #
-# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# What the compiler (ext/reactive.ray), the type checker and
 # reflect.ray share: which inputs keep their events, and what is wrong with
 # the `keep` statements and with what reads an input that doesn't. The
 # statement (compiler/parser.ray) is {"kind": "keep", "name": "fill",

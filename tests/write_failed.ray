@@ -21,8 +21,3 @@ a problem:
     why: write_failed.message.replace(D, "")
     # (a file about the failure, which fails too: said on stderr, no new event)
     noted: put("none", "note") if write_failed.id == 2 else "ok"
-
-# (what --shards runs apart)
-an order:
-    id id: order_request.id
-    qty: order_request.qty

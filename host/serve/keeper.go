@@ -1,6 +1,6 @@
 // A copy that only keeps the journal (the third copy of a
 // group on several servers; EXTENSIONS.md, "Groups on several servers";
-// design/load.md, "How many servers").
+// design/failover.md, "The third copy only keeps the journal").
 //
 // It takes part in agreeing on each line, as the other copies do (copies.go),
 // and writes the lines to its journal itself: it runs no program. So it costs

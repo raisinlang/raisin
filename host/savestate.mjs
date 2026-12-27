@@ -1,13 +1,11 @@
 // savestate.mjs — a journal's saved states, FILE.state (host/run.mjs's
 // --savestate: "Saved states" there says what they are): when one is due,
-// and making one, in a worker thread, which runs the program apart. For a
-// program run as one (journaled() in run.mjs) or partitioned (shards.mjs).
+// and making one, in a worker thread, which runs the program apart.
 import { createHash } from "node:crypto";
 import { readFileSync, writeSync } from "node:fs";
 import { Worker, isMainThread, workerData, parentPort } from "node:worker_threads";
-import { shardsState } from "./apart.mjs";
 import { giveJournal } from "./askjournal.mjs";
-import { fileKey, journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, shardsKey, stateAfter, validLines } from "./journal.mjs";
+import { fileKey, linesBefore, readFrom, readState, restoreLine, stateAfter, validLines } from "./journal.mjs";
 import { programKey } from "./recording.mjs";
 import { recordedInputs, recordedKey } from "./release.mjs";
 import { loadModule } from "./wasmhost.mjs";
@@ -19,12 +17,11 @@ export const SAVE_SECONDS = 10;
 // The saved states of the journal at path, for a run of a program on it.
 // seconds: one is due once the program has taken so long for the lines after
 // the last; bytes, progArgs: the program; resume: the recorded release that
-// is run, or null; sharded: how it is partitioned (router.mjs's shardsOf()),
-// or null.
+// is run, or null.
 export class SavedStates {
-  constructor(seconds, { path, bytes, progArgs, resume, sharded = null }) {
+  constructor(seconds, { path, bytes, progArgs, resume }) {
     this.seconds = seconds;
-    this.run = { path, bytes, progArgs, resume, sharded, key: programKey(bytes, progArgs) };
+    this.run = { path, bytes, progArgs, resume, key: programKey(bytes, progArgs) };
     this.upTo = 0; // how much of the journal the last one holds
     this.cost = 0; // how long loading and writing it took (ms)
     this.spent = 0; // how long the program took for the lines after it (ms)
@@ -81,7 +78,7 @@ export class SavedStates {
   }
 }
 
-const stateFor = ({ path, key, resume, sharded }, seq) => readState(path, seq, key, resume ? recordedKey(resume) : fileKey, sharded);
+const stateFor = ({ path, key, resume }, seq) => readState(path, seq, key, resume ? recordedKey(resume) : fileKey);
 
 const CLOCK = new Error("the program reads the clock");
 
@@ -89,7 +86,7 @@ const CLOCK = new Error("the program reads the clock");
 // from the one before it where that still holds. Returns how long that took
 // (ms), without the lines themselves.
 function saveState(module, run, offset, seq) {
-  const { path, progArgs, key, resume, sharded } = run;
+  const { path, progArgs, key, resume } = run;
   const began = performance.now();
   const inputs = resume ? recordedInputs(resume) : { readFile: (f) => readFileSync(f) };
   let spent;
@@ -120,16 +117,9 @@ function saveState(module, run, offset, seq) {
     };
     let text;
     try {
-      if (sharded) {
-        const snapshot = old ? null : readSnapshot(path, sharded.n);
-        if (!old) add(journalLines(path, snapshot?.through ?? 0));
-        add(validLines(readFrom(path, old?.offset ?? 0, offset)));
-        text = shardsState(module, progArgs, sharded, (old ?? snapshot)?.text ?? null, after, opts, spent);
-      } else {
-        add(old ? [restoreLine(old.text)] : linesBefore(path));
-        add(validLines(readFrom(path, old?.offset ?? 0, offset)));
-        text = stateAfter(module, progArgs, after, opts, spent);
-      }
+      add(old ? [restoreLine(old.text)] : linesBefore(path));
+      add(validLines(readFrom(path, old?.offset ?? 0, offset)));
+      text = stateAfter(module, progArgs, after, opts, spent);
     } catch (e) {
       throw clock ? CLOCK : e;
     }
@@ -140,15 +130,15 @@ function saveState(module, run, offset, seq) {
   let got = make(old);
   // (a file changed since: the old state isn't what a replay gives now)
   if (old && JSON.stringify(old.reads) !== JSON.stringify(got.reads)) got = make(null);
-  writeState(path, { offset, seq, key, sharded, ...got });
+  writeState(path, { offset, seq, key, ...got });
   return performance.now() - began - spent.ms;
 }
 
 // Write FILE.state: text (a Buffer), the state after the first offset bytes of
-// FILE, which comes after segment seq, of the program key (programKey()),
-// partitioned as sharded says; reads: [[path, hash]], what its top level read.
-export function writeState(path, { offset, seq, key, sharded, reads, text }) {
-  giveJournal(new Map([["state", text]]), "save_state", path, offset, seq, key, shardsKey(sharded), reads, sha256(text));
+// FILE, which comes after segment seq, of the program key (programKey());
+// reads: [[path, hash]], what its top level read.
+export function writeState(path, { offset, seq, key, reads, text }) {
+  giveJournal(new Map([["state", text]]), "save_state", path, offset, seq, key, reads, sha256(text));
 }
 
 // The worker thread: a state for each {offset, seq} it is sent.

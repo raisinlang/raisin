@@ -121,15 +121,15 @@ reader waits for that before it makes a page.
 
 ## Releases that can't be called
 
-A release that was compiled before programs could be called (before 25 December 2026), or that ran with `--shards`, which
-servers had, can't be served. A rollback to one is refused, with a message, before anything changes. A server whose journal is from
+A release that was compiled before programs could be called (before 25 December 2026), or that ran with `--shards`, an option that raisin
+no longer has, can't be served. A rollback to one is refused, with a message, before anything changes. A program whose journal is from
 `--shards` starts once with `--replay`.
 
 ## Decisions
 
 Josh decided these:
 
-1. Servers have no `--shards`, though a few programs could lose by it: those that groups can't split, with one costly relation that shards could.
+1. There is no `--shards`, which split a program inside, though a few programs could lose by it: those that groups can't split, with one costly relation that shards could. A program that is run without a server uses one core.
 2. A leader that lost the lead in the middle of an event may need some seconds to be a backup again. In return every order
    is answered sooner.
 3. No rollback to releases from before 25 December 2026.

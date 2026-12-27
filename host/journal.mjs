@@ -19,24 +19,15 @@ export function validLines(data) {
   return lines;
 }
 
-// The file at path, a snapshot: {through, shards, text: the state (a
-// Buffer): what the program's "\0dump" printed, or, of one in shards, a
-// line for the router and one for each copy}, or null if there is none.
+// The file at path, a snapshot: {through, text: the state (a
+// Buffer): what the program's "\0dump" printed}, or null if there is none.
 export function parseSnapshot(path) {
   const s = askJournal("read_snapshot", path);
-  return s && { through: s.through, shards: s.shards, text: readFrom(path, s.start, s.end - 1) };
+  return s && { through: s.through, text: readFrom(path, s.start, s.end - 1) };
 }
 
-// The journal at path's snapshot (as parseSnapshot()), or null if there is
-// none. shards: how the program that is to go on from it is run.
-export function readSnapshot(path, shards = 0) {
-  const snapshot = parseSnapshot(`${path}.snapshot`);
-  if (!snapshot) return null;
-  if (snapshot.shards !== shards) {
-    throw new Error(`journal ${path}: its snapshot was taken ${snapshot.shards ? `with --shards=${snapshot.shards}` : "by a run as one (without --shards)"}: run it so`);
-  }
-  return snapshot;
-}
+// The journal at path's snapshot (as parseSnapshot()), or null if there is none.
+export const readSnapshot = (path) => parseSnapshot(`${path}.snapshot`);
 
 // The last segment that the journal at path's snapshot holds, or 0.
 export const snapshotThrough = (path) => askJournal("snapshot_through", path);
@@ -45,10 +36,6 @@ export const snapshotThrough = (path) => askJournal("snapshot_through", path);
 export const segments = (path) => askJournal("segments", path);
 
 export const restoreLine = (text) => Buffer.concat([Buffer.from("\0restore "), text]);
-
-// What a saved state notes of how the program is partitioned (sharded:
-// router.mjs's shardsOf(), or null).
-export const shardsKey = (sharded) => (sharded ? sha256(JSON.stringify(sharded)) : null);
 
 // The hash of the file at path as it is now, or null if it can't be read.
 export function fileKey(path) {
@@ -62,11 +49,11 @@ export function fileKey(path) {
 // The journal at path's saved state, if it can stand for a replay (see
 // run.mjs's "Saved states"): {offset: how much of the journal it holds,
 // reads: the files the program's top level read, [[path, hash]], text: the state (a
-// Buffer; in shards, as a snapshot's)}; else null. seq: the last segment's
+// Buffer)}; else null. seq: the last segment's
 // number; key: programKey; keyOf: the hash of what the program would read
-// from a file; sharded: how it is partitioned, or null.
-export function readState(path, seq, key, keyOf = fileKey, sharded = null) {
-  const s = askJournal("read_state", path, seq, key, shardsKey(sharded));
+// from a file.
+export function readState(path, seq, key, keyOf = fileKey) {
+  const s = askJournal("read_state", path, seq, key);
   if (!s || s.reads.some(([f, k]) => keyOf(f) !== k)) return null;
   return { offset: s.offset, reads: s.reads, text: readFrom(`${path}.state`, s.start, s.end - 1) };
 }

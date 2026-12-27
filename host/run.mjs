@@ -139,13 +139,8 @@
 //                   another "%" in front, so a reader can tell them apart
 //   --changes=live  the same, but nothing of the journal's replay: every
 //                   variable's value after it, then each update's changes
-//                   (not with --shards, where it is --changes)
 //   --changes_of=a,b   ... of those variables only (*_error: every relation
 //                   of errors)
-//   --shards=N      (for .ray files) run the program partitioned by key, in
-//                   N + 1 copies at once, if it has relations that can run
-//                   apart (partition/partition.ray; host/shards.mjs); else
-//                   as one, with a note on stderr
 //
 // The export defaults to "main". Int args are passed to the export (as
 // Number, or BigInt for i64 params). Arguments after "--" are what the
@@ -163,9 +158,6 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
 import { checkOptions, checkProgram } from "./check.mjs";
-import { partitionPlan } from "./partition.mjs";
-import { shardsOf } from "./router.mjs";
-import { runSharded } from "./shards.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { journalLines, readFrom, readSnapshot, readState, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
@@ -328,8 +320,8 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 // release, as ever, and so is that one with --release.
 //
 // One of several copies of a server (--copy) runs the journal's current
-// release, as recorded, whenever the program given is another one (or is
-// partitioned otherwise): the copies go over to a program together (--upgrade,
+// release, as recorded, whenever the program given is another
+// one: the copies go over to a program together (--upgrade,
 // host/serve/copyback.go), and so none does by itself.
 //
 // snap: {bytes, progArgs, stderr, save, releases}, the program (and
@@ -579,8 +571,8 @@ function caller() {
 // The state that release rel of the journal at path has at its end, size
 // bytes into the file after segment seq, as FILE.releases keeps it.
 function endState(path, rel, seq, size) {
-  const saved = readState(path, seq, rel.program, recordedKey(rel), rel.shards ?? null);
-  const snapshot = saved ? null : readSnapshot(path, rel.shards?.n ?? 0);
+  const saved = readState(path, seq, rel.program, recordedKey(rel));
+  const snapshot = saved ? null : readSnapshot(path);
   const lines = saved ? [] : journalLines(path, snapshot?.through ?? 0);
   for (const line of validLines(readFrom(path, saved?.offset ?? 0, size))) lines.push(line);
   const { state } = runApart(rel, (saved ?? snapshot)?.text ?? null, lines);
@@ -622,7 +614,7 @@ function takeSnapshot(module, path, progArgs, n, releases, inputs) {
   const lines = old ? [restoreLine(old.text)] : [];
   for (const k of segs) for (const line of validLines(readFileSync(`${path}.${k}`))) lines.push(line);
   const text = stateAfter(module, progArgs, lines, inputs);
-  giveJournal(new Map([["state", text]]), "take_snapshot", path, n, 0, releases);
+  giveJournal(new Map([["state", text]]), "take_snapshot", path, n, releases);
 }
 
 // Write all of data to fd. A pipe whose reader is slow (raisinserve, while
@@ -645,10 +637,8 @@ function writeAll(fd, data) {
   }
 }
 
-const shardedBy = (plan, n) => (plan.partitions.length > 0 ? shardsOf(plan, n) : null);
-
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
-       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
+       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
        node host/run.mjs --journal=FILE --backup=DIR
@@ -678,7 +668,6 @@ export function main(cli, called = null) {
   let compileOnly = false;
   let forms = null;
   let journal = null;
-  let shards = 0;
   let feed = null; // changes, changes=live
   let feedOf = null; // the variables that it is of, if not all
   let save = null;
@@ -716,7 +705,6 @@ export function main(cli, called = null) {
     else if (a === "--compile") compileOnly = true;
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
-    else if (/^--shards=[1-9][0-9]*$/.test(a)) shards = Number(a.slice("--shards=".length));
     else if (a === "--changes" || a === "--changes=live") feed = a.slice("--".length);
     else if (/^--changes_of=[A-Za-z0-9_,*]+$/.test(a)) feedOf = a.slice("--changes_of=".length);
     else if (a === "--releases") releases = true;
@@ -824,7 +812,7 @@ export function main(cli, called = null) {
   // (Starlark source: raisin's .ray, or plain Starlark's .star, e.g.
   // starlark-go's own test files in tests/upstream)
   const star = file?.endsWith(".ray") || file?.endsWith(".star");
-  if ((!file && !resuming) || (file && !star && (flags.length || compiler || compileOnly || forms != null || shards))) {
+  if ((!file && !resuming) || (file && !star && (flags.length || compiler || compileOnly || forms != null))) {
     write(2, file ? `run.mjs: options are for .ray (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
@@ -855,9 +843,10 @@ export function main(cli, called = null) {
       }
     }
     // (several copies go over to another program together: --upgrade)
-    const other = copy && current && !resuming && !upgrading && !isProgram(current, programKey(bytes, progArgs), shards ? shardedBy(partitionPlan(file), shards) : null);
+    const other = copy && current && !resuming && !upgrading && !isProgram(current, programKey(bytes, progArgs));
     if (resuming || other || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
       resume = current;
+      if (resume.shards) throw new Error(`release ${resume.number} ran with --shards, which there is no more: start a program with --replay`);
       if (other && contentsKey(current) !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
         writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve ${upgradeOf(keys ? journal.replace(/\.group[0-9]+$/, "") : journal, site?.program ?? written(file))}\`, beside one of them, has all go over to it\n`);
       }
@@ -869,7 +858,7 @@ export function main(cli, called = null) {
       return 0;
     }
     module = loadModule(bytes);
-    if (called && (shards || resume?.shards || !callable(module))) return APART;
+    if (called && !callable(module)) return APART;
     if (resume?.rolledBack) {
       const { number, rolledBack, date } = resume;
       write(2, `run.mjs: running release ${number}${resuming ? "" : ", not the program given"}: release ${rolledBack.number} was rolled back on ${date.slice(0, 16).replace("T", " ")} UTC (change the program, or give --release, to go on from there)\n`);
@@ -879,18 +868,6 @@ export function main(cli, called = null) {
     return 1;
   }
   const stderr = (text) => write(2, text);
-  let sharded = resume?.shards ?? null;
-  if (shards && !resume) {
-    let plan;
-    try {
-      plan = partitionPlan(file);
-    } catch (e) {
-      stderr(`run.mjs: --shards: ${e.message}\n`);
-      return 1;
-    }
-    sharded = shardedBy(plan, shards);
-    if (!sharded) stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
-  }
   const began = mode === "play" ? null : (rel) => writeReleaseFile(rel, (text) => stderr(`run.mjs: ${text}`));
   const recorded = recording ? { files: releaseWith, publishes, site, sources, began } : null;
   if (keyOnly) {
@@ -898,7 +875,7 @@ export function main(cli, called = null) {
     return 0;
   }
   if (upgrading || (current && !resume)) {
-    const run = { path: journal, bytes, progArgs, sharded, releases: recorded, anew, replay: replay || mode === "play", mode, recursion: flags.includes("--recursion"),
+    const run = { path: journal, bytes, progArgs, releases: recorded, anew, replay: replay || mode === "play", mode, recursion: flags.includes("--recursion"),
       endState: (rel, segment, size) => endState(journal, rel, segment, size) };
     try {
       if (upgrading && expected && expected.key !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
@@ -910,10 +887,6 @@ export function main(cli, called = null) {
       stderr(e instanceof Refused ? `${e.message}\n` : `run.mjs: not upgraded: ${e.message}\n`);
       return 1;
     }
-  }
-  if (sharded) {
-    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write, releases: recorded, resume, copy, save,
-      endState: (rel, segment, size) => endState(journal, rel, segment, size) });
   }
   // Files of an update that couldn't be written: a program that wants to
   // know asks its host ("write_failed struct(...)": _r_unwritten in
@@ -969,6 +942,6 @@ if (workerData?.role === "snapshot") {
     writeSync(2, `${e.stack || e}\n`);
     process.exitCode = 3;
   });
-} else if (!workerData?.role) { // (else it is only loaded there: shards.mjs, called.mjs)
+} else if (!workerData?.role) { // (else it is only loaded there: called.mjs)
   Promise.resolve(main(process.argv.slice(2))).then((code) => parentPort.postMessage(code));
 }

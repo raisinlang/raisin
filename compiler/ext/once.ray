@@ -1,7 +1,7 @@
 # ext/once.ray — `once fill.id`: an input whose repeated events are ignored
 # (EXTENSIONS.md, "Repeated events").
 #
-# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# What the compiler (ext/reactive.ray), the type checker and
 # reflect.ray share: which inputs the program's `once` statements name, and
 # what is wrong with them. The statement (compiler/parser.ray) is
 # {"kind": "once", "name": "fill", "field": "id", ...}; what it does to an event is

@@ -4,9 +4,8 @@
 // host/serve_node.mjs, in whose thread bin/raisinserve's serve.ray runs.
 //
 // start(cli, told, reader) is `node host/run.mjs <cli>`, run as far as it goes without a
-// line of input: null if it can't be run so (it needs threads that wait:
-// --shards; or it was compiled before programs could be called: a release
-// gone back to), having done nothing. Else {converse, stop, how}:
+// line of input: null if it can't be run so (it
+// was compiled before programs could be called: a release gone back to), having done nothing. Else {converse, stop, how}:
 //   converse(until, lines)  gives it lines (the text of one or more, or ""
 //                           for none), and returns what it has printed, output
 //                           and errors in order: up to the line that is
