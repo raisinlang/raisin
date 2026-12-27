@@ -67,7 +67,8 @@ const nodeFs = globalThis.process?.getBuiltinModule?.("node:fs") ?? null;
 const noFs = () => {
   throw new Error("no file system");
 };
-const encode = (s) => new TextEncoder().encode(s);
+const textEncoder = new TextEncoder();
+const encode = (s) => textEncoder.encode(s);
 
 // ---- Time zones (the time module's time_query import; lib/time.ray)
 //
@@ -414,6 +415,8 @@ function formatShortest(x, conv) {
   }
   return neg + s;
 }
+
+const formatted = new Map(); // conv:x -> formatFloat's bytes (float_fmt)
 
 export function formatFloat(x, conv) {
   if (conv === "t" || conv === "u") return formatShortest(x, conv);
@@ -1034,7 +1037,15 @@ export function runModule(module, opts = {}) {
         mem(ptr, encodedArgs[i].length).set(encodedArgs[i]);
       },
       float_fmt(x, conv) {
-        const b = encode(formatFloat(x, String.fromCharCode(conv)));
+        // (a program prints the same few floats again and again, as prices:
+        // the last ones formatted are kept)
+        const key = `${conv}:${Object.is(x, -0) ? "-0" : x}`;
+        let b = formatted.get(key);
+        if (b === undefined) {
+          if (formatted.size >= 4096) formatted.clear();
+          b = encode(formatFloat(x, String.fromCharCode(conv)));
+          formatted.set(key, b);
+        }
         mem(0, b.length).set(b);
         return b.length;
       },

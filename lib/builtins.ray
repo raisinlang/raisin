@@ -1477,6 +1477,18 @@ def _intrinsics(m):
         get("x"),
     ))
 
+    # _list_insert(l, i, x): l.insert(i, x) once the prelude's _m_insert has
+    # checked l and made i an index from 0 to len(l)
+    add_func(m, "rt_list_insert", [("l", V), ("i", V), ("x", V)], [V], locals = [("k", I32), ("n", I32)], body = seq(
+        set("n", field("List", "len", as_("List", get("l")))),
+        set("k", op("i31.get_s", as_("i31", get("i")))),
+        call("rt_list_append", as_("List", get("l")), get("x")),
+        arr_copy("Vals", field("List", "items", as_("List", get("l"))), op("i32.add", get("k"), i32(1)),
+                 field("List", "items", as_("List", get("l"))), get("k"), op("i32.sub", get("n"), get("k"))),
+        arr_set("Vals", field("List", "items", as_("List", get("l"))), get("k"), get("x")),
+        gget("None"),
+    ))
+
     # _dict_copy(d): dict(d), for a dict
     add_func(m, "rt_dict_copy_v", [("d", V)], [V], call("rt_dict_copy", as_("Dict", get("d"))))
 
