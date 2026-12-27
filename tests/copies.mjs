@@ -29,7 +29,7 @@ import { fileURLToPath } from "node:url";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 process.chdir(root);
-const dir = "out/copies";
+const dir = `out/copies${process.argv[2] ? "-" + process.argv[2] : ""}`;
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 const base = Number(process.env.COPIES_PORT ?? 18640);
