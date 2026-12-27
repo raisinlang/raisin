@@ -34,9 +34,10 @@ def spawn(argv):
     return ask_str("spawn", "\n".join(argv)) == "called"
 
 def agree(lines):
-    """Asks the other copies of the server to agree that lines are the
-    journal's next (host/serve/copies.go): how many of them, the first ones, are."""
-    return int(ask_str("agree", "\n".join(lines)))
+    """Has the other copies of the server agree that lines are the journal's next
+    (host/serve/copies.go). It doesn't wait for that: the program may work on them, and
+    nothing leaves this process until they have (host/serve_node.mjs)."""
+    ask_str("agree", "\n".join(lines))
 
 def note_sent(record):
     """Tells them what was sent to other systems, with the next line."""

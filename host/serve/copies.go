@@ -10,6 +10,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -132,6 +133,8 @@ type copies struct {
 
 	noteOver func(key string, told bool) // a call is over, as is agreed on (under mu)
 
+	had      int64   // how many of the log's lines the program has had, that count (under mu)
+	ahead    bool    // it has had others too (under mu)
 	latest   float64 // the latest time that a line gave (under mu)
 	leading  atomic.Bool
 	stopping atomic.Bool
@@ -154,6 +157,7 @@ type copies struct {
 	// reload stops the program, calls change, and runs it again (rollback:
 	// after one, so that this copy's own calls and requests go on)
 	reload func(rollback bool, change func() error) error
+	again  func() error // stops the program, and runs it again from its journal
 	sentMu sync.Mutex
 	sent   []string   // entry.Sent of the next one (under sentMu)
 	order  sync.Mutex // that of the proposals (held while one is made)
@@ -341,8 +345,91 @@ func (c *copies) unfinished() error {
 	return c.snaps.install(n)
 }
 
+// checkEnd cuts off what is in the journal in place of the log's lines, if
+// the machine went down before the journal was on disk: only the log is synced
+// for each line. What the journal then lacks, it gets from the log.
+func (c *copies) checkEnd(st *copyState) error {
+	path := filepath.Join(c.dir, "log")
+	if _, err := os.Stat(path); err != nil {
+		return nil // (there is none yet)
+	}
+	store, err := raftboltdb.NewBoltStore(path)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	lines, from := st.Before, st.Through
+	if last, err := c.snaps.latest(); err != nil {
+		return err
+	} else if last != nil && last.Index > from {
+		lines, from = last.Lines, last.Index
+	}
+	first, err := store.FirstIndex()
+	if err != nil {
+		return err
+	}
+	end, err := store.LastIndex()
+	if err != nil || first == 0 {
+		return err
+	}
+	size, err := validSize(c.journal)
+	if err != nil || size <= st.At {
+		return err
+	}
+	f, err := os.OpenFile(c.journal, os.O_RDWR, 0)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	r := bufio.NewReaderSize(io.NewSectionReader(f, st.At, size-st.At), 1<<16)
+	at, n := st.At, st.Before
+	next := func() ([]byte, error) {
+		line, err := r.ReadBytes('\n')
+		if err == io.EOF {
+			return nil, nil
+		}
+		return line, err
+	}
+	for ; n < lines; n++ {
+		line, err := next()
+		if err != nil || line == nil {
+			return err
+		}
+		at += int64(len(line))
+	}
+	for i := max(first, from+1); i <= end; i++ {
+		var l raft.Log
+		if err := store.GetLog(i, &l); err != nil {
+			return err
+		}
+		var e entry
+		if l.Type != raft.LogCommand || json.Unmarshal(l.Data, &e) != nil {
+			continue
+		}
+		if e.Adopt != nil {
+			return nil // (what follows is of another journal)
+		}
+		if e.Line == nil {
+			continue
+		}
+		line, err := next()
+		if err != nil || line == nil {
+			return err
+		}
+		if string(line) != *e.Line+"\n" {
+			say("copies: %s ends with what was never agreed on, or not all of it was on disk: it gets those lines from the copies' log", c.journal)
+			return errors.Join(f.Truncate(at), f.Sync())
+		}
+		at += int64(len(line))
+	}
+	return nil
+}
+
 // goOn works out where the journal is in the log.
 func (c *copies) goOn(st *copyState) error {
+	if err := c.checkEnd(st); err != nil {
+		return err
+	}
 	size, n, err := linesAfter(c.journal, st.At)
 	if err != nil {
 		return err
@@ -1054,9 +1141,6 @@ func (c *copies) sends(sent string) {
 
 // line has the copies agree on the journal's next line.
 func (c *copies) line(text string) error {
-	if c.moves != nil && c.moves.slows.Load() {
-		time.Sleep(slower)
-	}
 	e := entry{Line: &text, Over: c.over}
 	c.over = ""
 	if err := c.propose(e); err != nil {
@@ -1073,6 +1157,7 @@ func (c *copies) note(e entry) {
 		c.noteOver(e.Over, e.Line != nil)
 	}
 	if e.Line != nil {
+		c.had++
 		if c.apart() { // (else its output says it: told)
 			c.cmu.Lock()
 			c.gets()
@@ -1175,14 +1260,36 @@ func (c *copies) compare(k check) error {
 
 // agree has the copies agree on the journal's next lines, one after another, and
 // says how many of them, the first ones, they did: fewer than all if this copy
-// leads no more. Under mu.
+// leads no more. The program works on them meanwhile, so then it has gone too far, and
+// is started again (mend). Under mu.
 func (c *copies) agree(lines []string) int {
 	for i, l := range lines {
 		if c.line(l) != nil {
+			c.ahead = true
+			go func() { // (soon, if nobody needs it before)
+				c.mu.Lock()
+				c.mu.Unlock()
+			}()
 			return i
 		}
 	}
 	return len(lines)
+}
+
+// mend starts the program again from its last saved state and the journal, if it
+// was given lines that the copies didn't agree on. Those may still come to
+// count, as the next leader has them: then they are followed, as any. Under mu.
+func (c *copies) mend() {
+	if !c.ahead {
+		return
+	}
+	c.ahead = false
+	began := time.Now()
+	if err := c.again(); err != nil {
+		c.die(fmt.Errorf("copies: %v", err))
+		return
+	}
+	say("copies: %s lost the lead in the middle of an event: its program was started again without that, in %.1f s", c.name, time.Since(began).Seconds())
 }
 
 // serve ties this copy to the program that it serves (main's), which is given
@@ -1191,7 +1298,12 @@ func (c *copies) agree(lines []string) int {
 func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
 	c.mu, c.die = mu, die
 	c.apart = func() bool { return prog.cmd != nil }
-	sv.sent = c.sends
+	sv.sent, sv.agree = c.sends, func(lines []string) int {
+		if c.moves != nil && c.moves.slows.Load() { // (once the program is done too)
+			sv.pause += time.Duration(len(lines)) * slower
+		}
+		return c.agree(lines)
+	}
 	following := false // (the line comes from the log)
 	prog.line = func(line string) error {
 		if following {

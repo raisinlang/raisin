@@ -3,9 +3,9 @@ type Log = dict[path: str, id: str, size: int, synced: int, error: str]
 type Run = dict[path: str, segment: int, later: list[int], log: Log, second: int, times: Log | None, unsent: list[tuple[str, str]], sent: Log | None]
 
 def open_running(path: str, releases: bool) -> Run
-def add_event(run: Run, line: str, second: int, waits: bool) -> int
+def add_event(run: Run, line: str, second: int, waits: bool, begins: bool = ...) -> int
 def note_sent(run: Run, dir: str, said: str) -> None
-def settle(run: Run) -> None
+def settle(run: Run, events: bool = ...) -> None
 def rotate_running(run: Run) -> int | None
 def close_running(run: Run) -> None
 def _close(run: Run, name: str) -> None

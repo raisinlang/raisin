@@ -84,8 +84,9 @@ that lacks an accepted event.
 
 ## What it costs
 
-A simple journaled request takes 2.7 ms with one server. About 3.5 ms is
-expected with three copies in one datacentre.
+A simple journaled request takes 1.5 ms with one server, and 2.6 ms with three copies on
+one machine. The leader's program works while the copies agree, so what they take for that
+only counts where the program is quicker.
 
 | | Median | Slowest 1% |
 | --- | --- | --- |

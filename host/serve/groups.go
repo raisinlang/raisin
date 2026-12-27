@@ -912,11 +912,14 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 		g.busy.Add(1)
 		defer g.busy.Add(-1)
 		var out []byte
-		conn, err := to[0].conn(ctx)
+		s, err := to[0].open(ctx, &grpc.StreamDesc{}, path)
 		if err != nil {
 			return err
 		}
-		if err := conn.Invoke(ctx, path, &in, &out); err != nil {
+		if err := s.SendMsg(&in); err != nil && err != io.EOF { // (EOF: RecvMsg says why)
+			return err
+		}
+		if err := s.RecvMsg(&out); err != nil {
 			return err
 		}
 		return stream.SendMsg(&out)
@@ -927,11 +930,7 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 	open := make(chan struct{})
 	for _, gr := range to {
 		go func() {
-			var from grpc.ClientStream
-			conn, err := gr.conn(ctx)
-			if err == nil {
-				from, err = conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, path)
-			}
+			from, err := gr.open(ctx, &grpc.StreamDesc{ServerStreams: true}, path)
 			if err == nil {
 				err = from.SendMsg(&in)
 			}
@@ -974,6 +973,23 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 		}
 	}
 	return nil
+}
+
+// open begins a request to the group. The server whose copy leads may go just then: as
+// long as nothing was sent, it is begun again.
+func (gr *group) open(ctx context.Context, desc *grpc.StreamDesc, path string) (grpc.ClientStream, error) {
+	limit := time.Now().Add(holding)
+	for {
+		conn, err := gr.conn(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s, err := conn.NewStream(ctx, desc, path)
+		if err == nil || ctx.Err() != nil || status.Code(err) != codes.Unavailable || time.Now().After(limit) {
+			return s, err
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // conn is a connection for a request to the group: to its copy here, or to the
@@ -1276,7 +1292,7 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 		go func() {
 			f := &front{g: g}
 			rest := answers(&child{}, nowFn, sig)
-			sv, err := startServeRay(root, false, nil, func(q, arg string) (*string, error) {
+			sv, err := startServeRay(root, false, false, nil, func(q, arg string) (*string, error) {
 				if a, err, ok := f.answer(q, arg); ok {
 					return a, err
 				}

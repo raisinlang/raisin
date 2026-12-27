@@ -150,10 +150,7 @@ func (k *keeper) follow(e entry) error {
 	if _, err := k.f.WriteAt(data, k.size); err != nil {
 		return err
 	}
-	if err := k.f.Sync(); err != nil {
-		return err
-	}
-	k.size += int64(len(data))
+	k.size += int64(len(data)) // (the copies' log has it on disk: goOn)
 	return nil
 }
 

@@ -32,10 +32,18 @@
 //
 //   Go:   {"stop": true}                   end the program (another may be
 //   node: {"stopped": true}                  spawned: a rollback)
+//   node: {"agree": lines}                 during a call, of one of several copies: may
+//                                           they count? The program works on them
+//                                           meanwhile
+//   Go:   {"agreed": n}                    how many of them do, the first ones (read
+//                                           before anything leaves: settled())
 //   node: {"sent": record}                 for the other copies (host.ray's note_sent),
 //                                           before the call's value
 //   node: {"gone": how}                    during a call: it has ended by
 //                                           itself ("exit status 1")
+//
+// If fewer lines count than the program was given, it is lost: each call fails
+// until Go has it started again.
 //
 // What a call says to Go, and the files it writes, wait until the program's
 // journal is on disk (settled() below): once a call, however many lines.
@@ -105,6 +113,17 @@ function serve() {
   const answers = new Map(); // question -> answer (bytes), until read
   const values = new Values(); // that the program gives serve.ray
   let program = null; // called, if it runs here
+  const asked = []; // how many lines each {"agree"} without an answer had
+  const agreed = () => {
+    let lost = 0;
+    for (const n of asked.splice(0)) {
+      const line = receive();
+      if (line === null) process.exit(0);
+      lost += n - JSON.parse(line).agreed;
+    }
+    return lost;
+  };
+  const LOST = "this copy of the server doesn't lead any more";
   const notes = []; // {"sent"}'s, not sent yet
   let gone = false; // has Go been told that it has ended?
   const stop = () => {
@@ -119,15 +138,17 @@ function serve() {
       for (const record of notes.splice(0)) send({ sent: record });
       return true;
     }
-    if (!gone) {
+    notes.length = 0;
+    if (!program.lost() && !gone) {
       gone = true;
       send({ gone: program.how() });
     }
     return false;
   }
   function settle() {
-    if (!settled()) throw new Error("the program has ended: its journal can't be written");
+    if (!settled()) throw new Error(unsettled());
   }
+  const unsettled = () => (program.lost() ? LOST : "the program has ended: its journal can't be written");
 
   function answer(q, arg) {
     switch (q) {
@@ -153,11 +174,18 @@ function serve() {
         if (!workerData.together) return ask(q, arg);
         if (program) throw new Error("spawn: the program is already running");
         const [node, run, ...cli] = arg.split("\n");
-        program = node === "node" && realpathSync(run) === RUN ? start(cli, values, module) : null;
+        program = node === "node" && realpathSync(run) === RUN ? start(cli, values, module, workerData.copy ? agreed : null) : null;
         return program ? "called" : ask(q, arg);
+      }
+      case "agree": {
+        const lines = arg.split("\n");
+        asked.push(lines.length);
+        send({ agree: lines });
+        return "";
       }
       case "told": {
         const nl = arg.indexOf("\n");
+        if (program?.lost()) return ""; // (it may be of what doesn't count)
         settle();
         send({ told: arg.slice(nl + 1), lines: parseInt(arg), more: arg[nl - 1] === "+" });
         return "";
@@ -259,7 +287,7 @@ function serve() {
     }
     response = body = null;
     const st = run(c);
-    if (!settled()) send({ error: "the program has ended: its journal can't be written" });
+    if (!settled()) send({ error: unsettled() });
     else if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
     else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"${later === "telling" ? ',"telling":true' : ""}}`);
     if (later !== null) {
@@ -275,7 +303,7 @@ function serve() {
 
 if (isMainThread) {
   const w = new Worker(new URL(import.meta.url), {
-    workerData: { role: "serve", together: process.argv.includes("--together") },
+    workerData: { role: "serve", together: process.argv.includes("--together"), copy: process.argv.includes("--copy") },
     resourceLimits: { stackSizeMb: 256 },
   });
   w.on("error", (e) => {
