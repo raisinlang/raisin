@@ -3,7 +3,7 @@
 //
 // The journal's lines are agreed on with Raft (github.com/hashicorp/raft):
 // one copy, the leader, proposes each line that its program is to be given
-// (propose, called by child.converse), and gives it only once most of the
+// (agree), and gives it only once most of the
 // copies have it on disk. The others give the same lines to theirs (follow),
 // so that each is ready to lead. Each copy's program keeps its own journal
 // file, as a server that is alone does.
@@ -95,7 +95,6 @@ type copyState struct {
 // proposal is an entry that the leader waits for.
 type proposal struct {
 	by   string
-	then func()    // done when it is agreed on, before the next entry is (optional)
 	came chan bool // true: it is agreed on; false: this copy leads no more
 }
 
@@ -126,13 +125,9 @@ type copies struct {
 	// followLines is follow for several that have a line and no more than that,
 	// `sent` and `over` (nil: they come one at a time)
 	followLines func(es []entry) error
-	// followMany does follow's work without waiting for the program, or
-	// returns false: it can't for this entry (pipeline.go; nil: never)
-	followMany func(e entry) bool
-	apart      func() bool  // whether the program is a process of its own
-	lead       func() error // takes the lead (under mu)
-	yield      func()       // no longer leads (under mu)
-	die        func(error)
+	lead        func() error // takes the lead (under mu)
+	yield       func()       // no longer leads (under mu)
+	die         func(error)
 
 	noteOver func(key string, told bool) // a call is over, as is agreed on (under mu)
 
@@ -1016,18 +1011,12 @@ func (c *copies) Apply(l *raft.Log) any {
 		p := c.waiting[0]
 		c.waiting = c.waiting[1:]
 		c.pmu.Unlock()
-		if p.then != nil {
-			p.then()
-		}
 		c.reads.passed(l.Index) // (before anyone is answered)
 		p.came <- true          // (propose's caller gives it to the program)
 		return nil
 	}
 	c.pmu.Unlock()
 	c.leadsNoMore() // (another's, or one that wasn't waited for)
-	if c.followMany != nil && c.followMany(e) {
-		return nil
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if err := c.follow(e); err != nil {
@@ -1075,7 +1064,7 @@ func (c *copies) ApplyBatch(logs []*raft.Log) []any {
 // (Apply); else nil.
 func (c *copies) anothersLine(l *raft.Log) *entry {
 	var e entry
-	if c.followLines == nil || c.followMany != nil || c.skip > 0 || json.Unmarshal(l.Data, &e) != nil ||
+	if c.followLines == nil || c.skip > 0 || json.Unmarshal(l.Data, &e) != nil ||
 		e.Line == nil || e.Begin || e.Check != nil || e.Adopt != nil {
 		return nil
 	}
@@ -1123,21 +1112,17 @@ func (c *copies) Restore(r io.ReadCloser) error {
 
 // propose has the copies agree on e, and returns when most have it on disk
 // and it is this copy's turn to apply it. Under mu.
-func (c *copies) propose(e entry) error { return c.proposeThen(e, nil) }
-
-// proposeThen has the copies agree on e, which others may be proposed after
-// before it is, and calls then, if there is one, once most have it on disk:
-// in the order of the proposals, which is that of the log.
-func (c *copies) proposeThen(e entry, then func(entry)) error {
-	wait, err := c.proposed(e, then)
+func (c *copies) propose(e entry) error {
+	wait, err := c.proposed(e)
 	if err != nil {
 		return err
 	}
 	return wait()
 }
 
-// proposed is proposeThen, but doesn't wait: what it returns does.
-func (c *copies) proposed(e entry, then func(entry)) (wait func() error, err error) {
+// proposed is propose, but doesn't wait: what it returns does. So others can be
+// proposed after e before it is agreed on.
+func (c *copies) proposed(e entry) (wait func() error, err error) {
 	c.order.Lock()
 	defer c.order.Unlock()
 	c.sentMu.Lock()
@@ -1150,9 +1135,6 @@ func (c *copies) proposed(e entry, then func(entry)) (wait func() error, err err
 		return nil, err
 	}
 	p := &proposal{by: e.By, came: make(chan bool, 1)}
-	if then != nil {
-		p.then = func() { then(e) }
-	}
 	c.pmu.Lock()
 	if !c.leading.Load() {
 		c.pmu.Unlock()
@@ -1206,17 +1188,6 @@ func (c *copies) sends(sent string) {
 	c.sent = append(c.sent, sent)
 }
 
-// line has the copies agree on the journal's next line.
-func (c *copies) line(text string) error {
-	e := entry{Line: &text, Over: c.over}
-	c.over = ""
-	if err := c.propose(e); err != nil {
-		return err
-	}
-	c.note(e)
-	return nil
-}
-
 // note takes in what an entry says, before the program is given its line.
 // Under mu.
 func (c *copies) note(e entry) {
@@ -1225,11 +1196,6 @@ func (c *copies) note(e entry) {
 	}
 	if e.Line != nil {
 		c.had++
-		if c.apart() { // (else its output says it: told)
-			c.cmu.Lock()
-			c.gets()
-			c.cmu.Unlock()
-		}
 		if rest, ok := strings.CutPrefix(*e.Line, "time : "); ok {
 			t, _, _ := strings.Cut(rest, ";")
 			if v, err := strconv.ParseFloat(strings.TrimSpace(t), 64); err == nil {
@@ -1292,25 +1258,12 @@ func (c *copies) heard(text string, end bool) {
 	}
 }
 
-// heardEntry takes in an entry whose line the program was given among others
-// (pipeline.go), and what the program said for it.
-func (c *copies) heardEntry(e entry, text string) {
-	c.note(e)
-	c.heard(text, true)
-}
-
 // programIs notes which program the checks are of, and what its feed says.
 func (c *copies) programIs(journal string, feed any, run []any) {
 	var rec struct{ ID string }
 	currentRelease(journal, &rec)
-	shards := ""
-	for _, a := range run {
-		if t := fmt.Sprint(a); strings.HasPrefix(t, "--shards=") {
-			shards = t
-		}
-	}
 	c.cmu.Lock()
-	c.of = fmt.Sprint(rec.ID, " ", feed, " ", shards)
+	c.of = fmt.Sprint(rec.ID, " ", feed)
 	c.cmu.Unlock()
 	c.reads.serves(journal)
 }
@@ -1336,7 +1289,7 @@ func (c *copies) agree(lines []string) int {
 	for i := range lines {
 		e := entry{Line: &lines[i], Over: c.over}
 		c.over = ""
-		wait, err := c.proposed(e, nil)
+		wait, err := c.proposed(e)
 		if err != nil {
 			break
 		}
@@ -1374,40 +1327,22 @@ func (c *copies) mend() {
 }
 
 // serve ties this copy to the program that it serves (main's), which is given
-// the lines that the copies agree on: by serve.ray, which asks them (agree), or
-// prog, if it is a process of its own.
-func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
+// the lines that the copies agree on by serve.ray, which asks them (agree).
+func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, die func(error)) {
 	c.mu, c.die = mu, die
-	c.apart = func() bool { return prog.cmd != nil }
 	sv.sent, sv.agree = c.sends, func(lines []string) int {
 		if c.moves != nil && c.moves.slows.Load() { // (once the program is done too)
 			sv.pause += time.Duration(len(lines)) * slower
 		}
 		return c.agree(lines)
 	}
-	following := false // (the line comes from the log)
-	prog.line = func(line string) error {
-		if following {
-			return nil
-		}
-		return c.line(line)
-	}
-	prog.heard = c.heard
-	prog.sent = func(sent string) {
-		if !following {
-			c.sends(sent)
-		}
-	}
 	// a copy whose program has ended is of no use: another leads
-	gone := func(how *string) func() {
-		return func() {
-			if g != nil {
-				g.health.Shutdown()
-			}
-			go die(fmt.Errorf("copies: the program has ended (%s)", *how))
+	sv.gone = func() {
+		if g != nil {
+			g.health.Shutdown()
 		}
+		go die(fmt.Errorf("copies: the program has ended (%s)", sv.how))
 	}
-	prog.gone, sv.gone = gone(&prog.how), gone(&sv.how)
 	c.noteOver = func(key string, told bool) {
 		if g != nil {
 			g.calls.over(key, told)
@@ -1448,16 +1383,11 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, d
 		if len(lines) == 0 {
 			return nil
 		}
-		following = true
 		_, _, err := sv.call("follow", lines)
-		following = false
 		if err == nil && g != nil {
 			err = g.follow()
 		}
 		return err
-	}
-	if g != nil && g.many != nil {
-		c.followMany = g.many.follow
 	}
 	c.lead = func() error {
 		if _, _, err := sv.call("lead"); err != nil {

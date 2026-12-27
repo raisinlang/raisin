@@ -10,9 +10,7 @@
 // are. serve.ray is compiled to Wasm (serve/main.ray is the program) and
 // run by Node (host/serve_node.mjs, a child process, ray.go), which asks
 // this process what serve/host.ray can't do itself: the time and the keys
-// (auth.go). The reactive program runs there too, or, with several copies,
-// readers, groups or shards, as another child process (node host/run.mjs),
-// whose standard input this one writes and whose output it reads.
+// (auth.go). The reactive program runs there too.
 //
 // Options:
 //
@@ -87,10 +85,6 @@
 //	--copies_check=N   after how many events the copies compare what came
 //	                   of them (default 1000; the same for each)
 //	--addr=none        serve no HTTP (gRPC only)
-//	--shards=N         host/run.mjs's: run the program partitioned by key,
-//	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions"),
-//	                   and take several gRPC requests at once (pipeline.go;
-//	                   "Several cores")
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
 //	--split=FIELD      run the program once for each of --groups=N groups
@@ -173,8 +167,7 @@ func main() {
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []any{}
-	shards := 0
-	readers := 0
+	nReaders := 0
 	group := ""
 	copiesFirst, copiesKeeps := false, ""
 	copySocket, copyFounds, copyKeeps := "", false, false // of a cluster's group
@@ -289,7 +282,7 @@ func main() {
 				fmt.Fprintln(os.Stderr, "raisinserve: --readers=N: want a number, 0 or more")
 				os.Exit(2)
 			}
-			readers = n
+			nReaders = n
 		case a == "--join=none":
 		case a == "--copies_first": // (the first copy leads when it can: for tests)
 			copiesFirst = true
@@ -305,8 +298,8 @@ func main() {
 			group = strings.TrimPrefix(a, "--group=")
 			run = append(run, "--keys="+group)
 		case strings.HasPrefix(a, "--shards="):
-			run = append(run, a)
-			shards, _ = strconv.Atoi(strings.TrimPrefix(a, "--shards="))
+			fmt.Fprintln(os.Stderr, "raisinserve: there is no --shards (only host/run.mjs has it): requests that wait are taken together without it, and --split=FIELD uses several cores")
+			os.Exit(2)
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
@@ -393,7 +386,7 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--shards=N] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --mode=play [--fresh] [--calls] ... <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
@@ -493,7 +486,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve: --copy and --copies_... need --copies=HOST:PORT,...")
 		os.Exit(2)
 	}
-	prog := &child{extra: withLock()}
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.ray's tick and EXTENSIONS.md, "Time")
 	var several *copies                              // the server is one of them (--copies), or nil
@@ -529,30 +521,21 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	// The program runs where serve.ray does, which calls it; not with --shards,
-	// whose lines overlap.
-	together := shards == 0
+	holds := withLock()
 	if several != nil {
-		prog.extra = append(prog.extra, several.lock)
+		holds = append(holds, several.lock)
 	}
-	sv, err := startServeRay(root, together, several != nil, prog.extra, answers(prog, nowFn, sig))
+	sv, err := startServeRay(root, true, several != nil, holds, answers(nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
-		prog.stop()
 		os.Exit(1)
 	}
-	stopProgram := prog.stop
-	if together {
-		stopProgram = func() {
-			sv.stopProgram()
-			prog.stop() // (one that couldn't run there)
-		}
-	}
+	var pages *readers // (--readers), or nil
 	back := &rollbacks{runMjs: runMjs, journal: journal}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		back.close()
-		stopProgram()
+		sv.stopProgram()
 		sv.stop()
 		os.Exit(1)
 	}
@@ -571,17 +554,11 @@ func main() {
 				die(err)
 			}
 		}
-		if shards > 0 && grpcAddr != "" {
-			if g.many, err = newPipeline(g, prog, &mu, root, shards); err != nil {
-				die(err)
-			}
-			mu.p, prog.said = g.many, g.many.said
-		}
 		// (a server whose program has ended can answer nothing)
-		prog.gone, sv.gone = g.health.Shutdown, g.health.Shutdown
+		sv.gone = g.health.Shutdown
 	}
-	if readers > 0 && addr != "none" {
-		if prog.readers, err = newReaders(root, readers, sv, &mu, answers(prog, nowFn, sig)); err != nil {
+	if nReaders > 0 && addr != "none" {
+		if pages, err = newReaders(root, nReaders, sv, &mu, answers(nowFn, sig)); err != nil {
 			die(err)
 		}
 	}
@@ -593,7 +570,7 @@ func main() {
 			several.first = several.names[0]
 		}
 		several.keeps = copiesKeeps
-		several.serve(&mu, sv, g, prog, die)
+		several.serve(&mu, sv, g, die)
 		mu.mend = several.mend
 		several.secret = func() string {
 			if secretGiven {
@@ -617,7 +594,7 @@ func main() {
 		}
 	}
 	sv.told = func(text string, lines int, more bool) {
-		prog.readers.said("", text)
+		pages.said(text)
 		if several != nil {
 			several.told(text, lines, more)
 		}
@@ -630,13 +607,13 @@ func main() {
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release && several == nil, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
-		} else if ok && together && readers == 0 && several == nil && g != nil && len(g.served) > 0 {
+		} else if ok && nReaders == 0 && several == nil && g != nil && len(g.served) > 0 {
 			config["lazy"] = plan["feed"] // (only that, while no page is asked for)
 		}
 		if several != nil && err == nil {
 			config["follows"] = true
 		}
-		if (prog.readers != nil || several != nil) && err == nil {
+		if (pages != nil || several != nil) && err == nil {
 			config["tells"] = true
 		}
 		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
@@ -652,11 +629,11 @@ func main() {
 	runs.Store("")
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
-		prog.readers.starting()
+		pages.starting()
 		if _, _, err := sv.call("start", config); err != nil {
 			return err
 		}
-		prog.readers.started(config)
+		pages.started(config)
 		if group != "" {
 			runs.Store(releaseOf(journal).Made)
 			sayRelease(journal)
@@ -691,7 +668,7 @@ func main() {
 			return nil
 		}
 		several.reload = func(rollback bool, change func() error) error {
-			stopProgram()
+			sv.stopProgram()
 			if err := change(); err != nil {
 				return err
 			}
@@ -709,7 +686,7 @@ func main() {
 		}
 		// (what runs goes on being that)
 		several.again = func() error {
-			stopProgram()
+			sv.stopProgram()
 			several.counts(several.had, several.had%several.every == 0)
 			if g != nil {
 				if g.calls, err = readCalls(journal); err != nil {
@@ -753,7 +730,7 @@ func main() {
 	}
 	if recording {
 		// a rollback may be asked for while the program is served
-		back.mu, back.stop, back.die, back.copies = &mu, stopProgram, die, several
+		back.mu, back.stop, back.die, back.copies = &mu, sv.stopProgram, die, several
 		back.relaunch = func() error {
 			if err := prepare(true); err != nil {
 				return err
@@ -778,7 +755,7 @@ func main() {
 			as(&program, ask.Program)
 			as(&templates, ask.Templates)
 			as(&descriptorSet, ask.Descriptor)
-			argv, err := upgradeArgs(root, runMjs, program, templates, descriptorSet, journal, run, g, addr == "none", ask, answers(&child{}, nowFn, sig), out)
+			argv, err := upgradeArgs(root, runMjs, program, templates, descriptorSet, journal, run, g, addr == "none", ask, answers(nowFn, sig), out)
 			return argv, func() { setGiven(program, templates, descriptorSet) }, err
 		}
 		back.named = func(ask *upgradeAsk) {
@@ -802,7 +779,7 @@ func main() {
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
-			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, root, journal, runs.Load().(string), config)
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, pages, root, journal, runs.Load().(string), config)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		req, err := pageRequest(r, now, proxy)
@@ -814,7 +791,7 @@ func main() {
 		var body []byte
 		done := false
 		if readable(r) && (several == nil || read || several.takes()) {
-			res, body, done = prog.readers.call("handle", req)
+			res, body, done = pages.call("handle", req)
 		}
 		if !done {
 			mu.Lock()
@@ -875,7 +852,7 @@ func main() {
 	// the time when an alarm is due (tick), checked every 10 ms
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
-			if several != nil && !several.leading.Load() || g != nil && g.many.untimed() {
+			if several != nil && !several.leading.Load() {
 				continue
 			}
 			mu.Lock()
@@ -964,8 +941,8 @@ func main() {
 		}
 		mu.lockAsIs()
 		back.close()
-		stopProgram()
-		prog.readers.stop()
+		sv.stopProgram()
+		pages.stop()
 		sv.stop()
 		os.Exit(0)
 	}()

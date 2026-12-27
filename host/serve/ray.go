@@ -1,7 +1,7 @@
 // serve.ray, compiled to Wasm, run by Node (host/serve_node.mjs), and the
 // questions it asks of this process (serve/host.ray): the time, the keys
-// (auth.go), and the reactive program as a child process, if it isn't run
-// there (startServeRay's together).
+// (auth.go), and what the other copies of the server say (copies.go). The reactive
+// program runs there too (startServeRay's together).
 package main
 
 import (
@@ -31,10 +31,10 @@ type serveRay struct {
 	// quiet: what it prints is another's too, which prints it
 	quiet bool
 	ask   func(q, arg string) (*string, error)
-	// gone (optional) is called once the program that runs there (together)
-	// has ended by itself, as child's is
+	// gone (optional) is called once the program that runs there has ended by
+	// itself
 	gone func()
-	how  string // child's
+	how  string // it ended: `exit status 1`, `signal: killed`
 	// told (optional) is given what the program that runs there prints, one
 	// after another, and for how many lines of its input that is; more: it isn't all
 	told func(text string, lines int, more bool)
@@ -74,8 +74,7 @@ type message struct {
 	Done    bool     `json:"done"`
 }
 
-// startServeRay starts it. together: it runs the program too, if it can, in
-// place of asking for a child (answers) that does. copied: that is one of
+// startServeRay starts it. together: it runs the program too. copied: that is one of
 // several copies'. holds: files that it is to keep open as long as it runs.
 func startServeRay(root string, together, copied bool, holds []*os.File, ask func(q, arg string) (*string, error)) (*serveRay, error) {
 	toNode, inW, err := os.Pipe() // (node reads toNode, we write inW)
@@ -323,149 +322,8 @@ func (s *serveRay) stopProgram() {
 	}
 }
 
-// child is the reactive program, as a process of its own.
-type child struct {
-	cmd  *exec.Cmd
-	in   io.WriteCloser
-	read *os.File
-	out  *bufio.Reader // of read
-	// ended is closed when it has; gone (optional) is called if stop didn't
-	// ask it to
-	ended    chan struct{}
-	stopping atomic.Bool
-	gone     func()
-	how      string // it ended: `exit status 1`, `signal: killed`
-	// line, of one of several copies, is given each line that isn't the
-	// host's own (".echo", ".ask"), before the program is; an error keeps it from it
-	line  func(string) error
-	said  func(string)                // is given each such line, before that (optional)
-	extra []*os.File                  // files that it keeps open
-	sent  func(sent string)           // is given what a line `.sent` says
-	heard func(text string, end bool) // is given what it prints (converse's)
-	// readers are told what it prints, too, and for which lines (saying)
-	readers *readers
-	saying  string
-}
-
-func (c *child) spawn(words []string) error {
-	if c.cmd != nil {
-		return fmt.Errorf("spawn: the program is already running")
-	}
-	if len(words) == 0 || words[0] == "" {
-		return fmt.Errorf("spawn: empty command")
-	}
-	cmd := exec.Command(words[0], words[1:]...)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	out, outW, err := os.Pipe() // (not StdoutPipe, which Wait closes)
-	if err != nil {
-		return err
-	}
-	cmd.ExtraFiles = c.extra
-	cmd.Stdout, cmd.Stderr = outW, outW // one pipe, so that errors come in order with the output
-	err = cmd.Start()
-	outW.Close()
-	if err != nil {
-		out.Close()
-		return err
-	}
-	ended := make(chan struct{})
-	c.ended = ended
-	c.stopping.Store(false)
-	go func() {
-		cmd.Wait()
-		c.how = cmd.ProcessState.String()
-		if !c.stopping.Load() && c.gone != nil {
-			c.gone()
-		}
-		close(ended)
-	}()
-	c.read = out
-	c.cmd, c.in, c.out = cmd, in, bufio.NewReaderSize(out, 1<<16)
-	return nil
-}
-
-// maxTalk: about how much of the program's output one answer to serve.ray holds.
-const maxTalk = 1 << 20
-
-// converse writes lines to the program's input (they end with a newline, but
-// for the last), and returns the lines it prints up to the one that is
-// until, or fewer if they are more than maxTalk (or it ends); nil at its end.
-func (c *child) converse(until, lines string) (*string, error) {
-	if c.cmd == nil {
-		return nil, fmt.Errorf("converse: no program is running")
-	}
-	if lines != "" && c.said != nil {
-		c.said(lines)
-	}
-	if lines != "" {
-		c.saying = lines
-	}
-	if lines != "" && c.line != nil {
-		for l := range strings.SplitSeq(lines, "\n") {
-			if !strings.HasPrefix(l, ".") {
-				if err := c.line(l); err != nil {
-					return nil, err
-				}
-			} else if sent, ok := strings.CutPrefix(l, ".sent "); ok && c.sent != nil {
-				c.sent(sent)
-			}
-			if _, err := io.WriteString(c.in, l+"\n"); err != nil {
-				return nil, fmt.Errorf("converse: %v", err)
-			}
-		}
-	} else if lines != "" {
-		if _, err := io.WriteString(c.in, lines+"\n"); err != nil {
-			return nil, fmt.Errorf("converse: %v", err)
-		}
-	}
-	var out strings.Builder
-	for some := false; out.Len() < maxTalk; some = true {
-		line, err := c.out.ReadString('\n')
-		if err != nil && line == "" {
-			if !some {
-				return nil, nil
-			}
-			break
-		}
-		line = strings.TrimRight(line, "\r\n")
-		if some {
-			out.WriteByte('\n')
-		}
-		out.WriteString(line)
-		if line == until {
-			break
-		}
-	}
-	s := out.String()
-	if c.heard != nil {
-		c.heard(s, s == until || strings.HasSuffix(s, "\n"+until))
-	}
-	c.readers.said(c.saying, s)
-	return &s, nil
-}
-
-// stop ends the program by ending its input, as it ends normally.
-func (c *child) stop() {
-	if c.cmd == nil {
-		return
-	}
-	c.stopping.Store(true)
-	c.in.Close()
-	select {
-	case <-c.ended:
-	case <-time.After(5 * time.Second):
-		c.cmd.Process.Kill()
-		<-c.ended
-	}
-	c.read.Close()
-	c.cmd = nil // (another may be spawned: a rollback)
-}
-
 // answers is what serve/host.ray asks of this process.
-func answers(prog *child, now func() float64, sig *signer) func(q, arg string) (*string, error) {
+func answers(now func() float64, sig *signer) func(q, arg string) (*string, error) {
 	str := func(s string) (*string, error) { return &s, nil }
 	yes := func(b bool) (*string, error) {
 		if b {
@@ -477,14 +335,6 @@ func answers(prog *child, now func() float64, sig *signer) func(q, arg string) (
 		switch q {
 		case "now":
 			return str(strconv.FormatFloat(now(), 'f', -1, 64))
-		case "spawn":
-			if err := prog.spawn(strings.Split(arg, "\n")); err != nil {
-				return nil, err
-			}
-			return str("")
-		case "converse":
-			until, lines, _ := strings.Cut(arg, "\n")
-			return prog.converse(until, lines)
 		case "hash_password":
 			h, err := hashPassword(arg)
 			if err != nil {
@@ -505,3 +355,24 @@ func answers(prog *child, now func() float64, sig *signer) func(q, arg string) (
 		return nil, fmt.Errorf("serve/host.ray asked %s, which raisinserve doesn't answer", q)
 	}
 }
+
+// programLock is held by what uses the program and the server's state, one
+// at a time.
+type programLock struct {
+	mu sync.Mutex
+	// mend (optional) puts right what is wrong with the program, before it is
+	// used (copies.mend)
+	mend func()
+}
+
+func (l *programLock) Lock() {
+	l.lockAsIs()
+	if l.mend != nil {
+		l.mend()
+	}
+}
+
+// lockAsIs is Lock, for who is about to stop the program.
+func (l *programLock) lockAsIs() { l.mu.Lock() }
+
+func (l *programLock) Unlock() { l.mu.Unlock() }

@@ -27,8 +27,8 @@
 //   node: {"done": true}                   that was all
 //
 // The reactive program itself runs here too, called by serve.ray's spawn and
-// converse (host/called.mjs), if this is started with "--together" and it can
-// be; else those are Go's questions as well. Then there are also:
+// converse (host/called.mjs), if this is started with "--together": without it
+// (host/serve/readers.go) those are Go's questions as well. Then there are also:
 //
 //   Go:   {"stop": true}                   end the program (another may be
 //   node: {"stopped": true}                  spawned: a rollback)
@@ -175,7 +175,8 @@ function serve() {
         if (program) throw new Error("spawn: the program is already running");
         const [node, run, ...cli] = arg.split("\n");
         program = node === "node" && realpathSync(run) === RUN ? start(cli, values, module, workerData.copy ? agreed : null) : null;
-        return program ? "called" : ask(q, arg);
+        if (!program) throw new Error("the program can't be served: it is a release that was compiled before December 25, 2026, or that ran with --shards. Start the server with another program, or a newer version of this one");
+        return "called";
       }
       case "agree": {
         const lines = arg.split("\n");

@@ -156,10 +156,9 @@ func (rs *readers) started(conf any) {
 	}
 }
 
-// said notes what the program printed (sent: for these lines, if it is a
-// process of its own).
-func (rs *readers) said(sent, text string) {
-	if rs == nil || asks(sent) {
+// said notes what the program printed.
+func (rs *readers) said(text string) {
+	if rs == nil {
 		return
 	}
 	rs.mu.Lock()
@@ -301,9 +300,6 @@ func (rs *readers) callAt(fn string, args ...any) (res any, body []byte, at int6
 	rs.mu.Unlock()
 	if !able {
 		return nil, nil, 0, false // (none has started yet)
-	}
-	if p := rs.lock.p; p != nil {
-		p.printed()
 	}
 	r := <-rs.free
 	defer func() { rs.free <- r }()

@@ -129,13 +129,9 @@ node tests/serve_crawl.mjs || fail=1
 tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
 tests/rollback_grpc.sh || fail=1
-tests/rollback_grpc.sh --shards=2 || fail=1
 tests/upgrade.sh || fail=1
-tests/upgrade.sh --shards=2 || fail=1
 tests/upgrade.sh --replay || fail=1
-tests/upgrade.sh --replay --shards=2 || fail=1
 tests/upgrade_grpc.sh || fail=1
-tests/upgrade_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
 tests/grpc_cut.sh || fail=1
@@ -143,9 +139,8 @@ tests/exchange.sh || fail=1
 node tests/pages.mjs || fail=1
 # Several copies of a server, killed, stopped and held under load.
 node tests/copies.mjs || fail=1
-node tests/copies.mjs ledger --shards=2 || fail=1
 
-# Several gRPC requests at once (--shards).
+# Many gRPC requests at once.
 node tests/many.mjs || fail=1
 node tests/many.mjs --readers=2 || fail=1
 # The program run once for each group of keys (--split).

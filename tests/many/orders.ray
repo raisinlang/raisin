@@ -1,6 +1,5 @@
-# tests/many.mjs's server of shop.Shop/Place, whose orders run in shards:
-# each request has its answer at once, or is refused, while a note, which
-# isn't in a shard, is changed by a form.
+# tests/many.mjs's server of shop.Shop/Place: each
+# request has its answer at once, or is refused, while a note is changed by a form.
 def checked(request):
     if request.customer.startswith("bad"):
         fail("no order for " + request.customer)

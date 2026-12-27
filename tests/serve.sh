@@ -373,7 +373,7 @@ fi
 
 # tests/serve/ask/: components (EXTENSIONS.md, "Asking a component"), asked by a page
 # and by /api, for nobody, for two users (who see only what is theirs) and
-# for an admin; then restarted with --shards, which answers the same
+# for an admin; then restarted, which answers the same
 program=tests/serve/ask/shop.ray
 journal=out/serve_ask.journal
 rm -f "$journal" "$journal.history" out/serve_ask_*.jar
@@ -429,7 +429,7 @@ root="-b out/serve_ask_root.jar"
 } > out/serve_ask.got
 
 # the admins' prompt, /admin/ask (EXTENSIONS.md, "Asking a question"), of the
-# same program; then with --shards, which answers the same. Only what
+# same program; then restarted, which answers the same. Only what
 # the page says of the question, without how long it took
 prompt() {  # prompt QUESTION [KEPT [FORMAT]]
   printf '== %s%s%s\n' "$1" "${2:+ [kept: $2]}" "${3:+ [$3]}"
@@ -488,16 +488,11 @@ least = 6'
   cat out/serve_prompts.got
 } > out/serve_prompt.got
 stop
-bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --shards=2 --journal="$journal" $program > out/serve.log 2>&1 &
-pid=$!
-for _ in $(seq 100); do
-  curl -s -o /dev/null $u/ && break
-  sleep 0.2
-done
+start
 for who in ann bob root; do
   asked "-b out/serve_ask_$who.jar"
-done > out/serve_ask_shards.got
-prompts > out/serve_prompts_shards.got
+done > out/serve_ask_again.got
+prompts > out/serve_prompts_again.got
 stop
 if cmp -s tests/serve/ask.out out/serve_ask.got; then
   echo "serve ask: ok ($(grep -c '^== ' out/serve_ask.got) requests)"
@@ -506,11 +501,11 @@ else
   diff tests/serve/ask.out out/serve_ask.got | head -30 | sed 's/^/    /'
   exit 1
 fi
-if cmp -s out/serve_ask_asked.got out/serve_ask_shards.got; then
-  echo "serve ask, --shards: ok"
+if cmp -s out/serve_ask_asked.got out/serve_ask_again.got; then
+  echo "serve ask, restarted: ok"
 else
-  echo "serve ask, --shards: MISMATCH (as one vs sharded)"
-  diff out/serve_ask_asked.got out/serve_ask_shards.got | head -30 | sed 's/^/    /'
+  echo "serve ask, restarted: MISMATCH (before vs after)"
+  diff out/serve_ask_asked.got out/serve_ask_again.got | head -30 | sed 's/^/    /'
   exit 1
 fi
 
@@ -521,11 +516,11 @@ else
   diff tests/serve/prompt.out out/serve_prompt.got | head -30 | sed 's/^/    /'
   exit 1
 fi
-if cmp -s out/serve_prompts.got out/serve_prompts_shards.got; then
-  echo "serve prompt, --shards: ok"
+if cmp -s out/serve_prompts.got out/serve_prompts_again.got; then
+  echo "serve prompt, restarted: ok"
 else
-  echo "serve prompt, --shards: MISMATCH (as one vs sharded)"
-  diff out/serve_prompts.got out/serve_prompts_shards.got | head -30 | sed 's/^/    /'
+  echo "serve prompt, restarted: MISMATCH (before vs after)"
+  diff out/serve_prompts.got out/serve_prompts_again.got | head -30 | sed 's/^/    /'
   exit 1
 fi
 

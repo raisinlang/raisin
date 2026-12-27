@@ -15,8 +15,8 @@
 #                   standard error come back, in order, through converse()
 #   converse(until, lines)   give the program lines, as its standard input,
 #                   and give what it prints, up to the line that is until
-#                   (one question for it all: where the program is another
-#                   process, each costs the time of two switches)
+#                   (one question for it all: the server's readers ask it of
+#                   another process, and each costs the time of two switches)
 #
 # The program is run as node host/run.mjs --changes=live would (on a copy,
 # <name>.serve.ray next to it, with what _list_template_fields lists), which
@@ -365,12 +365,12 @@ def start(config):
         "run": config["id"],
         "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
         "split": split,
-        # what the program printed that others are to be told of (_untold): only
-        # where it is called, as those who follow a process read its output
+        # what the program printed that others are to be told of (_untold): not if
+        # this is one of those (host/serve/readers.go), whose host doesn't call it
         "tells": called and config.get("tells", False),
         "untold": [],
         # whether the other copies are to agree on the program's next line: not
-        # on one that they did (follow). (Go asks them if it isn't called)
+        # on one that they did (follow)
         "agrees": called and config.get("follows", False),
         "given": {},  # relation -> its members, of all groups, for the page being made
         "seq": 0,
@@ -614,8 +614,7 @@ def _with_text(line):
     return head + _repr_of(given(nul + n))
 
 def taken(server, lines):
-    """Takes in what the program printed for an event (printed_for; or that
-    host/serve/pipeline.go sent). Returns what _exchange does."""
+    """Takes in what the program printed for an event (printed_for). Returns what _exchange does."""
     changed, log, heard = _hearing(server)
     for line in lines:
         _hear(server, line, changed, log, heard)

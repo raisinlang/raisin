@@ -9,7 +9,7 @@
 
 load("../system/host.ray", "entry")
 load("serve.ray", "answered", "follow", "handle", "lead", "part", "release_args", "said_text", "start", "taken", "tell_all", "tick")
-load("grpc.ray", "after", "forget", "many", "now", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
+load("grpc.ray", "after", "forget", "many", "now", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
     """start(config): the server's state, kept. (Another program in place
@@ -85,22 +85,6 @@ def _many(state, reqs):
     out, did, due, state["later"] = many(state["server"], reqs)
     return [out, did, due], ""
 
-def _quick(state, m, key, rid, text):
-    """quick(m, key, rid, lines): of a process that has no server."""
-    return quick(m, key, rid, text.split("\n") if text != "" else []), ""
-
-def _take(state, texts):
-    take(state["server"], [t.split("\n") for t in texts if t != ""])
-    return None, ""
-
-def _settle(state, m, rid, text):
-    """settle(server, m, rid, lines), and what it did: after(server)."""
-    answer = settle(state["server"], m, rid, text.split("\n") if text != "" else [])
-    return [answer, after(state["server"])], ""
-
-def _top(state, m, used):
-    return top(state["server"], m, used), ""
-
 def _forget(state, m, id):
     forget(state["server"], m, id)
     return None, ""
@@ -133,10 +117,6 @@ FUNCTIONS = {
     "grpc.request": _request,
     "grpc.now": _now,
     "grpc.many": _many,
-    "grpc.quick": _quick,
-    "grpc.take": _take,
-    "grpc.settle": _settle,
-    "grpc.top": _top,
     "grpc.forget": _forget,
     "grpc.forget_all": _forget_all,
     "grpc.reply": _reply,
