@@ -573,6 +573,10 @@ type arrived struct {
 	// elsewhere: this copy of the server doesn't take it (any more)
 	elsewhere bool
 	counted   bool // it is one of busy
+	// with RAISINSERVE_TIMES (times.go): when it came, when the call that
+	// gives it the program began and ended, and node's times of that call
+	came, decoded, given, called, answered time.Time
+	node                                   []float64
 }
 
 // give has the program get r, after those that came before, and returns once it did.
@@ -624,11 +628,13 @@ func (g *grpcHost) giveNext() {
 	var plain []*arrived
 	var texts [][2]string
 	giveMany := func() {
+		given := time.Now()
 		if len(plain) == 1 {
 			g.came(plain[0], g.request)
 		} else if len(plain) > 1 {
 			g.cameAll(plain, texts)
 		}
+		timed(plain, given, g.sv)
 		plain, texts = nil, nil
 	}
 	for _, r := range next {
@@ -645,7 +651,9 @@ func (g *grpcHost) giveNext() {
 			continue
 		}
 		giveMany()
+		given := time.Now()
 		g.came(r, g.request)
+		timed([]*arrived{r}, given, g.sv)
 	}
 	giveMany()
 	g.each = (3*g.each + time.Since(began)/time.Duration(max(1, n))) / 4
@@ -1108,6 +1116,7 @@ func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
 // handle answers a request for any method: one the program serves, else
 // Unimplemented.
 func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
+	came := time.Now()
 	path, _ := grpc.MethodFromServerStream(stream)
 	g.methodsMu.RLock() // (a rollback may change what is served)
 	m := g.served[path]
@@ -1129,7 +1138,7 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
-	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{})}
+	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{}), came: came, decoded: time.Now()}
 	for {
 		if g.copies != nil {
 			here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
@@ -1160,11 +1169,15 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	if m.streaming {
 		return g.stream(stream, m, r.id, ch)
 	}
-	return g.await(stream, m, r.id, ch)
+	if times != nil {
+		defer timesOf(r)
+	}
+	return g.await(stream, m, r.id, ch, &r.answered)
 }
 
-// await sends the answer to request id of m, which comes on ch.
-func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer) error {
+// await sends the answer to request id of m, which comes on ch (when: set
+// to when it came).
+func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer, when *time.Time) error {
 	ctx := stream.Context()
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -1173,6 +1186,7 @@ func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan an
 	}
 	select {
 	case a := <-ch:
+		*when = time.Now()
 		if a.err != nil {
 			return a.err
 		}

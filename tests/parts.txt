@@ -90,6 +90,8 @@ grpc_once            together  tests/grpc_once.sh
 grpc_stop            together  tests/grpc_stop.sh
 grpc_cut             together  tests/grpc_cut.sh
 exchange             together  tests/exchange.sh
+# Where an order's time goes over gRPC (tools/exchange_times.mjs), with few orders: that it runs.
+exchange_times       together  node tools/exchange_times.mjs --book=20 --orders=20
 pages                together  node tests/pages.mjs
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
