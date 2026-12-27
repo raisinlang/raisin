@@ -243,8 +243,6 @@ func runGroups(args []string) {
 			list = true
 		case "--remove":
 			remove = v
-		case "--copies", "--copy", "--copies_cert", "--copies_key", "--copies_ca":
-			die(fmt.Errorf("%s isn't for --split: --join=HOST:PORT has several servers share the groups", name))
 		case "--rollback", "--upgrade", "--backup", "--restore", "--until":
 			die(fmt.Errorf("%s can't be used with --split (yet)", name))
 		default:

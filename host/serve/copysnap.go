@@ -45,7 +45,6 @@ type sentHeader struct {
 	// copyState's
 	Before  int64      `json:"before,omitempty"`
 	Through uint64     `json:"through,omitempty"`
-	Secret  string     `json:"secret,omitempty"`
 	Files   []sentFile `json:"files"`
 }
 
@@ -203,7 +202,7 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 		more = append(more, ".state")
 	}
 	return pack(c.journal, append(exts, more...), end, beside,
-		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
+		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through})
 }
 
 // besides is what the server and its program keep beside the journal: files
@@ -427,7 +426,7 @@ func (linesOf) Release() {}
 func (s *snapStore) install(n *snapNote) error {
 	body := filepath.Join(s.dir, n.ID+".body")
 	if err := s.put(body, func(h *sentHeader) *copyState {
-		return &copyState{At: h.At, Base: h.Base, Begun: true, Before: h.Before, Through: h.Through}
+		return &copyState{At: h.At, Base: h.Base, Before: h.Before, Through: h.Through}
 	}); err != nil {
 		return err
 	}
@@ -465,11 +464,6 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	}
 	if err := s.unpack(head, r, slices.Concat(mine, more, []string{".state", ".times"}), nil); err != nil {
 		return err
-	}
-	if head.Secret != "" {
-		if err := c.setSecret(head.Secret); err != nil {
-			return err
-		}
 	}
 	if err := c.save(state(head)); err != nil {
 		return err
@@ -578,20 +572,15 @@ func (c *copies) join() error {
 	if err := writeSynced(filepath.Join(c.dir, "id"), []byte(c.id+"\n")); err != nil {
 		return err
 	}
-	if c.moves == nil {
-		say("copies: %s has no log of the copies', which have begun: it joins as a new one, with the others' journal", c.name)
-	}
 	if _, err := os.Stat(aside); err == nil {
 		say("copies: what was in %s is now in %s", c.journal, aside)
 	}
 	said, began := "", time.Now()
 	for {
-		if c.moves != nil {
-			select {
-			case <-c.moves.orphan:
-				os.Exit(1)
-			default:
-			}
+		select {
+		case <-c.moves.orphan:
+			os.Exit(1)
+		default:
 		}
 		var why []string
 		for _, n := range c.others() {
@@ -675,14 +664,11 @@ func (c *copies) joining() {
 		if f := c.raft.GetConfiguration(); f.Error() == nil {
 			in = slices.ContainsFunc(f.Configuration().Servers, func(s raft.Server) bool { return string(s.ID) == c.id })
 		}
-		if in && c.moves == nil {
-			return
-		}
-		if to, _ := c.leader(); in && to != "" || c.moves != nil && !c.moves.wants(c.name) {
+		if to, _ := c.leader(); in && to != "" || !c.moves.wants(c.name) {
 			continue
 		}
-		// (one of a cluster's group may have been taken out, and then be wanted
-		// after all: it isn't told of the first)
+		// (it may have been taken out, and then be wanted after all: it isn't
+		// told of the first)
 		for _, n := range c.others() {
 			c.askJoin(n)
 		}
@@ -776,23 +762,16 @@ func (c *copies) replace(ask joinAsk) error {
 		if string(s.ID) == ask.ID {
 			return nil
 		}
-		if c.moves != nil && !c.moves.wants(ask.Name) {
+		if !c.moves.wants(ask.Name) {
 			return fmt.Errorf("%s isn't to have a copy", ask.Name)
 		}
 		if err := c.raft.RemoveServer(s.ID, 0, 5*time.Second).Error(); err != nil {
 			return err
 		}
 	}
-	if c.moves != nil {
-		// (it has a vote once it has what the others have: arrange)
-		if !c.moves.wants(ask.Name) {
-			return fmt.Errorf("%s isn't to have a copy", ask.Name)
-		}
-		return c.raft.AddNonvoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error()
+	// (it has a vote once it has what the others have: arrange)
+	if !c.moves.wants(ask.Name) {
+		return fmt.Errorf("%s isn't to have a copy", ask.Name)
 	}
-	if err := c.raft.AddVoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error(); err != nil {
-		return err
-	}
-	say("copies: %s joins, in place of the one that was there", ask.Name)
-	return nil
+	return c.raft.AddNonvoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error()
 }

@@ -275,7 +275,7 @@ func (c *copies) adopted() error {
 		}
 	}
 	return c.snaps.put(c.stagedPath(a.ID), func(h *sentHeader) *copyState {
-		return &copyState{At: h.At, Base: st.Base, Begun: true, Before: a.Lines, Through: a.Index}
+		return &copyState{At: h.At, Base: st.Base, Before: a.Lines, Through: a.Index}
 	})
 }
 
@@ -427,7 +427,7 @@ func (s slow) Read(p []byte) (int, error) {
 // passBack has the copy that leads answer such a request (a line) made to this
 // one. It says whether it did.
 func (c *copies) passBack(conn net.Conn, line string) (bool, error) {
-	if c.moves != nil && rollbackOption.MatchString(strings.TrimSuffix(line, "\n")) {
+	if rollbackOption.MatchString(strings.TrimSuffix(line, "\n")) {
 		return true, errors.New("one group isn't rolled back by itself: give --rollback the server's own --journal")
 	}
 	to, _ := c.leader()

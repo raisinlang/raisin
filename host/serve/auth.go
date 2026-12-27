@@ -15,7 +15,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"sync"
 )
 
 const pbkdf2Iterations = 200000
@@ -54,10 +53,7 @@ func checkPassword(pw, encoded string) bool {
 }
 
 // signer signs text with a secret key (HMAC-SHA256).
-type signer struct {
-	mu  sync.Mutex
-	key []byte // under mu: it may be replaced
-}
+type signer struct{ key []byte }
 
 // newSigner: the key of file path, made (random) if there is none; with
 // path "", a random key for this run only.
@@ -82,25 +78,8 @@ func newSigner(path string) (*signer, error) {
 	return &signer{key: key}, nil
 }
 
-// replace has the key be the one given (hex), also in the file at path.
-func (s *signer) replace(path, key string) error {
-	k, err := hex.DecodeString(key)
-	if err != nil {
-		return err
-	}
-	if err := writeSynced(path, []byte(key+"\n")); err != nil { // (made 0600: writeSynced)
-		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.key = k
-	return nil
-}
-
 func (s *signer) mac(text string) string {
-	s.mu.Lock()
 	m := hmac.New(sha256.New, s.key)
-	s.mu.Unlock()
 	m.Write([]byte(text))
 	return b64.EncodeToString(m.Sum(nil))
 }

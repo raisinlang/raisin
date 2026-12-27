@@ -2267,7 +2267,7 @@ diagnostics.
     as replaying the journal (28 s with 100,000 orders), and touches nothing
     else.
   - Of several copies ("Several copies"), any one can be backed up. To go on
-    from a backup, restore it for each of them, before they start.
+    from a backup, restore it for one of them, and have the others join that one.
   Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
   (the check) and journal/times.ray;
   tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
@@ -5638,7 +5638,7 @@ The program only says where raisin-cluster is; without one, it is in the current
 tools/groups/trial.mjs measures the exchange on three or more Linux machines
 (x86_64 or aarch64) of yours: how many orders a second they take together, and
 what clients notice when a server is killed. Run it from a checkout, on a
-machine with Go, Node, openssl and ssh:
+machine with Go, Node and ssh:
 
     node tools/groups/trial.mjs setup me@a.example me@b.example me@c.example
     node tools/groups/trial.mjs run        # a few minutes
@@ -5651,7 +5651,7 @@ machine with Go, Node, openssl and ssh:
   Let nobody else in: the first is for clients, and open to all who reach it.
 - `run` tries these, one after another, each from an empty journal, and
   prints a table at the end. `run three kill` does only those.
-  - `one`: the exchange not split, with a leader and two backups ("Several copies").
+  - `one`: the exchange not split, with one that leads, one that backs it up, and one that only keeps the journal ("Several copies").
   - `alone`: the first machine alone, split into a group for each core, without
     backups.
   - `three`: split over the first three machines.
@@ -5797,28 +5797,11 @@ has users or shows lone variables. More servers then take no more events than on
   kills, stops and holds copies while clients place orders and ask for pages, cuts
   the leader off from the others, has one lose its files, and rolls the program back.
 
-### A fixed list of copies
-
-`--copies` is an older way to do the same, with a list of addresses that can't change, and a certificate for
-each server in place of `raisin-cluster`:
-
-    raisinserve --grpc=:50051 \
-      --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
-      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
-
-- `--copies=HOST:PORT,...` is the same for each: three addresses, or five (then two can fail). `--copy=HOST:PORT` is
-  which of them this one is. `--copies_cert`, `--copies_key` and `--copies_ca` are PEM files: its certificate, for its host,
-  the key, and the authority that signed all of them. Whoever has a certificate of that authority for a copy's host can write
-  events. Copies that are all on localhost may do without.
-- All copies run the program, and answer pages. The first start waits until every copy is there, each with the same journal, or none.
-- To go over to `--join`: stop all, take the one whose journal is the longest, remove its `FILE.copies`, and start it with
-  `--join`. The others join it, and what they have is put aside.
-
 ### Trying copies on three machines
 
-tools/copies/trial.mjs puts three copies on three Linux machines (x86_64 or
-aarch64) of yours, and says what clients notice while one fails. Run it from a
-checkout, on a machine with Go, Node, openssl and ssh:
+tools/copies/trial.mjs starts a server on each of three Linux machines (x86_64 or
+aarch64) of yours, which join each other, and says what clients notice while one fails. Run it from a
+checkout, on a machine with Go, Node and ssh:
 
     node tools/copies/trial.mjs setup me@a.example me@b.example me@c.example
     node tools/copies/trial.mjs start      # (the first time, about a minute)
@@ -5829,8 +5812,7 @@ checkout, on a machine with Go, Node, openssl and ssh:
   the machines reach each other at other addresses than ssh does, as in most
   clouds, give those too: `me@203.0.113.5=10.0.0.5`.
 - They must reach each other at ports 7001 and 7002 (`--port=N`: N and N + 1).
-  Let nobody else in: the copies talk over TLS, but 7002, for clients, is open
-  to all who reach it. The program (tests/copies/ledger.ray) only numbers the
+  Let nobody else in: 7002, for clients, is open to all who reach it. The program (tests/copies/ledger.ray) only numbers the
   orders that the trial places.
 - They need nothing installed: Node is brought along where there is none of
   version 22 or later. All is in `~/raisin-trial` (`--dir=NAME`), and in

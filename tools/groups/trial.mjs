@@ -12,12 +12,11 @@
 // what the others reach the machine at, if that isn't SSH's host. What it
 // makes here is in out/groups-trial; there, everything is in DIR, in the home
 // directory. It needs no root.
-import { all, delay, ending, fail, inDir, kindIs, load, must, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
+import { all, delay, ending, fail, inDir, kindIs, load, must, peer, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
 
 const most = 60; // groups
-kindIs({ out: "out/groups-trial", script: "tools/groups/trial.mjs", dir: "raisin-groups-trial", most: 30, ports: 2, clients: [["exchangeclient", "./serve/exchangeclient"]], files: ["examples/exchange"] });
+kindIs({ out: "out/groups-trial", script: "tools/groups/trial.mjs", dir: "raisin-groups-trial", most: 30, ports: 2, peers: 1, clients: [["exchangeclient", "./serve/exchangeclient"]], files: ["examples/exchange"] });
 const grpc = (m) => `${m.address}:${trial.port}`;
-const peer = (m) => `${m.address}:${trial.port + 1}`;
 const warm = 3; // seconds before it measures
 const symbolsOfGroup = 4;
 const memoryOfProgram = 700; // MB, under full load
@@ -34,7 +33,7 @@ function setups() {
   const each = (ms) => options.groups || Math.max(1, Math.min(...ms.map((m) => Math.floor(Math.min(m.cores, (m.memory * 0.8) / memoryOfProgram) / 2))));
   const split = (ms) => ({ machines: ms, groups: Math.min(most, ms.length * each(ms)), copies: true });
   return {
-    one: { what: "not split: one leader, and two backups", machines: three, groups: 0, copies: true },
+    one: { what: "not split: one leads, one backs it up, and one only keeps the journal", machines: three, groups: 0, copies: true },
     alone: { what: "one machine alone, split, without backups", machines: machines.slice(0, 1), groups: Math.max(1, Math.min(most, machines[0].cores, Math.floor((machines[0].memory * 0.8) / memoryOfProgram))), copies: false },
     three: { what: "split over three machines", ...split(three) },
     ...(machines.length > 3 ? { all: { what: `split over all ${machines.length} machines`, ...split(machines) } } : {}),
@@ -44,12 +43,14 @@ function setups() {
 }
 
 // about is what the servers say of themselves: for each machine, the groups that
-// it leads, backs up, and keeps the journal of (from 0); null: some are on their way.
-async function about({ machines }) {
+// it leads, backs up, and keeps the journal of (from 0; not split: there is one, 0); null: some
+// are on their way.
+async function about({ machines, groups }) {
   const r = await remote(machines[0], `${inDir()}timeout 10 bin/raisinserve --cluster=cluster --servers`);
   if (r.status !== 0 || r.stdout.includes("on the way")) return null;
   const lines = r.stdout.split("\n");
   return machines.map((m) => {
+    if (groups === 0) return ["leads", "backs up", "keeps the journal"].map((does) => (lines.includes(`${peer(m)}  ${does}`) ? [0] : []));
     const said = lines.find((l) => l.startsWith(`${peer(m)}  leads `))?.match(/leads (\S+)  backs up (\S+)  keeps the journal of (\S+)/);
     return (said?.slice(1) ?? ["-", "-", "-"]).map((t) => (t === "-" ? [] : t.split(",").map((k) => k - 1)));
   });
@@ -64,15 +65,11 @@ async function journals(s) {
   return [...Array(groups).keys()].map((k) => ({ file: `trial.journal.group${k + 1}`, at: copies ? machines.filter((_, i) => at[i].flat().includes(k)) : machines }));
 }
 
-// killing kills every process of the server at once, as when its machine fails.
-const killing = `for p in /proc/[0-9]*; do case "$(readlink $p/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*) echo \${p#/proc/};; esac; done | xargs -r kill -KILL; rm -f pid`;
-
 const startOne = (m, { machines, groups, copies }) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
     nohup setsid bin/raisinserve --addr=none --grpc=:${trial.port} --descriptor_set=examples/exchange/fix.binpb --journal=trial.journal \
       ${groups > 0 ? `--split=symbol --groups=${groups}` : ""} \
-      ${!copies ? "" : groups > 0 ? `--cluster=cluster --address=${peer(m)}`
-        : `--copies=${machines.map(peer)} --copy=${peer(m)} --copies_cert=copy.pem --copies_key=copy.key --copies_ca=ca.pem --secret=secret`} \
+      ${copies ? `--cluster=cluster --address=${peer(m)}` : ""} \
       examples/exchange/exchange.ray > server.log 2>&1 < /dev/null &
     echo $! > pid
   fi`);
@@ -85,10 +82,13 @@ async function missing(m) {
   return health === "SERVING" ? "" : health || r.stderr.trim() || "no answer";
 }
 
-// shared says whether each server of s leads as many groups as the others.
+// shared says whether each server of s leads as many groups as the others, or, not split,
+// has its copy.
 async function shared(s) {
-  if (!s.copies || s.groups === 0) return true;
-  const leads = (await about(s))?.map((of) => of[0].length);
+  if (!s.copies) return true;
+  const has = await about(s);
+  if (s.groups === 0) return has !== null && has.every((of) => of.flat().length === 1);
+  const leads = has?.map((of) => of[0].length);
   return leads !== undefined && leads.reduce((a, b) => a + b) === s.groups && Math.max(...leads) - Math.min(...leads) <= 1;
 }
 
@@ -107,11 +107,11 @@ async function up(s, seconds = 300) {
   fail(`the servers aren't ready after ${seconds} s`);
 }
 
-const down = (signal = "TERM") => all((m) => must(m, "stopping it", `${inDir()}${ending(signal)}; ${killing}`));
+const down = (signal) => all((m) => must(m, "stopping it", `${inDir()}${ending(signal)}; ${ending("KILL")}`));
 // clear ends what runs, and deletes its events.
 async function clear() {
   await down("KILL");
-  await all((m) => must(m, "clearing its files", `${inDir()}rm -rf trial.journal trial.journal.*; echo ${"5e".repeat(32)} > secret; printf 'join = %s\\nsecret = %s\\n' ${peer(trial.machines[0])} ${"5e".repeat(32)} > cluster`));
+  await all((m) => must(m, "clearing its files", `${inDir()}rm -rf trial.journal trial.journal.*`));
 }
 // begin starts the servers of s, with no events yet.
 async function begin(s, seconds) {
@@ -247,7 +247,7 @@ async function kill(s) {
   const led = (await about(s))[at][0];
   const placed = place(s, others, 15);
   await sleep(5000);
-  await must(victim, "killing it", `${inDir()}${killing}`);
+  await must(victim, "killing it", `${inDir()}${ending("KILL")}`);
   const orders = await placed;
   // how long each group took nothing: between two answers, or until the end
   const longest = (k) => {
@@ -288,7 +288,7 @@ async function run(args) {
     await Promise.all(machines.map((m) => up({ machines: [m], groups, copies: false }, 600)));
   }
   for (const n of names.length ? names : Object.keys(every)) await (n === "kill" ? kill(every[n]) : n === "join" ? join(every[n]) : speed(n, every[n]));
-  await down();
+  await down("TERM");
   if (results.length > 1) {
     const first = results[0].rate;
     console.log(`\n| | Groups | Orders a second | Next to the first | Half within | 99% within | Processors busy |\n| --- | --- | --- | --- | --- | --- | --- |`);

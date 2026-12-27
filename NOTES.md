@@ -1859,6 +1859,22 @@ The third copy of a group ran the program too at first. A full backup of the exc
 three servers with three full copies would take no more orders than one leader (3.1 times with 9 servers, where it is 4.4 now that the third copy only
 keeps the journal; worked out from those times). On one machine of four cores, three servers with three groups took 89 orders a second, and 166 with it.
 
+## `--copies` (December 2026)
+
+Several copies of a server began as a fixed list: `--copies=HOST:PORT,...` with three or five addresses,
+`--copy` for a server's own, and a certificate for each (`--copies_cert`, `--copies_key`, `--copies_ca`). All of them ran the
+program, and the first start waited until every one was there with the same journal. `--join` came later, for groups, and could
+do all of that but run a program that isn't split. Now it does (one group, whose journal is the server's own), and `--copies` is gone,
+with about 350 lines of host/serve, and one of two ways to do the same.
+
+- Five copies went with it, of which two could fail, and certificates of one's own.
+- The third copy no longer runs the program, so two servers answer pages in place of three, and it costs a tenth.
+- A copy that joins gets the release of the one that leads. So its pages are those that were recorded, and a change to its own
+  templates isn't seen until `--upgrade`, unless its program is at the same path. tests/copies.mjs told by the templates which
+  copy had answered; now an answer says so itself (RAISINSERVE_TELLS_COPY).
+- A server's groups are processes of their own. Killing the server alone has them hand over in order, so a
+  test of a failure has to kill them all.
+
 ## Calls instead of processes (December 2026)
 
 How a server runs its program now is in design/calls.md. Before, it was three

@@ -26,13 +26,15 @@ guesses which one is right.
 | A full backup | Passes them on to the leader | Yes, a moment behind | Yes | Yes |
 | One that only keeps the journal | Passes them on to the leader | No | No, as it has no state | Only for a moment, to give the others what they lack |
 
-There are two ways to run them:
+They run with `--join`, on three or more servers:
 
-- **`--copies`, one program on three (or five) machines.** All but the leader are full backups.
-- **`--join`, on three or more servers.** Without `--split` the whole program is one group. With it there are several, and each has three copies of its own, on different
-  servers: a leader, a full backup, and one that only keeps the journal. The groups are spread, so each server leads some,
-  backs up others, and keeps the journal of the rest. Any server can be asked for any page: it gets each group's
-  part from a copy that runs the program. With one or two servers a group has only one copy, and there is no failover.
+- **Without `--split`,** the whole program is one group with three copies: a leader, a full backup, and one that only keeps the
+  journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
+- **With `--split=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each
+  server leads some, backs up others, and keeps the journal of the rest.
+
+Any server can be asked for any page: it gets each group's part from a copy that runs the program. With one or two servers
+a group has only one copy, and there is no failover.
 
 ## How it works
 
@@ -46,7 +48,7 @@ flowchart LR
         journal["Journal on disk"] -- "2. at once" --> program["Program"]
     end
     journal <-- "2. event / on disk" --> b["Second copy<br>same journal, same state"]
-    journal <-- "2. event / on disk" --> c["Third copy<br>same journal, with --copies<br>also the same state"]
+    journal <-- "2. event / on disk" --> c["Third copy<br>same journal"]
     program -- "3. answer, once two have it" --> client
 ```
 
@@ -85,7 +87,7 @@ proposes that for groups.
 
 ## The third copy only keeps the journal
 
-This is so for groups. A full backup runs the program too, which is most of the work. So with three full copies, the servers
+A full backup runs the program too, which is most of the work. So with three full copies, the servers
 would spend three times the work on each order, and three servers together would take no more orders than one. For the exchange, with 12 clients:
 
 | Copy | CPU time an order |
@@ -147,7 +149,8 @@ a page takes 12 ms (median), and 3.5 ms at the leader.
 other's program doesn't know, so a copy whose program or templates differ from the
 leader's passes pages on.
 
-Each copy was held to one core of a 4-core machine here. The figures are from before the program ran in the server's
+Each copy was held to one core of a 4-core machine here, and all three ran the program. As the third one now only keeps the
+journal, two answer, so expect less. The figures are from before the program ran in the server's
 own process ([calls.md](calls.md)), so compare them only with each other.
 
 ## What is different with copies
@@ -157,10 +160,10 @@ All of it is in `raisinserve`; the language and programs stay as they are.
 | Part | With copies |
 | --- | --- |
 | Journal | [hashicorp/raft](https://github.com/hashicorp/raft) keeps the agreed order of lines and elects the leader. Each copy's journal file is written from it, so that saved states and replay work as with one server |
-| Between copies | Encrypted, as whoever could connect there could write events. With `--copies` each has a certificate; servers with `--join` make a key from the secret in raisin-cluster |
+| Between copies | Encrypted, with a key made from the secret in raisin-cluster, as whoever could connect there could write events |
 | Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to 2 s while there is no leader |
 | Health checks | A copy is `SERVING` while it can reach a leader. The service name `raisin.leader` is `SERVING` only on the leader, for clients that want to skip the extra hop |
-| Web pages | Every copy that runs the program answers them ([below](#pages-from-every-copy)). Forms are passed on to the leader. The first leader gives the others its key for cookies, so that people stay signed in |
+| Web pages | Every copy that runs the program answers them ([below](#pages-from-every-copy)). Forms are passed on to the leader. The key for cookies is made from the servers' secret, so people stay signed in |
 | Calls to other servers | Only the leader makes them. One that was in progress when its leader died is told to the program as a failure (`M_failure`, `UNAVAILABLE`), which decides whether to call again: making it again without being asked could charge a card twice |
 | Files (`write_file`) and printed output | Every copy that runs the program writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |
