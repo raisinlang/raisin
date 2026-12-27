@@ -13,6 +13,7 @@ export class FakeGitHub {
     this.repos = new Map(); // full name -> {default_branch, writers, branches: Map(name -> commit), parent}
     this.commits = new Map(); // sha -> {files: Map(path -> Buffer), message, parent}
     this.pulls = []; // {repo, number, state, merged, head: {repo, ref}, base, user, ...}
+    this.comments = []; // review comments: {id, repo, pull, path, line, start_line, subject_type, body, user, in_reply_to_id, ...}
     this.requests = []; // "METHOD /path"
     this.down = false;
     this.lose = null; // the next write to a path with this is done, but not answered
@@ -27,7 +28,9 @@ export class FakeGitHub {
     this.commits.set(sha, { files, message, parent });
     return sha;
   }
-  files(repo, branch) { return this.commits.get(this.repos.get(repo).branches.get(branch)).files; }
+  // (a branch, or a commit: GitHub takes either)
+  files(repo, branch) { return this.commits.get(this.repos.get(repo).branches.get(branch) ?? branch).files; }
+  has(repo, ref) { return this.repos.get(repo).branches.has(ref) || this.commits.has(ref); }
   text(repo, branch, path) { return this.files(repo, branch).get(path)?.toString() ?? null; }
   put(repo, branch, path, data, message) {
     const r = this.repos.get(repo);
@@ -61,7 +64,7 @@ export class FakeGitHub {
     if (rest === "") return { status: 200, body: repoOf(m[1]) };
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches.has(x[1]) ? { status: 200, body: { object: { sha: repo.branches.get(x[1]) } } } : no(404, "Not Found");
     if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) {
-      if (!repo.branches.has(x[1])) return no(404, "Not Found");
+      if (!this.has(m[1], x[1])) return no(404, "Not Found");
       return { status: 200, body: { truncated: false, tree: [...this.files(m[1], x[1])].map(([path, data]) => ({ path, type: "blob", sha: this.blob(data) })) } };
     }
     if (rest === "/git/refs" && method === "POST") {
@@ -79,7 +82,7 @@ export class FakeGitHub {
     }
     if ((x = /^\/contents\/(.+)$/.exec(rest))) {
       const branch = method === "GET" ? url.searchParams.get("ref") : body.branch;
-      if (!repo.branches.has(branch)) return no(404, `No commit found for the ref ${branch}`);
+      if (method === "GET" ? !this.has(m[1], branch) : !repo.branches.has(branch)) return no(404, `No commit found for the ref ${branch}`);
       const data = this.files(m[1], branch).get(x[1]);
       if (method === "GET") {
         if (!data) return no(404, "Not Found");
@@ -94,7 +97,7 @@ export class FakeGitHub {
       return { status: data ? 200 : 201, body: { content: { sha: this.blob(now) } } };
     }
     const pullOf = (p) => ({ number: p.number, state: p.state, merged: p.merged, html_url: `https://github.com/${p.repo}/pull/${p.number}`, user: { login: p.user },
-      head: { ref: p.head.ref, repo: { full_name: p.head.repo } }, base: { ref: p.base } });
+      head: { ref: p.head.ref, sha: this.repos.get(p.head.repo)?.branches.get(p.head.ref) ?? null, repo: this.repos.has(p.head.repo) ? { full_name: p.head.repo } : null }, base: { ref: p.base } });
     if (rest === "/pulls" && method === "GET") {
       return { status: 200, body: this.pulls.filter((p) => p.repo === m[1] && p.state === "open" && p.base === url.searchParams.get("base")).map(pullOf) };
     }
@@ -107,7 +110,75 @@ export class FakeGitHub {
       return { status: 201, body: pullOf(p) };
     }
     if ((x = /^\/pulls\/(\d+)$/.exec(rest))) return { status: 200, body: pullOf(this.pulls.find((p) => p.repo === m[1] && p.number === Number(x[1]))) };
+    // review comments, and the diff that they are on
+    const page = (all) => {
+      const n = Number(url.searchParams.get("per_page") ?? 30), at = Number(url.searchParams.get("page") ?? 1);
+      return { status: 200, body: all.slice((at - 1) * n, at * n) };
+    };
+    const pull = (x = /^\/pulls\/(\d+)\//.exec(rest)) && this.pulls.find((p) => p.repo === m[1] && p.number === Number(x[1]));
+    if (pull && rest.endsWith("/files") && method === "GET") return page(this.diff(pull));
+    const commentOf = (c) => ({ ...c, html_url: `https://github.com/${m[1]}/pull/${c.pull}#discussion_r${c.id}`, user: { login: c.user }, body_html: `<p>${c.body.replace(/[<&]/g, (ch) => (ch === "<" ? "&lt;" : "&amp;"))}</p>` });
+    if (pull && rest.endsWith("/comments") && method === "GET") return page(this.comments.filter((c) => c.repo === m[1] && c.pull === pull.number).map(commentOf));
+    const add = (c) => {
+      const now = new Date(Date.UTC(2026, 0, 1, 0, 0, this.comments.length)).toISOString();
+      const made = { id: 1000 + this.comments.length, repo: m[1], pull: pull.number, user: me, created_at: now, updated_at: now, ...c };
+      this.comments.push(made);
+      return { status: 201, body: commentOf(made) };
+    };
+    if (pull && rest.endsWith("/comments") && method === "POST") {
+      const f = this.diff(pull).find((f) => f.filename === body.path);
+      if (!f) return no(422, "Validation Failed: path could not be resolved");
+      if (body.commit_id !== this.repos.get(pull.head.repo).branches.get(pull.head.ref)) return no(422, "Validation Failed: commit_id is not part of the pull request");
+      if (body.subject_type === "file") return add({ path: body.path, subject_type: "file", line: null, body: body.body });
+      const h = [...f.patch.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+),(\d+) @@/gm)].map((h) => [Number(h[1]), Number(h[1]) + Number(h[2]) - 1]);
+      const from = body.start_line ?? body.line;
+      if (body.side !== "RIGHT" || !h.some(([a, z]) => a <= from && body.line <= z)) return no(422, "Validation Failed: pull_request_review_thread.line must be part of the diff");
+      return add({ path: body.path, subject_type: "line", line: body.line, start_line: body.start_line ?? null, original_line: body.line, original_start_line: body.start_line ?? null, side: "RIGHT", commit_id: body.commit_id, body: body.body });
+    }
+    if (pull && (x = /\/comments\/(\d+)\/replies$/.exec(rest)) && method === "POST") {
+      const to = this.comments.find((c) => c.id === Number(x[1]) && c.pull === pull.number);
+      if (!to || to.in_reply_to_id) return no(404, "Not Found");
+      const { id, created_at, updated_at, body: _, user, ...where } = to;
+      return add({ ...where, in_reply_to_id: to.id, body: body.body });
+    }
+    if ((x = /^\/pulls\/comments\/(\d+)$/.exec(rest)) && (method === "PATCH" || method === "DELETE")) {
+      const c = this.comments.find((c) => c.repo === m[1] && c.id === Number(x[1]));
+      if (!c) return no(404, "Not Found");
+      if (c.user !== me) return no(403, "Must have admin rights to Repository.");
+      if (method === "DELETE") {
+        this.comments.splice(this.comments.indexOf(c), 1);
+        return { status: 204, body: null };
+      }
+      Object.assign(c, { body: body.body, updated_at: new Date(Date.UTC(2026, 0, 2)).toISOString() });
+      return { status: 200, body: commentOf(c) };
+    }
     return no(404, `(fake) ${method} ${path}`);
+  }
+
+  /**
+   * A pull request's files as GitHub lists them, with a patch each: one hunk
+   * (GitHub's may be several), from the first line changed to the last, and
+   * three more around.
+   */
+  diff(p) {
+    const base = this.files(p.repo, p.base), head = this.files(p.head.repo, p.head.ref);
+    const out = [];
+    for (const path of new Set([...base.keys(), ...head.keys()])) {
+      const a = base.get(path)?.toString(), b = head.get(path)?.toString();
+      if (a === b) continue;
+      const lines = (t) => (t === undefined || t === "" ? [] : t.replace(/\n$/, "").split("\n"));
+      const x = lines(a), y = lines(b);
+      let s = 0;
+      while (s < x.length && s < y.length && x[s] === y[s]) s++;
+      let e = 0;
+      while (e < x.length - s && e < y.length - s && x[x.length - 1 - e] === y[y.length - 1 - e]) e++;
+      const from = Math.max(0, s - 3), toX = Math.min(x.length, x.length - e + 3), toY = Math.min(y.length, y.length - e + 3);
+      const at = (n, k) => (k === 0 ? n : n + 1);
+      const patch = [`@@ -${at(from, toX - from)},${toX - from} +${at(from, toY - from)},${toY - from} @@`,
+        ...x.slice(from, s).map((l) => ` ${l}`), ...x.slice(s, x.length - e).map((l) => `-${l}`), ...y.slice(s, y.length - e).map((l) => `+${l}`), ...y.slice(y.length - e, toY).map((l) => ` ${l}`)].join("\n");
+      out.push({ filename: path, status: a === undefined ? "added" : b === undefined ? "removed" : "modified", sha: b === undefined ? null : this.blob(Buffer.from(b)), patch });
+    }
+    return out.sort((f, g) => (f.filename < g.filename ? -1 : 1));
   }
 
   /** Close (or merge, squashed) a pull request, as someone on GitHub would. */
@@ -124,7 +195,7 @@ export class FakeGitHub {
     this.server = createServer((req, res) => {
       const chunks = [];
       req.on("data", (c) => chunks.push(c)).on("end", () => {
-        const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version, accept", "Access-Control-Allow-Methods": "GET, POST, PUT" };
+        const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, content-type, x-github-api-version, accept", "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE" };
         if (req.method === "OPTIONS") return res.writeHead(204, cors).end();
         this.requests.push(`${req.method} ${req.url}`);
         if (this.down) return res.writeHead(503, cors).end("{}");

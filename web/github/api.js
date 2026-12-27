@@ -8,6 +8,8 @@ export class ApiError extends Error {
   }
 }
 
+// (a comment's body both as Markdown and as GitHub renders it, body_html)
+const FULL = "application/vnd.github.full+json";
 const segments = (path) => path.split("/").map(encodeURIComponent).join("/");
 
 export function encodeText(text) {
@@ -27,8 +29,9 @@ export class Api {
     this.base = base;
   }
 
-  // The JSON answer; missing: null for a 404 rather than an error.
-  async call(method, path, body = undefined, { missing = false } = {}) {
+  // The JSON answer; missing: null for a 404 rather than an error; accept:
+  // the media type, for what else GitHub is to put in it.
+  async call(method, path, body = undefined, { missing = false, accept = "application/vnd.github+json" } = {}) {
     const text = body === undefined ? undefined : JSON.stringify(body);
     let res;
     try {
@@ -38,7 +41,7 @@ export class Api {
         // (a save goes on if the page is closed; browsers allow 64 KB)
         keepalive: text !== undefined && text.length < 60000,
         headers: {
-          Accept: "application/vnd.github+json",
+          Accept: accept,
           "X-GitHub-Api-Version": "2022-11-28",
           ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
           ...(text === undefined ? {} : { "Content-Type": "application/json" }),
@@ -101,6 +104,16 @@ export class Api {
     throw new ApiError(0, `the fork ${f.full_name} isn't ready yet: try again in a minute`);
   }
 
+  /** All of a list that GitHub answers in pages of 100. */
+  async all(path, options) {
+    const out = [];
+    for (let page = 1; ; page++) {
+      const items = await this.call("GET", `${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`, undefined, options);
+      out.push(...items);
+      if (items.length < 100) return out;
+    }
+  }
+
   pull(repo, number) { return this.call("GET", `/repos/${repo}/pulls/${number}`); }
   openPulls(repo, base) { return this.call("GET", `/repos/${repo}/pulls?state=open&sort=updated&direction=desc&per_page=100&base=${encodeURIComponent(base)}`); }
   async createPull(repo, pull) {
@@ -112,4 +125,14 @@ export class Api {
       return this.call("POST", `/repos/${repo}/pulls`, pull);
     }
   }
+
+  // A pull request's review comments (README.md, "Comments"): its files,
+  // each with its diff (patch); its comments, each also as GitHub's HTML.
+  pullFiles(repo, number) { return this.all(`/repos/${repo}/pulls/${number}/files`); }
+  reviewComments(repo, number) { return this.all(`/repos/${repo}/pulls/${number}/comments?sort=created&direction=asc`, { accept: FULL }); }
+  /** comment: {body, commit_id, path, and line, side, start_line?, start_side? or subject_type: "file"}. */
+  addComment(repo, number, comment) { return this.call("POST", `/repos/${repo}/pulls/${number}/comments`, comment, { accept: FULL }); }
+  reply(repo, number, to, body) { return this.call("POST", `/repos/${repo}/pulls/${number}/comments/${to}/replies`, { body }, { accept: FULL }); }
+  editComment(repo, id, body) { return this.call("PATCH", `/repos/${repo}/pulls/comments/${id}`, { body }, { accept: FULL }); }
+  deleteComment(repo, id) { return this.call("DELETE", `/repos/${repo}/pulls/comments/${id}`); }
 }

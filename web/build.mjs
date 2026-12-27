@@ -35,7 +35,7 @@ for (const f of ["index.html", "theme.css", "repl.js", "text_field.js", "repl_wo
 for (const f of ["wasmhost.mjs", "system.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs", "warnings.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
-const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js", "site_files.js", "viewer.js"];
+const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "review.js", "saver.js", "site_files.js", "viewer.js"];
 for (const f of GITHUB) files.set(`github/${f}`, readFileSync(join(ROOT, "web/github", f), "utf8"));
 
 // The pages of the repository's files (web/pages/; its README.md and test/

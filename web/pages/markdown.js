@@ -2,7 +2,7 @@
 // blocks of code apart: the page puts a text box in place of each.
 import { slug } from "../github/definitions.js";
 import DOMPurify from "./vendor/purify.es.mjs";
-import { marked } from "./vendor/marked.esm.js";
+import { Marked } from "./vendor/marked.esm.js";
 import { el } from "./dom.js";
 
 const FENCE = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)*(```|~~~)/;
@@ -26,32 +26,82 @@ export function locate(lines, code, fenced, from) {
   return null;
 }
 
-/**
- * {element, blocks}: the text's HTML, and its blocks of code, [{lang, code,
- * fenced, at (locate()'s), element (an empty one, in its place)}]. link(href)
- * gives the URL of a link in the file, or null for one that leads away from
- * the repository; image(src) that of a picture.
- */
-export function render(text, { link, image }) {
-  const blocks = [];
-  const renderer = {
+// (an instance of its own: the code goes in `blocks` as it is rendered)
+const md = new Marked();
+let blocks = null;
+md.use({
+  renderer: {
     code({ text, lang, codeBlockStyle }) {
       blocks.push({ lang: lang ?? "", code: text, fenced: codeBlockStyle !== "indented" });
       return `<div data-code="${blocks.length - 1}"></div>`;
     },
+  },
+});
+
+/**
+ * {element, blocks, units}: the text's HTML; its blocks of code, [{lang,
+ * code, fenced, at (locate()'s), element (an empty one, in its place)}];
+ * and the lines that each part of it is of (for comments, comments.js):
+ * [{from, to (from 1), marker (an empty element just before it, or in a
+ * list's item at its start), item (whether it is a list's item)}], in order.
+ * link(href) gives the URL of a link in the file, or null for one that
+ * leads away from the repository; image(src) that of a picture.
+ */
+export function render(text, { link, image }) {
+  blocks = [];
+  const units = [];
+  const key = Math.random().toString(36).slice(2);
+  const starts = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  const lineAt = (offset) => {
+    let lo = 0, hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo + 1;
   };
+  const unit = (at, raw, item) => {
+    const end = raw.replace(/\s+$/, "").length;
+    if (!end) return "";
+    units.push({ from: lineAt(at), to: lineAt(at + end - 1), item });
+    return `<span data-unit="${key}-${units.length - 1}"></span>`;
+  };
+  // (each block's raw text is the file's, from where the one before ends)
+  let at = 0, html = "";
+  for (const t of md.lexer(text)) {
+    if (t.type !== "space" && t.type !== "def") {
+      html += unit(at, t.raw, false);
+      if (t.type === "list") {
+        let i = at;
+        for (const item of t.items) {
+          if (!text.startsWith(item.raw, i)) break;
+          item.tokens.unshift({ type: "html", raw: "", text: unit(i, item.raw, true), block: false, pre: false });
+          i += item.raw.length;
+        }
+      }
+      html += md.parser([t]);
+    }
+    at += t.raw.length;
+  }
   // (a page of someone else's pull request may hold any HTML, and this one
   // may have a GitHub token: only what is harmless is let through)
-  marked.use({ renderer });
   const element = el("article", { className: "markdown" });
-  element.append(DOMPurify.sanitize(marked.parse(text), {
+  element.append(DOMPurify.sanitize(html, {
     RETURN_DOM_FRAGMENT: true,
     FORBID_TAGS: ["style", "form", "input", "button", "textarea", "select", "dialog"],
     FORBID_ATTR: ["style", "id", "name", "class"],
   }));
+  for (const m of element.querySelectorAll("span[data-unit]")) {
+    const [k, i] = m.dataset.unit.split("-");
+    if (k === key && units[i]) units[i].marker = m;
+    m.removeAttribute("data-unit");
+  }
   const lines = text.split("\n");
   let from = 0;
-  blocks.forEach((b, i) => {
+  const found = blocks;
+  found.forEach((b, i) => {
     b.at = locate(lines, b.code, b.fenced, from);
     if (b.at) from = b.at.start + b.at.count;
     b.element = element.querySelector(`[data-code="${i}"]`);
@@ -68,5 +118,5 @@ export function render(text, { link, image }) {
     else Object.assign(a, { target: "_blank", rel: "noopener" });
   }
   for (const i of element.querySelectorAll("img[src]")) i.src = image(i.getAttribute("src"));
-  return { element, blocks };
+  return { element, blocks: found, units: units.filter((u) => u.marker) };
 }

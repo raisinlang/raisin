@@ -90,6 +90,33 @@ main.text .tests { margin-bottom: 0; }
 .want { color: var(--err); }
 .got { color: var(--ok); }
 
+/* review comments (comments.js), by what they are about */
+main.guide { position: relative; }
+.comments-bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.comments-bar:empty { display: none; }
+.comments-bar a { text-decoration: none; }
+:is(.thread, .comment-form) {
+  margin: 8px 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px;
+  background: var(--panel); font-size: 14px; line-height: 1.45; color: var(--fg);
+}
+.markdown li > :is(.thread, .comment-form) { margin: 6px 0 10px; }
+:is(.thread, .comment-form) .where { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
+:is(.thread, .comment-form) > .bar { margin-top: 6px; }
+.comment + .comment { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.comment .who { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 13px; }
+.comment .who a { text-decoration: none; font-size: 12px; }
+.comment .who button { padding: 0 8px; font-size: 12px; }
+.comment .body > :first-child { margin-top: 4px; }
+.comment .body > :last-child { margin-bottom: 0; }
+.comment-form textarea {
+  display: block; width: 100%; resize: vertical; margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+  font: inherit; color: var(--fg); background: var(--bg);
+}
+.comment-form .err { margin: 6px 0 0; }
+.comments-old h3 { font-size: 15px; color: var(--muted); }
+.comment-add { position: absolute; z-index: 2; box-shadow: 0 1px 4px color-mix(in srgb, var(--fg) 20%, transparent); }
+.comments-hidden :is(.thread, .comments-file, .comments-old) { display: none; }
+
 .files { list-style: none; margin: 0; padding: 0; }
 .files li { padding: 3px 0; border-bottom: 1px solid var(--line); }
 .files .badge { margin-left: 10px; font-size: 13px; }
@@ -99,4 +126,4 @@ main.text .tests { margin-bottom: 0; }
   main.text #viewer { flex-basis: 100%; height: 60vh; }
 }
 /* (iOS zooms in on text fields under 16px) */
-@media (pointer: coarse) { .code textarea, .line input { font-size: 16px; } }
+@media (pointer: coarse) { .code textarea, .line input, .comment-form textarea { font-size: 16px; } }
