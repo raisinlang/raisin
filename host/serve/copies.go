@@ -1334,9 +1334,6 @@ func (c *copies) agree(lines []string) int {
 	var waits []func() error
 	var es []entry
 	for i := range lines {
-		if c.moves != nil && c.moves.slows.Load() {
-			time.Sleep(slower)
-		}
 		e := entry{Line: &lines[i], Over: c.over}
 		c.over = ""
 		wait, err := c.proposed(e, nil)
