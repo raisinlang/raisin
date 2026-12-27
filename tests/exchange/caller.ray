@@ -20,12 +20,12 @@ a cancel:
     cl_ord_id: ""
     orig_cl_ord_id: ""
 
-a Reports_call:
+ref a Reports_call:
     sender_comp_id: logon.client
     encrypt_method: 0
     heart_bt_int: 30
 
-an Enter_call:
+ref an Enter_call:
     sender_comp_id: enter.client
     cl_ord_id: enter.cl_ord_id
     symbol: enter.symbol
@@ -35,7 +35,7 @@ an Enter_call:
     ord_type: fix.OrdType(enter.ord_type)
     price: enter.price
 
-a Cancel_call:
+ref a Cancel_call:
     sender_comp_id: cancel.client
     cl_ord_id: cancel.cl_ord_id
     orig_cl_ord_id: cancel.orig_cl_ord_id
@@ -53,21 +53,21 @@ a report:
     client: Reports_reply.target_comp_id
     text: show(Reports_reply)
 
-reports : sorted([r for r in report], key = lambda r: r.client)    # (each client's in the order they came)
+ref reports : sorted([r for r in report], key = lambda r: r.client)    # (each client's in the order they came)
 
-a taken:
+ref a taken:
     text: "%s of %s taken" % (Enter_reply.cl_ord_id, Enter_reply.sender_comp_id)
 
-a canceled:
+ref a canceled:
     text: "%s of %s taken" % (Cancel_reply.cl_ord_id, Cancel_reply.sender_comp_id)
 
-a refused:
+ref a refused:
     text: "%s refused: %s: %s" % (Enter_failure.cl_ord_id, Enter_failure.code, Enter_failure.message)
 
-a refused_cancel:
+ref a refused_cancel:
     text: "%s refused: %s: %s" % (Cancel_failure.cl_ord_id, Cancel_failure.code, Cancel_failure.message)
 
 a lost:
     text: "%s lost its reports: %s" % (Reports_failure.sender_comp_id, Reports_failure.code)
 
-losses : sorted([l.text for l in lost])
+ref losses : sorted([l.text for l in lost])

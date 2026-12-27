@@ -32,3 +32,16 @@ ref a note:
 ref an order:
     symbol: note.text
     lines: [struct(sku = "a", qty = 1)]
+
+ref def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+    return:
+        rows: [struct(sku = o.symbol) for o in order if o.symbol == sku]
+        count: n
+
+ref def unasked(x = 0):         # no page asks it
+    return:
+        y: x
+
+ref def moving(press):          # it reads a field of a parameter
+    return:
+        x: press.x

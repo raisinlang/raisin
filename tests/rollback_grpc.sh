@@ -141,11 +141,11 @@ has "ran with --shards, which there is no more" "a release with --shards"
 # it from the old release
 rm -rf $d/server.j $d/server.j.*  # (another program: a journal of its own)
 cat > $d/server/p.ray <<'P'
-an asked:
+ref an asked:
     id id: Quote_request.id
     sku: Quote_request.sku
 
-a Quote_response:
+ref a Quote_response:
     id Quote_request_id: go.request
     sku: "waited"
     price: 1.0

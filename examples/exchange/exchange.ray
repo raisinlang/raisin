@@ -110,7 +110,7 @@ bids : sorted([o for o in order if o.queue == "buy"], key = lambda o: (-o.price,
 asks : sorted([o for o in order if o.queue == "sell"], key = lambda o: (o.price, o.id))
 
 # The part of the book that the page shows: a symbol's, or all of it.
-def book(symbol = ""):
+ref def book(symbol = ""):
     return:
         buying: [o for o in bids if symbol in ("", o.symbol)]
         selling: [o for o in asks if symbol in ("", o.symbol)]

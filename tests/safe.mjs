@@ -5,7 +5,7 @@
 // new one, but for its new fields. node tests/safe.mjs [orders|slots|exchange]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { definitionsOf } from "../host/check.mjs";
+import { definitionsOf, formOptions } from "../host/check.mjs";
 import { unsafe } from "../host/compare.mjs";
 import { compileStar } from "../host/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
@@ -243,12 +243,12 @@ const AMEND = [
   ["or matching(cancel):\n    id id", "or matching(cancel) or matching(amend):\n    id id"],
   ["cancel: struct(id", "amend: struct(id = Amend_request.id, cl_ord_id = Amend_request.orig_cl_ord_id, qty = Amend_request.order_qty)\n\ncancel: struct(id"],
   ["    *f in symbol, order_qty, price: order.f ?? Enter_request.f", "    *f in symbol, price: order.f ?? Enter_request.f\n    order_qty: amend.qty ?? order.order_qty ?? Enter_request.order_qty\n    amended: (order.amended ?? 0) + (1 if amend is not None else 0)"],
-  ["a Cancel_response:", "a Amend_response:\n    id Amend_request_id: Amend_request.id\n\na Cancel_response:"],
+  ["ref a Cancel_response:", "ref a Amend_response:\n    id Amend_request_id: Amend_request.id\n\nref a Cancel_response:"],
 ];
 const EXCHANGE_EDITS = {
   safe: {
     same: [],
-    unref: [["ref a Enter_response", "a Enter_response"], ["\nbids : ", "\n\nbids : "]],
+    blank: [["\nbids : ", "\n\nbids : "]],
     iceberg: ICEBERG,
     amend: AMEND,
     both: [...ICEBERG, ...AMEND],
@@ -280,16 +280,18 @@ const exchangeEvents = (fresh) => {
 const SENT = new Set(["Reports_response", "Enter_response", "Cancel_response", "Amend_response"]);
 const FIX = [`--descriptor_set=${repo}examples/exchange/fix.binpb`];
 const FIX2 = [`--descriptor_set=${repo}tests/safe/fix.binpb`];
+// (the exchange's pages: what has `ref` is checked against them)
+const PAGES = { exchange: formOptions(`${repo}examples/exchange`) };
 const GROUPS = {
   orders: [[ORDERS, ORDERS_EDITS, orderEvents, [], []]],
   slots: [[SLOTS, SLOTS_EDITS, slotEvents, [], []]],
   exchange: [[EXCHANGE, EXCHANGE_EDITS, exchangeEvents, FIX, FIX2], [LAX, LAX_EDITS, exchangeEvents, FIX, FIX2]],
 };
 
-function program(name, source, flags) {
+function program(name, source, flags, group) {
   const file = `${dir}${name}.ray`;
   writeFileSync(file, source);
-  return { file, flags, defs: definitionsOf(file, flags) };
+  return { file, flags, defs: definitionsOf(file, [...flags, ...(PAGES[group] ?? [])]) };
 }
 
 // The values of all variables after each event, as text.
@@ -321,7 +323,7 @@ for (const [group, sets] of Object.entries(GROUPS)) {
   let told = 0;
   let values = 0;
   for (const [base, edits, events, flags, flags2] of sets) {
-    const old = program(`${group}_old`, base, flags);
+    const old = program(`${group}_old`, base, flags, group);
     const names = new Set([...old.defs.defs.keys(), ...old.defs.inputs.keys()]);
     for (const [want, cases] of Object.entries(edits)) for (const [name, changes] of Object.entries(cases)) {
       let source = base;
@@ -329,7 +331,7 @@ for (const [group, sets] of Object.entries(GROUPS)) {
         if (source.search(typeof from === "string" ? from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : from) < 0) throw new Error(`${name}: no ${from}`);
         source = source.replace(from, () => to);
       }
-      const next = program(`${group}_${name}`, source, flags2);
+      const next = program(`${group}_${name}`, source, flags2, group);
       const why = unsafe(old.defs, next.defs, SENT);
       if ((why.length === 0) !== (want === "safe")) {
         bad++;

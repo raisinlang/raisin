@@ -790,9 +790,10 @@ def page_reads(files):
     """What the templates files, a list of (name, text), read of the
     variables they are given: a list of {path (["order", "symbol"]), use
     ("text", "for", "if", or "argument" of a call), loops (the $for
-    paths, joined by dots, that it is in: there they name an item), file,
-    pos}. A file that others include is read as they include it, inside
-    their loops. What a call gives isn't in it."""
+    paths, joined by dots, that it is in: there they name an item), call
+    (a $for or $if of a call, `book(query.symbol).buying`: its arguments,
+    as _check_args gives them; else None), file, pos}. A file that others
+    include is read as they include it, inside their loops."""
     progs = {name: _compile(name, src) for name, src in files}
     texts = {name: src for name, src in files}
     included = {}
@@ -824,13 +825,13 @@ def page_reads(files):
                 inside = sorted({l: True for l in around + loops})
                 pos = _pos_at(texts[file], tok["at"])
                 if tok["kind"] == "var":
-                    out.append({"path": tok["path"], "use": "text", "loops": inside, "file": file, "pos": pos})
+                    out.append({"path": tok["path"], "use": "text", "loops": inside, "call": None, "file": file, "pos": pos})
                 elif tok["kind"] == "for" or tok["kind"] == "if" or tok["kind"] == "alt":
                     for a in tok["args"]:
                         if a["path"]:
-                            out.append({"path": a["path"], "use": "argument", "loops": inside, "file": file, "pos": pos})
-                    if not tok["called"]:
-                        out.append({"path": tok["path"], "use": "for" if k == "for" else "if", "loops": inside, "file": file, "pos": pos})
+                            out.append({"path": a["path"], "use": "argument", "loops": inside, "call": None, "file": file, "pos": pos})
+                    out.append({"path": tok["path"], "use": "for" if k == "for" else "if", "loops": inside,
+                                "call": tok["args"] if tok["called"] else None, "file": file, "pos": pos})
                 if tok["kind"] == "for":
                     loops.append(".".join(tok["path"]))
                 for f in _included(tok):

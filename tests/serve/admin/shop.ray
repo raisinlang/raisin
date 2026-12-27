@@ -8,7 +8,7 @@ page_size : 20
 subscribers : ["ann@example.com"]
 
 # What is for sale: a product for each item index.html posts.
-a product:
+ref a product:
     id id: item.id                # a product's key is its item's
     id item_id: item.id           # (a change of an item is one of its product)
     name: item.name               # what the shop calls it

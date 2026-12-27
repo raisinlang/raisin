@@ -110,13 +110,13 @@ same("splitting a journal that is whole", await new Server(dir, "whole", base, "
 mkdirSync(`${dir}/shop`);
 writeFileSync(`${dir}/shop/shop.ray`, `keep order.id
 
-count : len(order)
+ref count : len(order)
 
-a position:
+ref a position:
     id symbol: order.symbol
     qty: (position.qty ?? 0) + order.qty
 
-def of(symbol = ""):
+ref def of(symbol = ""):
     return:
         orders: [o for o in order if o.symbol == symbol]
 `);

@@ -3,12 +3,12 @@
 once fill.exec_id
 once note.id
 
-a balance:
+ref a balance:
     id account: fill.account
     filled: (balance.filled ?? 0) + (fill.qty ?? 0)
     last: fill.time
 
-a noted:
+ref a noted:
     id note_id: note.id
     account: note.account
 

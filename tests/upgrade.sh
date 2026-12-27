@@ -22,7 +22,7 @@ def report(n):
     write_file("REPORT", "old %d\n" % (n ?? 0))
     return n
 
-an order:
+ref an order:
     id id: order_in.id
     qty: order_in.qty
     fee: order_in.qty * 1

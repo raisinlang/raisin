@@ -1,0 +1,30 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/err_unref
+# The converse of `ref`: a definition, or a component, that a page, a form
+# or a gRPC method refers to needs `ref`.
+
+shop = proto.file("shop.proto")
+
+open_count : 3                  # the page reads $open_count
+
+an order:                       # $for="order"
+    sku: "pear"
+
+a note:                         # a form posts to /note
+    text: ""
+
+a Place_response:               # what gRPC method Place answers with
+    id Place_request_id: Place_request.id
+    status: "ok"
+    total_qty: 1
+    skus: ["pear"]
+
+unread : open_count + 1         # nothing outside refers to it
+
+def orders_of(sku):             # a page asks it
+    return:
+        n: len([o for o in order if o.sku == sku])
+
+def counted(least = 0):         # no page asks it
+    return:
+        n: len([o for o in order if o.id > least])

@@ -8,7 +8,9 @@ paid on from(card) or from(bank):
     *field: card.field if card is not None else bank.field
     account: card.number if card is not None else bank.iban
 
-a payment:
+ref a payment:
     id id: paid.payment_id
     amount: paid.amount
     account: paid.account
+    time: paid.time
+    reference: "-"

@@ -10,7 +10,7 @@ def left(fruit, qty):
     n = STOCK.get(fruit, 0) - qty
     return n if n >= 0 else None
 
-an order:
+ref an order:
     id id: buy.id
     id buy_id: buy.id
     fruit: buy.fruit

@@ -9,3 +9,6 @@
 <div $include="part.html"/>
 <form method="post" action="/note"><input name="txt"></form>
 <form method="post" action="/shown"><input name="show"></form>
+<i $for="stock('a').rows">$stock.rows.skuu</i>
+<b $if="stock()">none</b> <b $if="stock('a', 1, 2)">three</b> <b $if="stock('a', m = 1)">m</b>
+<b $if="stock('a').count">n</b> <b $if="moving(1)">x</b>

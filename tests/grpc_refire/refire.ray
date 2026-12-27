@@ -6,10 +6,10 @@ an ask:
 
 note: "none"
 
-a Quote_call:
+ref a Quote_call:
     id id: ask.id    # one call per ask: a change of note recomputes it
     sku: ask.sku
     note: note       # not the request's: it comes back in the reply
 
-a quote:
+ref a quote:
     text: "Quote %d: %s %s (note: %s)" % (Quote_reply.Quote_call_id, Quote_reply.sku, Quote_reply.price, Quote_reply.note)
