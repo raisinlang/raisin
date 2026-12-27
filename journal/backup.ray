@@ -491,7 +491,11 @@ def _files_at(b, run, end, second):
 _ALL = 1 << 50  # bytes: more than any file has
 
 def _came_since(time, second):
-    return _time(time) >= second
+    """Whether a history entry's time is at second or after it: RFC 3339
+    text, as serve.ray's _record writes it, or a number of seconds. (One
+    without a time is kept.)"""
+    at = (second_of(time) ?? 0) if type(time) == "string" else _time(time)
+    return at >= second
 
 def _make(b, run, end, files, path):
     """Has run, up to byte end of its journal, be the journal at path, with

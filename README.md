@@ -46,7 +46,8 @@ the tests), at the top of the checkout:
     bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
         --grpc=localhost:50071 examples/exchange/exchange.ray  # a stock exchange: FIX's messages over gRPC, and its book as a web page
 
-    ./test.sh                                            # build and test everything
+    ./test.sh                                            # build and test everything, several parts at a time
+    ./test.sh serve grpc                                 # ... or only some parts (./test.sh --list names them)
 
 A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.

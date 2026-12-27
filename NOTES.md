@@ -166,7 +166,13 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           against raisin; see tests/upstream/README.md
     host/upstream/        bin/upstreamhost: starlark-go with the test-only
                           builtins, the reference for tests/upstream/
-    test.sh               runs everything; uses wasm-tools validate if present
+    test.sh               runs everything (the parts that tests/parts.txt
+                          lists, several at a time: tests/parts.mjs); uses
+                          wasm-tools validate if present. ./test.sh NAME...
+                          runs only those parts, ./test.sh --list says how
+                          long each took last time; out/parts/NAME.txt is
+                          a part's output
+    tests/parts.sh        the parts that have no script of their own
 
 Setup: `cd host && go get go.starlark.net@latest && go mod tidy`, then
 `./test.sh`. (host/ needs google.golang.org/protobuf too, for the proto

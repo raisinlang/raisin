@@ -1,0 +1,132 @@
+# The parts of ./test.sh. tests/parts.mjs runs them: ./test.sh runs all,
+# ./test.sh NAME... only those, ./test.sh --list says how long each took.
+#
+#   NAME  WHEN  COMMAND (run by sh, in the repository's root; it fails if it
+#               exits with another status than 0)
+#
+# WHEN is one of
+#   first     before the rest, one at a time, in this order: they make what
+#             the others use. (They also run when only some parts are named.)
+#   together  side by side with the others that run together
+#   after:X   the same, once part X has passed: it uses what X made
+#   alone     by itself, after the parts that run together, one at a time:
+#             it measures time, or its servers fail when the machine is
+#             busy (#235)
+#   last      after all the others
+#
+# Parts that run together must not write the same files (most write in
+# out/, under names of their own) or listen on the same ports (each script
+# has its own; see its *_PORT).
+
+# The compiler, the type checker and raisin's own programs, compiled once
+# (in parallel, each part would compile them itself).
+build                first     node tests/build.mjs
+
+# Starlark unit tests, interpreted by starlark-go.
+unit                 together  tests/parts.sh unit
+# An example module, built, and its exports' output against golden files.
+demo                 together  tests/parts.sh demo
+# The runtime: starlark-go and Wasm print the same; and its errors.
+runtime              together  tests/parts.sh runtime
+# Compiler: differential tests of compiled programs vs starlark-go
+# (tests/compile.sh runs them in parallel itself).
+compile              together  tests/compile.sh
+compile_errors       together  tests/compile_errors.sh
+# Extensions starlark-go lacks: compared against expected output files,
+# with GlobalReassign off (the default) and on.
+extensions           together  tests/extensions.sh
+extensions_reassign  together  tests/parts.sh extensions_reassign
+journal              together  tests/journal.sh
+write_failed         together  tests/write_failed.sh
+snapshot             together  tests/snapshot.sh
+savestate            together  tests/savestate.sh
+# the admins' prompt: where a question gets the state, and its limits
+prompt               together  node tests/prompt.mjs
+releases             together  tests/releases.sh
+rollback             together  tests/rollback.sh
+# Playing, what a release is checked against, upgrades from the state
+# against replays, and which releases are safe.
+play                 together  tests/play.sh
+upgrade_state        together  node tests/upgrade_state.mjs
+safe                 together  node tests/safe.mjs
+files                together  node tests/files.mjs
+journal_files        together  node tests/journal_files.mjs
+# Backups, made beside a program and a server, and what is restored.
+backup               together  tests/backup.sh
+# The scenarios of "Functional Reactive Programming" as reactive programs:
+# each must type check, and print its expected output.
+frp                  together  tests/frp.sh
+# ... and the same when their host calls them for each line.
+called               together  node tests/called.mjs
+settle               together  node tests/settle.mjs
+guide                together  node tests/guide.mjs
+# Relations after random corrections, moves and deletions of rows equal
+# those made from the last rows alone.
+rework               together  node tests/rework.mjs
+index                together  node tests/index.mjs
+lists                together  node tests/lists.mjs
+# The template language (template/) and the web server on it (serve/).
+template             together  template/test.sh
+serve                together  tests/serve.sh
+backup_serve         together  tests/backup_serve.sh
+# Where a server keeps its events if nobody says, and that no other keeps its own there.
+journal_serve        together  tests/journal_serve.sh
+# ... and as a browser runs it (host/serve_web.mjs): tests/serve.sh's
+# requests of examples/spa/, the same answers
+serve_web            together  node tests/serve_web.mjs
+# ... and every page and form it makes for the example programs, followed
+# and posted as a visitor and an admin would: none may fail
+serve_crawl          together  node tests/serve_crawl.mjs
+grpc                 together  tests/grpc.sh
+grpc_refire          together  tests/grpc_refire.sh
+rollback_grpc        together  tests/rollback_grpc.sh
+upgrade              together  tests/upgrade.sh
+upgrade_replay       together  tests/upgrade.sh --replay
+upgrade_grpc         together  tests/upgrade_grpc.sh
+grpc_once            together  tests/grpc_once.sh
+grpc_stop            together  tests/grpc_stop.sh
+grpc_cut             together  tests/grpc_cut.sh
+exchange             together  tests/exchange.sh
+pages                together  node tests/pages.mjs
+# The type checker (typecheck/): expected inferred types and diagnostics,
+# with the checker interpreted and self-compiled.
+types                together  tests/types.sh
+# Every Starlark and raisin file in the repository, type checked: each must
+# give its result in tests/typecheck_all.expected (ok, or its errors).
+typecheck_all        together  tests/typecheck_all.sh
+# starlark-go's own test files (tests/upstream/README.md).
+upstream             together  tests/parts.sh upstream
+# The compiler's front end, compiled, against the interpreted one.
+frontend             together  tests/parts.sh frontend
+# Bootstrap: the compiler compiles itself, to a fixpoint (out/stage2.wasm);
+# the self-compiled compiler emits what the interpreted one does, for each
+# test program (a quarter of them each: the slowest part, else).
+stages               together  tests/parts.sh stages
+bootstrap1           after:stages  tests/parts.sh bootstrap 1/4
+bootstrap2           after:stages  tests/parts.sh bootstrap 2/4
+bootstrap3           after:stages  tests/parts.sh bootstrap 3/4
+bootstrap4           after:stages  tests/parts.sh bootstrap 4/4
+# The REPL, on the self-compiled compiler; the browser REPL's files on
+# GitHub; and the pages of the repository's files (web/pages/).
+repl                 after:stages  tests/parts.sh repl
+github               after:stages  tests/parts.sh github
+site                 together  tests/parts.sh site
+
+# Several copies of a server, killed, stopped and held under load.
+copies               alone     node tests/copies.mjs
+# A server alone that becomes the first of several, and back.
+join                 alone     node tests/join.mjs
+# Many gRPC requests at once.
+many                 alone     node tests/many.mjs
+many_readers         alone     node tests/many.mjs --readers=2
+# The program run once for each group of keys (--split).
+groups               alone     node tests/groups.mjs
+groups_file          alone     node tests/groups_file.mjs
+serve_go             alone     cd host && go test ./serve
+groups_servers       alone     node tests/groups_servers.mjs
+groups_upgrade       alone     node tests/groups_upgrade.mjs
+# Servers of one program started together from one directory.
+serve_together       alone     node tests/serve_together.mjs
+
+# The Wasm that the others made, validated, if wasm-tools is installed.
+validate             last      tests/parts.sh validate

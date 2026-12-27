@@ -39,5 +39,16 @@ cmp $d/before.txt $d/after.txt || bad "the restored server has other orders"
 add SALT
 down
 [ $(wc -l < $d/r/j) = 4 ] || bad "the restored server takes no events"
+# Back to an event that came a second before the next: the history up to
+# then (its times are text; FILE.times has a mark after the event).
+up $d/k
+add TEA; sleep 1.1; add MILK
+down
+does --journal=$d/k --backup=$d/kb
+does --journal=$d/kr --restore=$d/kb --until=1
+if [ -f $d/kr ]; then
+  [ "$(wc -l < $d/kr)" = 1 ] || bad "--until=1 restores $(wc -l < $d/kr) events"
+  [ "$(grep -c TEA $d/kr.history) $(grep -c MILK $d/kr.history)" = "1 0" ] || bad "the history after --until=1: $(cat $d/kr.history)"
+fi
 [ $fail = 0 ] && echo "backup_serve: ok"
 exit $fail
