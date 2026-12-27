@@ -1881,7 +1881,7 @@ diagnostics.
   ("Components", above) its arguments, and gets the struct of what its
   fields are for them now. Nothing keeps that answer up to date.
 
-      def orders_of(who, least = 0):
+      ref def orders_of(who, least = 0):      # (`ref`: a page asks it)
           """The orders of customer who, of at least that many."""
           return:
               rows: [struct(id = o.id, qty = o.qty, name = customer[o.customer_id].name ?? "?")
@@ -4625,8 +4625,10 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
-- `ref task` in the program has these names checked: "Names that something
-  outside refers to".
+- A name that a page reads, or a form posts to, needs `ref` before its
+  definition in the program (`ref task`), and a component that a page asks,
+  before its def (`ref def orders_of`); they are checked: "Names that
+  something outside refers to".
 - Components on a page: the program's components ("Asking a component"
   under "Reactive variables") are asked by `$for` and `$if`, with what the
   page has as arguments:
@@ -5741,9 +5743,17 @@ they don't correspond:
     field (did you mean 'total_qty'?), and nothing reads it
 
 - It goes before any reactive definition (`ref x : ...`, `ref x from(y):`, `ref a
-  x:`, `ref x for v in list:`), and changes nothing when the program runs, nor
-  whether it can be released. `ref` stays an ordinary name elsewhere. A
-  definition without `ref` works as before, with no warning.
+  x:`, `ref x for v in list:`), or before the def of a component that a page asks
+  (`ref def orders_of(who, least = 0):`), and changes nothing when the program
+  runs, nor whether it can be released. `ref` stays an ordinary name elsewhere.
+- The converse: a definition that something outside refers to must have `ref`.
+  That is one that a page reads (`$open_count`, `$for="order"`), that a form
+  posts to, or that is a gRPC method's `M_response` or `M_call`; and a component
+  that a page asks (`$for="orders_of(query.who).rows"`). Otherwise it is an
+  error, at the definition: "open_count needs `ref` before its definition (`ref
+  open_count`), since a page reads $open_count". What the server gives every
+  page (`me`, `query`, `error`, `messages`, `transaction`) needs none, and a
+  REPL session is not checked so, as it has no pages.
 - What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
   `--templates`), by reading `$name` or by a form that posts to `/name`; and the
   services of `--descriptor_set=FILE`, whose method M has `M_response`,
@@ -5770,17 +5780,24 @@ they don't correspond:
   shows are fine. The error is at the place in the template.
 - A form: a field that the definition doesn't have is an error, as it would be
   dropped. A lone variable needs a field of its own name.
-- Not checked: what a component gives a page (`$book.selling.price`), the
-  fields that a query selects by (`?slots.day=Monday`), names that only the
-  server reads (`message`, `admins`), and names in a page that the program
-  doesn't define.
+- A component (`ref def`): some page asks it, and it can be asked (see "Asking
+  a component"; with `ref` it is checked as asked even if the program also
+  instantiates it); each call gives arguments that it takes (no more than its
+  parameters, none by a name it hasn't, none twice, and every one that has no
+  default);
+  and what the page reads of its answer is there, as for a variable
+  (`$book.selling.price`, in `$for="book(query.symbol).selling"`). A component
+  that has a variable's name is never asked, so `ref def` is an error there.
+- Not checked: the fields that a query selects by (`?slots.day=Monday`), names
+  that only the server reads (`message`, `admins`), what `/api` asks, and
+  names in a page that the program doesn't define.
 - In the REPL, a name that ends in `_response` or `_call` is checked if
   the session has a descriptor set; others are taken as they are, as there are
   no pages. Tab after `ref ` or `ref a ` completes the names that the services have,
   and in the block the message's fields.
 - Code: typecheck/refs.ray, template.ray's `page_reads`,
   compiler/parser.ray's `_parse_ref`. Tests: tests/types/ref.ray, err_ref.ray,
-  tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
+  err_unref.ray, tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
 
 ## Several copies
 

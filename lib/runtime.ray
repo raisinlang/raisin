@@ -302,7 +302,7 @@ def add_value_types(m):
     add_type(m, "Buf", struct_type([("len", I32, True), ("b", U8A, True)]))
     add_type(m, "Set", struct_type([("d", DICT, False)]))
     add_type(m, "Bytes", struct_type([("hash", I32, True), ("b", U8A, False)]))
-    add_type(m, "Struct", struct_type([("d", DICT, False)]))
+    add_type(m, "Struct", struct_type([("d", DICT, True)]))  # (rt_struct_put sets it)
     add_type(m, "Range", struct_type([("start", I64, False), ("stop", I64, False), ("step", I64, False)]))
     add_type(m, "Lazy", struct_type([("kind", I32, False), ("s", STR, False)]))
     # A library object (see _objects in builtins.ray): a value whose type
@@ -1752,6 +1752,26 @@ def _strings(m):
             if_(op("i32.ne", get("c"), get("d")), ret(op("i32.lt_u", get("c"), get("d")))),
         )),
         op("i32.lt_s", arr_len(get("x")), arr_len(get("y"))),
+    ))
+
+    # Does a start with p (at_end: end with it)? s.startswith(p) and
+    # s.endswith(p) of two strings (compiler/codegen.ray, "Hints").
+    add_func(m, "rt_str_affix", [("a", STR), ("p", STR), ("at_end", I32)], [I32], locals = [
+        ("x", U8A),
+        ("y", U8A),
+        ("n", I32),
+        ("o", I32),
+        ("i", I32),
+    ], body = seq(
+        set("x", field("Str", "b", get("a"))),
+        set("y", field("Str", "b", get("p"))),
+        set("n", arr_len(get("y"))),
+        if_(op("i32.gt_s", get("n"), arr_len(get("x"))), ret(i32(0))),
+        set("o", select_(get("at_end"), op("i32.sub", arr_len(get("x")), get("n")), i32(0), I32)),
+        for_i32("i", i32(0), get("n"), seq(
+            if_(op("i32.ne", arr_get_u("U8", get("x"), op("i32.add", get("o"), get("i"))), arr_get_u("U8", get("y"), get("i"))), ret(i32(0))),
+        )),
+        i32(1),
     ))
 
     # FNV-1a, cached in the string. 0 means "not computed", so remap it.

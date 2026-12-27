@@ -187,7 +187,7 @@ page_size @5:1 = 20
 subscribers @8:1 = ["ann@example.com"]
   doc: Who gets the newsletter.
   reads: 
-a product @11:3
+a product @11:7
   doc: What is for sale: a product for each item index.html posts.
   reads: struct item False | dotted: item
   .id @12:8 key ref=item  # a product's key is its item's
@@ -205,7 +205,7 @@ catalog_size @22:1
 
 == tests/serve/forms/forms.ray
 names: struct item
-a entry @6:4
+a entry @6:8
   reads: struct item | dotted: item
   .id @7:8 key ref=item
   .item_id @8:8 key ref=item
@@ -217,7 +217,7 @@ a entry @6:4
 
 == tests/serve/txn/shop.ray
 names: STOCK n fruit qty None struct buy left COST
-a order @13:4
+a order @13:8
   reads: struct buy left | dotted: buy
   .id @14:8 key ref=buy
   .buy_id @15:8 key ref=buy

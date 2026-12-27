@@ -1,4 +1,21 @@
 # tests/exchange.sh: raisinserve refuses it. Many reports go on one stream, so
 # what names the stream can't be an id field.
-a Reports_response:
+fix = proto.file("fix.proto")
+
+ref a Reports_response:
     id Reports_request_id: Reports_request.id
+    target_comp_id: Reports_request.sender_comp_id
+    order_id: ""
+    cl_ord_id: ""
+    orig_cl_ord_id: ""
+    exec_id: ""
+    exec_type: fix.ExecType.EXEC_TYPE_NEW
+    ord_status: fix.OrdStatus.ORD_STATUS_NEW
+    symbol: ""
+    side: fix.Side.SIDE_BUY
+    order_qty: 0
+    price: 0.0
+    last_qty: 0
+    last_px: 0.0
+    leaves_qty: 0
+    cum_qty: 0

@@ -5,10 +5,10 @@ def small(q):
         fail("%d is too big" % q)
     return q
 
-limit : 3
+ref limit : 3
 checked : small(limit)
 
-an order:
+ref an order:
     qty: 1
 
 last on from(order): small(order.qty)

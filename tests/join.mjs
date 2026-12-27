@@ -35,13 +35,13 @@ process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
 const program = `keep order.id
 
-an item:
+ref an item:
     id id: order.id
     name: order.name
 
-item_count : len(item)
+ref item_count : len(item)
 
-a user:
+ref a user:
     name: ""
     password: ""
 

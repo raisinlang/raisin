@@ -3,12 +3,12 @@
 # first one's, given once the form `release` is posted.
 once Place_request.customer
 
-a placed:
+ref a placed:
     id Place_request_id: Place_request.id
     customer: Place_request.customer
     times: (placed.times ?? 0) + (1 if Place_request is not None else 0)
 
-a Place_response on from(Place_response, release):
+ref a Place_response on from(Place_response, release):
     id Place_request_id: release.Place_request_id
     status: "%s, placed %d time" % (placed.customer, placed.times)
     total_qty: 1

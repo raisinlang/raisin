@@ -39,13 +39,13 @@ const step = (text) => process.env.GROUPS_UPGRADE_STEPS && console.log(`${((Date
 // version v's files, in the server's directory
 function put(at, v, { fee = `order.qty * ${v}` } = {}) {
   mkdirSync(`${at}`, { recursive: true });
-  writeFileSync(`${at}/shop.ray`, `a charge:
+  writeFileSync(`${at}/shop.ray`, `ref a charge:
     id order_id: order.id
     symbol: order.symbol
     qty: ${v < 3 ? 'order.qty if order.qty < 100000 else fail("too many")' : "order.qty"}
     fee: ${fee}
 
-a total:
+ref a total:
     id symbol: charge.symbol
     fees: sum([c.fee for c in charge if c.symbol == total.symbol])
 `);

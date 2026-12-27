@@ -4,13 +4,13 @@ def card(number): return .card(number)
 cheque : .cheque
 
 # Payments
-a payment:
+ref a payment:
     amount: 0
     method: .cash
 
 last : [p.method for p in payment][-1] if payment else card("1234")
 
-a receipt:
+ref a receipt:
     id payment_id: payment.id
     match payment.method:
         case .cash:

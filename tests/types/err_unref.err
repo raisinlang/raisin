@@ -1,0 +1,28 @@
+tests/types/err_unref.ray:8:1: error: open_count needs `ref` before its definition (`ref open_count`), since a page reads $open_count
+    8 | open_count : 3                  # the page reads $open_count
+      | ^
+tests/types/err_unref/index.html:1:4: note: it is read here
+    1 | <p>$open_count</p>
+      |    ^
+tests/types/err_unref.ray:10:4: error: order needs `ref` before its definition (`ref an order`), since a page reads $order
+   10 | an order:                       # $for="order"
+      |    ^
+tests/types/err_unref/index.html:2:9: note: it is read here
+    2 | <ul><li $for="order">$order.sku</li></ul>
+      |         ^
+tests/types/err_unref.ray:13:3: error: note needs `ref` before its definition (`ref a note`), since a form posts to /note
+   13 | a note:                         # a form posts to /note
+      |   ^
+tests/types/err_unref/index.html:3:1: note: it is posted to here
+    3 | <form method="post" action="/note"><input name="text"></form>
+      | ^
+tests/types/err_unref.ray:16:3: error: Place_response needs `ref` before its definition (`ref a Place_response`), since it is what gRPC method shop.Shop/Place answers with
+   16 | a Place_response:               # what gRPC method Place answers with
+      |   ^
+tests/types/err_unref.ray:24:5: error: component orders_of needs `ref` before its def (`ref def orders_of(...)`), since a page asks it
+   24 | def orders_of(sku):             # a page asks it
+      |     ^
+tests/types/err_unref/index.html:4:4: note: it is asked here
+    4 | <b $for="orders_of('pear')">$orders_of.n</b>
+      |    ^
+5 type errors in tests/types/err_unref.ray

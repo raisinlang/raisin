@@ -147,7 +147,7 @@ node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.tx
 if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   port=${PLAY_PORT:-18530} # (ports of their own: tests/parts.txt runs the scripts side by side)
   u=http://localhost:$port
-  mkdir $d/site; cp $d/shop1 $d/site/shop.ray
+  mkdir $d/site; sed "1s/^/ref /" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   echo '<p $for="order">$order.qty;</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/site/index.html
   serve() {
     bin/raisinserve --addr=localhost:$port --journal=$d/s "$@" $d/site/shop.ray > $d/out.txt 2>&1 &
@@ -169,7 +169,7 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   post 5
   [ "$(rows)" = "1 1 1 " ] || bad "a server that plays shows \"$(rows)\""
   stop
-  cp $d/shop1 $d/site/shop.ray
+  sed "1s/^/ref /" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   serve || bad "the server after playing"
   [ "$(rows)" = "4 7 " ] || bad "the server after playing shows \"$(rows)\""
   stop

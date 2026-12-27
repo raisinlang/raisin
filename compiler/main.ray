@@ -1,7 +1,7 @@
 # Compiler driver.
 #
 #   bin/raisinhost compiler/main.ray [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--starlarkcompat]
-#                                   [--descriptor_set=FILE] input.ray output.wasm
+#                                   [--descriptor_set=FILE] [--hints=FILE] input.ray output.wasm
 #   node host/run.mjs output.wasm        # runs the module's top level
 #   node host/run.mjs [options] input.ray   # both: compiles only when needed (host/wasmcache.mjs)
 #
@@ -36,6 +36,12 @@
 # --descriptor_set=FILE: the binary FileDescriptorSet (as written by
 # `protoc --include_imports --descriptor_set_out`) whose files the proto
 # module finds; it is compiled into programs that use proto.
+#
+# --hints=FILE: the type checker's hints for the program (its --hints=FILE
+# writes them: typecheck/hints.ray), for faster code where they say what
+# type a value is (codegen.ray, "Hints"), and the prelude's hints with them
+# (lib/hints.ray); a wrong one costs time, never a wrong result. Without it,
+# the code is as without hints: less of it, sooner.
 
 load("codegen.ray", "compile")
 
@@ -47,6 +53,7 @@ def main():
     recursion = False
     starlarkcompat = False
     fds = None
+    hints = ""
     args = []
     for a in argv:
         if a == "--test":
@@ -65,11 +72,13 @@ def main():
             starlarkcompat = True
         elif a.startswith("--descriptor_set="):
             fds = read_file(a[len("--descriptor_set="):])
+        elif a.startswith("--hints="):
+            hints = read_file(a[len("--hints="):])
         else:
             args.append(a)
     if len(args) != 2:
-        fail("usage: raisinhost compiler/main.ray [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] <input.ray> <output.wasm>")
-    wasm = compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, redefine, starlarkcompat)
+        fail("usage: raisinhost compiler/main.ray [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] [--hints=FILE] <input.ray> <output.wasm>")
+    wasm = compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, redefine, starlarkcompat, hints)
     if type(wasm) == "NoneType":
         # (with contagious None, a compile that failed gives None; Starlark,
         # which runs the compiler, stops at the failure itself)

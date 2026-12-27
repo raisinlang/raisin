@@ -1,18 +1,18 @@
-# tests/many.mjs's server of shop.Shop/Place: each
-# request has its answer at once, or is refused, while a note is changed by a form.
+# descriptor_set: examples/grpc/shop.binpb
+# tests/many.mjs's server of shop.Shop/Place: a request has its answer at once, or is refused; a form changes a note.
 def checked(request):
     if request.customer.startswith("bad"):
         fail("no order for " + request.customer)
     return request.customer
 
-an order:
+ref an order:
     id Place_request_id: Place_request.id
     customer: checked(Place_request)
 
-a Place_response:
+ref a Place_response:
     id Place_request_id: Place_request.id
     status: "%s is %d" % (Place_request.customer, Place_request.id)
     total_qty: 1
     skus: []
 
-note : "none"
+ref note : "none"

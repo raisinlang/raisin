@@ -1,0 +1,81 @@
+# Code that the compiler makes faster with the type checker's hints
+# (compiler/codegen.ray, "Hints"), at the edges of what the faster code
+# does: tests/hints.mjs runs it as starlark-go does, and compiled without
+# hints, with the checker's and with wrong ones, which must all print the
+# same.
+# option:starlarkcompat (as it is compiled there)
+
+def ints(a, b):
+    return (a + b, a - b, a * b, a == b, a != b, a < b, a <= b, a > b, a >= b)
+
+print(ints(1, 2))
+print(ints(1073741823, 1))  # 2^30 - 1 + 1: no small int (i31) any more
+print(ints(-1073741824, -1))
+print(ints(-1073741824, 1073741823))
+print(ints(1073741823, 1073741823))
+print(ints(-1073741824, -1073741824))
+print(ints(4611686018427387904, 3))  # beyond 64 bits once multiplied
+print(ints(-5, -5))
+
+def floats(a, b):
+    return (a + b, a - b, a * b, a == b, a != b, a < b, a <= b, a > b, a >= b)
+
+nan = float("nan")
+inf = float("inf")
+print(floats(1.5, 2.25))
+print(floats(nan, nan))
+print(floats(nan, 1.0))
+print(floats(1.0, nan))
+print(floats(inf, -0.0))
+print(floats(0.0, -0.0))
+print(floats(-inf, inf))
+
+def strs(a, b):
+    return [a == b, a != b, a < b, a <= b, a > b, a >= b, a.startswith(b), a.endswith(b), b.startswith(a), b.endswith(a)]
+
+print(strs("abc", "ab"))
+print(strs("ab", "abc"))
+print(strs("", ""))
+print(strs("", "x"))
+print(strs("é", "e"))
+print(strs("ée", "e"))
+print(strs("x", "x"))
+print(strs("abcabc", "abc"))
+
+def lookups(d, l, k, i):
+    return (k in d, k not in d, i in l, i not in l, d.get(k), l[i])
+
+pairs = {"a": 1, "b": 2}
+print(lookups(pairs, [10, 20, 30], "a", 0))
+print(lookups(pairs, [10, 20, 30], "z", 1))
+print(lookups(pairs, [10, 20, 30], "b", -1))
+print(lookups(pairs, [10, 20, 30], "a", 2))
+
+def keys(d, k):
+    return (k in d, d[k])
+
+print(keys(pairs, "a"))
+print(keys({3: "three", -1: "minus one"}, -1))
+print(keys({(4, 5): "four five"}, (4, 5)))  # (a key that hashes as a tuple)
+print(keys({1073741824: "big", 1: "one"}, 1073741824))  # (no small int)
+print(keys({1073741824: "big", 1: "one"}, 1))
+
+def fields(s):
+    return (s.a, s.b)
+
+print(fields(struct(a = 1, b = 2)))
+print(fields(struct(b = 3, a = 4, c = 5)))
+print(fields(struct(a = "x", b = None)))
+print(fields(struct(a = 1, b = 2) + struct(c = 3)))
+
+# structs with the same fields share a layout (rt_struct_new): made in any
+# order, among others with other fields, read in one place
+def pair(i):
+    return struct(a = i, b = -i) if i % 2 else struct(b = i, a = -i)
+
+def triple(i):
+    return struct(c = i, a = i * 10, b = i * 100)
+
+print([fields(pair(i)) for i in range(4)], [fields(triple(i)) for i in range(2)], [fields(pair(i)) for i in range(2)])
+print([fields(struct(**{"a": i, "b": i, ("x%d" % i): i})) for i in range(70)][-3:])  # (more layouts than are kept)
+print(pair(1) == pair(1), pair(1) == pair(3), pair(2) + triple(1), triple(2))
