@@ -19,7 +19,7 @@ def tested(x):
     return 1 if x else 2             # x: NotNone, checked where it is called
 
 def compared(d):
-    return d["a"] == 1
+    return (d["a"] == 1) ?? None
 
 def known(x):
     return x == 1                    # nothing may be None: a bool
@@ -28,7 +28,7 @@ def known(x):
 def compared_early(x, d):
     b = x == 1
     x = d["k"]
-    return b
+    return b ?? None
 
 # A variable assigned a value that may be None after its type was settled
 # otherwise is optional throughout (read before that assignment, it is
@@ -37,7 +37,7 @@ def reassigned(d):
     n = "a"
     m = n + "b"
     n = d["k"]
-    return n
+    return n ?? None
 
 def in_loop(d, ks):
     n = 0
@@ -50,6 +50,6 @@ def in_loop(d, ks):
 def param_reassigned(x, d):
     y = x + "s"                      # x is what the caller passed
     x = d["k"]
-    return x
+    return x ?? None
 
 tick : 1

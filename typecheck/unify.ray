@@ -132,6 +132,14 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "read": read if type(read) != "NoneType" else _no_file,
         "has_start": has_start if type(has_start) != "NoneType" else _no_start,
         "builtins": None,
+        # where values leave (with contagious None: infer.ray, "What leaves")
+        "types_at": {},  # expression (_at_key) -> its type
+        "binds_at": {},  # name expression (_at_key) -> the binding it reads
+        "leaving": [],  # [(path, expression, what)]
+        "assigned": [],  # [(path, binding, expression)]: a local variable's values
+        "assigned_ops": [],  # [(path, binding, x, y)]: a local variable's x op= y
+        "own_none_at": {},  # call (_at_key) -> True: of a def whose own result is optional
+        "fallible_at": {},  # expression (_at_key) -> True: an operation that may fail, and give None
     }
 
 def _no_file(path):
@@ -539,18 +547,44 @@ def watch(st, ts, then, ctx, deep = False, res = None, lift = None, d = None):
 # would make what the def does None, as a watch the def couldn't decide
 # found (default_pending): `def n_true[X: Iterable[T], T: Contagious](xs: X)
 # -> int`. Where the def is called with a T that may have a None in it, the
-# call is T | None (apply_contagious).
+# call is T | None (apply_contagious). A mark that looks only at the value
+# itself, not inside it (op "shallow"), is shown as PassesNone: a
+# parameter whose None the def gives back (infer.ray, _lift), `def nand[T:
+# PassesNone, U: PassesNone](a: T, b: U) -> bool`.
 
-def _has_mark(v):
+def _has_mark(v, shallow = True):
+    """Is v marked Contagious (or, shallow, PassesNone)?"""
     for q in v["preds"]:
-        if q["kind"] == "contagious":
+        if q["kind"] != "contagious":
+            continue
+        if shallow:
+            return True
+        if not is_shallow(q):
             return True
     return False
 
-def mark_contagious(st, v, ctx):
-    """Mark variable v Contagious (see above)."""
-    if not _has_mark(v):
-        attach(st, v, node("contagious", v, [], None, ctx, None))
+def is_shallow(q):
+    """Is mark q PassesNone, not Contagious?"""
+    return str(q["op"]) == "shallow"  # (str: an op may be None)
+
+def passes_none(v):
+    """Is v marked PassesNone, or Contagious (which says more)?"""
+    return _has_mark(v, True)
+
+def deep_mark(v):
+    """Is v marked Contagious, not only PassesNone?"""
+    return _has_mark(v, False)
+
+def mark_contagious(st, v, ctx, shallow = False):
+    """Mark variable v Contagious, or PassesNone (shallow: see above). (A
+    PassesNone mark becomes Contagious, which says more.)"""
+    if _has_mark(v, shallow):
+        return
+    for q in v["preds"]:
+        if q["kind"] == "contagious":
+            q["op"] = None
+            return
+    attach(st, v, node("contagious", v, [], "shallow" if shallow else None, ctx, None))
 
 def contagious_vars(t):
     """The variables of t (a def's type, instantiated where it is called)
@@ -619,7 +653,7 @@ def _solve_watch(st, p):
             attach(st, r, p)
             return
     for r in parts:
-        if r["kind"] == "tvar" and r["rigid"] and r["sort"] == "type" and not _has_mark(r) and not _none_free_bound(r):
+        if r["kind"] == "tvar" and r["rigid"] and r["sort"] == "type" and not _has_mark(r, False) and not _none_free_bound(r):
             # a type parameter of an annotation: whether it may be None is
             # the caller's, which the bound says
             report(st, p["ctx"], "type parameter '" + _shown_name(r) + "' may stand for a type with a None in it, " +
@@ -1747,7 +1781,7 @@ def add_pred(st, p, ctx):
         # (a mark, not a constraint: what it marks is a variable, or no
         # longer matters: apply_contagious looks at it where a def is called)
         s = resolve(p["subj"])
-        if s["kind"] == "tvar" and s["sort"] == "type" and not s["rigid"] and not _has_mark(s):
+        if s["kind"] == "tvar" and s["sort"] == "type" and not s["rigid"] and not _has_mark(s, is_shallow(p)):
             attach(st, s, p)
         return
     if k == "rows":

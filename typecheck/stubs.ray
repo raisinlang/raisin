@@ -592,11 +592,11 @@ def declare_tparams(cv, tparams, level):
                 continue
             name, args, pos = b["name"], b["args"], b["pos"]
             ctx = _at(cv, pos, "bound of " + tp["name"])
-            if name == "Contagious":
+            if name == "Contagious" or name == "PassesNone":
                 # (typecheck/unify.ray, mark_contagious)
                 if args:
-                    _err(cv, pos, "Contagious takes no type arguments")
-                v["preds"].append(node("contagious", v, [], None, ctx, None))
+                    _err(cv, pos, name + " takes no type arguments")
+                v["preds"].append(node("contagious", v, [], "shallow" if name == "PassesNone" else None, ctx, None))
                 continue
             if name == "HasAttr" or name == "SetAttr":
                 if len(args) != 2 or args[0]["kind"] != "quoted" or args[1]["kind"] == "quoted":

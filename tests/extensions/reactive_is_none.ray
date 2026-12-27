@@ -11,6 +11,6 @@ pressed on from(click) or from(key):
     which: "click" if key is None else "key " + key.k
     first: pressed.first is None
 
-log : [] if log is None else log + [pressed.which]
+log : [] if log is None else log + [pressed.which ?? None]
 
 shown1 : (pressed, log)

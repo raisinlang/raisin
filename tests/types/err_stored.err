@@ -17,10 +17,10 @@ tests/types/err_stored.ray:72:9: error: reactive variable 'c' may depend on some
    72 | c : str(by_name["a"]())
       |         ^
 tests/types/err_stored.ray:32:18: note: a lambda, which reads the clock or a file, is used as a value here
-   32 | _c = keep_reader(lambda: read_file("a.txt"))
+   32 | _c = keep_reader(lambda: read_file("a.txt") ?? None)
       |                  ^
 tests/types/err_stored.ray:32:26: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
-   32 | _c = keep_reader(lambda: read_file("a.txt"))
+   32 | _c = keep_reader(lambda: read_file("a.txt") ?? None)
       |                          ^
 tests/types/err_stored.ray:73:9: error: reactive variable 'd' may depend on something that isn't an input: 'own' may hold a function that reads the clock or a file
    73 | d : str(own[0]())

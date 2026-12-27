@@ -53,4 +53,4 @@ an offer:
     detail:
         price: stock[request.name] * 2
 def entry(d, k):
-    return struct(n = d[k])
+    return struct(n = d[k] ?? None)

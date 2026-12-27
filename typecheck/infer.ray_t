@@ -16,3 +16,9 @@ def _forms(st) -> dict[str, Form]
 # a field of a message (proto.ray_t's Field)
 type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str, presence: bool]
 def _pb_check_value(st, fc, f: Field, x, whole: bool = ...)
+
+# what leaves (infer.ray, check_leaving): whether an expression is a None
+# that an operation made
+def _unhandled(st, path: str, e, depth: int = ...) -> bool
+def _unhandled_call(st, path: str, e, depth: int) -> bool
+def _origin(st, path: str, e, depth: int = ...) -> Any

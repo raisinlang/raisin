@@ -3822,7 +3822,10 @@ types (but see None below) and no classes; types are structural.
   is likely to have.)
   Operations on a `T | None` are then allowed and give `T | None` too
   (None is contagious): so do comparisons, and only `x ?? y` gives back a
-  `T`. But some values may not be None (*NotNone*), as a type
+  `T`. (Inside a def or at the top level, most of the positions listed
+  next now lift instead: there, a value that may be None makes the
+  expression's result `T | None`, and None is checked where the value
+  leaves: "What leaves", below.) But some values may not be None (*NotNone*), as a type
   error ("the condition of if may be None (it is bool | None): give a
   value that isn't None (x ?? default)"): what is tested for its truth
   (None is never taken for False): the condition of `if`, `while`, a
@@ -3966,6 +3969,47 @@ types (but see None below) and no classes; types are structural.
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
   `maybe_any`), typecheck/types.ray (`ANY_SOME`), typecheck/main.ray
   (`check`).
+- **What leaves** (with contagious None, as "Fallible operations"): None
+  is checked where a value leaves, not at each operation inside an
+  expression. A value leaves as a def's return value, a lambda's value, a
+  global's value (not in the REPL, which shows it at once), an element of a list or dict literal or comprehension,
+  a key or value of a dict, the value of an item assignment, a field of
+  `struct()`, and what `.append`, `.insert`, `.setdefault` and `.add`
+  store. There it must not be an *unhandled* None: one that comes from an
+  operation on a value that may be None, or from a fallible operation
+  (above). A None the program asks for is fine: `None` itself, `x ?? y`
+  where `y` is, `d.get(k)`, an optional field or element, a parameter,
+  and a call of a def whose own result is optional. So `return (x +
+  d.get(k) + z) ?? 0` and `return d.get(k)` are fine, and `return x +
+  d.get(k) + z` and `return a.get(k)[0].b.c` are errors ("the return value
+  of f() may be None (it is int | None) from an operation on a value that
+  may be None, or one that may fail: give a default (x ?? default), or end
+  it with ?? None to let it be None"); `return (a.get(k)[0].b.c) ?? None`
+  says the None is wanted. A local variable carries it to where it
+  leaves (`n = len(d.get(k))`, then `return n ?? 0`). Inside an
+  expression, a value that may be None where one is wanted that isn't
+  (a truth test in `and`, `or`, `not` or a conditional expression, a
+  comprehension's iterable and condition, a builtin's argument, a
+  method's receiver) makes the result `T | None` (lifted) instead of
+  being an error. A parameter of a type not known yet, used so in the
+  def's return value, gets the bound `PassesNone` (a shallow
+  `Contagious`: a call that gives it a None is `T | None`, but a None
+  inside it doesn't matter): `def nand[T: PassesNone, U: PassesNone](a:
+  T, b: U) -> bool` for `return not (a and b)`, so `nand(x, d.get(k)) ??
+  True` is fine. In the left operand of `??` such a parameter gets no
+  bound at all. Elsewhere (a parameter passed to another def, or assigned
+  to a local) it gets `NotNone`, as before. Statements keep their rule
+  (`if`, `while`, `for` and unpacking fail on None), and so do a
+  reactive definition's value, the receiver of a method that changes it
+  (`MUTATORS`: `xs.append(x)` with `xs` None stores nothing) and
+  `write_file`'s arguments (`ACTS`). An `Any` isn't checked. Not yet
+  covered: narrowing through a field (`if r.x != None:`), and a tuple
+  unpacked from a literal (`a, b = xs[0], xs[1]` makes `a` and `b`
+  optional, but not unhandled). (Code: "What leaves" in
+  typecheck/infer.ray: `_leaves`, `_lift`, `_unhandled`,
+  `check_leaving`; `mark_contagious` with shallow, `passes_none` in
+  typecheck/unify.ray; tests: tests/types/leaving.ray,
+  err_leaving.ray.)
 - **Nonzero divisors** (with contagious None, as "Fallible operations"):
   arithmetic doesn't fail on data, as a None in the type would say, but
   is checked or follows IEEE 754. `/` gives `+inf`, `-inf` or `nan` for

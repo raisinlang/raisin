@@ -12,13 +12,13 @@ def shifted(k):
     return 1 << k                    # int: a bad count fails at run time
 
 def code(s):
-    return ord(s)
+    return (ord(s)) ?? None
 
 def parts(s, sep):
-    return s.split(sep)
+    return (s.split(sep)) ?? None
 
 def steps(n, k):
-    return range(0, n, k)
+    return (range(0, n, k)) ?? None
 
 def rounded(x):
     return int(x * 1.5)              # int: an infinite x fails at run time
@@ -46,7 +46,7 @@ def aliased():
     state = {"n": 0}
     other = state
     other.pop("n")
-    return state["n"]
+    return (state["n"]) ?? None
 
 # A comparison looks inside lists, tuples and dicts: it is None if a None
 # is met there.

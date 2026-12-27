@@ -41,17 +41,17 @@ tests/types/err_reads.ray:23:9: note: reader() is called here
    23 | later = reader("a.txt")
       |         ^
 tests/types/err_reads.ray:16:12: note: a lambda, which reads the clock or a file, is used as a value here
-   16 |     return lambda: read_file(path)
+   16 |     return lambda: read_file(path) ?? None
       |            ^
 tests/types/err_reads.ray:16:20: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
-   16 |     return lambda: read_file(path)
+   16 |     return lambda: read_file(path) ?? None
       |                    ^
 tests/types/err_reads.ray:39:5: error: reactive variable 'i' may depend on something that isn't an input: seconds() is called here
    39 | i : seconds(n)                        # a loaded module's function
       |     ^
-tests/types/modules/clock.ray:9:21: note: time.now() reads the clock (get the time as an input instead: declare a source `time : 0`, which the host moves)
-    9 |     return cast(time.now().unix, int) + n
-      |                     ^
+tests/types/modules/clock.ray:9:22: note: time.now() reads the clock (get the time as an input instead: declare a source `time : 0`, which the host moves)
+    9 |     return (cast(time.now().unix, int) + n) ?? None
+      |                      ^
 tests/types/err_reads.ray:40:10: error: reactive variable 'j' may depend on something that isn't an input: 'TICK' may hold a function that reads the clock or a file
    40 | j : cast(TICK(), int) + n             # ... and its variable
       |          ^
@@ -92,9 +92,9 @@ tests/types/err_reads.ray:50:11: error: reactive variable 'row' may depend on so
    50 |     text: read_file(path)             # in a relation
       |           ^
 tests/types/err_reads.ray:51:26: error: reactive variable 'r' may depend on something that isn't an input: a lambda, which reads the clock or a file, is used as a value here
-   51 | r : sorted([path], key = lambda x: read_file(x))
+   51 | r : sorted([path], key = lambda x: read_file(x) ?? None)
       |                          ^
 tests/types/err_reads.ray:51:36: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
-   51 | r : sorted([path], key = lambda x: read_file(x))
+   51 | r : sorted([path], key = lambda x: read_file(x) ?? None)
       |                                    ^
 18 type errors in tests/types/err_reads.ray

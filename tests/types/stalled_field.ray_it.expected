@@ -33,7 +33,7 @@ rate: int
 qty: int | None
 def next[T: (int, float), **R](count: struct[w_function: T, **R]) -> T
 def bump[T: (int, float)](n: T, by: int = ...) -> T
-def rank[X: Sized & NotNone](chars: X) -> int
+def rank[X: Sized & PassesNone](chars: X) -> int
 count: list[struct[id: Data, at: int, w_step: int, w_function: int, loaded: int, w_value: int, w_default: int, w_fill: int, w_previous: int, w_others: int, w_not: int, total: int, last: int, top: int, fills: int, name: Data, kept: int, kept_before: int, canceled: bool, ticks: int, updates: int, double: int, whole: int]]
 count_error: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
 only: list[struct[id: int, count_id: Data, n: int]]

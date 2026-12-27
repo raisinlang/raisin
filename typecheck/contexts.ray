@@ -15,7 +15,9 @@ def node(kind, scope, mod, d, ret):
     reactive definition, how its triggers read (reactive, coalesce: "",
     "hide" or "fallback" in x ?? y; exclusive: a relation's two exclusive
     triggers; self_full; unfired: the triggers that may not have fired),
-    setitems (statements whose d[k] = v can't fail: infer.ray) and
-    pred_depth (how deep predicate calls are followed)."""
+    setitems (statements whose d[k] = v can't fail: infer.ray),
+    pred_depth (how deep predicate calls are followed) and lift (where a
+    None goes: "out" in a return value, "absorb" in the left operand of
+    ??, else "": infer.ray, _lift)."""
     return {"kind": kind, "scope": scope, "mod": mod, "def": d, "ret": ret, "narrow": {}, "facts": {}, "aliases": {}, "reactive": False, "coalesce": "",
-            "exclusive": [], "self_full": None, "unfired": {}, "setitems": {}, "pred_depth": 0}
+            "exclusive": [], "self_full": None, "unfired": {}, "setitems": {}, "pred_depth": 0, "lift": ""}

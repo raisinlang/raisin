@@ -1,0 +1,33 @@
+# Where a value leaves (leaving.ray) and may be None from an operation on
+# a value that may be None, or one that may fail, without ?? to say so.
+def add_first(x, y, z):
+    return x + y.get("a") + z                 # the return value
+
+def unchained(a):
+    return a.get("k")[0].b.c                  # a lookup in what may be None
+
+def local(d, k):
+    n = d.get(k) + 1
+    return n                                  # (by way of a local)
+
+def listed(d, k):
+    return [d.get(k) + 1]                     # an element of a list
+
+def keyed(d, k):
+    return {"n": d.get(k) * 2}                # a dict's value
+
+def appended(xs, d):
+    xs.append(d["a"])                         # what a method stores
+    return xs
+
+def set_entry(d, k):
+    d[k] = d.get(k) + 1                       # an item assignment
+    return d
+
+def fielded(d):
+    return struct(n = d.get("n") - 1)         # a field of struct()
+
+made = lambda d: d.get("a") + 1               # a lambda's value
+total = {"a": 1}.get("b") + 2                 # a global's value
+
+tick : 1

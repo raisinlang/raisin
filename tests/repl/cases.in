@@ -2,7 +2,7 @@
 def show(c):
     match c:
         case .draft: return "d"
-        case .sent(n): return "s%d" % n
+        case .sent(n): return ("s%d" % n) ?? None
 
 show(.draft)
 show(.sent(3))

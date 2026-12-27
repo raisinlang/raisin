@@ -11,7 +11,7 @@ cd $d || exit 1
 fail=0
 bad() { echo "rollback: $*"; fail=1; }
 cat > old.ray <<'P'
-FEE = int((read_file("fee") ?? "0").strip())
+FEE = int((read_file("fee") ?? "0").strip()) ?? 0
 
 def report(text):
     write_file("report.txt", text)

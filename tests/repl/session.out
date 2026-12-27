@@ -82,7 +82,7 @@ g 4
 h = 1
 # <input 1>
 def half(n):
-    return {2: 5, 5: 2, 10: 1}[n]
+    return {2: 5, 5: 2, 10: 1}[n] ?? None
 # <input 2>
 r : 2
 # <input 3>

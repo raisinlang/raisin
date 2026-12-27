@@ -13,9 +13,9 @@ def later(now):
     return now + 1
 
 def call(read_file, x):  # (a name of its own)
-    return read_file(x)
+    return (read_file(x)) ?? None
 
-text = read_file("tests/types/reads.ray")
+text = (read_file("tests/types/reads.ray")) ?? None
 config = load_config("tests/types/reads.ray", read_file)   # (its type: no function in it)
 first = lines("tests/types/reads.ray")[0] ?? ""
 print(time.now().unix > 0)

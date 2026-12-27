@@ -129,7 +129,7 @@ const SLOTS = `def kind_of(e):
 def label(k):
     match k:
         case .BIG(n):
-            return "big %d" % n
+            return ("big %d" % n) ?? None
         case .SMALL:
             return "small"
 
