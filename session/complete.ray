@@ -30,7 +30,8 @@ def complete(s, history, buffer, commands, text, before):
     lines of the input being typed, and (commands) at the start of a line the
     commands; where an argument of a call starts, first the parameters the
     call can name, as "name = " (label: how to list it, "name =", before its
-    type)."""
+    type). After `ref`, the names that it can be for, of the services of the
+    descriptor set; and in the block of one, first its message's fields."""
     dotted = before.lstrip()
     if commands and not buffer and dotted[:1] == "." and (dotted == "." or dotted[1:].isalpha()):
         return dotted, _picked([{"name": c, "detail": ""} for c in _COMMANDS], dotted)
@@ -64,6 +65,8 @@ def complete(s, history, buffer, commands, text, before):
         if receiver == "":
             return "", []
         return word, _picked([{"name": n, "detail": d} for n, d, _ in ask("attrs", receiver)], word)
+    if not buffer and head.split() in (["ref"], ["ref", "a"], ["ref", "an"]) and head[-1:] in (" ", "\t"):
+        return word, _picked([{"name": n, "detail": ""} for n, f, _ in _refs(s, history) if f == ""], word)
     # at the start of an argument of a call: the parameters it can name (the
     # lines before count: a call may go on over several)
     items = []
@@ -74,11 +77,25 @@ def complete(s, history, buffer, commands, text, before):
                 left -= 1
             elif n not in call.given:
                 items.append({"name": n + " = ", "label": n + " =", "detail": d})
+    if word != "" and head.strip() == "" and buffer:
+        header = [l for l in buffer if l[:1] not in ("", " ", "\t", "#")][-1:]
+        blocks = [l for l in buffer if l.strip() != "" and l[:1] in (" ", "\t")]
+        named = header[0].partition(":")[0].split() if header else []
+        if named[:1] == ["ref"] and len(named) > 1 and (not blocks or indent_of(blocks[0]) == indent_of(text)):
+            had = [l.strip().partition(":")[0] for l in buffer]
+            of = named[2] if named[1] in ("a", "an") and len(named) > 2 else named[1]
+            items += [{"name": f + ": ", "label": f + ":", "detail": t} for n, f, t in _refs(s, history) if n == of and f != "" and f not in had]
     if word != "":
         r = typecheck(s, history, ["--names"])
         names = [n for n in r.out.split("\n") if n != "" and n not in _HIDDEN and (not n.startswith("_") or word.startswith("_"))]
         items += [{"name": n, "detail": ""} for n in sorted(names + words("\n".join(buffer + [text])) + KEYWORDS)]
     return word, _picked(items, word)
+
+def _refs(s, history):
+    """What a `ref` can be for (typecheck/main.ray's --refs): (name, "", "")
+    and, for each of its message's fields, (name, field, type)."""
+    r = typecheck(s, history, ["--refs"])
+    return [(l.split("\t") + ["", ""])[:3] for l in r.out.split("\n") if l != ""] if r.ok else []
 
 def diagnose(s, history, buffer, line):
     """The type errors in the input that line would continue (the lines

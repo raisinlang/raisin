@@ -117,10 +117,10 @@ def book(symbol = ""):
 
 # ------------------------------------------------------------- the answers
 
-a Enter_response:
+ref a Enter_response:
     id Enter_request_id: Enter_request.id
 
-a Cancel_response:
+ref a Cancel_response:
     id Cancel_request_id: Cancel_request.id
 
 # The stream that each client reads its reports from: the last it asked for.
@@ -149,7 +149,7 @@ report from(Enter_request) or from(fill) or from(cancel):
     stream: stream_of(order.client, [c for c in client])
     *f in symbol, side, order_qty, price, cum_qty, leaves_qty, ord_status: order.f
 
-a Reports_response:
+ref a Reports_response:
     Reports_request_id: report.stream    # the stream it is sent on
     order_id: str(order.id)
     exec_id: "%s-%d" % (report.symbol, report.id)

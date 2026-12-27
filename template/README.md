@@ -134,6 +134,13 @@ bin/raisinserve and the type checker use it to type what a form sends to
 a reactive program (EXTENSIONS.md, "Serving reactive programs", where
 the rules are). `form_fields(name, src)` gives the forms of one file.
 
+## What pages read
+
+`page_reads([(name, text)])` lists the variables that template files read, with
+where and how (as text, in `$for`, in `$if`, as an argument), through what they
+include. The type checker checks a program's `ref` definitions with it
+(EXTENSIONS.md, "Names that something outside refers to").
+
 ## Tests
 
     template/test.sh [interpreter]     # default: bin/raisinhost

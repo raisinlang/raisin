@@ -171,8 +171,8 @@ def _check_fields(st, t, full, what, at, places, apart):
                 if it["kind"] == "tf" and label_name(it["label"]) == f["oneof"]:
                     _check_case(st, it["type"], f, what + "." + f["oneof"], places.get(f["oneof"], at))
         elif not f["presence"] and name not in meant and len([it for it in items if it["kind"] != "tf"]) == 0:
-            report(st, at, what + " has no " + name + ", which " + full + " has" +
-                           (" and requires" if f["required"] else ": who reads it can't tell that from " + ("an empty list" if f["label"] == 3 else "its default")))
+            report(st, at, what + " leaves out " + name + ", which " + full + " has" +
+                           (" and requires" if f["required"] else ": whoever reads it can't tell that from " + ("an empty list" if f["label"] == 3 else "its default")))
 
 def _check_inside(st, t, full, what, at):
     """The structs in t, the type of a field that holds messages full (or

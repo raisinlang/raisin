@@ -40,7 +40,7 @@ SHOWN = 3                            # times on a page
 
 # ---- the users: attendants, whom an admin adds at /admin/user (no one
 # signs up; the first user may, on /signup)
-a user:
+ref a user:
     name: ""
     password: ""
 
@@ -199,8 +199,8 @@ an appointment:
     notes: wanted.request.notes
     created: wanted.request.time
 
-slots : all_slots(time, [a for a in appointment], [c for c in day_config])
-days : upcoming_days(time)
+ref slots : all_slots(time, [a for a in appointment], [c for c in day_config])
+ref days : upcoming_days(time)
 alarm : (next_wakeup(int(time) ?? 0, [c for c in day_config]) * 1.0) if time > 0 else None
 
 def agenda_of(now, appointments):
@@ -212,7 +212,7 @@ def agenda_of(now, appointments):
                    appointments = [struct(arrival = a.arrival, prep = a.prep, contact = a.contact, payment = a.payment, notes = a.notes) for a in xs])
             for d, xs in sorted(by.items())]
 
-agenda : agenda_of(time, [a for a in appointment])
+ref agenda : agenda_of(time, [a for a in appointment])
 
 # What the program says to a booking (`message`): shown on the page after it.
 message from(appointment_request): "Terrific! You are scheduled for " + appointment.arrival + " PM on " + appointment.day + "!"

@@ -1,0 +1,11 @@
+<p>$total $count $page.titel $page.at.x</p>
+<ul>
+  <li $for="orderz">$orderz.sku</li>
+  <li $for="order">$order.symbl $order.lines
+    <b $for="order.lines">$order.lines.qtyy</b> $order.lines.qty
+  </li>
+</ul>
+<i $for="count">$count</i>
+<div $include="part.html"/>
+<form method="post" action="/note"><input name="txt"></form>
+<form method="post" action="/shown"><input name="show"></form>

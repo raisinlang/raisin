@@ -273,6 +273,9 @@ prints it: `%size = 40`; "The change feed" below); `print` is for
 diagnostics.
 
 - Rules, checked at compile time:
+  - A definition whose name something outside the program refers to (a
+    page, a proto message) can say so with `ref` before it, and is then
+    checked against that: see "Names that something outside refers to".
   - Reactive variables are defined only at the top level of the main file,
     once each, and nothing else (assignment, `for`, `def`, `load`) may bind
     the name.
@@ -4578,6 +4581,8 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
+- `ref task` in the program has these names checked: "Names that something
+  outside refers to".
 - Components on a page: the program's components ("Asking a component"
   under "Reactive variables") are asked by `$for` and `$if`, with what the
   page has as arguments:
@@ -5202,6 +5207,9 @@ reading these relations:
   `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:
   Quote_reply.Quote_call_id`.
+- `ref a M_response:` and `ref a M_call:` say that the name and the fields are a
+  message's, so that a misspelled one is an error: "Names that something
+  outside refers to".
 - Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
   : struct(...)`. The answer is the member of `M_response` that names
   the request, in that update or a later one: `M_response` must say how,
@@ -5669,6 +5677,66 @@ machine with Go, Node and ssh:
   Use machines that do nothing else, all of one kind: the slowest limits the
   groups that it leads. "Processors busy" says whether they were at work: if
   it is low, try more clients or groups.
+
+## Names that something outside refers to
+
+A page reads a reactive variable by its name, and a gRPC method finds its
+answer by `M_response`. A name or a field that is misspelled on either side is
+otherwise mostly not noticed until the program runs. `ref` before a definition
+says that something outside the program refers to it, and makes it an error if
+they don't correspond:
+
+    ref a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
+        id Place_request_id: Place_request.id
+        status: "ok"
+        totl_qty: 4
+
+    ref open_count : len([t for t in task if not t.done])      # index.html: $open_count
+
+    shop.ray:4:5: error: Place_response.totl_qty isn't sent: shop.OrderReply has no such
+    field (did you mean 'total_qty'?), and nothing reads it
+
+- It goes before any reactive definition (`ref x : ...`, `ref x from(y):`, `ref a
+  x:`, `ref x for v in list:`), and changes nothing when the program runs, nor
+  whether it can be released. `ref` stays an ordinary name elsewhere. A
+  definition without `ref` works as before, with no warning.
+- What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
+  `--templates`), by reading `$name` or by a form that posts to `/name`; and the
+  services of `--descriptor_set=FILE`, whose method M has `M_response`,
+  `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
+  the message's: "gRPC"). If none does, or neither option is given, that is an
+  error. If several do, it has to fit them all.
+- A message (`M_response`, `M_call`), beside its fields' types, which are
+  checked without `ref` too:
+  - A field that the message doesn't have isn't sent, which is an error unless it
+    is the key or another id field, `M_request_id`, `del`, one that a field
+    template copies (`*f: report.f`), or one that something in the program
+    or on a page reads (what a call keeps for its reply:
+    `Quote_reply.customer`).
+  - A field that the definition leaves out is an error if whoever reads the
+    message can't tell that from its default: a plain field of proto3, a list or a
+    map, or a required one. An `optional` field, a oneof and a message can be left out.
+    To send the default, say it: `total_qty: 0`.
+  - A struct for a message inside is checked in the same way, but
+    there any field that the message doesn't have is an error.
+- A page: each read of the name, also in files that `$include` or `$else`
+  brings in, inside the `$for`s around that. `$x.f` needs a field `f`, `$for` a list,
+  and `$x` alone text, a number or a bool; `$order.symbol` outside a `$for`
+  is of the member that the query names (`?order=3`). Fields that no page
+  shows are fine. The error is at the place in the template.
+- A form: a field that the definition doesn't have is an error, as it would be
+  dropped. A lone variable needs a field of its own name.
+- Not checked: what a component gives a page (`$book.selling.price`), the
+  fields that a query selects by (`?slots.day=Monday`), names that only the
+  server reads (`message`, `admins`), and names in a page that the program
+  doesn't define.
+- In the REPL, a name that ends in `_response` or `_call` is checked if
+  the session has a descriptor set; others are taken as they are, as there are
+  no pages. Tab after `ref ` or `ref a ` completes the names that the services have,
+  and in the block the message's fields.
+- Code: typecheck/refs.ray, template.ray's `page_reads`,
+  compiler/parser.ray's `_parse_ref`. Tests: tests/types/ref.ray, err_ref.ray,
+  tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
 
 ## Several copies
 

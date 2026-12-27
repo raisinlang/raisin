@@ -1,0 +1,34 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/err_ref
+# `ref` before definitions that don't fit what refers to them.
+
+shop = proto.file("shop.proto")
+
+ref a Plase_response:           # no such method
+    id Place_request_id: Place_request.id
+    status: "ok"
+
+ref a Place_response:
+    id Place_request_id: Place_request.id
+    status: "ok"
+    totl_qty: 4                 # misspelled: it isn't sent
+
+ref a Place_call: # `side` and `notes` are left out
+    customer: "ann"
+    items: [struct(sku = shown, qtyy = 1)]
+
+ref Quote_response : 3
+
+ref totals : 1                  # the page has $total
+ref count : 3
+ref shown : "all"
+ref page:
+    title: "x"
+    at: 3
+
+ref a note:
+    text: ""
+
+ref an order:
+    symbol: note.text
+    lines: [struct(sku = "a", qty = 1)]

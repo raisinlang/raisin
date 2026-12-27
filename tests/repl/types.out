@@ -60,3 +60,6 @@ Traceback (most recent call last):
   <input 15>:1:11: in <toplevel>
   <input 13>:2:13: in fine
 Error: int has no .upper field or method
+total: int
+type checking of inputs is on
+line = struct(id = 1, n = 4)

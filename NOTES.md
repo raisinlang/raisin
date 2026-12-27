@@ -87,7 +87,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           mutation.ray, what reactive definitions may
                           not mutate; nones.ray, where contagious None
                           gets past the types otherwise; stalls.ray, a
-                          warning for fields that silently keep their value
+                          warning for fields that silently keep their value;
+                          refs.ray, whether `ref` definitions fit the pages
+                          and the messages that name them
     host/typecheck.mjs    runs it: node host/typecheck.mjs prog.ray
     host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
                           with reactive variables is checked before it runs;
