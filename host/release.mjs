@@ -80,7 +80,7 @@
 //                  the new one: {file, options: the type checker's, files:
 //                  [[path, sha256]]}, or null (it was run compiled)
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { askJournal, giveJournal } from "./askjournal.mjs";
 import { writeFiles } from "./wasmhost.mjs";
@@ -285,7 +285,11 @@ export function materialize(rel) {
     if (under && !under.startsWith("..") && !isAbsolute(under)) to.push(join(out.templates, under));
     for (const t of to) {
       mkdirSync(dirname(t), { recursive: true });
-      writeFileSync(t, contentOf(rel, key));
+      // (another process may be reading it: raisinserve's groups are several)
+      const data = contentOf(rel, key);
+      if (existsSync(t) && data.equals(readFileSync(t))) continue;
+      writeFileSync(`${t}.${process.pid}`, data);
+      renameSync(`${t}.${process.pid}`, t);
     }
   }
   return out;
