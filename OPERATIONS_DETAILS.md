@@ -196,6 +196,8 @@ the program must be able to handle each of its values without looking at any oth
   `--split=order_id --affinity=symbol`. Then one busy symbol's orders are taken on
   several cores, and each group keeps all of the prices. A form or request that
   names only the symbol goes to every group, and a page shows the prices once.
+  `--spread=1,ACME=4` keeps a symbol's data in fewer groups: 4 for the busy
+  ACME, 1 for each other symbol. Each request then has to name the symbol too.
 
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:

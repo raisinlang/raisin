@@ -5625,10 +5625,20 @@ event to the group of its FIELD:
     event, or also of others, has the rows of all groups.
   - A component is asked of the group of FIELD, and refused without it, as
     before: one asked by FIELD2 alone would see only one group's orders.
-  - Not yet: each group has every symbol's data, not only that of some
-    (#259).
+  - `--spread=S` gives each symbol's data to S groups only, from the one that
+    the symbol hashes to: an order goes to one of its symbol's S groups,
+    chosen by its order_id, and a price to those S. `--spread=1,ACME=4` gives
+    the busy ACME 4 groups and each other symbol 1, so that a quiet symbol's
+    data isn't kept again for nothing. Then every request with FIELD needs
+    FIELD2 too (a fill names its order's symbol, as FIX's do), or it is
+    refused; so does a form, and a component asked of a group. A page shows
+    a copied relation from all groups, each member once, by its key: one
+    whose keys each group makes itself (no `id` field, or an event's own id,
+    as `Price_response`'s) can't be shown once, and is refused. The number
+    of groups of a symbol is fixed at the start, as `--groups` is: it is kept
+    in `--split`'s value (`order_id,affinity=symbol,spread=1,spread=ACME=4`).
   - `--split=check:FIELD --affinity=FIELD2` gives such an event to every group
-    too. The two are kept as one value, `--split=order_id,affinity=symbol`, which
+    too (with `--spread`, to its symbol's). The two are kept as one value, `--split=order_id,affinity=symbol`, which
     can't be changed afterwards either. Test: tests/groups_affinity.mjs.
 - A page shows what it would without `--split`, or is refused (400, with the
   reason). `/api` is the same:

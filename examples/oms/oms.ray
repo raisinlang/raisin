@@ -20,7 +20,9 @@
 #
 # Then a busy symbol's orders are taken on several cores, and each group
 # keeps every symbol's prices and halts: that is the work that is done
-# again. A page shows each price and halt once. What
+# again. A page shows each price and halt once. With --spread=1,ACME=4 as
+# well, only the busy ACME's data is kept in 4 groups, and each other
+# symbol's in 1; a fill then has to name its order's symbol. What
 # looks at several orders at once couldn't be split so, as each group sees
 # only its own: an exchange's book (examples/exchange), an account's
 # limits, positions.

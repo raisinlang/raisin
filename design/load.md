@@ -241,6 +241,10 @@ groups, can take about six times the orders of one group (worked out, not measur
   group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)):
   if prices are a fifth of a symbol's work, four groups give it room for about
   2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
+  `--spread=1,ACME=4` gives only the busy ACME four groups, so that a quiet
+  symbol's prices aren't kept in every group for nothing. The numbers are
+  given by hand, and fixed at the start: choosing them from what is measured,
+  and changing them later, is [#208](https://github.com/raisinlang/raisin/issues/208)'s.
 
 ### Servers that come and go
 

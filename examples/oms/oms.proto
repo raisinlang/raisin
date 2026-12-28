@@ -42,6 +42,7 @@ message Execution {
   string order_id = 1;
   int64 qty = 2;
   double px = 3;
+  string symbol = 4;  // the order's (FIX's tag 55): with --spread, it says where the order is
 }
 
 message FillAck {

@@ -1,5 +1,5 @@
 // splitcheck.mjs — would a server give the same if it were split into groups?
-// (raisinserve --split=check:FIELD [--affinity=FIELD2]; EXTENSIONS.md, "Groups")
+// (raisinserve --split=check:FIELD [--affinity=FIELD2 [--spread=N]]; EXTENSIONS.md, "Groups")
 //
 //   node host/splitcheck.mjs --split=FIELD[,METHOD.FIELD]... --groups=N
 //       --journal=FILE [host/run.mjs's options] prog.ray
@@ -55,11 +55,25 @@ function plain(text) {
   }
 }
 
-// As host/serve/groups.go's groups.of.
-function groupOf(key, n) {
+// As host/serve/groups.go's hashOf.
+function hashOf(key) {
   let h = 0x811c9dc5;
   for (const b of Buffer.from(key)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
-  return h % n;
+  return h;
+}
+
+// The groups of an event with key and a, the value of the affinity field (or
+// null), as host/serve/groups.go gives it: [k], or with only a, those that
+// have a's data (withData); with neither, null (every group).
+function groupsOf(key, a, n, spread) {
+  if (spread === null) return key !== null ? [hashOf(key) % n] : null;
+  if (a === null || (a === "" && key !== null)) {
+    if (key !== null) throw new Error(`an event has ${key} but no value of the --affinity field, which --spread needs`);
+    return null;
+  }
+  const s = Math.min(spread.of.get(a) ?? spread.all, n);
+  const some = [...Array(s).keys()].map((j) => ((hashOf(a) % n) + j) % n);
+  return key !== null ? [some[hashOf(key) % s]] : some;
 }
 
 // A line's key, or null if it names none.
@@ -128,16 +142,22 @@ async function main(args) {
     else options.push(a);
   }
   // (,affinity=FIELD2: an event without the field goes to every group, as
-  // any other does here)
-  const [field, ...rest] = split.split(",").filter((r) => !r.startsWith("affinity="));
+  // any other does here; with ,spread=N, to the groups of its value of FIELD2)
+  const parts = split.split(",");
+  const affinity = parts.find((r) => r.startsWith("affinity="))?.slice("affinity=".length) ?? null;
+  const spreads = parts.filter((r) => r.startsWith("spread=")).map((r) => r.slice("spread=".length));
+  const spread = spreads.length === 0 ? null : { all: Number(spreads[0]), of: new Map(spreads.slice(1).map((r) => [r.slice(0, r.lastIndexOf("=")), Number(r.slice(r.lastIndexOf("=") + 1))])) };
+  const [field, ...rest] = parts.filter((r) => !r.startsWith("affinity=") && !r.startsWith("spread="));
   const others = new Map(rest.map((r) => r.split(".")));
   if (!field || !(n > 0) || !journal || options.length === 0) throw new Error("want --split=FIELD --groups=N --journal=FILE and a program");
   if (existsSync(`${journal}.groups`)) throw new Error(`the events of ${journal} are in groups already: it takes the journal of a server without --split`);
   const lines = [...journalLines(journal, 0), ...validLines(readFileSync(journal))].map(String).filter((l) => l.trim() !== "" && !l.startsWith("."));
 
   const keys = lines.map((l) => keyOf(l, field, others));
-  const groups = keys.map((k) => (k === null ? -1 : groupOf(k, n)));
-  const runs = [...Array(n).keys()].map((k) => run(["--changes=live", `--keys=${k + 1}/${n}`, ...options], lines.filter((_, i) => groups[i] === k || groups[i] === -1)));
+  const every = [...Array(n).keys()];
+  // each line's groups; all, given to more than one, aren't compared
+  const groups = keys.map((k, i) => groupsOf(k, affinity === null ? null : keyOf(lines[i], affinity, new Map()), n, spread) ?? every);
+  const runs = every.map((k) => run(["--changes=live", `--keys=${k + 1}/${n}`, ...options], lines.filter((_, i) => groups[i].includes(k))));
   const whole = run(["--changes=live", ...options], lines);
   const next = async (r) => {
     const got = await r.next();
@@ -171,7 +191,7 @@ async function main(args) {
     const f = note(what);
     f.of++;
     // (a number that each group gives itself: one of its for one of the whole's)
-    const k = groups[i];
+    const k = groups[i][0];
     const [there, back] = f.pairs.get(k) ?? f.pairs.set(k, [new Map(), new Map()]).get(k);
     if ((there.get(a) ?? b) !== b || (back.get(b) ?? a) !== a) f.renamed = false;
     there.set(a, b);
@@ -180,8 +200,8 @@ async function main(args) {
   };
   let compared = 0;
   for (const [i, line] of lines.entries()) {
-    const all = groups[i] === -1;
-    const got = await Promise.all([whole, ...(all ? runs : [runs[groups[i]]])].map(next));
+    const all = keys[i] === null;
+    const got = await Promise.all([whole, ...groups[i].map((k) => runs[k])].map(next));
     if (all) {
       const name = line.slice(0, line.indexOf(":")).trim();
       everywhere.set(name, (everywhere.get(name) ?? 0) + 1);
@@ -207,10 +227,10 @@ async function main(args) {
     }
   }
 
-  const used = new Set(groups.filter((g) => g !== -1)).size;
+  const used = new Set(groups.filter((_, i) => keys[i] !== null).map((g) => g[0])).size;
   const print = (text) => process.stdout.write(`${text}\n`);
   print(`${compared} events with ${new Set(keys.filter((k) => k !== null)).size} values of ${field}, in ${used} of ${n} groups, whole and split:`);
-  for (const [name, count] of everywhere) print(`- ${name}: ${count} without ${field}, given to every group, and not compared`);
+  for (const [name, count] of everywhere) print(`- ${name}: ${count} without ${field}, given to ${spread === null ? "every group" : `the groups of its ${affinity}`}, and not compared`);
   // An id is the group's own number for the whole's, and so is what is made of
   // one (`"%s-%d" % (report.symbol, report.id)`). What else differs is wrong,
   // though it may look as one: a running total does.
