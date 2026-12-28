@@ -209,7 +209,7 @@ def _kind_of(p, n):
         return "rows" if d["relation"] else "events"
     return "relation" if d["relation"] else "value"
 
-def compare(old, next, sent, recursion = False, safe = False):
+def compare(old, next, sent, safe = False):
     """How next (a program) goes on from the state of old: struct(plan,
     errors, notes, lost): the plan for "\\0upgrade" (compiler/ext/reactive.ray,
     _r_upgrade), why there can't be one that is sure to work, what to
@@ -220,8 +220,6 @@ def compare(old, next, sent, recursion = False, safe = False):
     c = struct(old = old, next = next, sent = sent, errors = [], notes = [], lost = [],
                changed = {},  # variable -> {"fields": its names, or None (all), "members": did any come or go}
                plan = {"take": [], "mixed": {}, "since": [], "defaults": [], "types": [], "ops": []})
-    if recursion:
-        _bad(c, None, "it is compiled with --recursion, and a function that calls itself may never end")
     for at in _clocks(next):
         _bad(c, at, "the program reads the clock when it starts, and so comes to other values at each start: give it a source `time`")
     for name, i in next["inputs"].items():

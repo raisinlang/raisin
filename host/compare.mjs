@@ -23,8 +23,8 @@ export const located = (file, { at, text: t }) => `${file.replace(/\.serve\.ray$
  * text}], lost: those of the notes that say what of the state it drops}.
  * safe: must it also do just what old did (unsafe)?
  */
-export function compare(old, next, sent = new Set(), { recursion = false, safe = false } = {}) {
-  const { plan, errors, notes, lost } = askRelease.call("compare", old, next, [...sent], recursion, safe);
+export function compare(old, next, sent = new Set(), { safe = false } = {}) {
+  const { plan, errors, notes, lost } = askRelease.call("compare", old, next, [...sent], safe);
   return { plan, errors: messages(errors), notes: messages(notes), lost: messages(lost) };
 }
 

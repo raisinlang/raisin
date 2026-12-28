@@ -14,8 +14,8 @@ load("safe.ray", "unsafe")
 def _said(messages):
     return [[m.at, m.text] for m in messages]
 
-def _compare(state, old, next, sent, recursion, safe):
-    c = compare(program(old), program(next), {n: True for n in sent}, recursion, safe)
+def _compare(state, old, next, sent, safe):
+    c = compare(program(old), program(next), {n: True for n in sent}, safe)
     return {"plan": c.plan, "errors": _said(c.errors), "notes": _said(c.notes), "lost": _said(c.lost)}, ""
 
 def _unsafe(state, old, next, sent):
