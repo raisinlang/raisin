@@ -2443,16 +2443,24 @@ diagnostics.
     - a kept field that has another type now (one more case is
       fine, one less isn't): give it another name, or keep the old one for a
       release and work the new one out from it;
-    - another key of a relation that has kept fields, or another field after
-      `keep`: a new relation, worked out from the old one;
+    - another key of a relation that has kept fields, or whose members
+      events made, or another field after `keep`: a new relation, worked out
+      from the old one;
+    - other id fields of rows that were made from events: a new relation too;
     - an `on` that has to be asked again about the old rows, and reads a kept
       field of its own relation, or takes two rows that came in the same event;
     - a new field that adds up what events set;
     - a kept total of something in events and of something that is worked out
       again (`(account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)`,
       with other fees now): add up each in a field of its own, and a third from the two;
-    - a relation that is a single value now, or the other way round;
+    - a relation that is a single value now, or the other way round, and an
+      input that is defined now;
+    - a kept value that has a block of fields now and had none, or the other
+      way round;
     - a program that reads the clock when it starts, and `--recursion`.
+  - A definition or input that is gone takes what it held with it. That is no
+    error, as it may be meant: the upgrade says so, and the check warns
+    (`warning: total is gone, with what it held, which the next upgrade drops`).
   - Where the type of a value isn't known when compiling, as for the fields of an
     input that only the program's use of them describes, the values that are
     there are looked at in the upgrade itself, which is refused if one doesn't fit.
@@ -2461,6 +2469,8 @@ diagnostics.
     It is written when a release begins. Commit it with the program: then
     each start, and `node host/typecheck.mjs --mode=releasable shop.ray`, on
     a laptop or in CI, says at once what the next upgrade would refuse, with its place.
+    Give the check the server's options: `--recursion`, if the server has it,
+    makes it refuse as the server would.
     `--write_release` of typecheck.mjs writes it for the program as it is.
     A program without one passes. The journal's own last release counts for more
     than the file, which may be from another server. If a changed example or

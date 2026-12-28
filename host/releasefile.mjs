@@ -92,15 +92,19 @@ export function readReleaseFile(file) {
 /**
  * Can the program at file, checked with options, be released after the one
  * beside it? mode: "releasable" or "safe". publishes: what it sends
- * (--publishes's). Returns null, or the text that says why not.
+ * (--publishes's). recursion: is it compiled with --recursion? Returns
+ * {errors: null, or the text that says why not, warnings: the text that says
+ * what of the state the upgrade to it would drop, a definition that is gone
+ * with what it held (or "")}.
  */
 export function checkRelease(file, options, mode, publishes = [], recursion = false) {
   const last = readReleaseFile(file);
-  if (!last) return null;
+  if (!last) return { errors: null, warnings: "" };
   const program = written(file);
   const next = definitionsOf(program, options);
   const sent = new Set([...last.sent, ...names(publishes), ...methods(options, next.defs.map((d) => d.node.name))]);
-  const { errors } = compare(last.data, next, sent, { recursion, safe: mode === "safe" });
-  if (errors.length === 0) return null;
-  return `${errors.map((e) => located(program, e)).join("\n")}\n${program} ${mode === "safe" ? "isn't a safe release" : "can't be released"} after the one that ${releaseFile(file)} holds (--mode=play runs it all the same)\n`;
+  const { errors, lost } = compare(last.data, next, sent, { recursion, safe: mode === "safe" });
+  const warnings = lost.map((n) => `${located(program, { ...n, text: `warning: ${n.text}, which the next upgrade drops` })}\n`).join("");
+  if (errors.length === 0) return { errors: null, warnings };
+  return { errors: `${errors.map((e) => located(program, e)).join("\n")}\n${program} ${mode === "safe" ? "isn't a safe release" : "can't be released"} after the one that ${releaseFile(file)} holds (--mode=play runs it all the same)\n`, warnings };
 }

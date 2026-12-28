@@ -859,8 +859,9 @@ export function main(cli, called = null) {
     if (star) {
       const options = checkOptions(flags, forms);
       if (recording) sources = readSources(file, options, (readHeader(bytes)?.deps.map(([p]) => p) ?? []).filter((p) => !hints || p !== resolve(hints)));
-      // (a journal's last release says more than the file)
-      const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
+      // (a journal's last release says more than the file; and without one
+      // there is no state to drop, so what the check warns of isn't said)
+      const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion")).errors;
       if (why) {
         write(2, why);
         return 1;
