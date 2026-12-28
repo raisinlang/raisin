@@ -186,15 +186,14 @@ To only find out, use `--upgrade=check`.
 To go back to the version before the last upgrade, while the server runs. You don't put the
 old files back first: Raisin kept the old version when you upgraded, and runs that.
 
-1. Leave the program's files as they are.
-2. On any one server, in the program's directory:
+1. On any one server, in the program's directory:
 
        raisinserve --rollback order.ray
 
    The old version takes over, and is given the events that came since the upgrade. If it
    can't take one of them, the command says so and changes nothing. To only find out, use
    `--rollback=check`.
-3. Then put the old version's files back, pages included, on every server, for example with
+2. Then put the old version's files back, pages included, on every server, for example with
    `git checkout` of the commit you had. Until you do, a restart still runs the old version,
    and says so. To fix the new version instead, leave its files, change them and give
    `--upgrade`.
