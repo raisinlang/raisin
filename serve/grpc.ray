@@ -49,6 +49,7 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
+load("host.ray", "answer_early")
 load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_each", "printed_for", "read", "rest", "sending", "sending_text", "sending_texts", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
 def plan(path, methods, targets):
@@ -258,23 +259,27 @@ def now(server, m, fields):
     message has no id; fields: its fields, as source (`a = 1, b = 2`).
     Returns (its key, (code, message) if it is refused, what after() does,
     later): the answer is found in what the program printed, if that says it
-    plainly, and there is no more that may be for others (a stream's
-    messages, a call). Then the server's state takes it in only when later()
-    is called, which is to be before anything else is asked of the server
-    (else later is None)."""
+    plainly. Then, if there is no more that may be for others (a stream's
+    messages, a call), the server's state takes it in only when later() is
+    called, which is to be before anything else is asked of the server (else
+    later is None). If there is, the answer goes out at once (answer_early),
+    and the rest is found in this call, to go out with its value."""
     g = server["grpc"]
     rid = _next_id(server, m)
     lines = printed_for(server, ["%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rid)])
     found = quick(m, g["keys"][m], rid, lines)
-    if found is None or (found["more"] and (g["called"] or g["waiting"])):
-        # (with more that may be for others, as a stream's messages or a
-        # call: found in this call, as many() does, so that they are sent with
-        # the answer, on disk with it, and no second call of after() holds up
-        # the next request)
+    if found is None:
         changed, log = taken(server, lines)
         id, refused = _requested(server, m, rid, False, changed, log)
         return id, refused, after(server), None
     sending_text(server, m + "_response", found["text"])
+    if found["more"] and (g["called"] or g["waiting"]):
+        # (more that may be for others, as a stream's messages or a call: the
+        # answer goes now, and the rest is found in this call, to go with its
+        # value, so that no second call of after() holds up the next request)
+        answer_early({"ready": [_ready(m, rid, found["value"])], "calls": []})
+        taken(server, lines)
+        return rid, None, after(server), None
 
     def later():
         taken(server, lines)

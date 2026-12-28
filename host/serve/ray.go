@@ -45,7 +45,10 @@ type serveRay struct {
 	// sent (optional) is given what the other copies are to know was sent
 	sent func(record string)
 	// times is the last call's Times (under mu)
-	times    []float64
+	times []float64
+	// early (optional) is given what a call says may go out before it ends
+	// (Early), with node's times until then
+	early    func(v any, times []float64)
 	stopping atomic.Bool
 	ended    chan struct{} // closed when node has
 	came     chan *message // what it says, but for that; closed when it ends
@@ -77,6 +80,9 @@ type message struct {
 	// with RAISINSERVE_TIMES (times.go): how long the call took in node, and
 	// of that in the program and waiting for its journal, in ms
 	Times []float64 `json:"times"`
+	// during a call: answers to requests that may go out before it ends
+	// (serve/host.ray's answer_early)
+	Early json.RawMessage `json:"early"`
 }
 
 // startServeRay starts it. together: it runs the program too. copied: that is one of
@@ -259,6 +265,15 @@ func (s *serveRay) result() (any, []byte, error) {
 			}
 		case m.Error != nil:
 			return nil, nil, fmt.Errorf("%s", *m.Error)
+		case m.Early != nil:
+			if s.early == nil {
+				return nil, nil, fmt.Errorf("host/serve_node.mjs: an early answer, which nobody takes")
+			}
+			v, err := decode(m.Early)
+			if err != nil {
+				return nil, nil, err
+			}
+			s.early(v, m.Times)
 		case m.Body != nil:
 			body, err := base64.StdEncoding.DecodeString(*m.Body)
 			if err != nil {

@@ -2174,6 +2174,18 @@ trades 11% less), 99% 5.72 / 6.94 -> 3.87 / 5.48. serve.ray's part grew
 went from 0.88 ms to 0.01, and a stream's reports go out with the answer,
 not about 0.9 ms after it.
 
+That put after()'s work before the answer, which an order that comes to an
+idle server paid for. Now the answer goes out as soon as what the program
+was given is on disk (serve/host.ray's answer_early, host/serve_node.mjs's
+"early", grpc.go's answerEarly; the handler no longer gives the program
+the requests itself, but has a goroutine do it, so that it can go on), and
+the rest of the call, a stream's messages with it, goes out when the call
+ends. With --optimize, 3 runs of 1,000 orders each, rests / trades: orders
+5 ms apart (each comes to an idle server, `--gap=5`) 2.93 / 3.68 -> 2.33 /
+3.17 ms (20% and 14% less); one right after another the same as before,
+2.71 / 3.68 -> 2.77 / 3.81 (the next order waits for that rest of the
+call again: 0.7 to 0.85 ms).
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

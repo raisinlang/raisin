@@ -530,6 +530,7 @@ func main() {
 		}
 		// (a server whose program has ended can answer nothing)
 		sv.gone = g.health.Shutdown
+		sv.early = g.answerEarly
 	}
 	if nReaders > 0 && addr != "none" {
 		if pages, err = newReaders(root, nReaders, sv, &mu, answers(nowFn, sig)); err != nil {

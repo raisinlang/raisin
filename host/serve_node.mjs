@@ -17,6 +17,9 @@
 //                                           bytes: a static file's may be
 //                                           an image's)
 //   node: {"error": text}                  or its failure (a traceback)
+//   node: {"early": value}                 during a call, answers to requests
+//                                           (host.ray's answer_early), once
+//                                           the program's journal is on disk
 //
 // (With RAISINSERVE_TIMES (host/serve/times.go), a value has "times" too:
 // how long the call took here, the program's work in it and the wait for its
@@ -139,6 +142,7 @@ function serve() {
   };
 
   const spent = { program: 0, journal: 0 }; // in this call so far, with TIMES
+  let began = 0; // ... when it began
   /** Is all that the program was given on disk, if it has a journal? If it can't be, it has ended: Go is told. */
   function settled() {
     const from = TIMES ? performance.now() : 0;
@@ -204,6 +208,12 @@ function serve() {
       case "sent":
         notes.push(arg);
         return "";
+      case "early": {
+        settle();
+        const times = TIMES ? `,"times":[${ms(performance.now() - began)},${ms(spent.program)},${ms(spent.journal)}]` : "";
+        sendLine(`{"early":${arg}${times}}`);
+        return "";
+      }
       case "converse": {
         if (!program) return ask(q, arg);
         const nl = arg.indexOf("\n");
@@ -299,7 +309,7 @@ function serve() {
       continue;
     }
     response = body = null;
-    const began = TIMES ? performance.now() : 0;
+    began = TIMES ? performance.now() : 0;
     spent.program = spent.journal = 0;
     const st = run(c);
     if (!settled()) send({ error: unsettled() });

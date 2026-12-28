@@ -7,7 +7,7 @@
 # host/serve_node.mjs) or a browser (host/serve_web.mjs). These are the
 # questions that they answer.
 
-load("../system/host.ray", "ask", "ask_str")
+load("../system/host.ray", "ask", "ask_str", "json_encode")
 
 def now():
     """Seconds since 1970 (UTC)."""
@@ -42,6 +42,13 @@ def agree(lines):
 def note_sent(record):
     """Tells them what was sent to other systems, with the next line."""
     ask_str("sent", record)
+
+def answer_early(did):
+    """Gives the host did, answers to requests as serve/grpc.ray's after()
+    gives them, before the call ends: once what the program was given is on
+    disk, as anything that leaves (host/serve_node.mjs). The call's own value
+    doesn't have them again."""
+    ask_str("early", json_encode(did))
 
 def tell(n, more, lines):
     """What the program printed, lines, for its next n lines of input: for others
