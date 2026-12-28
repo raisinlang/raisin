@@ -12,6 +12,8 @@ fail=0
 bad() { echo "releases: $*"; fail=1; }
 cat > $d/p1.ray <<'P'
 RATE = int((read_file("out/releases/rate") ?? "0").strip()) ?? 0
+take a fill
+take a request
 an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id
     filled: (order.filled ?? 0) + (fill.qty ?? 0) * RATE

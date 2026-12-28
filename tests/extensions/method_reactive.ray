@@ -9,6 +9,9 @@ def plus(a, b):
 def label(s, t):
     return "%s=%s" % (t, s)
 
+take an item
+take size
+
 size: 3
 box:
     w: size.plus(1)

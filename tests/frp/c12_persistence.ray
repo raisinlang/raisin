@@ -14,6 +14,10 @@
 # or save events (event sourcing; the journal grows, and a program
 # changed between runs replays old inputs into new logic).
 STATE0 = struct(count = 7, last = "seven")   # as if loaded from disk
+
+take item
+take save
+
 item : ""
 count : (count if count else STATE0.count) + (1 if item else 0)
 last : item if item else STATE0.last

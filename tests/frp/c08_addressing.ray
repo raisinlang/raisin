@@ -9,6 +9,10 @@
 # human with that id is updated (EXTENSIONS.md "Matching events to
 # members": the bite has the human's key, human_id). The runtime finds the
 # member by an index of the key, not a scan.
+
+take a bite
+take a person
+
 a person:                     # people arriving (from standard input)
     name: ""
 a human:                      # each person, and the bites they got

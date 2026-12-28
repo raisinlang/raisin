@@ -1,4 +1,7 @@
 # error: field n of doc reads its own earlier value, and there never is one
+
+take an edit
+
 keep edit.id
 a doc:
     id edit_id: edit.id

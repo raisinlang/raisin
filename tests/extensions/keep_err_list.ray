@@ -1,4 +1,7 @@
 # error: fill has only its newest member here: its events are gone once used (to keep them, write `keep fill.id`)
+
+take a fill
+
 an s:
     id fill_id: fill.id
     q: fill.qty

@@ -1,14 +1,18 @@
 # tests/serve.sh: `once` (EXTENSIONS.md, "Repeated events"): a fill is known
 # by its exec_id, a note by its key; both have the time the server gives.
+
+take a fill
+take a note
+
 once fill.exec_id
 once note.id
 
-ref a balance:
+give a balance:
     id account: fill.account
     filled: (balance.filled ?? 0) + (fill.qty ?? 0)
     last: fill.time
 
-ref a noted:
+give a noted:
     id note_id: note.id
     account: note.account
 

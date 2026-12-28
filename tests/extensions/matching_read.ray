@@ -2,6 +2,10 @@
 # that matches the member, in `on` or not: a shipment reads the order of
 # its fill, not the latest; a change of that order alone doesn't update it.
 # option:changes
+
+take a fill
+take an order_request
+
 an order:
     id id: order_request.order_id
     qty: int(order_request.qty)

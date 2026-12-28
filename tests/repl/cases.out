@@ -35,19 +35,19 @@ which start indented as the block is (backspace to dedent); end a block with
 an empty line. Pasting from a REPL session (lines with the ">>> " prompt)
 enters the lines typed there, not what was printed. A failing input is not
 kept.
-<input 5>:1:6: error: argument 'c' of show(): no case for .lost: expected .draft | .sent(_), got .lost
+<input 6>:1:6: error: argument 'c' of show(): no case for .lost: expected .draft | .sent(_), got .lost
       | show(.lost)
       |      ^
-<input 1>:3:14: note: .draft | .sent(_) is all that it may be here (a match's cases)
+<input 2>:3:14: note: .draft | .sent(_) is all that it may be here (a match's cases)
       |         case .draft: return "d"
       |              ^
-<input 7>:1:22: error: .sent is already created at <input 6>:1:21
+<input 8>:1:22: error: .sent is already created at <input 7>:1:21
       | def again(n): return .sent(n)
       |                      ^
-<input 6>:1:21: note: create it in one def and call that: def sent(x): return .sent(x)
+<input 7>:1:21: note: create it in one def and call that: def sent(x): return .sent(x)
       | def sent(n): return .sent(n)
       |                     ^
 s6
 note = struct(id = 1, post_in = 1, text = "sent 7")
 [struct(id = 1, post_in = 1, text = "sent 7")]
-<input 14>:1:34: the program creates no case .senf
+<input 15>:1:34: the program creates no case .senf

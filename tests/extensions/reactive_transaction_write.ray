@@ -16,6 +16,9 @@ def save(n):
         write_file("out/reactive_transaction_write.txt", {1: "one"}.get(n))
     return n
 
+take an item
+take n
+
 n : 0
 saved : save(n)
 a kept:

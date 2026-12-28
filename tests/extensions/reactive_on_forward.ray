@@ -4,6 +4,9 @@
 # whether it is active, which is computed (below) from the keypad's own
 # value: the fourth digit is refused. Input: reactive_on_forward.in.
 # option:changes
+
+take key
+
 key:
     d: 0
 value on from(key): ((value if value else 0) * 10 + key.d) if previous(active) else None   # active: defined below

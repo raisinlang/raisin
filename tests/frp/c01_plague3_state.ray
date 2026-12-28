@@ -16,6 +16,10 @@
 # The edge cases need no code of their own: "synchronous" is two events
 # in one input line.
 
+take ack
+take connect
+take net
+
 connect:                      # requestConnect()
     on: False
 net:                          # the network connection

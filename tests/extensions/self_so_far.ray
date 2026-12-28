@@ -3,6 +3,8 @@
 # before it, new, and those after it as they were before the update.
 # option:changes
 
+take click
+
 click:
     key: 0
     n: 0

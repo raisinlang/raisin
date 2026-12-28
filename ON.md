@@ -13,6 +13,9 @@ shown. The full reference is "Matching events to members" in
 A `newordersingle` creates an order, and an `executionreport` updates one:
 
 ```raisin
+take a newordersingle
+take an executionreport
+
 an order on new(newordersingle) or matching(executionreport):
     id clordid: (newordersingle ?? order).clordid
     qty: (newordersingle ?? order).qty
@@ -85,6 +88,9 @@ an id field name with the relation. So this means
 `an order from(newordersingle):`
 
 ```raisin
+take a newordersingle
+take a price
+
 an order:
     id clordid: newordersingle.clordid
     qty: newordersingle.qty
@@ -108,6 +114,8 @@ If nothing in the block shares an id field, each change to anything the block
 reads adds a new member. That suits a log:
 
 ```raisin
+take a price
+
 an alert:
     text: price.message
 ```
@@ -118,6 +126,8 @@ an alert:
 event. A new order has none, so give the value to start from with `??`:
 
 ```raisin
+take a newordersingle
+
 an order:
     id clordid: newordersingle.clordid
     qty: newordersingle.qty
@@ -138,6 +148,8 @@ A name on its own does something else than `previous`. In a customer's block,
 the orders that a customer has:
 
 ```raisin
+take an order_request
+
 an order:
     id order_request_id: order_request.id
     cust: order_request.cust
@@ -192,6 +204,8 @@ each update.
 often have one of their own:
 
 ```raisin
+take a report
+
 keep report.execid
 
 a position from(report):
@@ -225,6 +239,10 @@ event is gone. The change is then refused, with a message that says what to
 So `on` can test the latest price while it matches a report:
 
 ```raisin
+take an executionreport
+take a newordersingle
+take a price
+
 an order on new(newordersingle) or (matching(executionreport) and int(price.amount) > 3):
     id clordid: (newordersingle ?? order).clordid
     status: executionreport.status ?? "new"
@@ -240,6 +258,9 @@ A block can read a relation that its `on` doesn't mention. If the two share an
 id field, the name means the matching member, not the latest one:
 
 ```raisin
+take a fill
+take an order_request
+
 an order:
     id id: order_request.id
     id order_request_id: order_request.id
@@ -272,6 +293,9 @@ they are `None`. To read an input when something else arrives, write
 one. The key can be anything, so the two relations need no id field in common:
 
 ```raisin
+take a customer
+take an order
+
 a customer:
     id id: ""
     name: ""
@@ -310,6 +334,9 @@ a line from(order):
 Filter them in a small variable of their own, then match on that:
 
 ```raisin
+take a newordersingle
+take an executionreport
+
 fill: executionreport if int(executionreport.qty) > 0 else None
 
 an order on new(newordersingle) or matching(fill):
@@ -337,6 +364,8 @@ the `on` itself, as in `a customer from(order) and order.qty > 5:`.
 Here the request's `id` should become the order's `id`. Write the key twice:
 
 ```raisin
+take an order_request
+
 an order:
     id id: order_request.id
     id order_request_id: order_request.id
@@ -353,6 +382,9 @@ make a second order with the same `id`, which is an error.
 `origclordid` and carries the new `clordid`:
 
 ```raisin
+take a newordersingle
+take a replace
+
 an order on new(newordersingle) or ((replace.origclordid == order.clordid) ?? False):
     id clordid: (replace ?? newordersingle ?? order).clordid
     qty: (replace ?? newordersingle ?? order).qty
@@ -376,6 +408,8 @@ A sender that isn't sure its event arrived sends it again. `once` ignores the
 repeat, so that it isn't counted twice:
 
 ```raisin
+take a fill
+
 once fill.id
 
 an order:
@@ -407,6 +441,8 @@ A member whose `del` is True is deleted. Whatever belongs to it goes too, and
 `on` decides what that is. Take a shipment that is made from an order:
 
 ```raisin
+take an order_request
+
 an order:
     id id: order_request.id
     id order_request_id: order_request.id
@@ -448,6 +484,8 @@ An order often comes with its lines in a list. `for` takes the place of `on`,
 and makes a member of each element:
 
 ```raisin
+take an order_request
+
 keep order_request.id
 
 an order_line for line in order_request.lines:
@@ -481,6 +519,8 @@ If the list is in an event, its elements are events too, one after another, and
 what each did stays:
 
 ```raisin
+take a delivery
+
 a stock for item in delivery.items:
     id sku: item.sku
     on_hand: stock.on_hand + item.qty
@@ -522,6 +562,9 @@ computed. `from(click)` is True if a click just came, and here too, `on` can be
 left out right before it:
 
 ```raisin
+take click
+take price
+
 click: 0
 price: 10
 clicks from(click): (clicks ?? 0) + 1

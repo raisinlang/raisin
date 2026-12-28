@@ -1,4 +1,7 @@
 # error: keep is for an input that the program doesn't define: s is defined, and so keeps its value (or its members)
+
+take a fill
+
 keep s.id
 an s:
     id fill_id: fill.id

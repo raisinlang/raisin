@@ -3,6 +3,9 @@
 # (none: a new member). A field ending in "id" that isn't one matches
 # nothing (account_id here), nor does an event's own key.
 # option:changes
+
+take payment
+
 payment:
     account_id: 0
     customer_id: 0

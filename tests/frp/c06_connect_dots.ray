@@ -5,6 +5,9 @@
 # the line's start is the previous line's end. (Startup, before any
 # click, would draw a line from (0, 0) to the default click position;
 # the observer skips it.)
+
+take click
+
 click:
     x: 0
     y: 0

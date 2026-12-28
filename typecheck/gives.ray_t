@@ -1,4 +1,4 @@
-# Type annotations for refs.ray, for the type checker checking itself: plain data
+# Type annotations for gives.ray, for the type checker checking itself: plain data
 # that it reads from the checker's state, a dict it can't see into. (A parameter
 # with no type is a node, a type term or that state.)
 

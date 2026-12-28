@@ -11,6 +11,11 @@ load("../../system/wanted.ray", "copy_of", "text", "there")
 def is_open(part_file):
     return part_file is not None and part_file.name == ""
 
+take a found
+take a released
+take a rotated
+take a snapshot
+
 a part_file on new(found) or new(rotated) or (rotated is not None and is_open(part_file)) or (snapshot is not None and part_file is not None and part_file.part <= snapshot.through):
     id part: part_file.part if part_file is not None else (found ?? rotated).part
     name: found.name if found is not None else "" if part_file is None else "." + str(part_file.part)

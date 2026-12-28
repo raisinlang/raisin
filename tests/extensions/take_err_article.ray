@@ -1,0 +1,4 @@
+# error: fill is a relation (the program reads fields of its members, and doesn't define it): `take a fill`
+take fill
+a filled:
+    id id: fill.id

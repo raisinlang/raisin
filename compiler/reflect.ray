@@ -27,6 +27,7 @@ load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
 load("ext/keep.ray", "keeps")
 load("ext/once.ray", "once_fields")
 load("ext/effects.ray", "effects")
+load("ext/take.ray", "takes")
 load("ext/component.ray", "asked_components")
 load("ext/ask.ray", "why_not")
 load("resolve.ray", "plain_name", "previous_of", "read_through")
@@ -326,6 +327,7 @@ def program(src, path, shown = [], streams = []):
         once = once_fields(stmts),
         keep = keeps(stmts),
         effects = effects(stmts, shown, streams),
+        taken = {n: True for n in takes(stmts)},
     )
 
 def parse_value(text):

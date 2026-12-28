@@ -12,6 +12,10 @@
 # order is irrelevant), and lift is a plain definition, None until both
 # are delivered (it must say `?? None`: a definition that may be None
 # says so, or an update in which it is would fail).
+
+take deliver1
+take deliver2
+
 deliver1 : ""                 # the delivery streams (from the I/O)
 deliver2 : ""
 promise1 from(deliver1): deliver1 if not promise1 else None     # once

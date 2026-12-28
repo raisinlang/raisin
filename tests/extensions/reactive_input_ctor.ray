@@ -4,6 +4,11 @@
 # field; the fields not given keep the block's values, and a nested block
 # is constructed the same way.
 # option:changes
+
+take a fill
+take request
+take tags
+
 request:
     item: "apple"
     qty: 1

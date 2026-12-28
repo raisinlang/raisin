@@ -1,4 +1,7 @@
 # error: id field key of line says whose the element is, and so can't read another field, sku
+
+take an l
+
 keep order.id
 a line for l in order.lines:
     id key: sku + "!"

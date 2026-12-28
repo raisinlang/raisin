@@ -5,6 +5,8 @@
 def shout(c):
     return c.name.upper()
 
+take an order
+
 a customer:
     id id: ""
     name: ""

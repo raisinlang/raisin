@@ -12,6 +12,8 @@ OPS = struct(double = double)
 def wrap(x):
     return [x]
 
+take a req
+
 n : 1
 f : double                          # a function
 g : wrap(double)                    # in a list, through a generic def

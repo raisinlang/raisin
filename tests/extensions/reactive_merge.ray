@@ -6,6 +6,11 @@
 # reactive_merge.in.
 # option:changes
 
+take a
+take b
+take bar
+take baz
+
 bar:
     x: 1
 baz:

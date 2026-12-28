@@ -1,5 +1,8 @@
 # error: calls itself
 def a(x, y): return from(x, y) or b(x, y)
 def b(x, y): return a(x, y)
+
+take a request
+
 an order on a(order, request):
     id clordid: request.clordid

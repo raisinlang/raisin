@@ -1,5 +1,9 @@
 # `x for v in list if c: value` (EXTENSIONS.md, "Several from one"): the
 # types of rows, and of events.
+
+take a batch
+take an order_request
+
 keep order_request.id
 once batch.id
 

@@ -1,4 +1,8 @@
 # error: write `a line from(order):`
+
+take an o
+take an order_in
+
 an order:
     id order_in_id: order_in.id
 a line for o in order:

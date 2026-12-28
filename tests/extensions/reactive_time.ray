@@ -6,6 +6,9 @@
 # the input gives; the ticks come at 1000, 2000, ... however the input
 # samples time. Input: reactive_time.in.
 # option:changes
+
+take main
+
 time : 0
 main:
     n: 0

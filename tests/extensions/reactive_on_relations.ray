@@ -6,6 +6,9 @@
 # a field template takes the fields of whichever came.
 # option:changes
 
+take a bank
+take a card
+
 by_card on from(card):
     payment_id: "card-%d" % card.id
     amount: card.amount

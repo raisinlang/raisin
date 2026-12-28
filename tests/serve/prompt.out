@@ -48,11 +48,11 @@ HTTP/1.1 200 OK
     <li><a href="/admin/order_in">order_in</a> <a class="addlink" href="/admin/order_in/new" title="Add order in"><span class="visually-hidden">Add order in</span></a></li>
     <li><a href="/admin/product_in">product_in</a> <a class="addlink" href="/admin/product_in/new" title="Add product in"><span class="visually-hidden">Add product in</span></a></li>
     <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
-    <li><a href="/admin/visit">visit</a> <a class="addlink" href="/admin/visit/new" title="Add visit"><span class="visually-hidden">Add visit</span></a></li>
   </ul></section>
   <section class="module"><h2>Computed</h2><ul>
     <li><a href="/admin/order">order</a></li>
     <li><a href="/admin/product">product</a></li>
+    <li><a href="/admin/visit">visit</a></li>
   </ul></section>
   <section class="module"><h2>Values</h2><ul>
     <li><a href="/admin/admins">admins</a></li>
@@ -182,8 +182,8 @@ least = 8</textarea>
   <pre class="errornote" role="alert">question:2:4: error: struct has no field &#39;qtty&#39; (did you mean &#39;qty&#39;?); it has &#39;id&#39;, &#39;owner&#39;, &#39;product_id&#39;, &#39;qty&#39;
     2 |   o.qtty for o in order
       |    ^
-shop.ray:13:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
-   13 | an order:
+shop.ray:19:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
+   19 | an order:
       |    ^</pre>
 == [o for o in order
   <pre class="errornote" role="alert">question:1:18: got end of file, want &#39;]&#39;, for, or if</pre>

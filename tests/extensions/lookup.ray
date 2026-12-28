@@ -1,6 +1,12 @@
 # `x[key]`: the member of relation x with that id, or None (EXTENSIONS.md,
 # "Lookup by key").
 # option:changes
+
+take a customer
+take an edit
+take an order
+take a wish
+
 keep customer.id
 
 def greet(c):

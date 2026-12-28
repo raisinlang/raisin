@@ -16,6 +16,12 @@
 # the word through sent, a
 # plain struct that changes only with a new request (a struct block's
 # implicit id would change on every request computed, even a dropped one).
+
+take a Define_failure
+take a Define_reply
+take look_up
+take word
+
 word : ""
 look_up:
     clicked: False

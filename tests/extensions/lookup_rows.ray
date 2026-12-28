@@ -2,6 +2,10 @@
 # (EXTENSIONS.md, "Rows and events"): a correction reads it again only
 # where it changes a field that is used with it, or the key.
 # option:changes
+
+take an order
+take a product
+
 keep order.id
 keep product.id
 

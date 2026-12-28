@@ -16,6 +16,12 @@ def sum_(xs):
         n += x
     return n
 
+take height
+take label
+take prices
+take tax
+take width
+
 width : 3
 height : 4
 size : area(width, height)

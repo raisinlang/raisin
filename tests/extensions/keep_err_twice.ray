@@ -1,4 +1,7 @@
 # error: keep is said twice of fill
+
+take a fill
+
 keep fill.id
 keep fill.id
 an s:

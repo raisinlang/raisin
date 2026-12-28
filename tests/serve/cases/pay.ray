@@ -1,16 +1,19 @@
 # tests/serve.sh: case values in forms, templates, the API and the admin.
 
 def card(number): return .card(number)
+
+take a payment
+
 cheque : .cheque
 
 # Payments
-ref a payment:
+give a payment:
     amount: 0
     method: .cash
 
 last : [p.method for p in payment][-1] if payment else card("1234")
 
-ref a receipt:
+give a receipt:
     id payment_id: payment.id
     match payment.method:
         case .cash:

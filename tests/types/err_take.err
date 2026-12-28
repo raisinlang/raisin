@@ -1,0 +1,34 @@
+tests/types/err_take.ray:7:9: error: take an ordr_request: no form posts to /ordr_request, and it is no gRPC method's M_request, M_reply or M_failure (did you mean 'order_request'?)
+    7 | take an ordr_request           # misspelled: the forms post to /order_request
+      |         ^
+tests/types/err_take.ray:9:8: error: take a Quote_requst: no form posts to /Quote_requst, and it is no gRPC method's M_request, M_reply or M_failure (did you mean 'Quote_request'?)
+    9 | take a Quote_requst            # misspelled
+      |        ^
+tests/types/err_take.ray:11:8: error: take a Quote_response: Quote_response is computed from other reactive variables (Quote_request, Quote_requst), so nothing outside can give it a value
+   11 | take a Quote_response          # the program gives it
+      |        ^
+tests/types/err_take.ray:13:1: error: request needs `take request`, since a form posts to /request
+   13 | request:                       # posted to, and not taken
+      | ^
+tests/types/err_take/new.html:5:1: note: it is posted to here
+    5 | <form method="post" action="/request">
+      | ^
+tests/types/err_take.ray:19:26: error: struct has no field 'symbl' (did you mean 'symbol'?); it has 'id', 'symbol', 'qty', 'time'
+   19 |     symbol: order_request.symbl          # no form sends it
+      |                          ^
+tests/types/err_take/new.html:1:1: note: the struct is struct[id: int, symbol: str, qty: int, time: str] (what the form posting to /order_request gives it)
+    1 | <form method="post" action="/order_request">
+      | ^
+tests/types/err_take.ray:23:8: warning: shop.Prices/Quote has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+   23 | give a Quote_response:
+      |        ^
+tests/types/err_take.ray:25:23: error: struct has no field 'skuu' (did you mean 'sku'?); it has 'id', 'sku'
+   25 |     sku: Quote_request.skuu              # the message has no such field
+      |                       ^
+tests/types/err_take.ray:24:26: note: the struct is struct[id: int, sku: str] (a member of Quote_request)
+   24 |     id Quote_request_id: Quote_request.id
+      |                          ^
+tests/types/err_take.ray:27:5: error: Quote_response.other isn't sent: shop.PriceReply has no such field, and nothing reads it
+   27 |     other: Quote_requst.sku
+      |     ^
+7 type errors in tests/types/err_take.ray

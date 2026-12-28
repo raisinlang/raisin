@@ -1,4 +1,7 @@
 # error: component q can only be instantiated by a reactive definition
+
+take an order_in
+
 an order:
     qty: order_in.qty
 def q():

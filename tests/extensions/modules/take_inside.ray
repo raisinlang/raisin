@@ -1,0 +1,3 @@
+# (tests/extensions/take_err_module.ray: a module can't take)
+take qty
+x = 1

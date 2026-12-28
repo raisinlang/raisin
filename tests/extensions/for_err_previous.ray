@@ -1,4 +1,7 @@
 # error: their list can't read previous
+
+take an l
+
 least : 1
 keep order.id
 a line for l in order.lines if l.qty > previous(least):

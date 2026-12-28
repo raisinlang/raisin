@@ -129,11 +129,16 @@ function scan(text) {
         bind("load", renamed ? renamed.text : t.value, renamed ? renamed.from : t.inner, 0, code.length, { path, orig: t.value });
       });
       return;
+    } else if (indent === 0 && a.text === "take" && b?.type === "id" && (ts.length === 2 || (ts.length === 3 && /^an?$/.test(b.text) && c?.type === "id"))) {
+      // take name, take a name: what something outside gives values
+      const x = ts[ts.length - 1];
+      bind("reactive", x.text, x.from, 0, code.length, { taken: true });
+      done = ts.length;
     } else if (indent === 0 && a.type === "id" && !KEYWORDS.has(a.text)) {
       // name: expr, a name: ..., name on expr: ..., name from(...) ...: ...
-      // (`ref` may be in front: ref name: expr, ref a name: ...)
+      // (`give` may be in front: give name: expr, give a name: ...)
       const word = (w, t) => w.test(t.text) && ts[ts.indexOf(t) + 1]?.type === "id" && !["on", "from"].includes(ts[ts.indexOf(t) + 1].text);
-      let k = word(/^ref$/, a) ? 1 : 0;
+      let k = word(/^give$/, a) ? 1 : 0;
       if (word(/^an?$/, ts[k])) k++;
       const [x, next] = ts.slice(k);
       if (next && (next.text === ":" || next.text === "on" || next.text === "from")) {
@@ -168,7 +173,9 @@ function scan(text) {
       }
     });
   });
-  return { code, tokens, bindings };
+  // (a name that is taken and defined is found at its definition)
+  const defined = new Set(bindings.filter((b) => b.kind === "reactive" && !b.taken).map((b) => b.name));
+  return { code, tokens, bindings: bindings.filter((b) => !b.taken || !defined.has(b.name)) };
 }
 
 // The binding of name as read at offset: the innermost one; of several of

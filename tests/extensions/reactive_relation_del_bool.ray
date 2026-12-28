@@ -2,6 +2,9 @@
 # (reported, and recorded in the relation's errors).
 # (A program can't say so, the type checker sees to that: an input can.)
 # option:changes
+
+take a task
+
 a task:
     left: 0
     done: False

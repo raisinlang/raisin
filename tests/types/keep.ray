@@ -1,6 +1,12 @@
 # `keep` (EXTENSIONS.md, "Which events are kept"): what is kept can be
 # listed; the rest has its newest event.
 DAY = 86400
+
+take a fill
+take a quote
+take a request
+take a trade
+
 time : 0
 keep fill.id
 keep quote.id for 30 * DAY

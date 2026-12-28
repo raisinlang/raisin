@@ -25,6 +25,14 @@
 # snapshot of the loop has it). The point of
 # sale's notification and the outputs are at top level.
 
+take clear_sale
+take keypad
+take nozzle1
+take nozzle2
+take nozzle3
+take price1
+take pulses
+
 # ---- inputs
 nozzle1:
     fuel: 1

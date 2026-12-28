@@ -2,6 +2,9 @@
 # ordinary struct block, whose templates are expanded as any block's
 # (here, one field per field of s).
 # option:changes
+
+take s
+
 s:
     a: 1
     b: 2

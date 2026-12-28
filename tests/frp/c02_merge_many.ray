@@ -4,6 +4,11 @@
 # changed in the transaction. (The variant with a combining function,
 # merge(list, f), is a definition with triggers: see
 # c02_merge_simultaneous.)
+
+take a
+take b
+take c
+
 a : 0
 b : 0
 c : 0

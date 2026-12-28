@@ -2,6 +2,9 @@
 # relation goes by from outside (order_id), with all that the order needs;
 # an edit with the same id then updates the order.
 # option:changes
+
+take an order_request
+
 new_order:
     order_id: order_request.id
     qty: order_request.qty

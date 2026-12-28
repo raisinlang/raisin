@@ -5,6 +5,15 @@
 # fails, all that the input line did is undone. transaction speaks once of
 # each line.
 # option:changes
+
+take a batch
+take a delivery
+take a msg
+take a price_update
+take nums
+take rate
+take text
+
 text : []
 line for l in text: l
 word for w in line.split(" ") if line != "skip": w

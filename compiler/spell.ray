@@ -1,7 +1,9 @@
 # Spelling hints for compile-time errors, as starlark-go's internal/spell:
 # nearest(x, candidates) is the candidate closest to x, ignoring case and
 # underscores, with at most 50% typos; "" if none. (rt_nearest in
-# lib/runtime.ray is the same in Wasm, for run-time errors.)
+# lib/runtime.ray is the same in Wasm, for run-time errors.) And
+# article(name), "a" or "an", as an error's example says a relation:
+# `take an order`, `a user:`.
 
 def _fold(s):
     return s.replace("_", "").lower()
@@ -47,3 +49,16 @@ def nearest(x, candidates):
             bestd = d
             best = c
     return best
+
+def article(name):
+    """The article that goes before relation name as English says it: "an"
+    before a vowel's sound (an order, an hour, an M_request), else "a" (a
+    user, a one, a Quote_request)."""
+    low = name.lower().lstrip("_")
+    if [w for w in ("hour", "honest", "honor", "heir") if low.startswith(w)]:
+        return "an"
+    if [w for w in ("uni", "use", "usu", "uti", "ure", "eu", "one", "once", "ewe") if low.startswith(w)]:
+        return "a"
+    if len(low) == 1 or low[1:2] == "_":
+        return "an" if low[:1] in ("a", "e", "f", "h", "i", "l", "m", "n", "o", "r", "s", "x") else "a"  # (said as a letter: an M_request, a K)
+    return "an" if low[:1] in ("a", "e", "i", "o", "u") else "a"

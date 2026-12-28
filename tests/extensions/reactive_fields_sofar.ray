@@ -6,6 +6,9 @@
 # relation's member.
 # option:changes
 
+take report
+take request
+
 request : struct(id = "", qty = 0)
 report : struct(id = "")
 

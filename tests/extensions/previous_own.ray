@@ -1,5 +1,8 @@
 # A program that binds the name previous has its own.
 # option:changes
 def previous(x): return x + 1
+
+take n
+
 n: 1
 x: previous(n)

@@ -2,6 +2,10 @@
 # its own rows: not one that was filtered out, nor one corrected later than
 # it came. Once it has none, what it made from a row and an event stays.
 # option:changes
+
+take an order
+take a tip
+
 keep order.id
 a customer on (from(order) and order.qty > 5) or from(tip):
     id cust: order.cust ?? tip.cust

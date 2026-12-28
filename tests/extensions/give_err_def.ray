@@ -1,0 +1,4 @@
+# error: `give def` is for a component
+y : 1
+give def f():
+    return 1

@@ -7,6 +7,11 @@
 # member). bought and gone each read one event: a field is computed again
 # only when what it reads changed, so each adds its event up once.
 # option:changes
+
+take item
+take a price
+take sale
+
 a price:                       # from standard input
     sku: ""
     amount: 0

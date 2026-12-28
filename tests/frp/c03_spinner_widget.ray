@@ -19,6 +19,12 @@ def spinner(typed, plus, minus, init = "0"):
         text: typed.text if typed is not None else str(parse_int(text ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0))
         value: parse_int(text)
 
+take minus2
+take plus1
+take plus2
+take typed1
+take typed2
+
 typed1:
     text: "1"
 plus1:

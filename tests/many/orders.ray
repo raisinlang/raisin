@@ -5,14 +5,17 @@ def checked(request):
         fail("no order for " + request.customer)
     return request.customer
 
-ref an order:
+take a Place_request
+take note
+
+give an order:
     id Place_request_id: Place_request.id
     customer: checked(Place_request)
 
-ref a Place_response:
+give a Place_response:
     id Place_request_id: Place_request.id
     status: "%s is %d" % (Place_request.customer, Place_request.id)
     total_qty: 1
     skus: []
 
-ref note : "none"
+give note : "none"

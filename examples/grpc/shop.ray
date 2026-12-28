@@ -33,7 +33,10 @@ def total(items):
         n += i.qty
     return n
 
-ref a Quote_call:
+take a Place_request
+take a Quote_reply
+
+give a Quote_call:
     id id: Place_request.id          # the call's key is the request's
     sku: Place_request.items[0].sku
     customer: Place_request.customer
@@ -48,7 +51,7 @@ ref a Quote_call:
         case _:
             done: fail("an order needs a side")
 
-ref a Place_response:
+give a Place_response:
     id id: Quote_reply.Quote_call_id # the order's id (OrderReply.id): its request's key, which the call carries
     status: "%s: %d %s at %s (%s)" % (Quote_reply.customer, Quote_reply.qty, Quote_reply.done, Quote_reply.price, Quote_reply.told)
     total_qty: Quote_reply.qty

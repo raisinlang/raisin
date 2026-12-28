@@ -1,6 +1,10 @@
 # Components that a host asks between updates (EXTENSIONS.md, "Asking a
 # component").
 
+take a click
+take a customer_in
+take an order_in
+
 a customer:
     name: customer_in.name
 

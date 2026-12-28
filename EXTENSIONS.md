@@ -265,14 +265,17 @@ error, "this expression has no effect: use its value, or print it
 
     load("shapes.ray", "area")
 
+    take width                # what standard input may give values
+    take height
+
     width : 3                 # reactive variables: `name : expr`
     height : 4
     size : area(width, height)
 
 A variable defined at top level with `:` instead of `=` is *reactive*. A
 program that has any doesn't exit at the end of its top level: it reads
-standard input, where each line assigns new values to reactive
-variables, in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
+standard input, where each line assigns new values to the reactive
+variables that it takes ("Names that something outside gives values"), in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
 to change several at once), and then recomputes every reactive variable that depends on them,
 transitively. It stops at the end of standard input. What each line
 changes, a host gets from the change feed (`node host/run.mjs --changes`
@@ -281,8 +284,11 @@ diagnostics.
 
 - Rules, checked at compile time:
   - A definition whose name something outside the program refers to (a
-    page, a proto message) can say so with `ref` before it, and is then
+    page, a proto message) can say so with `give` before it, and is then
     checked against that: see "Names that something outside refers to".
+  - What something outside gives values (a form, a gRPC method, standard
+    input) is taken, `take width`, `take an order_request`: see "Names
+    that something outside gives values".
   - Reactive variables are defined only at the top level of the main file,
     once each, and nothing else (assignment, `for`, `def`, `load`) may bind
     the name.
@@ -808,8 +814,8 @@ diagnostics.
             product: request.name
             size: request.qty
 
-    is a whole program: `request` is a relation that is empty until
-    standard input assigns it members (`request : struct(id = 1,
+    is a whole program, with `take a request` before it: `request` is a
+    relation that is empty until standard input assigns it members (`request : struct(id = 1,
     name = "foo", qty = 2)`; without a field `id`, it gets the
     next free one),
     each of which updates
@@ -1461,7 +1467,10 @@ diagnostics.
   ignored. A line is one update, so it gives a lone variable at most one
   value (`x : 1; x : 2` is refused: "x is given a value twice on this
   line"), and a relation at most one member. Different variables on a line
-  are one update. Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
+  are one update. Test: tests/extensions/reactive_input_twice.ray. A
+  line gives values only to what the program takes (`take qty`, `take a
+  fill`), and to `time`: "qty isn't taken: only what the program takes
+  can be given a value from outside (`take qty`)". A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), `struct(name = value, ...)`, or a case `.name(value, ...)`
@@ -1644,7 +1653,7 @@ diagnostics.
     variables than x), and x isn't redefined; this needs contagious None (the default
     in a reactive program). Standard input can't assign x (it is
     computed), nor can bin/raisinserve's forms. `on` is a keyword
-    only in a definition's head: a relation named `on` (`a on:`)
+    only in a definition's head: a relation named `on` (`an on:`)
     is as before.
   - Code: parser.ray (`parse_on_def`; `_on_triggers` takes E apart into
     `on`, the triggers, and `cond`, the rest, with `y is not None` for
@@ -1661,7 +1670,7 @@ diagnostics.
 - Several from one: `x for v in list if cond: value` makes one x for each
   element of a list, with the clauses of a comprehension (several `for`s
   and `if`s, `for i, v in enumerate(list)`). It takes the place of the
-  `on`, for a relation (`a x for ...:`) and for a lone variable:
+  `on`, for a relation (`an x for ...:`) and for a lone variable:
 
       keep order_request.id
       an order_line for line in order_request.lines if line.qty != 0:
@@ -1736,7 +1745,7 @@ diagnostics.
     input.)
   - Errors, all when compiling: a list that reads no reactive variable, or
     x itself; an `on` as well; a list over a whole relation, `for o in
-    order` (that is `a x from(order):`); rows whose list reads several
+    order` (that is `an x from(order):`); rows whose list reads several
     relations (a member of another is read by its key, `product[line.sku]`).
   - Code: parser.ray (`_parse_loop`), compiler/ext/loop.ray
     (`expand_loops`: x becomes a hidden definition `x~for`, with the
@@ -1794,7 +1803,7 @@ diagnostics.
     (no `*args`).
   - An instance is a reactive definition whose value is a call of the
     component: lone (`x: f(args)`, `x on E:
-    f(args)`) or a relation (`a x: f(args)`, `a x on cond: f(args)`).
+    f(args)`) or a relation (`an x: f(args)`, `an x on cond: f(args)`).
     It is expanded where it stands, at compile time, into that
     definition with the component's struct block as its value, the
     arguments in place of the parameters: `s1 on plus1, minus1:` + the
@@ -1898,7 +1907,7 @@ diagnostics.
   ("Components", above) its arguments, and gets the struct of what its
   fields are for them now. Nothing keeps that answer up to date.
 
-      ref def orders_of(who, least = 0):      # (`ref`: a page asks it)
+      give def orders_of(who, least = 0):      # (`give`: a page asks it)
           """The orders of customer who, of at least that many."""
           return:
               rows: [struct(id = o.id, qty = o.qty, name = customer[o.customer_id].name ?? "?")
@@ -4642,10 +4651,11 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
-- A name that a page reads, or a form posts to, needs `ref` before its
-  definition in the program (`ref task`), and a component that a page asks,
-  before its def (`ref def orders_of`); they are checked: "Names that
-  something outside refers to".
+- A name that a page reads needs `give` before its definition in the
+  program (`give task`), and a component that a page asks, before its def
+  (`give def orders_of`); they are checked: "Names that something outside
+  refers to". A name that a form posts to is taken (`take an
+  order_request`): "Names that something outside gives values".
 - Components on a page: the program's components ("Asking a component"
   under "Reactive variables") are asked by `$for` and `$if`, with what the
   page has as arguments:
@@ -5228,11 +5238,11 @@ reading these relations:
 
 | relation | what it is | who makes it |
 | --- | --- | --- |
-| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines) |
+| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines; the program takes it: `take an M_request`) |
 | `M_response` | the answer to it: the member that names the request (or a message of its stream: "Streams") | the program: defining it serves `M` |
 | `M_call` | a request to make: each new member is a call | the program: defining it calls `M` (with `--grpc_target`) |
-| `M_reply` | the reply to a call | raisinserve, if the program reads it |
-| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it |
+| `M_reply` | the reply to a call | raisinserve, if the program reads it (and takes it) |
+| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it (and takes it) |
 
     # prices.ray: a server
     a Quote_response:
@@ -5270,7 +5280,7 @@ reading these relations:
   `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:
   Quote_reply.Quote_call_id`.
-- `ref a M_response:` and `ref a M_call:` say that the name and the fields are a
+- `give an M_response:` and `give an M_call:` say that the name and the fields are a
   message's, so that a misspelled one is an error: "Names that something
   outside refers to".
 - Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
@@ -5429,7 +5439,7 @@ reading these relations:
   effects`). A request has no side effects when its answer is the only thing
   that depends on it: no reactive variable but `M_response` reads `M_request`,
   directly or through others (a helper on the way to the answer counts too, as
-  it keeps a value of its own); no component (`ref def`) and no page reads
+  it keeps a value of its own); no component (`give def`) and no page reads
   either; and `M_response` reads only the request it answers (`M_request.f`),
   not `M_request` as a whole (`len(M_request)`), nor its own earlier answers.
   A method is idempotent when it has no side effects, or when the program says
@@ -5439,7 +5449,10 @@ reading these relations:
   state could be told from the shape of what depends on it, which isn't done
   yet: such a method is taken to be not idempotent.)
 
-      ref a Quote_response:                      # no side effects
+      take a Quote_request
+      take a Place_request
+
+      give a Quote_response:                      # no side effects
           id Quote_request_id: Quote_request.id
           price: PRICES.get(Quote_request.sku, 1.0)
 
@@ -5818,40 +5831,40 @@ machine with Go, Node and ssh:
 
 A page reads a reactive variable by its name, and a gRPC method finds its
 answer by `M_response`. A name or a field that is misspelled on either side is
-otherwise mostly not noticed until the program runs. `ref` before a definition
+otherwise mostly not noticed until the program runs. `give` before a definition
 says that something outside the program refers to it, and makes it an error if
 they don't correspond:
 
-    ref a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
+    give a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
         id Place_request_id: Place_request.id
         status: "ok"
         totl_qty: 4
 
-    ref open_count : len([t for t in task if not t.done])      # index.html: $open_count
+    give open_count : len([t for t in task if not t.done])      # index.html: $open_count
 
     shop.ray:4:5: error: Place_response.totl_qty isn't sent: shop.OrderReply has no such
     field (did you mean 'total_qty'?), and nothing reads it
 
-- It goes before any reactive definition (`ref x : ...`, `ref x from(y):`, `ref a
-  x:`, `ref x for v in list:`), or before the def of a component that a page asks
-  (`ref def orders_of(who, least = 0):`), and changes nothing when the program
-  runs, nor whether it can be released. `ref` stays an ordinary name elsewhere.
-- The converse: a definition that something outside refers to must have `ref`.
-  That is one that a page reads (`$open_count`, `$for="order"`), that a form
-  posts to, or that is a gRPC method's `M_response` or `M_call`; and a component
+- It goes before any reactive definition (`give x : ...`, `give x from(y):`, `give a
+  x:`, `give x for v in list:`), or before the def of a component that a page asks
+  (`give def orders_of(who, least = 0):`), and changes nothing when the program
+  runs, nor whether it can be released. `give` stays an ordinary name elsewhere.
+- The converse: a definition that something outside refers to must have `give`.
+  That is one that a page reads (`$open_count`, `$for="order"`), or that is
+  a gRPC method's `M_response` or `M_call`; and a component
   that a page asks (`$for="orders_of(query.who).rows"`). Otherwise it is an
-  error, at the definition: "open_count needs `ref` before its definition (`ref
+  error, at the definition: "open_count needs `give` before its definition (`give
   open_count`), since a page reads $open_count". What the server gives every
   page (`me`, `query`, `error`, `messages`, `transaction`) needs none, and a
   REPL session is not checked so, as it has no pages.
 - What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
-  `--templates`), by reading `$name` or by a form that posts to `/name`; and the
+  `--templates`), by reading `$name`; and the
   services of `--descriptor_set=FILE`, whose method M has `M_response`,
   `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
   the message's: "gRPC"). If none does, or neither option is given, that is an
   error. If several do, it has to fit them all.
 - A message (`M_response`, `M_call`), beside its fields' types, which are
-  checked without `ref` too:
+  checked without `give` too:
   - A field that the message doesn't have isn't sent, which is an error unless it
     is the key or another id field, `M_request_id`, `del`, one that a field
     template copies (`*f: report.f`), or one that something in the program
@@ -5868,26 +5881,87 @@ they don't correspond:
   and `$x` alone text, a number or a bool; `$order.symbol` outside a `$for`
   is of the member that the query names (`?order=3`). Fields that no page
   shows are fine. The error is at the place in the template.
-- A form: a field that the definition doesn't have is an error, as it would be
-  dropped. A lone variable needs a field of its own name.
-- A component (`ref def`): some page asks it, and it can be asked (see "Asking
-  a component"; with `ref` it is checked as asked even if the program also
+- A component (`give def`): some page asks it, and it can be asked (see "Asking
+  a component"; with `give` it is checked as asked even if the program also
   instantiates it); each call gives arguments that it takes (no more than its
   parameters, none by a name it hasn't, none twice, and every one that has no
   default);
   and what the page reads of its answer is there, as for a variable
   (`$book.selling.price`, in `$for="book(query.symbol).selling"`). A component
-  that has a variable's name is never asked, so `ref def` is an error there.
+  that has a variable's name is never asked, so `give def` is an error there.
 - Not checked: the fields that a query selects by (`?slots.day=Monday`), names
   that only the server reads (`message`, `admins`), what `/api` asks, and
   names in a page that the program doesn't define.
 - In the REPL, a name that ends in `_response` or `_call` is checked if
   the session has a descriptor set; others are taken as they are, as there are
-  no pages. Tab after `ref ` or `ref a ` completes the names that the services have,
+  no pages. Tab after `give ` or `give a ` completes the names that the services have,
   and in the block the message's fields.
-- Code: typecheck/refs.ray, template.ray's `page_reads`,
-  compiler/parser.ray's `_parse_ref`. Tests: tests/types/ref.ray, err_ref.ray,
-  err_unref.ray, tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
+- Code: typecheck/gives.ray, template.ray's `page_reads`,
+  compiler/parser.ray's `_parse_give`. Tests: tests/types/give.ray, err_give.ray,
+  err_ungiven.ray, tests/extensions/give*.ray, tests/repl/proto_complete.mjs.
+
+## Names that something outside gives values
+
+A form posts to a source by its name, a gRPC method gives the program its
+requests as `M_request`, and a line of standard input gives `qty` a value.
+`take` says which names something outside the program gives values, and
+nothing else can be given one:
+
+    take an order_request           # new.html and edit.html post to /order_request
+    take a Quote_request            # shop.proto: rpc Quote(PriceRequest) returns (PriceReply)
+    take qty                        # standard input: `qty : 3`
+
+    qty : 1                         # (its value until then)
+
+    shop.ray:2:8: error: take a Quote_requst: it is no gRPC method's M_request,
+    M_reply or M_failure (did you mean 'Quote_request'?)
+
+- It is a statement of its own: `take NAME` for a lone variable, `take a
+  NAME` or `take an NAME` for a relation's members (either article: the
+  checker's messages, and raisin's own programs, say "an" where English
+  would, `take an order`, `take a user`). Nothing else goes on its line;
+  a lone variable that is taken has its definition on a line of its own,
+  its value until something gives it one, and that definition reads no
+  other reactive variable (it is a source). A relation that the program
+  doesn't define, an implicit relation ("Relations"), has no definition.
+  `take` stays an ordinary name elsewhere (`take : 3`).
+- It must be used for whatever something outside gives values: a form
+  that posts to a name, a gRPC method's `M_request`, `M_reply` and
+  `M_failure`, and a line of standard input (and the REPL's `x : value`
+  for a source, which is one). An implicit relation must be taken, at
+  compile time ("order_request needs `take an order_request`: the
+  program doesn't define it, so its members come from outside"); a line
+  that gives a value to anything else is refused when it comes ("qty
+  isn't taken: ..."), and so is a post or a gRPC request, which
+  bin/raisinserve gives the program as such a line. With the forms
+  (`--forms=DIR`), a source that the program defines and that a form
+  posts to without `take` is an error at its definition too. What raisin
+  gives values itself, `time` and `write_failed`, is never taken, and
+  `transaction` can't be given one.
+- The converse: with the forms or the services (`--descriptor_set=FILE`),
+  a taken name that the program doesn't define and that looks like a
+  misspelling of what a form posts to or of a gRPC method's `M_request`,
+  `M_reply` or `M_failure` is an error, with the hint, and so is one for a
+  method that can't give it (one that takes a stream, or one of several
+  services' methods of that name). `take a Quote_response` is an error,
+  as the program gives that (`give a Quote_response:`). Any other name may
+  be given values by standard input, `/api` or the admin's pages, so
+  nothing more is said of it.
+- The fields: what the program reads of an implicit relation that forms
+  post to has the forms' fields, and of one that a gRPC method gives, the
+  message's ("Serving reactive programs", "gRPC"), so a field that they
+  don't send is a type error: "struct has no field 'skuu' (did you mean
+  'sku'?); it has 'id', 'sku'". A form field that a source the program
+  defines doesn't have is an error, as it would be dropped, and a lone
+  variable needs a field of its own name.
+- Not checked: what `/api` and the admin's pages post, and what standard
+  input gives (a value that doesn't fit is refused when it comes).
+  In the REPL, nothing is checked against forms or services, and a name
+  may be taken before the input that defines it.
+- Code: compiler/ext/take.ray (`take_errors`, shared by the compiler and
+  the type checker), typecheck/takes.ray, compiler/parser.ray's
+  `_parse_take`, compiler/ext/reactive.ray's `_r_taken`. Tests:
+  tests/types/take.ray, err_take.ray, tests/extensions/take*.ray.
 
 ## Several copies
 

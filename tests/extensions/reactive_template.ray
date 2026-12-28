@@ -6,6 +6,9 @@
 # what it would be written out by hand (partial updates included).
 # option:changes
 
+take execution_report
+take replace_request
+
 replace_request : struct(clordid = "", quantity = 0)
 execution_report : struct(clordid = "")
 

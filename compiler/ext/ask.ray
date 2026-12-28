@@ -89,8 +89,8 @@ def asked_def(c, block, instantiated):
     out.update({"asked": True, "why": "",
            # (one that the program instantiates may be made for more than
            # what a page can give: its errors are those of whoever asks;
-           # but `ref def`: a page asks it)
-           "checked": typed or not instantiated or "ref" in c})
+           # but `give def`: a page asks it)
+           "checked": typed or not instantiated or "give" in c})
     body = []
     why = _header(params)
     if why == "":

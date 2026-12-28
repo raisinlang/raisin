@@ -4,6 +4,9 @@
 # option:changes
 limit = 10
 
+take a request
+take a stock
+
 an order:
     id id: request.order_id ?? None
     product: request.name

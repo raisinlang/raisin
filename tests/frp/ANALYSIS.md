@@ -55,7 +55,7 @@ per update and in source order (a topological order), when something it
 reads changes. A **definition with triggers** (`x on t1, t2: expr`) is
 a stream: it is computed only when a trigger fires, its other reads are
 snapshots, a trigger that didn't fire reads as None, and it counts as
-changed each time it fires. A **relation** (`a x on cond:`) is a
+changed each time it fires. A **relation** (`an x on cond:`) is a
 reactive keyed collection of structs: its `on` says which members an
 update is for, and whether it makes one (without `on`, an event makes a
 member or recomputes the one that has its key), each member has fields of

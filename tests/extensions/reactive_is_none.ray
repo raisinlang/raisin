@@ -2,6 +2,10 @@
 # None, and a block's own field with no previous value (the identity)
 # counts as None, as for ??.
 # option:changes
+
+take click
+take key
+
 click:
     n: 0
 key:

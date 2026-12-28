@@ -9,6 +9,10 @@
 # up. The line is a snapshot of the last down on each up: `line on up`,
 # which reads down without depending on it. withLatestFrom's "nothing
 # until there has been a mouse-down" is down being None until it fires.
+
+take down
+take up
+
 down:
     x: 0
     y: 0

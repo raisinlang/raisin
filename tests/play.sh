@@ -14,6 +14,8 @@ has() { grep -qF -- "$2" $d/out.txt || bad "$1: no \"$2\""; }
 hasnt() { grep -qF -- "$2" $d/out.txt && bad "$1: \"$2\""; }
 in_() { echo "order_in : struct(id=$1, qty=$2${3:+, $3})"; }
 cat > $d/shop.ray <<'P'
+take an order_in
+
 an order from(order_in):
     id order_in_id: order_in.id
     qty: order_in.qty
@@ -34,15 +36,15 @@ grep -q "$PWD\|/$d/" $d/shop.release && bad "shop.release says where the program
 # ---- a change that can't be released: with its place, whatever the journal
 sed -i 's/^    qty: .*/&\n    note: order_in.note\n    dear: order.qty > 2/' $d/shop.ray
 real < /dev/null && bad "released, with a field that old rows can't have"
-has "not to be released" "shop.ray:4:5: order.note is new, and has no value for the members that are there"
+has "not to be released" "shop.ray:6:5: order.note is new, and has no value for the members that are there"
 has "not to be released" "--mode=play"
 real --mode=safe < /dev/null && bad "released as safe"
 run $d/shop.ray < /dev/null && bad "run without a journal, though shop.release says otherwise"
-has "without a journal" "shop.ray:4:5: order.note is new"
+has "without a journal" "shop.ray:6:5: order.note is new"
 run --mode=play $d/shop.ray < /dev/null || bad "not run in play mode"
 node host/typecheck.mjs $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, without a mode"
 node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 && bad "typecheck.mjs --mode=releasable"
-has "typecheck.mjs" "shop.ray:4:5: order.note is new"
+has "typecheck.mjs" "shop.ray:6:5: order.note is new"
 cmp -s $d/first $d/shop.release || bad "shop.release changed without a release (2)"
 
 # ---- it can be played with, on a copy
@@ -134,6 +136,7 @@ rm $d/shop.release
 mkdir $d/at
 echo '<form method="post" action="/request"><input name="at"></form>' > $d/at/index.html
 cat > $d/at/at.ray <<'P'
+take a request
 a booked from(request):
     id request_id: request.id
     what: request
@@ -147,7 +150,7 @@ node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.tx
 if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   port=${PLAY_PORT:-18530} # (ports of their own: tests/parts.txt runs the scripts side by side)
   u=http://localhost:$port
-  mkdir $d/site; sed "1s/^/ref /" $d/shop1 > $d/site/shop.ray  # (a page reads it)
+  mkdir $d/site; sed "s/^an order from/give &/" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   echo '<p $for="order">$order.qty;</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/site/index.html
   serve() {
     bin/raisinserve --addr=localhost:$port --journal=$d/s "$@" $d/site/shop.ray > $d/out.txt 2>&1 &
@@ -169,7 +172,7 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   post 5
   [ "$(rows)" = "1 1 1 " ] || bad "a server that plays shows \"$(rows)\""
   stop
-  sed "1s/^/ref /" $d/shop1 > $d/site/shop.ray  # (a page reads it)
+  sed "s/^an order from/give &/" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   serve || bad "the server after playing"
   [ "$(rows)" = "4 7 " ] || bad "the server after playing shows \"$(rows)\""
   stop

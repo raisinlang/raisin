@@ -164,6 +164,7 @@ Renaming a customer changes the page of each of their orders. The reference is
 An order’s lines arrive as a list in one event. `for` makes a row of each:
 
 ```python
+take an order_request
 keep order_request.id
 
 an order_line for line in order_request.lines:

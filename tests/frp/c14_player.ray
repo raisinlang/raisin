@@ -17,6 +17,10 @@
 # triggered by the player's events only (`player on player_ev`), and
 # reads pause as a snapshot.
 PLAYLIST = ["intro", "song", "outro"]
+
+take pause
+take player_ev
+
 player_ev:                    # from the player's I/O: a playback tick or the end
     kind: "none"
 pause : False

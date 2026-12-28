@@ -92,7 +92,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           not mutate; nones.ray, where contagious None
                           gets past the types otherwise; stalls.ray, a
                           warning for fields that silently keep their value;
-                          refs.ray, whether `ref` definitions fit the pages
+                          gives.ray, whether `give` definitions fit the pages
                           and the messages that name them; hints.ray, what
                           it tells the compiler of the types of values
                           ("Hints")

@@ -26,7 +26,8 @@ echo 'width : 5' | node host/run.mjs --changes=live --changes_of=width,size $RUN
 printf '%%width = 6\n%%size = 30\n%%width = 5\n%%size = 25\n' | cmp -s - out/journal_live.got || fail=1
 # `.ask` isn't journaled, but answered by the state replayed
 cat > out/journal_ask.ray <<'EOT'
-a n:
+take an i
+an n:
     v: i.v
 def all_(least = 0):
     return:

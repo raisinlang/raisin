@@ -1,6 +1,10 @@
 # The key written without the annotation, `id: value`, is an id field all
 # the same, as if written `id id: value`: the two relations here are alike.
 # option:changes
+
+take a request
+take w
+
 a plain on from(plain, request):
     id: request.plain_id
     qty: request.qty

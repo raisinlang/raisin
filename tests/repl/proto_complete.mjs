@@ -40,13 +40,13 @@ for (const text of [
   "p3.Scalars(i32 = 1, ", // a message's fields, as keyword arguments
 ]) await show(session, text);
 
-// after `ref`, what the services' methods take from a program, and the
+// after `give`, what the services' methods take from a program, and the
 // fields of its message
 const shop = start("examples/grpc/shop.binpb");
-await show(shop, "ref ");
-await show(shop, "ref a Pl");
+await show(shop, "give ");
+await show(shop, "give a Pl");
 await show(shop, "x = re");
-await shop.feed("ref a Place_response:");
+await shop.feed("give a Place_response:");
 await shop.feed('    status: "ok"');
 await show(shop, "    s");
 await show(shop, "    t");

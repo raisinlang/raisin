@@ -1,0 +1,4 @@
+# error: qty is taken twice
+take qty
+take qty
+qty : 1

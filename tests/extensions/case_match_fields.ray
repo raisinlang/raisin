@@ -16,6 +16,8 @@ def fees(how):
             case .transfer(_, days):
                 fee: days
 
+take payment_in
+
 surcharge : 5
 payment_in : struct(id = 0, how = .unknown, amount = 0)
 last: fees(payment_in.how)

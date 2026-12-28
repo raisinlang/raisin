@@ -1,0 +1,28 @@
+# Types inferred from take.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in take.ray_t instead.
+# tests/types/take.ray:27:8: warning: shop.Prices/Quote has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+#    27 | give a Quote_response:
+#       |        ^
+# gRPC Quote: no side effects; answered in the request's own update
+
+request: struct[id: int, item: str, count: int]
+limit: int
+extra: str
+order: list[struct[id: int, symbol: str, qty: int, what: str]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+Quote_response: list[struct[id: int, Quote_request_id: int, sku: str, price: float]]
+Quote_response_error: list[struct[id: int, Quote_response_id: int | None, trigger: str, field: str, value: None]]
+shop: proto.FileDescriptor["shop.proto"]
+Place_call: list[struct[id: int, customer: str, side: .BUY, items: list[struct[sku: str, qty: int]], notes: list[struct[key: str, value: str]]]]
+Place_call_error: list[struct[id: int, Place_call_id: int | None, trigger: str, field: str, value: None]]
+placed: list[struct[id: int, status: str]]
+placed_error: list[struct[id: int, placed_id: int | None, trigger: str, field: str, value: None]]
+order_request: list[struct[id: int, symbol: str, qty: int, time: str]]
+order_request_error: list[struct[id: int, order_request_id: int | None, trigger: str, field: str, value: None]]
+Quote_request: list[struct[id: int, sku: str]]
+Quote_request_error: list[struct[id: int, Quote_request_id: int | None, trigger: str, field: str, value: None]]
+Place_reply: list[struct[id: int, Place_call_id: int, status: str, total_qty: int, skus: list[str], **Any]]
+Place_reply_error: list[struct[id: int, Place_reply_id: int | None, trigger: str, field: str, value: None]]
+request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+limit_error: list[struct[id: int, limit_id: int | None, trigger: str, field: str, value: None]]
+extra_error: list[struct[id: int, extra_id: int | None, trigger: str, field: str, value: None]]

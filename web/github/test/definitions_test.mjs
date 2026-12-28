@@ -70,7 +70,7 @@ await like("math.p|i", /^lib\/math\.ray: +if name == "pi"/);
 await like("|math.pi", /^lib\/math\.ray: .*_math_module/);
 await is("time.no|w()", "lib/time.ray: def _mod_time__now(*args, **kwargs):");
 await is("x from(y): 1\nprint(|x)", "1:0");
-await is("a x from(y):\n    v: 1\nprint(|x)", "1:2");
+await is("an x from(y):\n    v: 1\nprint(|x)", "1:3");
 await is("a from(y): 1\nprint(|a)", "1:0");
 await like("an x on matchin|g(x, y):\n    a: 1", /^compiler\/ext\/matching\.ray: #/);
 // every builtin that the compiler lists leads somewhere
@@ -98,17 +98,22 @@ await like("the `lib/dsl|.ray` file", /^lib\/dsl\.ray: /, "README.md");
 await is("[gone|](nope.md)", null, "README.md");
 await is("just wor|ds", null, "README.md");
 
-// `ref` in front of a reactive definition, and as a name
-await is("ref total : 3\nx : total|", "1:4");
-await is("ref a row:\n    n: 1\nx : row|.n", "1:6");
-await is("ref : 3\nx : ref|", "1:0");
+// `give` in front of a reactive definition, and as a name
+await is("give total : 3\nx : total|", "1:5");
+await is("give a row:\n    n: 1\nx : row|.n", "1:7");
+await is("give : 3\nx : give|", "1:0");
+
+// `take`: a relation that the program doesn't define is found there, and a
+// taken name that it defines at its definition
+await is("take a fill\nx from(fill): fil|l.qty", "1:7");
+await is("take qty\nqty : 1\nx : qt|y", "2:0");
 
 // HTML
 await like("<a class=x hre|f=\"pick_time.html?a=1\">", /^examples\/spa\/pick_time\.html: /, "examples/spa/index.html");
 await like("<form action=\"/pick_ti|me\">", /^examples\/spa\/pick_time\.html: /, "examples/spa/index.html");
 await like("<img src='static/dai|sy.svg'>", /^examples\/spa\/static\/daisy\.svg: /, "examples/spa/index.html");
 await like("$include header|.html", /^examples\/spa\/header\.html: /, "examples/spa/index.html");
-await like("<p $for=\"days\">$da|ys</p>", /^examples\/spa\/spa\.ray: ref days/, "examples/spa/index.html");
+await like("<p $for=\"days\">$da|ys</p>", /^examples\/spa\/spa\.ray: give days/, "examples/spa/index.html");
 await is("<a href=\"#mo|re\">\n<p id=\"more\">", "2:3", "examples/spa/index.html");
 
 assert.equal(normalize("a/../../b"), null);

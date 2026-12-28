@@ -3,6 +3,9 @@
 # is no event); each other value makes a member, as nothing that the block
 # reads shares an id field with it.
 # option:changes
+
+take reading
+
 reading:
     v: 0
 

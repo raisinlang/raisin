@@ -3,6 +3,9 @@
 # is None until click fires, and seen gets "None", not a None (which would
 # make startup fail). The type checker types str(n) as a str.
 # option:changes
+
+take click
+
 click : 0
 n on from(click): click
 seen : seen + [str(n), repr(n)]

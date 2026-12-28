@@ -13,6 +13,8 @@ bad() { echo "rollback: $*"; fail=1; }
 cat > old.ray <<'P'
 FEE = int((read_file("fee") ?? "0").strip()) ?? 0
 
+take an ask
+
 def report(text):
     write_file("report.txt", text)
     return text
@@ -154,6 +156,10 @@ has "%total = 50" "a rollback cut short"
 # what else can differ: a value that wouldn't be sent any more, one more,
 # an answer in place of a failure, and a repeated event
 cat > old.ray <<'P'
+take an ask
+take a big
+take a Go_request
+
 once ask.qty
 
 an asked:
@@ -171,7 +177,7 @@ a Go_response:
     id Go_request_id: Go_request.id
     size: {1: 100, 2: 50, 4: 25}.get(Go_request.size)
 P
-sed -e '/^once/d; s/big\./ask./; s/, 4: 25//; /^a Go_resp/,$s/: Go_request/: ready/; s/Go_request.size/ready.size/' -e 's/^an asked/a bigger:\n    id id: big.id\n\n&/' old.ray > new.ray
+sed -e '/^once/d; s/^take a Go_request$/&\ntake a ready/; s/big\./ask./; s/, 4: 25//; /^a Go_resp/,$s/: Go_request/: ready/; s/Go_request.size/ready.size/' -e 's/^an asked/a bigger:\n    id id: big.id\n\n&/' old.ray > new.ray
 rm -rf j j.*
 ask 1 2 | start old > /dev/null
 { ask 2 3; sent 2 3; echo 'big : struct(id = 7, qty = 70)'; ask 8 3
@@ -190,6 +196,9 @@ has "Check failed: 3 problems" otherwise
 # what the old release can't take, or ignores: said when the new one begins,
 # and what is ignored in the check
 cat > old.ray <<'P'
+take an ask
+take a big
+
 def size(x):
     return x.size
 
@@ -204,6 +213,7 @@ sed -e 's/ask.qty$/ask.qty ?? 1\n    note: ask.note ?? ""/' old.ray > new.ray
 cat >> new.ray <<'P'
     all: big.all ?? 0
 
+take a coupon
 a gift:
     id id: coupon.id
     ask_id: ask.gift_id ?? 0

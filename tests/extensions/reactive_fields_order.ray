@@ -3,6 +3,11 @@
 # may read one written below it and get its value from this update.
 # option:changes
 
+take item
+take a price
+take report
+take request
+
 request : struct(id = "", qty = 0)
 report : struct(id = "")
 
