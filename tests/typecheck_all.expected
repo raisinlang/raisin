@@ -1159,6 +1159,7 @@ tests/extensions/ref_name.ray: 1 type error
 tests/extensions/rows.ray: ok
 tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
+tests/extensions/rows_floats.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
 tests/extensions/self_so_far.ray: ok

@@ -118,8 +118,8 @@ does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
   `1.0`, and `sum([1e16, 1.0, -1e16])` is `1.0` (with `+` in a loop, `0.0`).
   With an inf or a nan, or a total too large for a float, the total is what
   `+` makes of them. Ints are added as they are: they are exact anyway.
-  (A running total in a relation, `total: c.total + o.price`, still adds
-  with `+`: #246.)
+  So is a running total in a relation, `total: c.total + o.price` ("Rows and
+  events").
 - To the type checker the numbers and start are of one type. `sum([])` is
   the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
 - Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
@@ -1133,26 +1133,36 @@ diagnostics.
   - Cost: a new row takes one step, as an event does. A correction or a
     deletion takes one for each row of the members concerned (about 0.01
     ms each), however large the relation is. If a member's fields only
-    add up ints, it takes a step for each corrected row instead: what
+    add up numbers, it takes a step for each corrected row instead: what
     the row added is taken off, and what it adds now is added. That is so
     where, for a member of 8 rows or more,
     - each field that reads its own value is that value plus or minus
       something (`total: customer.total + order.qty * order.price`) that is an
-      int, and reads at most one relation that `on` names. (A sum of
-      floats depends on the order of its terms.) The others read rows, looked up members and
+      int or a float, and reads at most one relation that `on` names. The others read rows, looked up members and
       other fields, not `previous(...)`, nor a relation iterated over; there
       is no `del`;
     - `on` is made of `from`s and tests of the row (`from(order) and
       order.qty > 0`), and doesn't read the member;
     - the correction doesn't change the member's ids, nor, where `on` names several relations, its first row,
-      nor takes its last row of a relation. The program remembers, for
+      nor takes its last row of a relation; and no total is an inf or a nan. The program remembers, for
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
-  - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
-    time `_r_rework`, `_r_rows_quick` for sums, and `_r_rows_*`, whose log is the value
+  - A field that adds floats up so (`total: customer.total + order.price`)
+    keeps its total exactly, and is that rounded once, as `sum()` is: 0.1, 0.2
+    and 0.3 make `0.6` in any order (with `+`, `0.6000000000000001` in this
+    one), and taking a row's part off again gives back the total there was.
+    What a row adds is worked out first, as written (`order.qty * rate`), and
+    then added exactly. The exact totals are kept beside the members
+    (`x~exact[]`), in snapshots and saved states too; where one is missing,
+    or no longer fits the field, it starts again from the field's value. A
+    total with an inf or a nan is added with `+`. (So a program's totals may
+    differ in their last digit from what an older raisin made of them, and
+    from what it sent then.)
+  - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`, `_exactly`; at run
+    time `_r_rework`, `_r_rows_quick` for sums, `_r_adds` for exact ones, and `_r_rows_*`, whose log is the value
     `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
-    changes against a run of the last rows alone). The rules, and why:
+    changes against a run of the last rows alone), rows_floats.ray. The rules, and why:
     design/database.md.
 - Repeated events: a system that isn't told that its event arrived sends
   it again, and what adds up events (`filled: order.filled + fill.qty`)

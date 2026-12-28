@@ -1,0 +1,16 @@
+# A field that adds floats up, row by row (`total: customer.total +
+# order.price`), keeps the total exactly, and is that rounded once (#246): the
+# order of the rows doesn't matter, small numbers aren't lost, and a
+# correction takes a row's part off exactly, without the other rows being
+# gone through again (EXTENSIONS.md, "Rows and events").
+# option:changes
+an order:
+    id order_request_id: order_request.id
+    cust: order_request.cust
+    price: order_request.price
+    del: order_request.cancel ?? False
+
+a customer on from(order):
+    id cust: order.cust
+    total: customer.total + order.price
+    n: customer.n + 1
