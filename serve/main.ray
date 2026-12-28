@@ -77,13 +77,13 @@ def _request(state, m, fields):
 
 def _now(state, m, fields):
     """As _request, with the fields as source; the rest is done later."""
-    id, refused, did, due, state["later"] = now(state["server"], m, fields)
-    return [refused if refused is not None else id, did, due], ""
+    id, refused, did, state["later"] = now(state["server"], m, fields)
+    return [refused if refused is not None else id, did], ""
 
 def _many(state, reqs):
     """As _now, for several requests: a list in place of the key, or the refusal."""
-    out, did, due, state["later"] = many(state["server"], reqs)
-    return [out, did, due], ""
+    out, did, state["later"] = many(state["server"], reqs)
+    return [out, did], ""
 
 def _forget(state, m, id):
     forget(state["server"], m, id)

@@ -679,7 +679,7 @@ func (g *grpcHost) cameAll(rs []*arrived, texts [][2]string) {
 	res, err := g.call("many", texts)
 	both := listOf(res)
 	ids := []any{}
-	if err == nil && len(both) == 3 {
+	if err == nil && len(both) == 2 {
 		ids = listOf(both[0])
 	}
 	if err == nil && len(ids) != len(rs) {
@@ -721,15 +721,6 @@ func (g *grpcHost) wait(r *arrived, id any) {
 // did delivers what requests did: res is what grpc.request, now or many gave.
 func (g *grpcHost) did(res []any) {
 	g.deliver(res[1])
-	if len(res) == 3 && res[2] == true { // (once they are answered)
-		g.busy++
-		go func() {
-			g.mu.Lock()
-			g.after()
-			g.mu.Unlock()
-			g.done()
-		}()
-	}
 }
 
 func notServed(path string) error {
