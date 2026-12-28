@@ -505,6 +505,16 @@ func main() {
 		os.Exit(1)
 	}
 	var pages *readers // (--readers), or nil
+	// (the disk where the journal is: events are refused when it is nearly
+	// full; the server that has the groups says so for them: room.go)
+	var space *room
+	if journal != "" {
+		var said func(r *room, what string, was, is level)
+		if group == "" {
+			said = sayRoom
+		}
+		space = newRoom(journal, said)
+	}
 	back := &rollbacks{runMjs: runMjs, journal: journal}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
@@ -521,7 +531,7 @@ func main() {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout,
+		g = &grpcHost{sv: sv, mu: &mu, room: space, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout,
 			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{}), calling: context.Background(), stopCalling: func() {}}
 		if journal != "" {
 			if g.calls, err = readCalls(journal); err != nil {
@@ -760,6 +770,12 @@ func main() {
 				mu.Unlock()
 				return false
 			}
+			if !readable(r) && space.diskCritical() {
+				mu.Unlock()
+				w.Header().Set("Retry-After", "10")
+				http.Error(w, errDiskFull.Error(), http.StatusServiceUnavailable)
+				return true
+			}
 			res, body, err = sv.call("handle", req)
 			if g != nil && err == nil && !read {
 				g.after() // (a post may make calls, and answer requests)
@@ -813,8 +829,8 @@ func main() {
 	// the time when an alarm is due (tick), checked every 10 ms
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
-			if several != nil && !several.leading.Load() {
-				continue
+			if several != nil && !several.leading.Load() || space.diskCritical() {
+				continue // (an alarm that is due waits for room)
 			}
 			mu.Lock()
 			due, _, err := sv.call("tick")

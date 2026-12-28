@@ -113,6 +113,29 @@ func freeMemory() int {
 	return free
 }
 
+// memorySpace is how many bytes of memory are free, as freeMemory has it, and
+// how many there are (the container's limit, if that is less); -1: unknown.
+func memorySpace() (free, total int64) {
+	free, total = -1, -1
+	if mb := freeMemory(); mb > 0 {
+		free = int64(mb) << 20
+	}
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == "MemTotal:" {
+				kb, _ := strconv.ParseInt(f[1], 10, 64)
+				total = kb << 10
+			}
+		}
+	}
+	if data, err := os.ReadFile("/sys/fs/cgroup/memory.max"); err == nil {
+		if most, err := strconv.ParseInt(strings.TrimSpace(string(data)), 10, 64); err == nil && most > 0 && (total < 0 || most < total) {
+			total = most
+		}
+	}
+	return free, total
+}
+
 // maxGroups: more than one machine can run, and few enough to name in a list.
 const maxGroups = 1000
 
@@ -140,6 +163,7 @@ type groups struct {
 	begun   atomic.Bool   // a group is being started
 	shown   shown         // which release the pages are of (groupupgrade.go)
 	asked   sync.Mutex    // held while the groups are upgraded
+	room    *room         // the disk and memory here (room.go), or nil
 }
 
 // routes says which group a gRPC request is for. Another release may have
@@ -460,6 +484,12 @@ func runGroups(args []string) {
 			fail(errWhole(journal))
 		}
 	}
+	if journal != "" {
+		g.room = newRoom(journal, sayRoom)
+		if s := g.state(); s != nil && g.room.diskCritical() && copiesFor(len(s.stay())) > 1 {
+			fail(fmt.Errorf("the disk is nearly full (%s free): make room, then start it again (the others have its groups meanwhile)", mb(g.room.diskFree.Load())))
+		}
+	}
 	n = cmp.Or(n, bestGroups())
 	if journal != "" && !g.one() {
 		if err := noteSplit(journal, groupsOf{split, n}); err != nil {
@@ -619,8 +649,11 @@ func runGroups(args []string) {
 	// each group does; SIGINT, or a second SIGTERM: at once.
 	// The same once this server is removed from its cluster.
 	var s os.Signal = syscall.SIGTERM
+	status := 0
 	select {
 	case s = <-signals:
+	case <-g.fullDisk():
+		status = 1
 	case <-removed:
 		if err := g.cluster.left(journal); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve:", err)
@@ -667,7 +700,7 @@ func runGroups(args []string) {
 		os.Remove(serverFile(journal))
 	}
 	os.RemoveAll(g.dir)
-	os.Exit(0)
+	os.Exit(status)
 }
 
 // listen listens at addr, HOST:PORT or unix:PATH.

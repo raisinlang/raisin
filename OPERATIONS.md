@@ -261,5 +261,5 @@ Restoring takes a few more steps:
 | `this server was at 10.0.0.1:7000, and is now at ...` | Its address changed, or its files are another server's. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |
 | `--servers` shows `away` | That server is down, or can't be reached at port 7000. Start it, or `--remove` it |
 | Pages answer 503, gRPC `UNAVAILABLE` | Too few servers are there. Start those that are away |
-| The disk is full: events are refused, though pages still answer | Make room, then restart the server. Nothing that was answered is lost |
+| `the disk is nearly full`: events are refused, though pages still answer | Make room: the server takes events again by itself. One of three or more servers ends instead: start it again once there is room. Nothing that was answered is lost |
 | A server lost its disk | One server: restore the backup. A cluster: start it again as a new server, and it gets its data from the others. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |

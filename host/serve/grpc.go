@@ -514,6 +514,7 @@ type grpcHost struct {
 	told      map[string]bool // the services that it knows
 	closing   chan struct{}   // closed when the server stops: the streams end
 	copies    *copies         // the server is one of several, or nil
+	room      *room           // its disk: refused when it is nearly full (room.go), or nil
 	// calling is done when this copy leads no more: its calls end
 	calling     context.Context
 	stopCalling context.CancelFunc
@@ -659,9 +660,14 @@ func (g *grpcHost) giveNext() {
 		timed(plain, given, g.sv)
 		plain, texts = nil, nil
 	}
+	full := g.room.diskCritical()
 	for _, r := range next {
 		if g.served[r.m.path] == nil { // (a rollback)
 			r.err = notServed(r.m.path)
+			continue
+		}
+		if full {
+			r.err = status.Error(codes.ResourceExhausted, errDiskFull.Error())
 			continue
 		}
 		if !r.m.streaming {
