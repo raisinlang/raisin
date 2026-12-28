@@ -3422,8 +3422,9 @@ def _origin(st, path, e, depth = 0):
     if k == "name":
         # (a local variable: where what it was assigned got its None)
         b = st["binds_at"].get(_at_key(path, e))
-        if type(b) != "NoneType" and b["kind"] == "var" and b["unhandled_by"]:
-            return _origin(st, path, b["unhandled_by"][0], depth + 1)
+        by = b["unhandled_by"] if type(b) != "NoneType" and b["kind"] == "var" else []
+        if type(by) == "list" and len(by) > 0:
+            return _origin(st, path, by[0], depth + 1)
         return e
     if _failed_at(st, path, e):
         return e

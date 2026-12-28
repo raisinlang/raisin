@@ -873,7 +873,7 @@ tests/extensions/case_err_twice_module.ray: 1 type error
 tests/extensions/case_err_unknown.ray: 1 type error
 tests/extensions/case_match_fields.ray: ok
 tests/extensions/case_modules.ray: ok
-tests/extensions/case_proto.ray: 3 type errors
+tests/extensions/case_proto.ray: ok
 tests/extensions/case_recursive.ray: ok
 tests/extensions/case_values.ray: ok
 tests/extensions/cast.ray: ok
@@ -1074,7 +1074,7 @@ tests/extensions/reactive_guard_err_order.ray: tests/extensions/reactive_guard_e
 tests/extensions/reactive_guard_err_redefine.ray: ok
 tests/extensions/reactive_input_ctor.ray: ok
 tests/extensions/reactive_input_twice.ray: ok
-tests/extensions/reactive_is_none.ray: 1 type error
+tests/extensions/reactive_is_none.ray: ok
 tests/extensions/reactive_key_err_nested.ray: tests/extensions/reactive_key_err_nested.ray:4:7: an id field (id: value) can't be a nested block
 tests/extensions/reactive_key_plain.ray: ok
 tests/extensions/reactive_merge.ray: ok
@@ -1174,7 +1174,7 @@ tests/frp/c01_plague2_first.ray: ok
 tests/frp/c01_plague3_state.ray: ok
 tests/frp/c01_plague45_threads_leaks.ray: ok
 tests/frp/c01_plague6_recursion.ray: ok
-tests/frp/c02_add.ray: 1 type error
+tests/frp/c02_add.ray: ok
 tests/frp/c02_clearfield.ray: ok
 tests/frp/c02_gamechat.ray: ok
 tests/frp/c02_label_reverse.ray: ok
@@ -1191,7 +1191,7 @@ tests/frp/c02_snapshot_old_new.ray: ok
 tests/frp/c02_spinner.ray: ok
 tests/frp/c02_translate.ray: ok
 tests/frp/c03_form_validation.ray: ok
-tests/frp/c03_spinner_widget.ray: 1 type error
+tests/frp/c03_spinner_widget.ray: ok
 tests/frp/c04_lifecycle.ray: ok
 tests/frp/c04_pump.ray: ok
 tests/frp/c05_compositionality.ray: ok
@@ -1225,7 +1225,7 @@ tests/frp/c12_fridgets.ray: ok
 tests/frp/c12_junction.ray: ok
 tests/frp/c12_pause.ray: ok
 tests/frp/c12_persistence.ray: ok
-tests/frp/c12_writable_remote.ray: 1 type error
+tests/frp/c12_writable_remote.ray: ok
 tests/frp/c13_drag_refactor.ray: ok
 tests/frp/c14_immutable_library.ray: ok
 tests/frp/c14_player.ray: ok
