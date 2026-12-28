@@ -108,15 +108,94 @@ def any(x):
     return False
 
 def sum(x, start = 0):
+    """Ints are added as ever. Floats are added exactly and the total is
+    rounded once, as Python's math.fsum does, so it doesn't depend on their
+    order (#246): sum([0.1] * 10) is 1.0. With an inf or a nan, the total
+    is what `+` makes of them."""
     _iterable("sum", x)
-    out = start
+    out = start  # (added with `+`: the total of ints, or with an inf or nan)
+    whole = 0  # the ints
+    parts = []  # the floats, exactly (_fsum_add)
+    floats = type(start) == "float"
+    exact = not floats or _fsum_add(parts, start)
     for v in x:
         if v == None:
             return v
-        if type(v) != "int" and type(v) != "float":
+        t = type(v)
+        if t == "int":
+            whole += v
+        elif t == "float":
+            floats = True
+            exact = exact and _fsum_add(parts, v)
+        else:
             _error("sum: got " + type(v) + ", want int or float")
         out += v
-    return out
+    if not floats or not exact:
+        return out
+    if type(start) == "int":
+        whole += start
+    # the ints as floats, exactly: each the rest of the one before
+    for _ in range(40):
+        if whole == 0:
+            break
+        f = float(whole)
+        if not _fsum_add(parts, f):
+            return out
+        whole -= int(f)
+    if type(start) == "int":
+        return _fsum_round(parts) + 0.0  # (an int adds +0: sum([-0.0]) is 0.0)
+    return _fsum_round(parts)
+
+def _fsum_add(parts, x):
+    """Add float x to parts, floats that don't overlap, smallest first, whose
+    sum is the exact total (Shewchuk's algorithm, as Python's math.fsum).
+    False if x is an inf or a nan, or the total overflows (and then parts
+    are no use)."""
+    if x - x != 0.0:
+        return False
+    i = 0
+    for j in range(len(parts)):
+        y = parts[j]
+        if abs(x) < abs(y):
+            x, y = y, x
+        hi = x + y
+        lo = y - (hi - x)
+        if lo != 0.0:
+            parts[i] = lo
+            i += 1
+        x = hi
+    if x - x != 0.0:
+        return False
+    for _ in range(len(parts) - i):
+        parts.pop()
+    parts.append(x)
+    return True
+
+def _fsum_round(parts):
+    """The exact total of parts (_fsum_add), rounded once to a float."""
+    n = len(parts)
+    if n == 0:
+        return 0.0
+    n -= 1
+    hi = parts[n]
+    lo = 0.0
+    for _ in range(len(parts)):
+        if n == 0:
+            break
+        x = hi
+        n -= 1
+        y = parts[n]
+        hi = x + y
+        lo = y - (hi - x)
+        if lo != 0.0:
+            break
+    # (half way between two floats: the parts below say which way)
+    if n > 0 and (lo < 0.0 and parts[n - 1] < 0.0 or lo > 0.0 and parts[n - 1] > 0.0):
+        y = lo * 2.0
+        x = hi + y
+        if y == x - hi:
+            hi = x
+    return hi
 
 def _comparable(a, b):
     ta = type(a)
