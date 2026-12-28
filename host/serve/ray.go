@@ -43,7 +43,9 @@ type serveRay struct {
 	// pause is how long the call that is made is to wait at its end (under mu)
 	pause time.Duration
 	// sent (optional) is given what the other copies are to know was sent
-	sent     func(record string)
+	sent func(record string)
+	// times is the last call's Times (under mu)
+	times    []float64
 	stopping atomic.Bool
 	ended    chan struct{} // closed when node has
 	came     chan *message // what it says, but for that; closed when it ends
@@ -72,6 +74,9 @@ type message struct {
 	Agree   []string `json:"agree"`
 	Telling bool     `json:"telling"`
 	Done    bool     `json:"done"`
+	// with RAISINSERVE_TIMES (times.go): how long the call took in node, and
+	// of that in the program and waiting for its journal, in ms
+	Times []float64 `json:"times"`
 }
 
 // startServeRay starts it. together: it runs the program too. copied: that is one of
@@ -263,6 +268,7 @@ func (s *serveRay) result() (any, []byte, error) {
 				time.Sleep(s.pause)
 				s.pause = 0
 			}
+			s.times = m.Times
 			v, err := decode(m.Value)
 			return v, body, err
 		default:

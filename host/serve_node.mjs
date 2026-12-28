@@ -18,6 +18,10 @@
 //                                           an image's)
 //   node: {"error": text}                  or its failure (a traceback)
 //
+// (With RAISINSERVE_TIMES (host/serve/times.go), a value has "times" too:
+// how long the call took here, the program's work in it and the wait for its
+// journal, in ms.)
+//
 // and after a value with "telling": true, once the answer is out:
 //
 //   node: {"told": text, "lines": n, "more": b}
@@ -71,6 +75,8 @@ const utf8 = new TextEncoder();
 const text = (b) => new TextDecoder().decode(b);
 
 const send = (x) => sendLine(JSON.stringify(x));
+const TIMES = !!process.env.RAISINSERVE_TIMES; // (host/serve/times.go)
+const ms = (t) => Math.round(t * 1000) / 1000;
 function sendLine(line) {
   const b = Buffer.from(line + "\n");
   for (let at = 0; at < b.length; ) at += writeSync(OUT, b, at);
@@ -132,9 +138,13 @@ function serve() {
     gone = false;
   };
 
+  const spent = { program: 0, journal: 0 }; // in this call so far, with TIMES
   /** Is all that the program was given on disk, if it has a journal? If it can't be, it has ended: Go is told. */
   function settled() {
-    if (!program || program.settle()) {
+    const from = TIMES ? performance.now() : 0;
+    const ok = !program || program.settle();
+    if (TIMES) spent.journal += performance.now() - from;
+    if (ok) {
       for (const record of notes.splice(0)) send({ sent: record });
       return true;
     }
@@ -197,7 +207,9 @@ function serve() {
       case "converse": {
         if (!program) return ask(q, arg);
         const nl = arg.indexOf("\n");
+        const from = TIMES ? performance.now() : 0;
         const said = program.converse(nl < 0 ? arg : arg.slice(0, nl), nl < 0 ? "" : arg.slice(nl + 1));
+        if (TIMES) spent.program += performance.now() - from;
         if (program.how() !== null && !gone) {
           gone = true;
           send({ gone: program.how() });
@@ -287,10 +299,15 @@ function serve() {
       continue;
     }
     response = body = null;
+    const began = TIMES ? performance.now() : 0;
+    spent.program = spent.journal = 0;
     const st = run(c);
     if (!settled()) send({ error: unsettled() });
     else if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
-    else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"${later === "telling" ? ',"telling":true' : ""}}`);
+    else {
+      const times = TIMES ? `,"times":[${ms(performance.now() - began)},${ms(spent.program)},${ms(spent.journal)}]` : "";
+      sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"${later === "telling" ? ',"telling":true' : ""}${times}}`);
+    }
     if (later !== null) {
       const telling = later === "telling";
       later = null;
