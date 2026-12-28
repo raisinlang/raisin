@@ -78,6 +78,14 @@ has "the second release" "%total = 5"
 has "the second release" "dear = True, id = 2"
 cmp -s $d/first $d/shop.release && bad "shop.release is still the first one"
 node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs after the release"
+# ... but not to be compiled with --recursion, as the server's would be
+node host/typecheck.mjs --mode=releasable --recursion $d/shop.ray > $d/out.txt 2>&1 && bad "typecheck.mjs --recursion"
+has "typecheck.mjs --recursion" "it is compiled with --recursion, and a function that calls itself may never end"
+# ... and a definition that is gone, with what it held, is a warning
+grep -v '^total:' $d/shop.ray > $d/gone.ray
+cp $d/shop.release $d/gone.release
+node host/typecheck.mjs --mode=releasable $d/gone.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, with a definition gone"
+has "a definition gone" "gone.ray: warning: total is gone, with what it held, which the next upgrade drops"
 # ... and playing on it has all that ever came, before that release too
 play --fresh < /dev/null || bad "play after an upgrade"
 has "play after an upgrade" "%total = 5"

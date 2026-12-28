@@ -277,8 +277,9 @@ refused too.
     node ~/raisin/host/typecheck.mjs --forms=. --mode=releasable order.ray
 
 It compares with `order.release`, the description of the last release, which a start leaves beside the
-program. Commit that file, so that it is there. The journal's own last release counts for more, so an upgrade can still
-refuse what this passes.
+program. Commit that file, so that it is there. If the server runs with `--recursion`, give the check that too, so
+that it refuses as the server would. A definition that is gone, with what it held, is a warning: it may be meant. The
+journal's own last release counts for more, so an upgrade can still refuse what this passes.
 
 **To begin again without data,** stop the server, and delete `order.journal*` and `order.release`. If the second
 stays, a changed program is still compared with it.

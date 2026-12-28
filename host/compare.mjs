@@ -20,11 +20,12 @@ export const located = (file, { at, text: t }) => `${file.replace(/\.serve\.ray$
  * How `next` goes on from the state of `old`. sent: the names of the
  * relations and variables that are sent to other systems. Returns {plan (for
  * "\0upgrade"), errors: [{at, text}]: why it can't be sure to, notes: [{at,
- * text}]}. safe: must it also do just what old did (unsafe)?
+ * text}], lost: those of the notes that say what of the state it drops}.
+ * safe: must it also do just what old did (unsafe)?
  */
 export function compare(old, next, sent = new Set(), { recursion = false, safe = false } = {}) {
-  const { plan, errors, notes } = askRelease.call("compare", old, next, [...sent], recursion, safe);
-  return { plan, errors: messages(errors), notes: messages(notes) };
+  const { plan, errors, notes, lost } = askRelease.call("compare", old, next, [...sent], recursion, safe);
+  return { plan, errors: messages(errors), notes: messages(notes), lost: messages(lost) };
 }
 
 /** Why it can't be told that `next` does what `old` did for all that old could receive: [{at, text}]. */
