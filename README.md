@@ -2,7 +2,11 @@
 
 A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark.
 
-Also: an attempt to make programming better overall! Features on top of Starlark:
+Also: an attempt to make programming better overall!
+
+<details>
+<summary>Features on top of Starlark</summary>
+    
 * first class reactivity
 * full type inference with row polymorphism
 * type safe contagious None with provenance
@@ -16,6 +20,8 @@ The web repl has amenities:
 * previous lines can be edited
 * sessions can be tested in your browser, saved to a GitHub pull request
 * run the web server in the browser locally
+
+</details>
 
 Still working on resaonable documentation:
 
