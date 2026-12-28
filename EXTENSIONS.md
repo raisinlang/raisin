@@ -113,6 +113,13 @@ does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
 
 - The numbers are ints or floats; anything else is an error, but for a None,
   which is the result ("Contagious None"). A program's own `sum` hides it.
+- Floats are added exactly and the total is rounded once, as Python's
+  `math.fsum` does, so it doesn't depend on their order: `sum([0.1] * 10)` is
+  `1.0`, and `sum([1e16, 1.0, -1e16])` is `1.0` (with `+` in a loop, `0.0`).
+  With an inf or a nan, or a total too large for a float, the total is what
+  `+` makes of them. Ints are added as they are: they are exact anyway.
+  (A running total in a relation, `total: c.total + o.price`, still adds
+  with `+`: #246.)
 - To the type checker the numbers and start are of one type. `sum([])` is
   the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
 - Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
