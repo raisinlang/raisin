@@ -1,7 +1,7 @@
 // Command timingclient times orders of the exchange (examples/exchange) over
 // gRPC, one at a time, for tools/exchange_times.mjs:
 //
-//	timingclient ADDR BOOK ORDERS
+//	timingclient ADDR BOOK ORDERS [GAP]
 //
 // It asks for ANN's reports (a stream, read until the end), puts BOOK orders
 // in the book (ANN buys below 9, BOB sells above 11: none trades), then
@@ -9,6 +9,8 @@
 // best buy takes), rests (ANN buys 1 below 6, which stays) and trades again.
 // Prints a line for each order, as raisinserve answers them, in order: what
 // it was (fill, warm, rest, trade) and how long its answer took, in ms.
+// GAP: so many ms between a timed order's answer and the next (default 0):
+// each comes to a server that is done with the one before.
 package main
 
 import (
@@ -36,9 +38,18 @@ func (raw) Unmarshal(data []byte, v any) error {
 }
 
 func main() {
-	if len(os.Args) != 4 {
-		fmt.Fprintln(os.Stderr, "usage: timingclient ADDR BOOK ORDERS")
+	if len(os.Args) != 4 && len(os.Args) != 5 {
+		fmt.Fprintln(os.Stderr, "usage: timingclient ADDR BOOK ORDERS [GAP]")
 		os.Exit(2)
+	}
+	gap := time.Duration(0)
+	if len(os.Args) == 5 {
+		ms, err := strconv.ParseFloat(os.Args[4], 64)
+		if err != nil || ms < 0 {
+			fmt.Fprintln(os.Stderr, "timingclient: GAP: want a number of ms")
+			os.Exit(2)
+		}
+		gap = time.Duration(ms * float64(time.Millisecond))
 	}
 	book, err1 := strconv.Atoi(os.Args[2])
 	orders, err2 := strconv.Atoi(os.Args[3])
@@ -90,6 +101,9 @@ func main() {
 			fail(fmt.Errorf("order %d (%s): %v", n, what, err))
 		}
 		fmt.Fprintf(out, "%s %.3f\n", what, float64(took.Nanoseconds())/1e6)
+		if what == "rest" || what == "trade" {
+			time.Sleep(gap)
+		}
 	}
 	for i := range book {
 		if i%2 == 1 {

@@ -499,6 +499,8 @@ type grpcHost struct {
 	queue     []*arrived      // the requests that the program hasn't been given (under qmu)
 	turn      chan struct{}   // full while somebody gives it some
 	each      time.Duration   // about how long it takes for one
+	current   *arrived        // the request that is being given the program alone, or nil
+	began     time.Time       // ... when that began (for RAISINSERVE_TIMES)
 	health    *health.Server  // what load balancers ask (stop.go)
 	told      map[string]bool // the services that it knows
 	closing   chan struct{}   // closed when the server stops: the streams end
@@ -573,6 +575,9 @@ type arrived struct {
 	// elsewhere: this copy of the server doesn't take it (any more)
 	elsewhere bool
 	counted   bool // it is one of busy
+	// early: it was answered during the call that gave it to the program
+	// (answerEarly), which closed done
+	early bool
 	// with RAISINSERVE_TIMES (times.go): when it came, when the call that
 	// gives it the program began and ended, and node's times of that call
 	came, decoded, given, called, answered time.Time
@@ -589,15 +594,21 @@ func (g *grpcHost) give(r *arrived) {
 		return
 	case g.turn <- struct{}{}:
 	}
-	defer func() { <-g.turn }()
-	for {
-		select {
-		case <-r.done:
-			return
-		default:
-			g.giveNext()
+	// (in a goroutine of its own, which keeps the turn until r is done with:
+	// r may be answered before the call that gives it ends, answerEarly, and
+	// its handler then goes on)
+	go func() {
+		defer func() { <-g.turn }()
+		for {
+			select {
+			case <-r.done:
+				return
+			default:
+				g.giveNext()
+			}
 		}
-	}
+	}()
+	<-r.done
 }
 
 // giveNext gives the program the requests that came first. By whoever has the turn.
@@ -615,7 +626,9 @@ func (g *grpcHost) giveNext() {
 	g.qmu.Unlock()
 	defer func() {
 		for _, r := range next {
-			close(r.done)
+			if !r.early {
+				close(r.done)
+			}
 		}
 	}()
 	if g.copies != nil && !g.copies.takes() {
@@ -630,7 +643,7 @@ func (g *grpcHost) giveNext() {
 	giveMany := func() {
 		given := time.Now()
 		if len(plain) == 1 {
-			g.came(plain[0], g.request)
+			g.cameAlone(plain[0], given)
 		} else if len(plain) > 1 {
 			g.cameAll(plain, texts)
 		}
@@ -652,11 +665,19 @@ func (g *grpcHost) giveNext() {
 		}
 		giveMany()
 		given := time.Now()
-		g.came(r, g.request)
+		g.cameAlone(r, given)
 		timed([]*arrived{r}, given, g.sv)
 	}
 	giveMany()
 	g.each = (3*g.each + time.Since(began)/time.Duration(max(1, n))) / 4
+}
+
+// cameAlone is came, for r given the program in a call of its own, which
+// may answer it before it ends (answerEarly). given: when it began.
+func (g *grpcHost) cameAlone(r *arrived, given time.Time) {
+	g.current, g.began = r, given
+	defer func() { g.current = nil }()
+	g.came(r, g.request)
 }
 
 // came notes what came of r, which request gives the program. Under the lock.
@@ -664,14 +685,56 @@ func (g *grpcHost) came(r *arrived, request func(*method, [][2]string) (any, err
 	res, err := request(r.m, r.fields)
 	both := listOf(res)
 	if err != nil {
+		if r.early { // (answered: what else it did may be lost)
+			fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+			return
+		}
 		r.err = g.failed(err)
 		return
 	}
 	if len(both) < 2 {
 		return
 	}
-	g.wait(r, both[0])
+	if !r.early {
+		g.wait(r, both[0])
+	}
 	g.did(both)
+}
+
+// answerEarly gives the request being given the program (g.current) its
+// answer, which a call says before it ends (serve/host.ray's answer_early:
+// after() gives what did, {"ready": [(method, id, value, error)]}), and lets
+// it go: what else the call does goes out when it ends. times: node's
+// until then, with RAISINSERVE_TIMES. Under the lock.
+func (g *grpcHost) answerEarly(did any, times []float64) {
+	d, _ := did.(map[string]any)
+	for _, x := range listOf(d["ready"]) {
+		t := listOf(x) // (method, id, value, error)
+		name, _ := t[0].(string)
+		r := g.current
+		if r == nil || r.early || r.m.name != name || r.m.streaming {
+			fmt.Fprintf(os.Stderr, "raisinserve: grpc: an early answer for %s, which isn't the request given\n", name)
+			continue
+		}
+		var a answer
+		if e := listOf(t[3]); e != nil {
+			c, _ := e[0].(string)
+			msg, _ := e[1].(string)
+			a.err = status.Error(codeOf(c), msg)
+		} else {
+			a = g.encoded(r.m, t[2])
+		}
+		r.ch <- a
+		r.id, r.early = t[1], true
+		if r.counted { // (done with it here: its handler doesn't wait for the lock)
+			g.busy--
+			r.counted = false
+		}
+		if times != nil {
+			r.given, r.called, r.node = g.began, time.Now(), times
+		}
+		close(r.done)
+	}
 }
 
 // cameAll is came, for several that are given in one call.

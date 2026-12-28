@@ -47,7 +47,9 @@ func timed(rs []*arrived, given time.Time, sv *serveRay) {
 	}
 	now := time.Now()
 	for _, r := range rs {
-		r.given, r.called, r.node = given, now, sv.times
+		if !r.early { // (answerEarly noted its own)
+			r.given, r.called, r.node = given, now, sv.times
+		}
 	}
 }
 
