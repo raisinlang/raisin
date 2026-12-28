@@ -38,6 +38,7 @@ type Targets = dict[str, dict[fields: list[tuple[str, str, bool]], at: dict[str,
 def analyze(src: str, filename: str, forms: Targets = ...) -> dict[str, Reactive]
 
 def _reactives(server) -> dict[str, Reactive]          # server["reactives"]
+def _copied(server) -> list[str]                       # server["copied"]
 
 # the program's values (server["values"]) are data of any shape: these
 # are the ways in, each with a type that doesn't depend on the value's
