@@ -4367,8 +4367,9 @@ def _r_text(v):
 
 def _r_name(k):
     """How the feed writes variable k: as it is, or as @"…" if it isn't
-    letters, digits and _ (EXTENSIONS.md, "Names written as strings")."""
-    if k != "" and k[0] in _R_IDSTART and not [c for c in k.elems() if c not in _R_IDCHARS] and k not in _R_KEYWORDS:
+    letters (as the lexer reads them), digits and _ (EXTENSIONS.md, "Names
+    written as strings")."""
+    if k != "" and k[0] not in _R_DIGITS and k not in _R_KEYWORDS and not [c for c in k.codepoints() if c not in _R_IDCHARS and not (c > "\x7f" and c.isalpha())]:
         return k
     return "@" + repr(k)
 

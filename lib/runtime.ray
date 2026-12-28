@@ -2926,19 +2926,27 @@ def _printing(m):
     ))
 
     # i32: is string s a name as it is (letters, digits and _, not a digit
-    # first)? A field's name that isn't is written @"…" (EXTENSIONS.md)
-    add_func(m, "rt_plain_name", [("s", STR)], [I32], locals = [("a", U8A), ("i", I32), ("c", I32)], body = seq(
+    # first; a letter beyond ASCII as the lexer reads one)? A field's name
+    # that isn't is written @"…" (EXTENSIONS.md)
+    add_func(m, "rt_plain_name", [("s", STR)], [I32], locals = [("a", U8A), ("n", I32), ("i", I32), ("k", I32), ("r", I32)], body = seq(
         set("a", field("Str", "b", get("s"))),
-        if_(eqz(arr_len(get("a"))), ret(i32(0))),
-        set("c", arr_get_u("U8", get("a"), i32(0))),
-        if_(op("i32.and", op("i32.ge_u", get("c"), i32(48)), op("i32.le_u", get("c"), i32(57))), ret(i32(0))),
-        for_i32("i", i32(0), arr_len(get("a")), seq(
-            set("c", arr_get_u("U8", get("a"), get("i"))),
-            if_(eqz(op("i32.or", op("i32.or",
-                op("i32.and", op("i32.ge_u", op("i32.or", get("c"), i32(32)), i32(97)), op("i32.le_u", op("i32.or", get("c"), i32(32)), i32(122))),
-                op("i32.and", op("i32.ge_u", get("c"), i32(48)), op("i32.le_u", get("c"), i32(57)))),
-                op("i32.eq", get("c"), i32(95)))), ret(i32(0))),
-        )),
+        set("n", arr_len(get("a"))),
+        if_(eqz(get("n")), ret(i32(0))),
+        set("r", arr_get_u("U8", get("a"), i32(0))),
+        if_(and_(op("i32.ge_u", get("r"), i32(48)), op("i32.le_u", get("r"), i32(57))), ret(i32(0))),
+        set("i", i32(0)),
+        while_(op("i32.lt_s", get("i"), get("n")), seq(
+            set("k", call("rt_utf8_seq", get("a"), get("i"), get("n"))),
+            if_(eqz(get("k")), ret(i32(0))),
+            set("r", call("rt_utf8_rune", get("a"), get("i"), get("k"))),
+            if_(op("i32.lt_u", get("r"), i32(0x80)),
+                if_(eqz(or_(or_(
+                    and_(op("i32.ge_u", op("i32.or", get("r"), i32(32)), i32(97)), op("i32.le_u", op("i32.or", get("r"), i32(32)), i32(122))),
+                    and_(op("i32.ge_u", get("r"), i32(48)), op("i32.le_u", get("r"), i32(57)))),
+                    op("i32.eq", get("r"), i32(95)))), ret(i32(0))),
+                if_(eqz(op("i32.and", call("rt_uni_flags", get("r")), i32(1))), ret(i32(0)))),
+            set("i", op("i32.add", get("i"), get("k"))),
+        ), label = "p"),
         i32(1),
     ))
 
