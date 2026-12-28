@@ -4,6 +4,7 @@ examples/grpc/client.ray: ok
 examples/grpc/prices.ray: ok
 examples/grpc/shop.ray: ok
 examples/hello.ray: ok
+examples/oms/oms.ray: ok
 examples/order/order.ray: ok
 examples/payment/payment.ray: ok
 examples/spa/calendar.ray: ok

@@ -1,5 +1,5 @@
 // splitcheck.mjs — would a server give the same if it were split into groups?
-// (raisinserve --split=check:FIELD; EXTENSIONS.md, "Groups")
+// (raisinserve --split=check:FIELD [--affinity=FIELD2]; EXTENSIONS.md, "Groups")
 //
 //   node host/splitcheck.mjs --split=FIELD[,METHOD.FIELD]... --groups=N
 //       --journal=FILE [host/run.mjs's options] prog.ray
@@ -127,7 +127,9 @@ async function main(args) {
     else if (a.startsWith("--journal=")) journal = a.slice("--journal=".length);
     else options.push(a);
   }
-  const [field, ...rest] = split.split(",");
+  // (,affinity=FIELD2: an event without the field goes to every group, as
+  // any other does here)
+  const [field, ...rest] = split.split(",").filter((r) => !r.startsWith("affinity="));
   const others = new Map(rest.map((r) => r.split(".")));
   if (!field || !(n > 0) || !journal || options.length === 0) throw new Error("want --split=FIELD --groups=N --journal=FILE and a program");
   if (existsSync(`${journal}.groups`)) throw new Error(`the events of ${journal} are in groups already: it takes the journal of a server without --split`);

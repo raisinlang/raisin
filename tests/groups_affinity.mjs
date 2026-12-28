@@ -1,0 +1,86 @@
+// Test of a server split by two keys (--split=order_id --affinity=symbol;
+// EXTENSIONS.md, "Groups", #259): the order management system
+// (examples/oms), whole and in 3 groups. An order's events go to one group,
+// a price, which only names its symbol, to every group: each group checks
+// its orders against the same prices. The answers must be those of the whole
+// server, and --split=check must find nothing that differs.
+//
+//   node tests/groups_affinity.mjs
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Server } from "./groups/exchange.mjs";
+
+process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
+const dir = "out/groups_affinity";
+rmSync(dir, { recursive: true, force: true });
+mkdirSync(dir, { recursive: true });
+const base = Number(process.env.GROUPS_AFFINITY_PORT ?? 18980);
+let failed = false;
+const bad = (text) => {
+  if (!failed) console.log(`groups_affinity: FAIL: ${text}`);
+  failed = true;
+};
+const same = (what, got, want) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+};
+
+const oms = { program: "examples/oms/oms.ray", descriptor: "examples/oms/oms.binpb", service: "oms.Oms" };
+const whole = new Server(dir, "whole", base, oms);
+const split = new Server(dir, "split", base + 2, oms, "--split=order_id", "--affinity=symbol", "--groups=3");
+if (!(await whole.start()) || !(await split.start())) {
+  console.log(`groups_affinity: a server didn't start: ${readFileSync(split.log, "utf8").slice(-1000)}`);
+  process.exit(1);
+}
+
+// messages (oms.proto): fields as [number, value]
+const price = (symbol, bid, ask) => ["Price", [[1, symbol], [2, { double: bid }], [3, { double: ask }]]];
+const place = (id, symbol, side, qty, limit) => ["Place", [[1, id], [2, symbol], [3, side], [4, qty], [5, { double: limit }], [6, "desk"]]];
+const fill = (id, qty, px) => ["Fill", [[1, id], [2, qty], [3, { double: px }]]];
+const requests = [
+  place("A0", "ACME", 1, 10, 10.0), // (no price yet: refused)
+  price("ACME", 9.9, 10.1),
+  price("BOLT", 20.0, 20.2),
+  ...[...Array(12).keys()].map((k) => place(`A${k + 1}`, k % 3 ? "ACME" : "BOLT", 1 + (k % 2), 5 + k, k % 3 ? 10.0 : 20.1)),
+  place("A20", "ACME", 1, 10, 11.0), // (too far above the ask)
+  price("ACME", 10.9, 11.1),
+  place("A21", "ACME", 1, 10, 11.0), // (now in the band)
+  ...[1, 2, 4, 21].map((k) => fill(`A${k}`, 3, 10.05)),
+  fill("A2", 2, 10.1),
+  fill("NONE", 1, 1.0), // (no such order)
+];
+const answers = async (s) => {
+  const out = [];
+  for (const r of requests) {
+    const got = [];
+    const end = await s.send(r, (m) => got.push(m));
+    out.push([r[0], end.code, end.text.replace(/id \d+/g, "id"), got]);
+  }
+  return out;
+};
+const a = await answers(whole);
+const b = await answers(split);
+for (const [k, answer] of a.entries()) same(`the answer to request ${k} (${requests[k][0]})`, b[k], answer);
+if (a.filter((x) => x[1] !== 0).length < 3 || a.filter((x) => x[1] === 0).length < 15) bad(`too few answers, or refusals: ${JSON.stringify(a)}`);
+
+// each group took every price, and some of the orders
+const journals = [1, 2, 3].map((k) => readFileSync(`${split.journal}.group${k}`, "utf8"));
+same("the prices that each group took", journals.map((j) => j.split("Price_request").length - 1), [3, 3, 3]);
+const orders = journals.map((j) => j.split("Place_request").length - 1);
+if (orders.some((n) => n === 0)) bad(`a group has no orders: ${orders}`);
+
+// a page of the orders shows each once
+const shown = (await (await fetch(`${split.web}/`)).text()).match(/<tr><td>A\d+</g)?.length;
+same("orders on the page", shown, (await (await fetch(`${whole.web}/`)).text()).match(/<tr><td>A\d+</g)?.length);
+await whole.stop("SIGTERM");
+await split.stop("SIGTERM");
+
+// --split=check: the whole server's journal, split so, does the same
+const check = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--groups=3", `--journal=${whole.journal}`,
+  "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
+if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--split=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
+else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout)) bad(`--split=check doesn't say that the prices went to every group: ${check.stdout}`);
+
+if (!failed) console.log(`groups_affinity: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each)`);
+process.exit(failed ? 1 : 0);

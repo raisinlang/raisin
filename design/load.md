@@ -233,8 +233,14 @@ groups, can take about six times the orders of one group (worked out, not measur
   servers: two or three for each server that there may one day be. For one server
   alone, one for each core is best. Each full copy
   takes memory: about 550 MB for the exchange under full load.
-- **A busy symbol** can't be split. If ACME is half of all orders, its group's
-  leader is the limit. A group can be moved to a bigger machine.
+- **A busy symbol** can't be split by `--split=symbol`. If ACME is half of all
+  orders, its group's leader is the limit. A group can be moved to a bigger
+  machine. Where only the events of one order have to be taken one after
+  another, as in an order management system, `--split=order_id
+  --affinity=symbol` splits by the order and gives a symbol's prices to every
+  group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)):
+  if prices are a fifth of a symbol's work, four groups give it room for about
+  2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
 
 ### Servers that come and go
 

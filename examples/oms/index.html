@@ -1,0 +1,8 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders</title>
+<h1>Orders</h1>
+<table>
+  <tr><th>Order</th><th>Symbol</th><th>Side</th><th>Quantity</th><th>Limit</th><th>Filled</th><th>Status</th></tr>
+  <tr $for="order"><td>$order.order_id</td><td>$order.symbol</td><td>$order.side</td><td>$order.qty</td><td>$order.limit</td><td>$order.filled</td><td>$order.status</td></tr>
+</table>
