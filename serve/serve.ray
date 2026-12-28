@@ -380,7 +380,8 @@ def start(config):
         "given": {},  # relation -> its members, of all groups, for the page being made
         # in front of groups with --affinity: the relations that each group
         # has a copy of, of which a page shows the first group's (_from_groups)
-        "copied": _copies(prog, forms, split, config.get("affinity", "") ?? "", config.get("broadcast", []) ?? [], config.get("extra", []) ?? []),
+        "copied": _copies(prog, forms, split, config.get("affinity", "") ?? "", config.get("broadcast", []) ?? [], config.get("extra", []) ?? [], config.get("spread", False) == True),
+        "affinity": config.get("affinity", "") ?? "",
         "seq": 0,
         "events": 0,  # how often the program was given lines that may change something (part)
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
@@ -686,7 +687,8 @@ def _ask(server, me, name, given):
         key = _text(given.get(server["split"]))
         if key == "":
             return None, "%s can be asked for one %s only, since this server is split by it: its %s is empty" % (name, server["split"], server["split"]), 400
-        ask_group(key)
+        affinity = _affinity(server)
+        ask_group(key, [_text(given[affinity])] if affinity != "" and type(given.get(affinity)) != "NoneType" else [])
     # (with users, only the members that are this one's: as _members_seen)
     whose = ""
     if server["users"] and not _admin_allowed(server, me):
@@ -848,21 +850,37 @@ def _from_groups(server, name):
     if name not in server["reactives"] or not (server["reactives"][name].relation ?? False):
         server["refusal"].append((_no_one_value(server, name), 400))
         return None
+    copied, by = _copied(server).get(name, ("", ""))
+    if copied == "own":
+        server["refusal"].append(("%s is copied in the groups of each %s, with ids of their own (--spread), so that no page can show each member once" % (name, _affinity(server)), 400))
+        return None
     out = []
-    # (each group has the same copy: the first one's is shown)
-    for text in members_of(name, name in _copied(server)):
+    # (each group has the same copy: the first one's is shown; with --spread,
+    # those of a value of the --affinity field, each member once)
+    seen = {}
+    for text in members_of(name, copied == "first"):
         x = read(text)
         if x and type(x[0]) == "list":
-            out.extend(x[0])
+            for m in x[0]:
+                if copied == "each":
+                    k = _key(m.get(by) if type(m) == "dict" else None)
+                    if k in seen:
+                        continue
+                    seen[k] = True
+                out.append(m)
     numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
     if len(numbered) == len(out):
         out = sorted(numbered, key = lambda m: m["id"])
     server["given"][name] = out
     return out
 
-def _copies(prog, forms, split, affinity, broadcast, extra):
+def _copies(prog, forms, split, affinity, broadcast, extra, spread):
     """The relations that each group has a copy of, when the server is split by
-    split, with --affinity=affinity: their names. Such a relation is made of
+    split, with --affinity=affinity: {name: (how a page shows it, its id
+    field)}, "first": the first group's; with --spread (each group has the
+    data of only some values of the field), "each": of all groups, each
+    member once, by its id field; or "own": not at all, as its keys are made
+    by each group (no id field, or one of an event's own id). Such a relation is made of
     events that go to every group and of nothing else, read through the
     program's variables: gRPC requests that name only the affinity field
     (broadcast), and forms that have that field but not split's (host/serve/
@@ -870,7 +888,7 @@ def _copies(prog, forms, split, affinity, broadcast, extra):
     relations (serve/grpc.ray's plan). A relation that is made of no event
     isn't one."""
     if affinity == "":
-        return []
+        return {}
     every = {}
     events = {}
     for name in broadcast:
@@ -885,7 +903,7 @@ def _copies(prog, forms, split, affinity, broadcast, extra):
         if affinity in posted and split not in posted:
             every[_text(name)] = True
     defs = {v.name: v for v in prog.vars}
-    out = []
+    out = {}
     for v in prog.vars:
         if not v.relation:
             continue
@@ -904,7 +922,9 @@ def _copies(prog, forms, split, affinity, broadcast, extra):
                     seen[r] = True
                     todo.append(r)
         if made_of and not [e for e in made_of if e not in every]:
-            out.append(v.name)
+            keys = [f for f in v.fields if f.key]
+            by = keys[0].name if keys else ""
+            out[v.name] = ("first", by) if not spread else ("each", by) if keys and keys[0].ref == "" else ("own", by)
     return out
 
 def _no_one_value(server, name):
@@ -1017,6 +1037,11 @@ def _copied(server):
     """server["copied"], of its type (serve.ray_t): what start's _copies
     found."""
     return server["copied"]
+
+def _affinity(server):
+    """server["affinity"], of its type (serve.ray_t): the --affinity field of
+    the groups that this server is in front of, or ""."""
+    return server["affinity"]
 
 def _reactives(server):
     """server["reactives"], of its type (serve.ray_t): what start's analyze

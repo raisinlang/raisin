@@ -3,8 +3,10 @@
 // (examples/oms), whole and in 3 groups. An order's events go to one group,
 // a price, which only names its symbol, to every group: each group checks
 // its orders against the same prices; so does a form that halts a symbol.
-// A page shows the orders, prices and halts once. The answers must be those of the whole
-// server, and --split=check must find nothing that differs.
+// A page shows the orders, prices and halts once. The answers must be those
+// of the whole server, and --split=check must find nothing that differs.
+// With --spread=1,ACME=2 too, only 2 groups have ACME's prices, and 1 each
+// other symbol's.
 //
 //   node tests/groups_affinity.mjs
 import { spawnSync } from "node:child_process";
@@ -20,7 +22,13 @@ mkdirSync(dir, { recursive: true });
 const base = Number(process.env.GROUPS_AFFINITY_PORT ?? 18980);
 let failed = false;
 const bad = (text) => {
-  if (!failed) console.log(`groups_affinity: FAIL: ${text}`);
+  const spreadCheck = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
+  "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
+if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 3 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
+  bad(`--split=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
+}
+
+if (!failed) console.log(`groups_affinity: FAIL: ${text}`);
   failed = true;
 };
 const same = (what, got, want) => {
@@ -30,15 +38,19 @@ const same = (what, got, want) => {
 const oms = { program: "examples/oms/oms.ray", descriptor: "examples/oms/oms.binpb", service: "oms.Oms" };
 const whole = new Server(dir, "whole", base, oms);
 const split = new Server(dir, "split", base + 2, oms, "--split=order_id", "--affinity=symbol", "--groups=3");
-if (!(await whole.start()) || !(await split.start())) {
-  console.log(`groups_affinity: a server didn't start: ${readFileSync(split.log, "utf8").slice(-1000)}`);
-  process.exit(1);
+// ... and with ACME's data in 2 of the groups, and each other symbol's in 1
+const spread = new Server(dir, "spread", base + 4, oms, "--split=order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3");
+for (const s of [whole, split, spread]) {
+  if (!(await s.start())) {
+    console.log(`groups_affinity: a server didn't start: ${readFileSync(s.log, "utf8").slice(-1000)}`);
+    process.exit(1);
+  }
 }
 
 // messages (oms.proto): fields as [number, value]
 const price = (symbol, bid, ask) => ["Price", [[1, symbol], [2, { double: bid }], [3, { double: ask }]]];
 const place = (id, symbol, side, qty, limit) => ["Place", [[1, id], [2, symbol], [3, side], [4, qty], [5, { double: limit }], [6, "desk"]]];
-const fill = (id, qty, px) => ["Fill", [[1, id], [2, qty], [3, { double: px }]]];
+const fill = (id, qty, px, symbol) => ["Fill", [[1, id], [2, qty], [3, { double: px }], [4, symbol]]];
 const requests = [
   place("A0", "ACME", 1, 10, 10.0), // (no price yet: refused)
   price("ACME", 9.9, 10.1),
@@ -47,9 +59,9 @@ const requests = [
   place("A20", "ACME", 1, 10, 11.0), // (too far above the ask)
   price("ACME", 10.9, 11.1),
   place("A21", "ACME", 1, 10, 11.0), // (now in the band)
-  ...[1, 2, 4, 21].map((k) => fill(`A${k}`, 3, 10.05)),
-  fill("A2", 2, 10.1),
-  fill("NONE", 1, 1.0), // (no such order)
+  ...[1, 2, 4, 21].map((k) => fill(`A${k}`, 3, 10.05, k === 21 || (k - 1) % 3 ? "ACME" : "BOLT")),
+  fill("A2", 2, 10.1, "ACME"),
+  fill("NONE", 1, 1.0, "ACME"), // (no such order)
 ];
 const answers = async (s) => {
   const out = [];
@@ -62,7 +74,11 @@ const answers = async (s) => {
 };
 const a = await answers(whole);
 const b = await answers(split);
+const c = await answers(spread);
 for (const [k, answer] of a.entries()) same(`the answer to request ${k} (${requests[k][0]})`, b[k], answer);
+for (const [k, answer] of a.entries()) same(`the answer to request ${k} (${requests[k][0]}), with --spread`, c[k], answer);
+const nameless = await spread.send(["Fill", [[1, "A2"], [2, 1], [3, { double: 10.0 }]]], () => {});
+if (nameless.code !== 3) bad(`with --spread, a fill that names no symbol isn't refused with INVALID_ARGUMENT: ${JSON.stringify(nameless)}`);
 if (a.filter((x) => x[1] !== 0).length < 3 || a.filter((x) => x[1] === 0).length < 15) bad(`too few answers, or refusals: ${JSON.stringify(a)}`);
 
 // each group took every price, and some of the orders
@@ -91,6 +107,7 @@ const halts = async (s) => {
 };
 const ha = await halts(whole);
 same("halting ACME, split", await halts(split), ha);
+same("halting ACME, with --spread", await halts(spread), ha);
 if (!(ha[0] < 400 && ha[1][0] !== 0 && ha[2][0] === 0 && ha[4][0] === 0)) bad(`halting ACME doesn't refuse its orders, and only while it is halted: ${JSON.stringify(ha)}`);
 same("the halts that each group took", [1, 2, 3].map((k) => readFileSync(`${split.journal}.group${k}`, "utf8").split("halt : ").length - 1), [2, 2, 2]);
 
@@ -102,9 +119,23 @@ const page = async (s) => {
 };
 const pw = await page(whole);
 same("orders, prices and halts on the page", await page(split), pw);
+same("orders, prices and halts on the page, with --spread", await page(spread), pw);
+
+// with --spread, ACME's prices and halts are in 2 groups, BOLT's price in 1,
+// and each order in one of its symbol's
+const spreadJournals = [1, 2, 3].map((k) => readFileSync(`${spread.journal}.group${k}`, "utf8"));
+const count = (j, re) => j.match(re)?.length ?? 0;
+same("ACME's prices, BOLT's and the halts, in all groups", ["ACME", "BOLT", "halt"].map((x) =>
+  spreadJournals.reduce((n, j) => n + count(j, x === "halt" ? /halt : /g : new RegExp(`Price_request : struct\\(symbol = "${x}"`, "g")), 0)), [4, 1, 4]);
+same("the groups with ACME's prices", spreadJournals.filter((j) => j.includes('symbol = "ACME", bid')).length, 2);
+for (const [k, j] of spreadJournals.entries()) {
+  const symbols = new Set([...j.matchAll(/Price_request : struct\(symbol = "(\w+)"/g)].map((m) => m[1]));
+  for (const m of j.matchAll(/Place_request : struct\(order_id = "\w+", symbol = "(\w+)"/g)) if (!symbols.has(m[1])) bad(`group ${k + 1} took an order for ${m[1]}, whose prices it hasn't`);
+}
 same("prices and halts on the whole's page", pw.slice(1), [2, 1]);
 await whole.stop("SIGTERM");
 await split.stop("SIGTERM");
+await spread.stop("SIGTERM");
 
 // --split=check: the whole server's journal, split so, does the same
 const check = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--groups=3", `--journal=${whole.journal}`,
@@ -112,5 +143,11 @@ const check = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinit
 if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--split=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
 else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--split=check doesn't say that the prices went to every group: ${check.stdout}`);
 
-if (!failed) console.log(`groups_affinity: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each)`);
+const spreadCheck = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
+  "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
+if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 3 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
+  bad(`--split=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
+}
+
+if (!failed) console.log(`groups_affinity: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each; with --spread, ACME's in 2 groups)`);
 process.exit(failed ? 1 : 0);

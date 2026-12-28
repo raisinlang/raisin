@@ -72,9 +72,10 @@ def members_of(name, first = False):
     group's (of a relation that each has a copy of)."""
     return ask_str("first_members_of" if first else "members_of", name).split("\n")
 
-def ask_group(key):
-    """The next component that is asked is asked of the group of key."""
-    ask_str("ask_group", key)
+def ask_group(key, also = []):
+    """The next component that is asked is asked of the group of key (and of
+    also, [the value of the --affinity field], if it is given)."""
+    ask_str("ask_group", "\n".join([key] + also))
 
 def hash_password(password):
     return ask_str("hash_password", password)
