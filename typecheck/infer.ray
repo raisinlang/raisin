@@ -39,6 +39,7 @@ load("../compiler/ext/reads.ray", "mark_reads")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/ext/effects.ray", "describe", "effects", "mismatch")
+load("../compiler/ext/take.ray", "take_errors", "takes")
 load("../compiler/ext/ask.ray", "asked_inside", "is_asked", "settle", "to_check", "why_not")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
@@ -54,7 +55,8 @@ load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "page_reads", "server_fields")
-load("refs.ray", "check_refs", "components_of", "refs_of")
+load("gives.ray", "check_gives", "components_of", "gives_of")
+load("takes.ray", "check_takes")
 load(
     "stubs.ray",
     "child_scope",
@@ -285,7 +287,7 @@ def check_module(st, path, from_ctx = None):
     if st["contagious"]:
         # x.f(y), f a function of the module: f(x, y), as the compiler has it
         method_calls(written)
-    refs = refs_of(written)
+    gives = gives_of(written)
     comps = components_of(written)
     # components (compiler/ext/component.ray): instances expanded
     expanded, errors = expand_components(written, _form_fields(st) if type(from_ctx) == "NoneType" else {}, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType", st["repl"])
@@ -367,7 +369,8 @@ def check_module(st, path, from_ctx = None):
     if type(st["forms"]) != "NoneType":
         _form_outputs(st, scope, stmts, path)
     if type(from_ctx) == "NoneType":
-        check_refs(st, scope, stmts, refs, comps, path)
+        check_gives(st, scope, stmts, gives, comps, path)
+        check_takes(st, scope, stmts, path)
     default_pending(st, -1)
     fam_check(st)
     if st["contagious"]:
@@ -686,7 +689,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         inputs = [n for n in order if _kind_is(bound[n]["implicit"], "members")]
-        for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]):
+        for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]) + take_errors(stmts, {n: bound[n]["pos"] for n in inputs}, st["repl"]):
             report(st, _ctx(fc, at), msg)
         if type(st["pb"]) != "NoneType":
             _grpc_effects(st, fc, stmts)
@@ -703,9 +706,9 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 report(st, _ctx(fc, at), msg)
             # (in a session, one asked has been reported: not undefined, too)
             for s in [s for s in stmts if s["kind"] == "def" and why_not(s) != "" and not st["repl"]]:
-                if "ref" in s:
-                    # (it is dropped here: refs.ray can't say so)
-                    report(st, _ctx(fc, s["namepos"]), "ref def " + s["name"] + ": a page can't ask it: " + why_not(s))
+                if "give" in s:
+                    # (it is dropped here: gives.ray can't say so)
+                    report(st, _ctx(fc, s["namepos"]), "give def " + s["name"] + ": a page can't ask it: " + why_not(s))
                 stmts.remove(s)
                 bound.pop(s["name"])
                 order.remove(s["name"])

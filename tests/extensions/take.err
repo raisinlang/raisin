@@ -1,0 +1,2 @@
+<stdin>:2:1: price isn't taken: only what the program takes can be given a value from outside (`take price`)
+<stdin>:4:10: price isn't taken: only what the program takes can be given a value from outside (`take price`)

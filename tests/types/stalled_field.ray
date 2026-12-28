@@ -3,6 +3,10 @@
 # that keep their value"). Each `w_` field below gets one, and so does loaded; no other does.
 load("modules/steps.ray", "later")
 
+take a cancel
+take a fill
+take a start
+
 tick : struct(t = 0)
 rate : 1
 qty from(fill): fill.qty

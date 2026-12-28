@@ -9,6 +9,8 @@ print("start", dir())
 d = dir
 print("by value", d())
 
+take a request
+
 price : 10
 print("after price", dir())
 

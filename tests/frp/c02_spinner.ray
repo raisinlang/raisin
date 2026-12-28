@@ -10,6 +10,10 @@
 # value is the identity, 0 here, so hold's 0 is implicit; the deltas
 # need a "no click yet" value (d: 0) so that startup's merge (plain
 # `??`) adds nothing.
+
+take minus
+take plus
+
 plus:
     clicked: False
 minus:

@@ -123,7 +123,9 @@ def analyze(src, filename, forms = {}):
         if v.delete and v.delete[0].source == key_of:  # (not a rule of another relation's member than the one with its key)
             delete = [(v.delete[0].source, v.delete[0].field, v.delete[0].text)]
         out[name] = _reactive(
-            relation = v.relation, source = not reads and not v.triggers, has_fields = v.block, fields = fields,
+            # (a source: what something outside gives values, which the
+            # program takes; and the time, which raisin gives it)
+            relation = v.relation, source = not reads and not v.triggers and (name in prog.taken or name == "time"), has_fields = v.block, fields = fields,
             type = _kind(v.literal) if v.literal or name not in form else form[name][0], form = form,
             checks = forms.get(name, {}).get("checks", {}),
             reads = reads + [t for t in v.triggers if t in known and t not in reads],
@@ -1913,11 +1915,20 @@ def _deps(server, name):
         out.append("  </dl>")
     return out
 
+def _not_posted(name, r):
+    """Why a form can't post to reactive variable name (r: its _reactive):
+    what it is."""
+    if r.errors_of != "":
+        return "holds the errors of " + r.errors_of
+    if len(r.reads) == 0:
+        return "isn't taken: only what the program takes (`take %s`) is given values from outside" % name
+    return "is computed from other reactive variables"
+
 def _kind_of(server, name):
     r = server["reactives"][name]
     if r.errors_of != "":
         return "errors"
-    return ("source" if r.source else "computed") + (" relation" if r.relation else "")
+    return ("source" if r.source else "constant" if len(r.reads) == 0 else "computed") + (" relation" if r.relation else "")
 
 def _doc(server, name):
     d = server["reactives"][name].doc
@@ -1976,7 +1987,7 @@ def _admin_index(server, me, messages):
             link = ('<a class="changelink" href="/admin/%s">Change</a>' % n) if _settable(server, n) else ('<a class="viewlink" href="/admin/%s">View</a>' % n)
             shown = ("%d items" % len(v)) if type(v) == "list" and v and type(v[0]) == "dict" else cell(v, 40)
             body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a></th><td class="value">%s</td><td class="kind">%s</td><td>%s</td></tr>' % (
-                n, n, shown, "source" if rs[n].source else "computed", link))
+                n, n, shown, "source" if rs[n].source else "constant" if len(rs[n].reads) == 0 else "computed", link))
         body += ["      </tbody>", "    </table>", "  </section>"]
     body.append("  </div>")
     recent = list(reversed(server["history"]))[:RECENT]
@@ -2482,7 +2493,7 @@ def _value_page(server, me, name, query, now, messages, error):
             '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r.source else "", "  </div>"]
     body += _doc(server, name) + _deps(server, name)
     if not _settable(server, name):
-        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % ("computed" if not r.source else "the server's"),
+        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % (("constant" if len(r.reads) == 0 else "computed") if not r.source else "the server's"),
                  '    <pre class="value">%s</pre>' % esc(_source(v)), "  </section>"]
         return _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
     if r.has_fields:  # a lone struct block: its fields' form, posted as the site's
@@ -2853,7 +2864,7 @@ def _api(server, req, me):
         return _json(404, {"error": "no reactive variable " + name})
     if req["method"] == "POST":
         if not r.source or r.errors_of != "":
-            return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
+            return _json(405, {"error": "%s %s: it can't be posted to" % (name, _not_posted(name, r))})
         body = json_decode(req["json"] or "{}", default = None)
         if type(body) != "dict":
             return _json(400, {"error": "want a JSON object (Content-Type: application/json)"})
@@ -2973,7 +2984,7 @@ def _handle(server, req):
                            ", ".join(["/" + n for n, x in sorted(reactives.items()) if x.source and x.errors_of == ""]))
         if not r.source or r.errors_of != "":
             allow = "GET, HEAD" if _template(server, path) is not None else ""
-            why = "holds the errors of " + r.errors_of if r.errors_of != "" else "is computed from other reactive variables"
+            why = _not_posted(name, r)
             if r.transaction:
                 why = "is given its value by raisin, after each event"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})

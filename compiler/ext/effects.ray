@@ -9,7 +9,7 @@
 # A request of method M has no side effects when its answer is the only
 # thing that depends on it: of the program's reactive variables, only
 # M_response reads M_request, directly or through others; no component
-# (`ref def`) and no page reads either; and M_response reads no request but
+# (`give def`) and no page reads either; and M_response reads no request but
 # its own (M_request.f), and none of its own earlier answers. A helper that
 # only M_response reads still counts, as it keeps a value of its own.
 #
@@ -174,7 +174,7 @@ def effects(stmts, shown = [], streams = []):
                 why = d + " depends on " + req
                 at = s.get("pos")
                 break
-            if type(s) == "dict" and "ref" in s:
+            if type(s) == "dict" and "give" in s:
                 why = "component " + d + " depends on " + req
                 at = s.get("pos")
                 break

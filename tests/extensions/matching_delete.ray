@@ -3,12 +3,16 @@
 # not what `on` doesn't find by order's id (filled, whose on doesn't name
 # order, and noted).
 # option:changes
+
+take a fill
+take an order_request
+
 an order:
     id id: order_request.order_id
     id clordid: str(order_request.clordid)
     del: order_request.cancel ?? False
 
-a implied:
+an implied:
     id order_id: order.id
 a matched on new(matched, order) or matching(matched, order):
     id order_id: order.id

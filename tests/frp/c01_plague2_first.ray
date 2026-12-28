@@ -12,6 +12,9 @@
 # connection came up, sees it: there is no event to miss. (And no update
 # can arrive before the top level ends: host/run.mjs applies standard
 # input only after it.)
+
+take requested
+
 requested : True              # Demander: persisted, true at start
 online : requested            # the connection completes at once (localhost)
 

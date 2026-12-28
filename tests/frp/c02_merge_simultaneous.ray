@@ -11,6 +11,9 @@
 # None), so both are kept, combined as Sodium's function would (here
 # into a list). The deselect reads the selection as it was before the
 # click: `selected` is defined below: `previous(selected)`.
+
+take click
+
 click : ""                    # what was clicked ("" for empty space)
 
 deselect from(click): previous(selected) if previous(selected) else None

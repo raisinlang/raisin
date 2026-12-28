@@ -1,6 +1,9 @@
 # error: keep must be at top level
 if True:
     keep fill.id
+
+take a fill
+
 an s:
     id fill_id: fill.id
     q: fill.qty

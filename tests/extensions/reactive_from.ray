@@ -28,3 +28,9 @@ def f(x):
     from_ = x
     return from_
 print(f(1))
+
+take an order
+take a tip
+take click
+take price
+take words

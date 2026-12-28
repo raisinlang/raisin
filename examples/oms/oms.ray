@@ -27,13 +27,17 @@ oms = proto.file("oms.proto")
 
 # ------------------------------------------------------------- the market
 
+take a Price_request
+take a Place_request
+take a Fill_request
+
 # the latest price of each symbol
 a price:
     id symbol: Price_request.symbol
     bid: Price_request.bid
     ask: Price_request.ask
 
-ref a Price_response:
+give a Price_response:
     id Price_request_id: Price_request.id
 
 # --------------------------------------------------------------- the orders
@@ -64,7 +68,7 @@ def status(order):
         return "partly filled"
     return "new"
 
-ref an order on new(Place_request) or matching(Fill_request):
+give an order on new(Place_request) or matching(Fill_request):
     id order_id: order.order_id ?? checked(Place_request, [p for p in price if p.symbol == Place_request.symbol]).order_id
     *f in symbol, side, qty, limit, account: order.f ?? Place_request.f
     filled: order.filled + (Fill_request.qty if Fill_request is not None else 0)
@@ -73,12 +77,12 @@ ref an order on new(Place_request) or matching(Fill_request):
 
 # ------------------------------------------------------------- the answers
 
-ref a Place_response:
+give a Place_response:
     id Place_request_id: Place_request.id
     order_id: order.order_id
     status: order.status
 
-ref a Fill_response:
+give a Fill_response:
     id Fill_request_id: Fill_request.id
     order_id: order.order_id
     filled: order.filled

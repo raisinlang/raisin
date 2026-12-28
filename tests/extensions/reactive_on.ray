@@ -9,6 +9,13 @@
 # definition. Input: reactive_on.in.
 # option:changes
 
+take a_ev
+take b_ev
+take click
+take english
+take price
+take translate
+
 click:
     n: 0
 count on from(click): count + 1                 # a counter of events

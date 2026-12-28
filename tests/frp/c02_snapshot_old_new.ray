@@ -10,6 +10,9 @@
 # `previous(x)`, wherever x is defined. Below, the click updates count;
 # `seen` sees the old count, as Sodium's snapshot does, and `after`
 # the new one.
+
+take click
+
 click:
     clicked: True
 seen from(click): previous(count)

@@ -22,6 +22,8 @@
 # (here, with fail()) isn't applied, and its message is the form's error.
 # A request with `cancel` deletes its order (edit.html's second form).
 
+take an order_request
+
 # edit.html's forms change the request that their `id` names, so the
 # requests have to stay (without this, each would be gone once used:
 # EXTENSIONS.md, "Which events are kept").
@@ -32,7 +34,7 @@ def checked(qty, price):
         fail("an order's value (qty × price) is at most 1,000,000")
     return qty
 
-ref an order:
+give an order:
     id id: order_request.id
     id order_request_id: order_request.id
     clordid: str(order_request.id)

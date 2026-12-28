@@ -1,0 +1,3 @@
+# error: take a fill: nothing in the program reads fill's members
+take a fill
+x : 1

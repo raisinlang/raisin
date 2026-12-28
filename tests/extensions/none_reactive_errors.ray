@@ -30,6 +30,11 @@ def size(xs):
 
 table = {"a": 1}
 lists = {"a": [1, 2]}
+
+take items
+take key
+take n
+
 n : 4
 key : "a"
 items : [1, 2, 3]

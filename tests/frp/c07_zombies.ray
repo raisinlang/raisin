@@ -32,6 +32,9 @@ PORTAL = (6, 4)
 HOLES = [(2, 2), (9, 5)]
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 
+take start
+take tick
+
 tick:
     n: 0
 

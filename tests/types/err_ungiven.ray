@@ -1,17 +1,17 @@
 # descriptor_set: examples/grpc/shop.binpb
-# forms: tests/types/err_unref
-# The converse of `ref`: a definition, or a component, that a page, a form
-# or a gRPC method refers to needs `ref`.
+# forms: tests/types/err_ungiven
+# The converse of `give`: a definition, or a component, that a page or a
+# gRPC method refers to needs `give`. (What a form posts to is taken:
+# tests/types/err_take.ray.)
 
 shop = proto.file("shop.proto")
+
+take a Place_request
 
 open_count : 3                  # the page reads $open_count
 
 an order:                       # $for="order"
     sku: "pear"
-
-a note:                         # a form posts to /note
-    text: ""
 
 a Place_response:               # what gRPC method Place answers with
     id Place_request_id: Place_request.id

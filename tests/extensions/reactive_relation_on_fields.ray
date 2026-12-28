@@ -6,6 +6,9 @@
 # here, and so is `new` where it is called, though it is a variable too.)
 # option:changes
 
+take execution_report
+take new
+
 new:
     clordid: ""
     quantity: 0

@@ -12,6 +12,10 @@
 # choosing none and then the triangle, on two lines, is two transactions,
 # and the crosshair shows in between, as in Sodium with two separate
 # send()s outside a transaction.
+
+take chosen
+take item
+
 item:
     selection_id: 0
     name: ""

@@ -1,3 +1,5 @@
+take a
+take a request
 a : 1
 x : a + 1
 y : x * 10
@@ -19,6 +21,7 @@ order
 z : x + y
 x : z
 .reset
+take a request
 an order:
 	id id: request.id
 	qty: request.qty
@@ -26,6 +29,7 @@ an order:
 request : struct(id=1, qty=100)
 order
 .reset
+take b
 b : 1
 s:
 	v: b

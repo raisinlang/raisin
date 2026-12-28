@@ -71,31 +71,33 @@ h is 5
 h = 2
 2
 Traceback (most recent call last):
-  <input 3>:1:9: in <toplevel>
-  <input 1>:2:31: in half
+  <input 4>:1:9: in <toplevel>
+  <input 2>:2:31: in half
 Error: key 0 not in dict
-  via function half at <input 1>:2:5
-<input 8>:1:5: sending as a reactive update to `r`, so only literals allowed, not `nope`
-<input 9>:1:8: h is computed from other reactive variables (r): it can't be given a new value
-<input 10>:1:5: reactive variable r can only be read in a reactive definition (name : expr), recomputed when it changes, or an expression (r, print(r)): what this sets would not follow its changes
+  via function half at <input 2>:2:5
+<input 9>:1:5: sending as a reactive update to `r`, so only literals allowed, not `nope`
+<input 10>:1:8: h is computed from other reactive variables (r): it can't be given a new value
+<input 11>:1:5: reactive variable r can only be read in a reactive definition (name : expr), recomputed when it changes, or an expression (r, print(r)): what this sets would not follow its changes
 g 4
 h = 1
 # <input 1>
+take r
+# <input 2>
 def half(n):
     return {2: 5, 5: 2, 10: 1}[n] ?? None
-# <input 2>
-r : 2
 # <input 3>
-h : half(r)
+r : 2
 # <input 4>
+h : half(r)
+# <input 5>
 print("h is", h)
-# <input 5> (update)
+# <input 6> (update)
 r : 5
-# <input 6>
+# <input 7>
 print(h)
-# <input 11>
+# <input 12>
 print("g", h * 2)
-# <input 12> (update)
+# <input 13> (update)
 r : 10
 session cleared
 11
@@ -105,9 +107,9 @@ b = 13
 13
 7
 b = 14
-<input 10>:1:1: cannot assign to reactive variable a (only standard input changes it: a : value)
-<input 12>:1:5: sending as a reactive update to `a`, so only literals allowed, not `sq(3) + 1`
-<input 13>:1:5: sending as a reactive update to `a`, so only literals allowed, not `b`
+<input 11>:1:1: cannot assign to reactive variable a (only standard input changes it: a : value)
+<input 13>:1:5: sending as a reactive update to `a`, so only literals allowed, not `sq(3) + 1`
+<input 14>:1:5: sending as a reactive update to `a`, so only literals allowed, not `b`
 session cleared
 []
 struct(id = 1, name = None, qty = None)
@@ -152,16 +154,16 @@ order = struct(id = 1, qty = [1, 2], request_id = 1, size = 4)
 [struct(id = 1, qty = [1, 2], request_id = 1, size = 4)]
 [struct(id = 1, qty = [1, 2], size = struct(w = 4))]
 session cleared
-<input 2>:3:11: replace.clordid should be a string, not an int like 123
-<input 3>:3:11: sending as a reactive update to `replace`, so only literals allowed, not `nope`
-<input 4>:1:28: replace.clordid should be a string, not an int like 4
-<input 5>:1:11: replace.clordid should be a string, not an int like 7
-<input 6>:3:14: sending as a reactive update to `replace`, so only literals allowed, not `if replace.clordid` etc
+<input 3>:3:11: replace.clordid should be a string, not an int like 123
+<input 4>:3:11: sending as a reactive update to `replace`, so only literals allowed, not `nope`
+<input 5>:1:28: replace.clordid should be a string, not an int like 4
+<input 6>:1:11: replace.clordid should be a string, not an int like 7
+<input 7>:3:14: sending as a reactive update to `replace`, so only literals allowed, not `if replace.clordid` etc
 session cleared
 order_error = struct(field = "quantity", id = 1, order_id = 1, trigger = "new", value = None)
-# order.quantity was None: replace.acked was None (replace has no matching member), at <input 4>:2:32
-[("relation", "replace", "<input 4>", 2, 32), ("op", ".acked", "<input 4>", 2, 39), ("op", "if-else", "<input 4>", 2, 29), ("reactive", "order.quantity", "<input 4>", 2, 12)]
-<input 8>:1: update not applied: r would be None: None at <input 8>:1:5
+# order.quantity was None: replace.acked was None (replace has no matching member), at <input 7>:2:32
+[("relation", "replace", "<input 7>", 2, 32), ("op", ".acked", "<input 7>", 2, 39), ("op", "if-else", "<input 7>", 2, 29), ("reactive", "order.quantity", "<input 7>", 2, 12)]
+<input 11>:1: update not applied: r would be None: None at <input 11>:1:5
 []
 session cleared
 # <input 1>
@@ -198,25 +200,25 @@ stop = struct(id = 1, left = 5, order_id = 7)
 stop = struct(id = 1, left = 2, order_id = 7)
 stop_error = struct(field = "on", id = 1, stop_id = None, trigger = "trade", value = None)
 # stop.on failed: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
-<input 11>:1: update not applied: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
+<input 14>:1: update not applied: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
 [struct(id = 1, left = 2, order_id = 7)]
 session cleared
 late = 20
 seen = (2, 10, 20)
 (2, 10, 20)
-<input 6>:1:1: error: previous can only be used in a reactive definition, or in a function that is one return of an expression (`def f(x): return previous(x) != x`)
+<input 7>:1:1: error: previous can only be used in a reactive definition, or in a function that is one return of an expression (`def f(x): return previous(x) != x`)
       | previous(late)
       | ^
-<input 7>:1:11: error: previous(n) can only be read in a definition with triggers (diff from(t): ...) or a relation: diff is computed on startup too, when there is no value before
+<input 8>:1:11: error: previous(n) can only be read in a definition with triggers (diff from(t): ...) or a relation: diff is computed on startup too, when there is no value before
       | diff: n - previous(n)
       |           ^
 session cleared
 order = struct(fill_id = 1, id = 1, n = 5)
 order = struct(fill_id = 1, id = 1, n = 10)
 # fill 1 has come before: ignored
-<input 6>:1: update not applied: fill 1 has come before, with different qty
+<input 7>:1: update not applied: fill 1 has come before, with different qty
 [struct(fill_id = 1, id = 1, n = 10)]
-<input 8>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
+<input 9>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
       | once fil.id
       | ^
 session cleared
@@ -227,7 +229,7 @@ order = struct(fill_id = 1, id = 1, n = 5)
 order = struct(fill_id = 2, id = 2, n = 7)
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
-<input 7>:1:1: error: keep is for an input, and fil isn't one: no relation reads a field of it
+<input 8>:1:1: error: keep is for an input, and fil isn't one: no relation reads a field of it
       | keep fil.id
       | ^
 session cleared
@@ -235,17 +237,17 @@ struct(id = "a", name = "Ann")
 Ann
 None
 none
-<input 7>:1:10: error: the key of a member of 'customer' (its id): int vs str
+<input 9>:1:10: error: the key of a member of 'customer' (its id): int vs str
       | customer[1]
       |          ^
-<input 3>:1:16: note: str comes from here (the key of a member of 'customer' (its id))
+<input 5>:1:16: note: str comes from here (the key of a member of 'customer' (its id))
       | print(customer["a"])
       |                ^
 []
 []
 line = struct(id = 1, name = "Ann", order_id = 1)
 line_error = struct(field = "name", id = 1, line_id = 2, trigger = "order", value = None)
-# line.name was None: there is no customer["b"], at <input 9>:3:8
+# line.name was None: there is no customer["b"], at <input 11>:3:8
 a
 Ann
 session cleared
@@ -261,10 +263,10 @@ order = struct(id = 1, qty = 5)
 order = struct(id = 2, qty = 7)
 struct(qtys = [5, 7])
 struct(qtys = [7])
-<input 7>:1:4: error: argument 'least' of of(): expected int, got str
+<input 8>:1:4: error: argument 'least' of of(): expected int, got str
       | of("a")
       |    ^
-<input 6>:1:4: note: int is expected because of this (argument 'least' of of())
+<input 7>:1:4: note: int is expected because of this (argument 'least' of of())
       | of(6)
       |    ^
 order = struct(id = 3, qty = 9)
@@ -274,6 +276,6 @@ struct(qtys = [7, 9])
 order = struct(id = 4, qty = 10)
 struct(x = None)
 a
-<input 20>:1:1: error: component up can't be asked: it keeps a value from one event to the next (n reads n)
+<input 21>:1:1: error: component up can't be asked: it keeps a value from one event to the next (n reads n)
       | up()
       | ^

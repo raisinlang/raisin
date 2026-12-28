@@ -1,14 +1,14 @@
 Traceback (most recent call last):
-  tests/extensions/component_ask.ray:48:25: in orders_of
-  tests/extensions/component_ask.ray:23:13: in not_negative
+  tests/extensions/component_ask.ray:52:25: in orders_of
+  tests/extensions/component_ask.ray:27:13: in not_negative
 Error in fail: fail: least must not be negative
-orders_of not answered: its answer has a None: no customer[2] at tests/extensions/component_ask.ray:45:54
-  via .name at tests/extensions/component_ask.ray:45:70
+orders_of not answered: its answer has a None: no customer[2] at tests/extensions/component_ask.ray:49:54
+  via .name at tests/extensions/component_ask.ray:49:70
   (write `?? None`, or another value, where there may be none)
 Traceback (most recent call last):
-  tests/extensions/component_ask.ray:87:22: in kind_of
+  tests/extensions/component_ask.ray:91:22: in kind_of
 Error: list index 5 out of range [-2:1]
-row not answered: its answer has a None: no order[2] at tests/extensions/component_ask.ray:68:13
+row not answered: its answer has a None: no order[2] at tests/extensions/component_ask.ray:72:13
   (write `?? None`, or another value, where there may be none)
 not answered: orders_of needs who
 not answered: orders_of has no parameter most

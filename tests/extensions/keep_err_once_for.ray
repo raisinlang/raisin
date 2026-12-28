@@ -1,4 +1,7 @@
 # error: fill keeps its events, and so their ids: once fill.id can't be for a time
+
+take a fill
+
 time : 0
 keep fill.id
 once fill.id for 5

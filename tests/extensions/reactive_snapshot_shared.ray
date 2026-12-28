@@ -27,6 +27,9 @@ def made(n):
         frozen = (FROZEN, [FROZEN], CYC),
     )
 
+take a req
+take poke
+
 an item:
     n: req.n
     v: made(req.n)

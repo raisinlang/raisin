@@ -11,9 +11,14 @@
 # only its owner's: the others' pages, forms and /api don't have it (the
 # admins see all). What else each user may do is the program's to say.
 
+take admins                     # (the admins may change these two at /admin)
+take anonymous_posts
+take a task_request
+take a user
+
 # The users: what signup.html sends (the server checks that the name is
 # free, and turns the password into its hash).
-ref a user:
+a user:
     name: ""
     password: ""
 
@@ -34,7 +39,7 @@ def owner(was, by):
         fail("only %s can change this task" % was)
     return by
 
-ref a task:
+give a task:
     id id: task_request.id    # a task's key is its request's
     id task_request_id: task_request.id   # (a request with a key changes its task)
     owner: owner(previous(task).owner ?? "", task_request.user)  # (?? "": a new task has none)
@@ -43,10 +48,10 @@ ref a task:
     updated: task_request.time
     del: (task_request.remove ?? "") == "yes"
 
-# What the index page shows: open tasks first. (`ref`: the templates have
+# What the index page shows: open tasks first. (`give`: the templates have
 # these names, and the checker says if they no longer fit.)
-ref board : sorted(task, key = lambda t: (t.done, t.id))
-ref open_count : len([t for t in task if not t.done])
+give board : sorted(task, key = lambda t: (t.done, t.id))
+give open_count : len([t for t in task if not t.done])
 
 # What the program says to a post, its variable `message`, is shown on the
 # page the post goes to next, as `messages` (Django's messages).

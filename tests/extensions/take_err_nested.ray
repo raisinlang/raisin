@@ -1,0 +1,4 @@
+# error: take must be at top level
+if True:
+    take qty
+qty : 1

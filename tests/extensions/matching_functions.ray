@@ -6,6 +6,8 @@ def newest(x, y):
     return matching(x, y) or big(x, y)
 def big(x, y, least = 10): return new(x, y) and y.qty >= least
 
+take a request
+
 an order on newest(order, request):
     id clordid: request.clordid
     qty: int(request.qty)

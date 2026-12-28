@@ -64,11 +64,12 @@ for (const name of readdirSync("tests/hints").filter((f) => f.endsWith(".ray")).
 }
 // run.mjs --optimize --compile: a program without reactive variables
 // (checked for its hints only) and one with them (checked anyway), each
-// compiled with the hints of the check, into more code than without
-for (const [src, flags] of [["tests/hints/typed.ray", FLAGS], ["examples/exchange/exchange.ray", ["--descriptor_set=examples/exchange/fix.binpb"]]]) {
+// compiled with the hints of the check, into more code than without (the
+// exchange with its page, which its `give def book` is checked against)
+for (const [src, flags, forms] of [["tests/hints/typed.ray", FLAGS, []], ["examples/exchange/exchange.ray", ["--descriptor_set=examples/exchange/fix.binpb"], ["--forms=examples/exchange"]]]) {
   const sizes = [];
   for (const more of [[], ["--optimize"]]) {
-    const r = run(["node", "host/run.mjs", ...flags, ...more, "--compile", src]);
+    const r = run(["node", "host/run.mjs", ...flags, ...forms, ...more, "--compile", src]);
     if (r.status !== 0) fail(`run.mjs ${more.join(" ")} --compile ${src}: exit status ${r.status}: ${r.err.trim()}`);
     const wasm = cachePath(src, more.length ? [...flags, `--hints=${hintsPath(src, flags)}`] : flags);
     sizes.push(readFileSync(wasm).length);

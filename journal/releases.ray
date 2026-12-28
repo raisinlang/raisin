@@ -27,6 +27,11 @@ load("../system/wanted.ray", "copy_of", "given", "gone", "text", "there")
 def is_over(number, began):
     return number < began.release - 1 or (began.is_new and number >= began.release)
 
+take a began
+take a beside
+take a kept
+take a part
+
 a release_file on new(kept) or (began is not None and release_file is not None and is_over(release_file.number, began)):
     id number: (kept ?? release_file).number
     name: ".releases/%d" % (kept ?? release_file).number

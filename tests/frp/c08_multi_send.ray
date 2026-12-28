@@ -12,4 +12,7 @@
 # values for one input before sending (`s : 12`). Several *different*
 # inputs in one line are what a transaction is for (an event with its
 # time, a form's fields); a relation may be given several members.
+
+take s
+
 s : 0

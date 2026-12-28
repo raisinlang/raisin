@@ -22,7 +22,9 @@ def report(n):
     write_file("REPORT", "old %d\n" % (n ?? 0))
     return n
 
-ref an order:
+take an order_in
+
+give an order:
     id id: order_in.id
     qty: order_in.qty
     fee: order_in.qty * 1
@@ -67,7 +69,7 @@ has "the clock" "reads the clock when it starts"
 if [ ! "$replay" ]; then
   sed 's/fee: .*/fee: order_in.qty\n    twice: order_in.qty * 2/' $d/shop/shop.ray > $d/new/more.ray
   upgrade $d/new/more.ray && bad "a field without a value is no problem"
-  has "a new field" "new/more.ray:9:5: order.twice is new, and has no value for the members that are there: it refers to order_in, which isn't derived"
+  has "a new field" "new/more.ray:11:5: order.twice is new, and has no value for the members that are there: it refers to order_in, which isn't derived"
   has "a new field" "The program can't take the place of release 1"
   sed -i 's/twice: .*/twice: (order_in.qty * 2) ?? 0/' $d/new/more.ray
   bin/raisinserve --journal=$d/j --upgrade=check $d/new/more.ray > $d/out.txt 2>&1 || bad "--upgrade=check: $(cat $d/out.txt)"

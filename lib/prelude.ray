@@ -731,7 +731,7 @@ def _ur_field(p, fields):
     i = p["i"]
     j = i
     # (a field that the compiler named: `%line`, `%order.note`, of the rows
-    # that `a x for ...:` keeps, compiler/ext/loop.ray)
+    # that `an x for ...:` keeps, compiler/ext/loop.ray)
     names = _UR_NAME + "%." if j < len(s) and s[j] == "%" else _UR_NAME
     while j < len(s) and s[j] in names:
         j += 1

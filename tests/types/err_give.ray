@@ -1,0 +1,51 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/err_give
+# `give` before definitions that don't fit what refers to them.
+
+shop = proto.file("shop.proto")
+
+take a Place_request
+take a note
+take shown
+
+give a Plase_response:           # no such method
+    id Place_request_id: Place_request.id
+    status: "ok"
+
+give a Place_response:
+    id Place_request_id: Place_request.id
+    status: "ok"
+    totl_qty: 4                 # misspelled: it isn't sent
+
+give a Place_call: # `side` and `notes` are left out
+    customer: "ann"
+    items: [struct(sku = shown, qtyy = 1)]
+
+give Quote_response : 3
+
+give totals : 1                  # the page has $total
+give count : 3
+shown : "all"
+give page:
+    title: "x"
+    at: 3
+
+a note:
+    text: ""
+
+give an order:
+    symbol: note.text
+    lines: [struct(sku = "a", qty = 1)]
+
+give def stock(sku, n = 0):      # the page reads rows.skuu, and gives wrong arguments
+    return:
+        rows: [struct(sku = o.symbol) for o in order if o.symbol == sku]
+        count: n
+
+give def unasked(x = 0):         # no page asks it
+    return:
+        y: x
+
+give def moving(press):          # it reads a field of a parameter
+    return:
+        x: press.x

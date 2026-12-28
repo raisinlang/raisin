@@ -12,7 +12,10 @@ rmSync(DIR, { recursive: true, force: true });
 mkdirSync(DIR, { recursive: true });
 const journal = `${DIR}/j`;
 const program = `${DIR}/shop.ray`;
-const src = `a user:
+const src = `take an order_in
+take a user
+
+a user:
     name: ""
     password: ""
 an order:
@@ -38,7 +41,7 @@ const check = (what, got, want) => {
 function ask(expr, more = {}) {
   const job = {
     path: `${DIR}/shop.ask.ray`, src: `${src}def question():\n    return:\n        answer: (\n${expr}\n        )\n`, name: "question",
-    lines: [[10, 9 + expr.split("\n").length, "question", 1]], program: "shop.ray", flags: [], templates: DIR, journal, ...more,
+    lines: [[src.split("\n").length + 3, src.split("\n").length + 2 + expr.split("\n").length, "question", 1]], program: "shop.ray", flags: [], templates: DIR, journal, ...more,
   };
   const res = spawnSync("node", ["host/ask.mjs"], { input: JSON.stringify(job), encoding: "utf8" });
   try {
@@ -96,7 +99,7 @@ check("too much memory", ask("[[i] for i in range(1000000000)]", { megabytes: 20
 check("a state that takes long to copy", ask("total", { copy_seconds: 0.001 }), /^stopped: (compiling|copying)/);
 check("a long answer", ask('"x" * 20000000'), "the answer is too long (20 MB)");
 check("where an error is", ask("[\n  o.qtyy for o in order]"), /^question:2:4: error: struct has no field 'qtyy'.*\n +2 \| {3}o\.qtyy for o in order\]\n/);
-check("where the program is", ask("[o.qtyy for o in order]"), /\nshop\.ray:4:4: note: /);
+check("where the program is", ask("[o.qtyy for o in order]"), /\nshop\.ray:7:4: note: /);
 check("nothing written to the journal", readFileSync(journal).subarray(0, before.length).equals(before), true);
 check("nothing left beside the program", readdirSync(DIR).filter((f) => f.startsWith("shop.ask")).join(), "");
 

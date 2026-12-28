@@ -16,6 +16,10 @@
 # the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
 # On mouse-up, the document takes what was shown just before (`previous(shown)`),
 # axis lock included.
+
+take mouse
+take shift
+
 mouse:
     kind: "move"              # "down", "move", "up"
     x: 0

@@ -12,7 +12,9 @@ import { join } from "node:path";
 // the rows that come first]
 const programs = {
   // the filter of each entry depends on what the earlier ones did
-  account: [`keep opening.id
+  account: [`take an entry
+take an opening
+keep opening.id
 keep entry.id
 an account on new(opening) or (matching(entry) and entry.qty > 0 and account.open):
     id k: opening.k ?? entry.k
@@ -26,7 +28,10 @@ an account on new(opening) or (matching(entry) and entry.qty > 0 and account.ope
   }],
   // an order that a replace gives another id: its reports are matched by the
   // id that it had when they came
-  renamed: [`keep single.id
+  renamed: [`take a replace
+take a report
+take a single
+keep single.id
 keep replace.id
 keep report.id
 an order on new(single) or ((replace.orig == order.clordid) ?? False) or matching(report):
@@ -39,7 +44,9 @@ an order on new(single) or ((replace.orig == order.clordid) ?? False) or matchin
     replace: (r) => ({ id: r(6), orig: `"${"ABCDEF"[r(6)]}"`, clordid: `"${"ABCDEF"[r(6)]}"`, qty: r(9) }),
   }],
   // a chain, with rows of two relations in one sum
-  sums: [`keep order.id
+  sums: [`take a pay
+take an order
+keep order.id
 keep pay.id
 a line:
     id order_id: order.id
@@ -65,7 +72,9 @@ a group on from(tier):
     pay: (r) => ({ id: r(14), cust: r(5), amt: r(5) }),
   }],
   // rows that bring no id, told apart by another field
-  named: [`keep order.num
+  named: [`take a pay
+take an order
+keep order.num
 keep pay.ref
 a sum on from(order) or from(pay):
     id cust: order.cust ?? pay.cust
@@ -86,7 +95,9 @@ a held from(line):
   // the elements of lists that are corrected, moved and deleted: of an input,
   // and of a relation that takes its members away (a line added by a
   // correction comes last, so nothing here depends on the order)
-  lists: [`keep order.id
+  lists: [`take a product
+take an order
+keep order.id
 keep product.id
 a line for i, l in enumerate(order.lines) if l.qty > 0:
     id place: (order.id, l.sku)
@@ -117,7 +128,9 @@ a size for l in held.lines if l.qty != 3:
     order: (r) => ({ id: r(8), cust: r(4), lines: `[${[0, 1, 2, 3, 4].filter(() => r(2)).map((sku) => `struct(sku=${sku}, qty=${r(5)})`).join(", ")}]` }),
   }, [0, 1, 2].map((i) => ["product", { id: i, price: i + 1 }])],
   // members looked up by key: by a row, and by what an earlier row left
-  priced: [`keep product.id
+  priced: [`take a product
+take an order
+keep product.id
 keep order.id
 a bill on from(order) and (product[order.prod].price ?? 0) > 1:
     id cust: order.cust
@@ -133,7 +146,10 @@ a pair on from(bill):
   // members of many rows, whose sums a correction adjusts by the difference
   // (_r_rows_quick): with a filter, two relations, a lookup, fields made from
   // the last row and from the sums, and an update that is refused after they changed
-  many: [`keep product.id
+  many: [`take a product
+take a pay
+take an order
+keep product.id
 keep order.id
 keep pay.id
 def mean(a, n):

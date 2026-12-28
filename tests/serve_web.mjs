@@ -105,13 +105,14 @@ out.length = before;
 out.push(`== ${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000 -o /dev/null -w %{http_code}`, "", `${r.status}`, "", "");
 
 // components (EXTENSIONS.md, "Asking a component"), asked by a page and by /api
-files.set("/app/q/q.ray", Buffer.from(`an n:
+files.set("/app/q/q.ray", Buffer.from(`take an i
+an n:
     v: i.v
 def positive(v):
     if v < 0:
         fail("too small")
     return v
-ref def least(v = 0):
+give def least(v = 0):
     return:
         rows: [m for m in n if m.v >= v]
         of: len(n)

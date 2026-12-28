@@ -1,6 +1,10 @@
 # Struct blocks: `name :` then indented `field : value` lines is sugar for
 # `name : struct(field = value, ...)`.
 # option:changes
+
+take step
+take w
+
 a:
  b: 123
  c: 456

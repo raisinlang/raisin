@@ -104,15 +104,15 @@ assert.equal(restored.status.printed, session.status.printed);
 // recomputes; changing a definition changes what the updates print
 await feed(".reset");
 shown = "";
-await feed("a : 1", "b : a + 10", "a : 5", "b");
+await feed("take a", "a : 1", "b : a + 10", "a : 5", "b");
 assert.equal(shown, "b = 15\n15\n");
-r = await session.edit(2, "b : a + 100");
+r = await session.edit(3, "b : a + 100");
 assert.ok(r.ok, r.error);
 assert.deepEqual(r.transcript.map((t) => [t.src, t.out]),
-  [["a : 1", ""], ["b : a + 100", ""], ["a : 5", "b = 105\n"], ["print(b)", "105\n"]]);
-r = await session.edit(3, "a : 7");
+  [["take a", ""], ["a : 1", ""], ["b : a + 100", ""], ["a : 5", "b = 105\n"], ["print(b)", "105\n"]]);
+r = await session.edit(4, "a : 7");
 assert.ok(r.ok, r.error);
-assert.deepEqual(outs(r.transcript), ["", "", "b = 107\n", "107\n"]);
+assert.deepEqual(outs(r.transcript), ["", "", "", "b = 107\n", "107\n"]);
 
 // an input that was refused, fixed, goes in its place: after the inputs
 // typed before it (Session.insert); a number the session has, or hasn't

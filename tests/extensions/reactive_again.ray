@@ -3,6 +3,13 @@
 # again, whatever its new value (EXTENSIONS.md, "Partial updates"). Values
 # aren't compared: a second fill of 5 counts, though its cost is the same.
 # option:changes
+
+take a bill
+take a cancel
+take a fill
+take a newordersingle
+take fee
+
 fee : 1
 an order on new(newordersingle) or matching(fill) or matching(cancel):
     id clordid: newordersingle.clordid

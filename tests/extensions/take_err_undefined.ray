@@ -1,0 +1,3 @@
+# error: take qty: the program doesn't define qty, and a lone variable that something outside gives values has a definition too
+take qty
+x : 1

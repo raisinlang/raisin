@@ -1,4 +1,7 @@
 # The types of components that are asked.
+
+take an order_in
+
 an order:
     cust: order_in.cust
     qty: order_in.qty

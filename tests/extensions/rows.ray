@@ -3,6 +3,11 @@
 # members it was for, and is for, out again (EXTENSIONS.md, "Rows and
 # events").
 # option:changes
+
+take an order_request
+take a tip
+take rate
+
 rate: 1
 an order:
     id order_request_id: order_request.id

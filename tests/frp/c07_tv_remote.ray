@@ -14,6 +14,11 @@
 # two's frames while one is shown aren't decoded), and a channel begins
 # afresh when selected. The relation's `on` says which frames are for the
 # channel that there is: those that it doesn't show yet. The screen shows the live one, or fuzz.
+
+take button
+take one
+take two
+
 fuzz : "fuzz"
 one : "news, frame 0"
 two : "cartoon, frame 0"

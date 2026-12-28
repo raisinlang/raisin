@@ -1,4 +1,0 @@
-# error: `ref def` is for a component
-y : 1
-ref def f():
-    return 1

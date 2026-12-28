@@ -11,6 +11,9 @@
 # required, a component's parameter used as a trigger, can be given a
 # source that nothing sends to (which standard input could still set).
 DOZEN = 12
+
+take typed
+
 typed : "init"
 field : typed                 # STextField(init): nothing to merge
 shown1 : ("field:", field, "| dozen:", DOZEN)

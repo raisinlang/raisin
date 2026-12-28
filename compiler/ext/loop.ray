@@ -39,6 +39,7 @@
 # messages leave out x~for, or call it x (loop_of).
 
 load("keep.ray", "keeps")
+load("../spell.ray", "article")
 load("once.ray", "once_fields")
 load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "target_names")
@@ -213,7 +214,7 @@ def _expand(cx, s):
     _unmark(uses)
     whole = [_name_of(_get(c, "iter")) for c in _list(comp["clauses"]) if _kind_is(c, "for")][0]
     if relation and whole != "" and whole not in loop_vars and _is_relation(cx, whole):
-        errors.append((posn, "`for ... in " + whole + "` goes over all its members at each change: for a row of " + name + " for each, write `a " + name + " from(" + whole + "):`"))
+        errors.append((posn, "`for ... in " + whole + "` goes over all its members at each change: for a row of " + name + " for each, write `" + article(name) + " " + name + " from(" + whole + "):`"))
         return [out]
     srcs = [n for n, one in reads.items() if one and _is_relation(cx, n)]
     rows = relation and len([n for n in srcs if _stays(cx, n)]) > 0

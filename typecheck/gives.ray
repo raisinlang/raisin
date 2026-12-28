@@ -1,40 +1,41 @@
-# typecheck/refs.ray — `ref` before a reactive definition: something outside
+# typecheck/gives.ray — `give` before a reactive definition: something outside
 # the program refers to it by its name, and it is an error if it doesn't fit
 # that (EXTENSIONS.md, "Names that something outside refers to").
 #
-#   ref a Place_response:        what bin/raisinserve sends as the message that
+#   give a Place_response:       what bin/raisinserve sends as the message that
 #       ...                      method Place answers with (--descriptor_set)
-#   ref open_count : ...         what a page shows as $open_count (--form)
-#   ref def orders_of(who):      a component that a page asks,
+#   give open_count : ...        what a page shows as $open_count (--form)
+#   give def orders_of(who):     a component that a page asks,
 #       return: ...              $for="orders_of(query.who).rows"
 #
 # And the converse: a definition, or a component, that something outside
-# refers to must have `ref` (_unmarked).
+# refers to must have `give` (_unmarked).
 #
 # The proto side: the fields are the message's, but for those that are not
 # sent and that something reads, and those of the message that are left out
 # can be told from their default. (That their types fit is checked with and
-# without `ref`: infer.ray, _grpc_outputs.) The pages' side: each read of the
+# without `give`: infer.ray, _grpc_outputs.) The pages' side: each read of the
 # name, or of a field of it, is of something that is there, and that can be
-# used so; and each field that a form posts to it is one that it has.
+# used so. (What a form posts to is taken, not given: takes.ray.)
 
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("../compiler/descriptors.ray", "GRPC_OUT", "GRPC_ROLES", "grpc_role")
 load("../compiler/ext/ask.ray", "is_asked", "why_not")
+load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
 load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
 
-def refs_of(stmts):
-    """{name: where its `ref` is}, of the definitions among stmts, a program
+def gives_of(stmts):
+    """{name: where its `give` is}, of the definitions among stmts, a program
     as written, that have one (of several of a name, in a session: the
     last)."""
     last = {}
     for s in stmts:
         if s["kind"] == "reactive":
             last[_str(s["name"])] = s
-    return {n: s["ref"] for n, s in last.items() if "ref" in s}
+    return {n: s["give"] for n, s in last.items() if "give" in s}
 
 def components_of(stmts):
     """{name: def}, of the components among stmts, a program as written: the
@@ -56,24 +57,23 @@ def _str(x):
     """x, a name that the parser gave: a str."""
     if type(x) == "string":
         return x
-    fail("ref: not a name: " + repr(x))
+    fail("give: not a name: " + repr(x))
 
-def check_refs(st, scope, stmts, refs, comps, path):
-    """Reports where the definitions refs (refs_of) of the program stmts,
+def check_gives(st, scope, stmts, gives, comps, path):
+    """Reports where the definitions gives (gives_of) of the program stmts,
     as checked, whose names are in scope, and its components comps
-    (components_of, as written) that have `ref`, don't fit what refers to
-    them; and those that something refers to without `ref`. path: the
+    (components_of, as written) that have `give`, don't fit what refers to
+    them; and those that something refers to without `give`. path: the
     program's."""
     templates = st["templates"]
     reads = page_reads(templates) if type(templates) != "NoneType" else []
-    forms = st["forms"] if type(st["forms"]) != "NoneType" else {}
     defined = [_str(s["name"]) for s in stmts if s["kind"] == "reactive"]
-    _unmarked(st, stmts, refs, comps, reads, forms, path)
+    _unmarked(st, stmts, gives, comps, reads, path)
     for name, d in comps.items():
-        if "ref" in d:
+        if "give" in d:
             _check_component(st, scope, d, reads, defined, path)
     for s in stmts:
-        if s["kind"] != "reactive" or _str(s["name"]) not in refs:
+        if s["kind"] != "reactive" or _str(s["name"]) not in gives:
             continue
         name = _str(s["name"])
         b = scope["vars"].get(name)
@@ -82,18 +82,16 @@ def check_refs(st, scope, stmts, refs, comps, path):
         at = {"file": path, "pos": s["pos"], "role": ""}
         mine = [r for r in reads if r["path"][0] == name and type(r["call"]) == "NoneType"]
         role = grpc_role(st["pb"], name)
-        if type(role) == "NoneType" and not mine and name not in forms:
-            _unknown(st, name, at, reads, forms, defined)
+        if type(role) == "NoneType" and not mine:
+            _unknown(st, name, at, reads, defined)
         if type(role) != "NoneType" and role[1] in GRPC_OUT:
             _check_message(st, b, s, role, at, mine)
         for r in mine:
             _check_read(st, b, name, r, at)
-        if name in forms:
-            _check_form(st, b, name, forms[name], at)
 
 # ---- names
 
-def _unknown(st, name, at, reads, forms, defined):
+def _unknown(st, name, at, reads, defined):
     """Reports that nothing refers to name, if that can be told."""
     pool = st["pb"]
     out = name.endswith("_response") or name.endswith("_call")
@@ -101,13 +99,12 @@ def _unknown(st, name, at, reads, forms, defined):
     if st["repl"] and (type(pool) == "NoneType" or not out):
         return  # (a session has no pages to look in)
     if type(pool) == "NoneType" and not pages:
-        report(st, at, "ref " + name + ": there is nothing to check it against: give the HTML templates (--forms=DIR) or the services (--descriptor_set=FILE)")
+        report(st, at, "give " + name + ": there is nothing to check it against: pass the HTML templates (--forms=DIR) or the services (--descriptor_set=FILE)")
         return
     names = {r["path"][0]: True for r in reads if type(r["call"]) == "NoneType"}
-    names.update({n: True for n in forms})
     why = []
     if pages:
-        why.append("no page reads $" + name + " or posts to /" + name)
+        why.append("no page reads $" + name)
     if type(pool) != "NoneType":
         why.append("it is no gRPC method's M_response or M_call")
         names.update({n: True for n in _grpc_names(pool)})
@@ -119,7 +116,7 @@ def _unknown(st, name, at, reads, forms, defined):
                        "several services have a method " + m["name"] + ": " + ", ".join([x["service"] for x in ms])]
     elif out:
         why.append("the services aren't given (--descriptor_set=FILE)")
-    report(st, at, "ref " + name + ": " + ", and ".join(why) + hint(name, [n for n in names if n not in defined and n not in _OF_THE_SERVER]))
+    report(st, at, "give " + name + ": " + ", and ".join(why) + hint(name, [n for n in names if n not in defined and n not in _OF_THE_SERVER]))
 
 # (what bin/raisinserve gives every page: serve/serve.ray)
 _OF_THE_SERVER = ("me", "query", "error", "messages", "transaction")
@@ -128,12 +125,12 @@ def _grpc_names(pool):
     """The names of what a program gives bin/raisinserve."""
     return [m + suffix for m in pool["methods"] for suffix in GRPC_OUT if type(grpc_role(pool, m + suffix)) != "NoneType"]
 
-# ---- without `ref`
+# ---- without `give`
 
-def _unmarked(st, stmts, refs, comps, reads, forms, path):
+def _unmarked(st, stmts, gives, comps, reads, path):
     """Reports the definitions of stmts, and the components comps, that
-    something outside refers to, a page, a form or a gRPC method, though
-    they have no `ref`. (Not in a session: it has no pages, and its
+    something outside refers to, a page or a gRPC method, though
+    they have no `give`. (Not in a session: it has no pages, and its
     definitions are tried out.)"""
     if st["repl"]:
         return
@@ -142,7 +139,7 @@ def _unmarked(st, stmts, refs, comps, reads, forms, path):
         if x["kind"] == "reactive":
             last[_str(x["name"])] = x
     for name, s in last.items():
-        if name in refs or name in _OF_THE_SERVER:
+        if name in gives or name in _OF_THE_SERVER:
             continue
         mine = [r for r in reads if r["path"][0] == name and type(r["call"]) == "NoneType"]
         role = grpc_role(st["pb"], name)
@@ -152,53 +149,49 @@ def _unmarked(st, stmts, refs, comps, reads, forms, path):
             r = mine[0]
             why = "a page reads $" + ".".join(r["path"])
             notes = [note_at({"file": r["file"], "pos": r["pos"]}, "it is read here")]
-        elif name in forms:
-            file, posn = forms[name]["forms"][0]
-            why = "a form posts to /" + name
-            notes = [note_at({"file": file, "pos": posn}, "it is posted to here")]
         elif type(role) != "NoneType" and role[1] in GRPC_OUT:
             m = role[0]
             why = "it is what gRPC method " + m["service"] + "/" + m["name"] + (" answers with" if role[1] == "_response" else " is called with")
         if why != "":
             article = ""
             if _flag(s, "relation"):
-                article = "an " if name[:1].lower() in ("a", "e", "i", "o") else "a "
-            report(st, {"file": path, "pos": s["pos"], "role": ""}, name + " needs `ref` before its definition (`ref " + article + name + "`), since " + why, notes)
+                article = an(name) + " "
+            report(st, {"file": path, "pos": s["pos"], "role": ""}, name + " needs `give` before its definition (`give " + article + name + "`), since " + why, notes)
     for name, d in comps.items():
-        if "ref" in d or name in last:
+        if "give" in d or name in last:
             continue  # (one with a variable's name isn't asked: the name is the variable's)
         asked = [r for r in reads if r["path"][0] == name and type(r["call"]) != "NoneType"]
         if asked:
             r = asked[0]
-            report(st, {"file": path, "pos": d["namepos"], "role": ""}, "component " + name + " needs `ref` before its def (`ref def " + name + "(...)`), since a page asks it",
+            report(st, {"file": path, "pos": d["namepos"], "role": ""}, "component " + name + " needs `give` before its def (`give def " + name + "(...)`), since a page asks it",
                    [note_at({"file": r["file"], "pos": r["pos"]}, "it is asked here")])
 
 # ---- components
 
 def _check_component(st, scope, d, reads, defined, path):
-    """Component d, a def with `ref`, is asked by a page, which gives it
+    """Component d, a def with `give`, is asked by a page, which gives it
     arguments that it takes, and reads what is there in its answer."""
     name = _str(d["name"])
     at = {"file": path, "pos": d["namepos"], "role": ""}
     if name in defined:
-        report(st, at, "ref def " + name + ": a page can't ask it, as the program has a variable " + name + ", which the name is")
+        report(st, at, "give def " + name + ": a page can't ask it, as the program has a variable " + name + ", which the name is")
         return
     b = scope["vars"].get(name)
     if type(b) == "NoneType" or b["kind"] != "fn" or type(b["node"]) == "NoneType" or not is_asked(b["node"]):
         return
     why = why_not(b["node"])
     if why != "":
-        report(st, at, "ref def " + name + ": a page can't ask it: " + why)
+        report(st, at, "give def " + name + ": a page can't ask it: " + why)
         return
     asked = [r for r in reads if r["path"][0] == name and type(r["call"]) != "NoneType"]
     if not asked:
         if st["repl"]:
             return
         if type(st["templates"]) == "NoneType":
-            report(st, at, "ref def " + name + ": there is nothing to check it against: give the HTML templates (--forms=DIR)")
+            report(st, at, "give def " + name + ": there is nothing to check it against: pass the HTML templates (--forms=DIR)")
             return
         called = {r["path"][0]: True for r in reads if type(r["call"]) != "NoneType"}
-        report(st, at, "ref def " + name + ": no page asks " + name + "(...)" + hint(name, [n for n in called]))
+        report(st, at, "give def " + name + ": no page asks " + name + "(...)" + hint(name, [n for n in called]))
         return
     notes = [note_at(at, name + " is defined here")]
     for r in asked:
@@ -415,29 +408,10 @@ def _is_list(t):
 def _is_text(t):
     return t["kind"] in ("tlab", "tvar") or t["kind"] == "tcon" and t["name"] in _TEXTS
 
-def _check_form(st, b, name, form, at):
-    """What the forms that post to /name send (template.ray's form_types)
-    are fields that it has: others are dropped."""
-    notes = [note_at(at, name + " is defined here")]
-    t = _plain(st, b["type"])
-    if t["kind"] != "trec":
-        if not _unsure(t) and name not in form["at"]:
-            file, posn = form["forms"][0]
-            report(st, {"file": file, "pos": posn, "role": ""}, "the form that posts to /" + name + " has no field '" + name + "', which would be its value", notes)
-        return
-    items = flatten(t["row"])
-    if len([it for it in items if it["kind"] != "tf"]) > 0:
-        return
-    have = [label_name(it["label"]) for it in items if it["kind"] == "tf"]
-    for f, _, _ in form["fields"]:
-        if f not in have:
-            file, posn = form["at"][f]
-            report(st, {"file": file, "pos": posn, "role": ""}, "form field " + f + " isn't sent: " + name + " has no field '" + f + "'" + hint(f, have), notes)
-
 # ---- completion
 
-def ref_names(st):
-    """What a definition after `ref` can be for, of the services: for
+def give_names(st):
+    """What a definition after `give` can be for, of the services: for
     each name, a line of it, and one for each of its message's fields: the
     name, the field and its type, with tabs."""
     pool = st["pb"]

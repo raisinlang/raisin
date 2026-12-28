@@ -12,8 +12,8 @@
 %other_error = []
 %part = []
 %part_error = []
-%ref_error = []
-%ref = 2
+%give_error = []
+%give = 2
 %twice_error = []
 %twice = 4
 %n = 2
@@ -22,7 +22,7 @@
 %pair = struct(a = 2, b = 3, id = 2)
 %row + struct(id = 1, k = 2, v = 4)
 %other + struct(id = 1, v = 2)
-%ref = 3
+%give = 3
 %twice = 6
 %part + struct(i = 0, id = 1)
 %part + struct(i = 1, id = 2)

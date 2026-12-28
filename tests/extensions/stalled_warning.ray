@@ -3,6 +3,10 @@
 # more of them in tests/types/stalled_field.ray): n stays 5, and m, which
 # names the tick, counts them.
 # option:changes
+
+take a start
+take tick
+
 tick : struct(t = 0)
 a count on new(start) or (count is not None and tick is not None):
     id id: start.count_id

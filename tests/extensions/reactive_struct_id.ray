@@ -1,6 +1,9 @@
 # A struct block x without a field `x_id` gets one: its previous x_id + 1
 # (1 the first time), so it counts the times the struct has been computed.
 # option:changes
+
+take w
+
 w : 2
 box:
   width: w

@@ -578,7 +578,7 @@ async function pages() {
   const template = (i, says) => writeFileSync(`${at(i)}/index.html`, `<i>${says}</i><p>$note</p><b $for="noted(1)">$noted.text</b><form method="post" action="/note"><input name="note"></form>`);
   for (const i of [0, 1, 2]) {
     mkdirSync(at(i));
-    writeFileSync(`${at(i)}/p.ray`, 'ref note : "0"\n\nref def noted(times = 1):\n    return:\n        text: note * times\n');
+    writeFileSync(`${at(i)}/p.ray`, 'take note\n\ngive note : "0"\n\ngive def noted(times = 1):\n    return:\n        text: note * times\n');
     template(i, "first");
   }
   const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);
@@ -683,11 +683,13 @@ async function pages() {
 async function rollback(name = "rollback", at = base + 30) {
   const src = `${dir}/${name}`;
   mkdirSync(src);
-  const program = `ref an order:
+  const program = `take a Place_request
+
+give an order:
     id Place_request_id: Place_request.id
     customer: Place_request.customer
 
-ref a Place_response:
+give a Place_response:
     id Place_request_id: Place_request.id
     status: "%s is 1" % Place_request.customer
     total_qty: 1
@@ -774,13 +776,15 @@ async function upgrade() {
   const at = (i) => `${dir}/upgrade${i}`;
   const write = (i, v, more = "") => {
     mkdirSync(at(i), { recursive: true });
-    writeFileSync(`${at(i)}/p.ray`, `ref an order:
+    writeFileSync(`${at(i)}/p.ray`, `take a Place_request
+
+give an order:
     id Place_request_id: Place_request.id
     customer: Place_request.customer
     fee: Place_request.id * ${v}
     after: order.fee * 10 + ${v}
 ${more}
-ref a Place_response:
+give a Place_response:
     id Place_request_id: Place_request.id
     status: "%s is %d" % (Place_request.customer, Place_request.id * ${v})
     total_qty: 1

@@ -2,7 +2,9 @@
 # what names the stream can't be an id field.
 fix = proto.file("fix.proto")
 
-ref a Reports_response:
+take a Reports_request
+
+give a Reports_response:
     id Reports_request_id: Reports_request.id
     target_comp_id: Reports_request.sender_comp_id
     order_id: ""

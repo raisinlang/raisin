@@ -3,6 +3,16 @@
 # ExecutionReports that came, by client, then the requests taken and refused.
 fix = proto.file("fix.proto")
 
+take a Cancel_failure
+take a Cancel_reply
+take an Enter_failure
+take an Enter_reply
+take a Reports_failure
+take a Reports_reply
+take a cancel
+take an enter
+take a logon
+
 a logon:
     client: ""
 
@@ -20,12 +30,12 @@ a cancel:
     cl_ord_id: ""
     orig_cl_ord_id: ""
 
-ref a Reports_call:
+give a Reports_call:
     sender_comp_id: logon.client
     encrypt_method: 0
     heart_bt_int: 30
 
-ref an Enter_call:
+give an Enter_call:
     sender_comp_id: enter.client
     cl_ord_id: enter.cl_ord_id
     symbol: enter.symbol
@@ -35,7 +45,7 @@ ref an Enter_call:
     ord_type: fix.OrdType(enter.ord_type)
     price: enter.price
 
-ref a Cancel_call:
+give a Cancel_call:
     sender_comp_id: cancel.client
     cl_ord_id: cancel.cl_ord_id
     orig_cl_ord_id: cancel.orig_cl_ord_id
@@ -53,21 +63,21 @@ a report:
     client: Reports_reply.target_comp_id
     text: show(Reports_reply)
 
-ref reports : sorted([r for r in report], key = lambda r: r.client)    # (each client's in the order they came)
+give reports : sorted([r for r in report], key = lambda r: r.client)    # (each client's in the order they came)
 
-ref a taken:
+give a taken:
     text: "%s of %s taken" % (Enter_reply.cl_ord_id, Enter_reply.sender_comp_id)
 
-ref a canceled:
+give a canceled:
     text: "%s of %s taken" % (Cancel_reply.cl_ord_id, Cancel_reply.sender_comp_id)
 
-ref a refused:
+give a refused:
     text: "%s refused: %s: %s" % (Enter_failure.cl_ord_id, Enter_failure.code, Enter_failure.message)
 
-ref a refused_cancel:
+give a refused_cancel:
     text: "%s refused: %s: %s" % (Cancel_failure.cl_ord_id, Cancel_failure.code, Cancel_failure.message)
 
 a lost:
     text: "%s lost its reports: %s" % (Reports_failure.sender_comp_id, Reports_failure.code)
 
-ref losses : sorted([l.text for l in lost])
+give losses : sorted([l.text for l in lost])

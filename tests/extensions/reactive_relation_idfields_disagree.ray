@@ -3,6 +3,9 @@
 # key (user_id) is an id field too. An id field that finds no member
 # doesn't disagree: the member the others find takes the new value.
 # option:changes
+
+take a signup
+
 a user on from(user, signup):
     id email: signup.email
     id handle: signup.handle

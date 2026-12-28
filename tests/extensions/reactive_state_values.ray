@@ -54,3 +54,8 @@ def show(poke, vs):
 
 poke : 0
 shown : show(poke, [v for v in value])
+
+# (taken here, at the end: reactive_state_values.old holds the places of
+# the lines above, as an earlier raisin wrote them)
+take a req
+take poke

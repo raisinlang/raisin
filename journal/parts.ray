@@ -15,6 +15,11 @@
 
 load("../system/wanted.ray", "given", "text", "there")
 
+take a held
+take a part
+take a rotated
+take a saved
+
 a part_file on new(part) or new(rotated) or (rotated is not None and part_file is not None and part_file.name == "") or (held is not None and part_file is not None and part_file.segment <= held.through):
     id segment: (part_file ?? part ?? rotated).segment
     name: part.name if part is not None else "" if part_file is None else "." + str(part_file.segment)

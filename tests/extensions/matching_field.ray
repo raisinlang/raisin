@@ -2,6 +2,11 @@
 # the replace that is asked of it (pending), and takes a report on either's
 # clordid; one on the pending one's makes the order what it asked for.
 # option:changes
+
+take an executionreport
+take a replacerequest
+take a newordersingle
+
 a newordersingle:
     clordid: ""
     qty: 0

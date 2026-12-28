@@ -1,0 +1,27 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/err_take
+# `take` of what no form posts to and no gRPC method gives, what a form
+# posts to without `take`, and fields that a form or a message doesn't
+# send.
+
+take an ordr_request           # misspelled: the forms post to /order_request
+take an order_request
+take a Quote_requst            # misspelled
+take a Quote_request
+take a Quote_response          # the program gives it
+
+request:                       # posted to, and not taken
+    item: "apple"
+    count: 1
+
+an order:
+    id id: order_request.id
+    symbol: order_request.symbl          # no form sends it
+    early: ordr_request.qty
+    what: request.item
+
+give a Quote_response:
+    id Quote_request_id: Quote_request.id
+    sku: Quote_request.skuu              # the message has no such field
+    price: 1.0
+    other: Quote_requst.sku

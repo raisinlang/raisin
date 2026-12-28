@@ -52,6 +52,10 @@ def match_order(new, bids, asks):
             fills.append(struct(order_id = new.id, qty = qty, px = o.price))
     return fills
 
+take a Cancel_request
+take an Enter_request
+take a Reports_request
+
 # Each fill is an event of its own, after the one that enters the order.
 fill for f in match_order(Enter_request, previous(bids), previous(asks)): f
 
@@ -110,17 +114,17 @@ bids : sorted([o for o in order if o.queue == "buy"], key = lambda o: (-o.price,
 asks : sorted([o for o in order if o.queue == "sell"], key = lambda o: (o.price, o.id))
 
 # The part of the book that the page shows: a symbol's, or all of it.
-ref def book(symbol = ""):
+give def book(symbol = ""):
     return:
         buying: [o for o in bids if symbol in ("", o.symbol)]
         selling: [o for o in asks if symbol in ("", o.symbol)]
 
 # ------------------------------------------------------------- the answers
 
-ref a Enter_response:
+give an Enter_response:
     id Enter_request_id: Enter_request.id
 
-ref a Cancel_response:
+give a Cancel_response:
     id Cancel_request_id: Cancel_request.id
 
 # The stream that each client reads its reports from: the last it asked for.
@@ -149,7 +153,7 @@ report from(Enter_request) or from(fill) or from(cancel):
     stream: stream_of(order.client, [c for c in client])
     *f in symbol, side, order_qty, price, cum_qty, leaves_qty, ord_status: order.f
 
-ref a Reports_response:
+give a Reports_response:
     Reports_request_id: report.stream    # the stream it is sent on
     order_id: str(order.id)
     exec_id: "%s-%d" % (report.symbol, report.id)

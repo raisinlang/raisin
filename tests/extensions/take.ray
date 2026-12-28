@@ -1,0 +1,18 @@
+# `take`: what something outside gives values. A line of standard input
+# gives a value only to what the program takes (tests/types/take.ray checks
+# the forms' and the services' side); `time` needs none; and `take` is
+# still an ordinary name.
+# option:changes
+take qty
+take a fill
+
+qty : 1
+price : 2
+time : 0
+total : qty * price
+a filled:
+    id id: fill.id
+    worth: fill.qty * price
+    at: time
+take : 3
+twice : take * 2

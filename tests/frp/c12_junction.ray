@@ -14,6 +14,11 @@
 # which a leave event for it deletes (`del`).
 # The notification area is a definition over all the members
 # (`for c in client`), as CellJunction's combination is.
+
+take leave
+take notify
+take register
+
 register:                     # an application registers
     client_id: 0
     name: ""

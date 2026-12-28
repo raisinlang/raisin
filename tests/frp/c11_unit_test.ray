@@ -32,6 +32,10 @@ SEVENTEEN == 17 or fail("1 then 7: got %r, want 17" % SEVENTEEN)
 FULL = key_step(struct(value = 123, beeps = 3), struct(key = "4"), False, True)
 FULL == struct(value = 123, beeps = 3) or fail("a fourth digit doesn't beep: got %r" % FULL)
 
+take active
+take clear
+take key
+
 # the component, under test: its inputs, and its outputs observed
 key:
     key: ""

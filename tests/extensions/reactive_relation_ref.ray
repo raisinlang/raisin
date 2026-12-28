@@ -1,6 +1,9 @@
 # A dependency with a field <name>_id refers to a member of <name>: it
 # is for that member, and not the one with the dependency's id.
 # option:changes
+
+take deposit
+
 deposit:
     account_id: 0
     amount: 0

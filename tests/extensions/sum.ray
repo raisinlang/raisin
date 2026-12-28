@@ -7,6 +7,9 @@ print(sum([1, 0.5], 1), sum([0.5], 0.25), sum([-0.0]), sum([-0.0], -0.0), sum([1
 # with an inf or a nan, or too large: as `+` adds them
 print(sum([float("inf"), 1.0]), sum([float("inf"), float("-inf")]), sum([1e308, 1e308, -1e308]))
 
+take a customer
+take an order
+
 # of a relation's members, those that an index finds
 an order:
     id id: 0

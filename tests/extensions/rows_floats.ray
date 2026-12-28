@@ -4,6 +4,9 @@
 # correction takes a row's part off exactly, without the other rows being
 # gone through again (EXTENSIONS.md, "Rows and events").
 # option:changes
+
+take an order_request
+
 an order:
     id order_request_id: order_request.id
     cust: order_request.cust

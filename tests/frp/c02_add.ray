@@ -2,6 +2,10 @@
 # add (listing 2.8): two text fields, parsed as integers (0 if not a
 # number), and their sum: a.lift(b, (a_, b_) -> a_ + b_). A definition
 # reading two variables is a lift of any arity.
+
+take txt_a
+take txt_b
+
 txt_a : "5"
 txt_b : "10"
 

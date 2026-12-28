@@ -57,6 +57,7 @@ function feed(s, lines) {
 }
 
 const INPUTS = [
+  "take a",
   "a : 1",
   "b : a + 10",
   "a : 2",
@@ -67,6 +68,7 @@ const INPUTS = [
   "c : b * 2", // code: the updates before it stay
   "a : 5",
   // relations
+  "take a request",
   "an order:",
   "    id request_id: request.id",
   "    product: request.name",
@@ -79,6 +81,7 @@ const INPUTS = [
   ".snapshot",
   "request : struct(id = 3, name = \"baz\", qty = 5)",
   // a None with a provenance
+  "take r",
   "r : 1",
   "inv : {1: 10, 2: 5, 5: 2}[r] ?? None",
   "r : 0",
@@ -86,6 +89,7 @@ const INPUTS = [
   "r : 0",
   ".snapshot",
   "provenance(inv)",
+  "take q",
   "q : 1",
   "q : 2",
   ".snapshot",
@@ -122,8 +126,8 @@ assert.equal(snapShown.filter((_, i) => INPUTS[i] === ".snapshot")[2], [
   "",
 ].join("\n"));
 assert.deepEqual(snap.history.map((c) => (c.snapshot ? `snapshot ${c.lines}` : c.update ? "update" : "code")),
-  ["code", "code", "snapshot 2", "update", "code", "update", "code", "snapshot 3", "update",
-    "code", "code", "snapshot 3", "code", "code", "snapshot 1", "code", "code"]);
+  ["code", "code", "code", "snapshot 2", "update", "code", "update", "code", "code", "snapshot 3", "update",
+    "code", "code", "code", "snapshot 3", "code", "code", "code", "snapshot 1", "code", "code"]);
 // what a replay prints: without what the updates replaced printed
 const restored = newSession();
 assert.equal(restored.restore(JSON.parse(JSON.stringify(snap.journal()))), null);
@@ -149,5 +153,5 @@ assert.ok((snap.edit(last.num, "b + 1")).ok);
 // .history shows a snapshot as such
 snap.shown = "";
 snap.command(".history");
-assert.match(snap.shown, /^# <input 4> snapshot: the state after 2 updates \(\.snapshot\)$/m);
+assert.match(snap.shown, /^# <input 5> snapshot: the state after 2 updates \(\.snapshot\)$/m);
 console.log("repl snapshot: ok");

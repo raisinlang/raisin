@@ -16,6 +16,11 @@
 # stops). Opening and closing carry the dialog_id they are for; the price
 # is for each dialog that there is (`dialog is not None`) and doesn't
 # show it yet.
+
+take closed
+take opened
+take price
+
 opened:                       # an event: the dialog opens
     dialog_id: 0
 closed:

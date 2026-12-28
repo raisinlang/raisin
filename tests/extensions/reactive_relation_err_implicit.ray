@@ -1,3 +1,6 @@
 # error: lambda refers to reactive variable request
+
+take a request
+
 an order:
     product: (lambda: request.name)()

@@ -11,7 +11,7 @@ str
 <input ?>:1:4: error: struct has no field 'depth'; it has 'width', 'height', 'name'
       | box.depth
       |    ^
-<input 2>:1:7: note: the struct is struct[width: int, height: int, name: str] (a struct made here)
+<input 3>:1:7: note: the struct is struct[width: int, height: int, name: str] (a struct made here)
       | box = struct(width = 2, height = 3, name = "box")
       |       ^
 <input ?>:1:1: error: undefined: nosuch
@@ -24,27 +24,27 @@ _: str
 type checking of inputs is on
 type checking of inputs is off
 Traceback (most recent call last):
-  <input 5>:1:11: in <toplevel>
-  <input 1>:2:17: in area
+  <input 6>:1:11: in <toplevel>
+  <input 2>:2:17: in area
 Error: string has no .width field or method
 type checking of inputs is on
-<input 6>:1:6: error: argument 'shape' of area(): expected struct[width: _, height: _, ...], got str
+<input 7>:1:6: error: argument 'shape' of area(): expected struct[width: _, height: _, ...], got str
       | area("box")
       |      ^
-<input 1>:2:17: note: struct[width: _, height: _, ...] is expected because of this (.width is used here)
+<input 2>:2:17: note: struct[width: _, height: _, ...] is expected because of this (.width is used here)
       |     return shape.width * shape.height
       |                 ^
-<input 7>:1:4: error: struct has no field 'nme' (did you mean 'name'?); it has 'width', 'height', 'name'
+<input 8>:1:4: error: struct has no field 'nme' (did you mean 'name'?); it has 'width', 'height', 'name'
       | box.nme
       |    ^
-<input 2>:1:7: note: the struct is struct[width: int, height: int, name: str] (a struct made here)
+<input 3>:1:7: note: the struct is struct[width: int, height: int, name: str] (a struct made here)
       | box = struct(width = 2, height = 3, name = "box")
       |       ^
-<input 8>:1:11: error: cannot apply + to int and str
+<input 9>:1:11: error: cannot apply + to int and str
       | total = 1 + "one"
       |           ^
 7
-<input 11>:2:22: error: cannot apply + to str and int
+<input 12>:2:22: error: cannot apply + to str and int
       |     return x.upper() + 1
       |                      ^
 type checking of inputs is off
@@ -52,13 +52,13 @@ n: int
 usage: .check on|defs|off
 type checking of inputs is on for functions (inputs with a def)
 type checking of inputs is on for functions (inputs with a def)
-<input 12>:2:22: error: cannot apply + to str and int
+<input 13>:2:22: error: cannot apply + to str and int
       |     return x.upper() + 1
       |                      ^
 A!
 Traceback (most recent call last):
-  <input 15>:1:11: in <toplevel>
-  <input 13>:2:13: in fine
+  <input 16>:1:11: in <toplevel>
+  <input 14>:2:13: in fine
 Error: int has no .upper field or method
 total: int
 type checking of inputs is on

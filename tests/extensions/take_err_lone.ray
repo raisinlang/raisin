@@ -1,0 +1,4 @@
+# error: order is a lone variable: `take order`
+take an order
+order : 1
+x : order + 1

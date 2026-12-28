@@ -18,6 +18,9 @@
 # update, and drop reads dragging as it was before the mouse-up. Each is
 # a definition with triggers (the mouse; the document: the drop), so
 # only its events recompute it.
+
+take mouse
+
 mouse:
     kind: "none"              # "down", "move", "up"
     x: 0

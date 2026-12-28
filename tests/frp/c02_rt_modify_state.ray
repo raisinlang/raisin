@@ -13,6 +13,9 @@
 # from the append after startup. Below, record's assignment fails as a
 # statement, which makes the call None, and the update is refused.
 log = []
+
+take price
+
 price : 1
 total : price * 3
 

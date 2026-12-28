@@ -18,6 +18,9 @@
 # the input as trigger, reading whether the game is over as it was
 # before the input (`previous(game)`: the game is below).
 # Preferences are the program's, kept across visits.
+
+take input
+
 input:                        # a button press, or a clock tick
     kind: "tick"              # "tick", or a button: "play", "prefs", "back", "toggle", "pause", "resume", "quit"
     option: ""                # for prefs: the option toggled

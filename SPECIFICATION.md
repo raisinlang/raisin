@@ -123,7 +123,7 @@ Some words have special meaning:
 | word | special where |
 | --- | --- |
 | `a`, `an` | first on a top-level line, followed by a name and then `:`, `on` or `from(`: [a relation](#relations) |
-| `on` | after the defined name in a reactive definition (`x on expr:`, `a x on expr:`); optional where `expr` begins with `from(` |
+| `on` | after the defined name in a reactive definition (`x on expr:`, `an x on expr:`); optional where `expr` begins with `from(` |
 | `match` | first in a statement or a line of a struct block, `match x:` with an indented block: [a match](#match) |
 | `case` | first on a line of a `match` |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
@@ -690,7 +690,7 @@ plus 1. A key can be any value, but not that of another member.
         id clordid: (newordersingle ?? order).clordid
         status: executionreport.status ?? "new"
 
-`a x on expr:` asks `expr`, one ordinary expression that must be True or
+`an x on expr:` asks `expr`, one ordinary expression that must be True or
 False, of each member `x` that there is, and of None, which stands for a
 member that doesn't exist yet. Where it is True, the member is updated,
 or made. Everything that came in the update is visible at once, so a
@@ -703,8 +703,8 @@ member is updated once.
   `from(x, y)` is True for `x` None. It is False if `y` is None. It fails
   the update if several members match. It is an error if `x` and `y` have
   no id field name in common.
-- Where `expr` begins with `from(`, the `on` may be left out: `a x from(y):`
-  is `a x on from(y):`.
+- Where `expr` begins with `from(`, the `on` may be left out: `an x from(y):`
+  is `an x on from(y):`.
 - Every program has `def matching(x, y): return x is not None and from(x,
   y)` and `def new(x, y): return x is None and from(x, y)`. A def whose
   body is one `return` of an expression with `from` may be used the same
@@ -814,12 +814,27 @@ reactive definition, no top-level binding, no builtin, and not a name
 bound in the expression), that name is an *implicit relation*. It has no
 definition, and standard input gives it members:
 
+    take a request
     an order:
         id request_id: request.id
         product: request.name
 
 is a whole program: `request` is filled from standard input. A bare
 undefined name, or one that is called, is still "undefined".
+
+#### What outside gives: `take`
+
+`take x`, or `take an x` for a relation (`take a fill`, `take an order`),
+a statement of its own at top level, says that something outside the
+program gives `x` values: standard input,
+and through it bin/raisinserve's forms and gRPC requests. An implicit
+relation must be taken (a compile error otherwise), and a
+line of input for a name that isn't taken fails. A taken lone variable is
+a source with a definition of its own, its value until a line gives one;
+a taken name that the program computes from other reactive variables is
+an error, and so is one taken twice, or `time` or `write_failed`, which
+raisin gives values itself. The article is either, and says that `x` is a
+relation; without it, `x` is a lone variable.
 
 #### Kept events
 
@@ -971,6 +986,7 @@ other than a bare name: `nickname ?? (real_name + "")`.
 
     ReactiveLoop = ['a' | 'an'] identifier 'for' LoopVariables 'in' Test {CompClause} ':' value .
 
+    take an order_request
     keep order_request.id
     an order_line for line in order_request.lines if line.qty != 0:
         id place: (order_request.id, line.sku)
@@ -1018,8 +1034,8 @@ parameters are named: no `*args` or `**kwargs`.
 
 A component is not a function. It can only be *instantiated*, by a
 reactive definition whose value is a call of it: lone (`x: f(args)`,
-`x on c: f(args)`) or a relation (`a x: f(args)`,
-`a x on c: f(args)`), or by a field of another component's block, which
+`x on c: f(args)`) or a relation (`an x: f(args)`,
+`an x on c: f(args)`), or by a field of another component's block, which
 becomes a nested block. The instance is expanded at compile time into
 that definition with the component's struct block as its value, the
 arguments in place of the parameters. From then on it is an ordinary
@@ -1217,8 +1233,9 @@ comments are ignored. A line may give a lone variable at most one value,
 and a relation at most one member. A line that isn't valid is
 reported as `<stdin>:line:col: message` and ignored.
 
-Only a variable whose definition reads no other reactive variable (a
-*source*) can be assigned. A source defined by a struct block takes the
+Only a variable that the program takes ([`take`](#what-outside-gives-take))
+and whose definition reads no other reactive variable (a *source*), or an
+implicit relation, can be assigned. A source defined by a struct block takes the
 value as constructor arguments. A struct gives fields by name, and a list
 gives them in the block's order. Fields that aren't given take the
 values written in the block. A struct assigned without its key gets one,
@@ -1448,6 +1465,7 @@ Starlark's.
     SimpleStmt      = ... | identifier ':' ['*'] Test .
 
     ReactiveStmt    = 'once' identifier '.' identifier NEWLINE
+                    | 'take' ['a' | 'an'] identifier NEWLINE
                     | identifier On ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier [On] ':' StructBlock
@@ -1469,7 +1487,7 @@ Starlark's.
     Comparison      = ... | Test 'is' ['not'] 'None' .
     Operand         = ... | '.' identifier ['(' Test {',' Test} [','] ')'] .
 
-`a`, `an`, `on`, `once`, `id`, `match` and `case` are recognized only where these
+`a`, `an`, `on`, `once`, `take`, `id`, `match` and `case` are recognized only where these
 productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 

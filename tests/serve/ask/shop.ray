@@ -1,5 +1,11 @@
 # tests/serve.sh: components that pages and /api ask, in a program with users.
-ref a user:
+
+take an order_in
+take a product_in
+take a user
+take a visit_in
+
+a user:
     name: ""
     password: ""
 
@@ -31,7 +37,7 @@ def per_owner(rows):
     return per
 
 # A user's orders of at least that many: only their own, but an admin's.
-ref def orders(least = 0):
+give def orders(least = 0):
     return:
         rows: [struct(id = o.id, name = product[o.product_id].name ?? "?", qty = o.qty, by = o.owner)
                for o in order if o.qty >= least]
@@ -42,19 +48,19 @@ def totals():
     return:
         per: per_owner(order)
 
-ref def one(id):
+give def one(id):
     return:
         order_: order[int(id) ?? 0]
-ref def first():
+give def first():
     return:
         found: order[1] ?? None
 def people():
     return:
         all: user
-ref def prices(over = 0.0, sorted_by = "name"):
+give def prices(over = 0.0, sorted_by = "name"):
     return:
         rows: sorted([p for p in product if p.price > over], key = lambda p: (p.price if sorted_by == "price" else 0, p.name))
-ref def busy():
+give def busy():
     return:
         many: len(order) > 1
 def newest():

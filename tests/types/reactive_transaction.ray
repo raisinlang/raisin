@@ -5,6 +5,8 @@
 # not an implicit relation, though a relation's definition reads its fields;
 # `%` formats Data as text.
 
+take a request
+
 failed : transaction is not None and transaction.event_name == "request" and len(transaction.errors) > 0
 
 an order:

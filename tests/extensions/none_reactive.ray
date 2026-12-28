@@ -12,6 +12,10 @@ def show(label, v):
     return "%s %s %s" % (label, repr(v), str(["%s %s %s:%d:%d" % e for e in provenance(v)]))
 
 prices = {"apple": 3}
+
+take item
+take qty
+
 item : "apple"
 qty : 2
 price : prices.get(item)

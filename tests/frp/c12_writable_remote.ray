@@ -23,6 +23,11 @@
 # wrote anything has written n = 0 times: that isn't a call. The three
 # fields' writes are merged into the calls (a `??` merge: the book's
 # StreamJunction).
+
+take edit_day
+take edit_month
+take remote
+
 remote:                       # from the back end
     known: False
     year: 0

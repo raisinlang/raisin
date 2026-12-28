@@ -3,12 +3,19 @@
 # A method whose idempotency_level (effects.proto) says more than the
 # program shows: errors (EXTENSIONS.md, "Side effects and retries").
 
+take a Count_request
+take a Bump_request
+take a Keep_request
+take an Echo_request
+take a Seen_request
+take a Shown_request
+
 # NO_SIDE_EFFECTS, but a variable reads the requests
 keep Count_request.id
 
 counted : len(Count_request)
 
-ref a Count_response:
+give a Count_response:
     id Count_request_id: Count_request.id
     key: Count_request.key
     n: 1
@@ -18,7 +25,7 @@ a bumped:
     id key: Bump_request.key
     n: (bumped.n ?? 0) + Bump_request.n
 
-ref a Bump_response:
+give a Bump_response:
     id Bump_request_id: Bump_request.id
     key: Bump_request.key
     n: Bump_request.n
@@ -30,7 +37,7 @@ a kept:
     id key: Keep_request.key
     n: Keep_request.n
 
-ref a Keep_response:
+give a Keep_response:
     id Keep_request_id: Keep_request.id
     key: Keep_request.key
     n: Keep_request.n
@@ -38,7 +45,7 @@ ref a Keep_response:
 # NO_SIDE_EFFECTS, but the answer counts the requests that came before
 keep Echo_request.id
 
-ref a Echo_response:
+give an Echo_response:
     id Echo_request_id: Echo_request.id
     key: Echo_request.key
     n: len(Echo_request)
@@ -46,17 +53,17 @@ ref a Echo_response:
 # NO_SIDE_EFFECTS, but a component that a page asks reads the requests
 keep Seen_request.id
 
-ref a Seen_response:
+give a Seen_response:
     id Seen_request_id: Seen_request.id
     key: Seen_request.key
     n: 0
 
-ref def seen(key):
+give def seen(key):
     return:
         rows: [struct(key = r.key) for r in Seen_request if r.key == key]
 
 # NO_SIDE_EFFECTS, but a page shows the answers
-ref a Shown_response:
+give a Shown_response:
     id Shown_request_id: Shown_request.id
     key: Shown_request.key
     n: 0

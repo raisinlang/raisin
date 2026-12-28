@@ -23,6 +23,7 @@
 # answers a page, /api or the REPL (ext/ask.ray).
 
 load("ask.ray", "asked_def", "refuse", "variables_of")
+load("../spell.ray", "article")
 load("field_template.ray", "expand_field_templates")
 load("loop.ray", "expand_loops")
 load("matching.ray", "expand_matching")
@@ -226,7 +227,7 @@ def _check_stmt(c, s, i, n, errors):
             fail("components: a body that doesn't end in return: " + s["kind"])
         if type(s.get("on")) != "NoneType":
             errors.append((s["pos"], "a component's block has no triggers (`return on from(t):`): its instance has them " +
-                                     "(`x from(t): " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
+                                     "(`x from(t): " + _str(c["name"]) + "(...)`, `an x on e: " + _str(c["name"]) + "(...)`)"))
         _no_field_on(c, s["value"], errors)
         return
     if i == 0 and _is_docstring(s):
@@ -281,7 +282,7 @@ def _no_field_on(c, block, errors):
     for a in block["args"]:
         if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
-                                     "(`x from(t): " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
+                                     "(`x from(t): " + _str(c["name"]) + "(...)`, `an x on e: " + _str(c["name"]) + "(...)`)"))
         if _flag(a["value"], "block"):
             _no_field_on(c, a["value"], errors)
 
@@ -342,8 +343,8 @@ def _instance(s, comps, errors):
         if not _flag(s, "relation"):
             for a in block["args"]:
                 if _flag(a, "idfield"):
-                    errors.append((s["pos"], "component " + name + " has id fields (id " + _str(a["name"]) + "), so its instances are relations: `a " +
-                                             _str(s["name"]) + ": " + name + "(...)`"))
+                    errors.append((s["pos"], "component " + name + " has id fields (id " + _str(a["name"]) + "), so its instances are relations: `" +
+                                             article(_str(s["name"])) + " " + _str(s["name"]) + ": " + name + "(...)`"))
                     break
         return out
     fail("components: an instance that isn't a reactive definition: " + s["kind"])

@@ -1,0 +1,3 @@
+# error: take can only be said in the main file, not in a loaded module
+load("modules/take_inside.ray", "x")
+y : x + 1

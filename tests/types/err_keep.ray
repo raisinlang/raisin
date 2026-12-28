@@ -1,4 +1,10 @@
 # What an input whose events aren't kept hasn't, and `keep`'s errors.
+
+take a fill
+take a quote
+take a remark
+take a request
+
 time : 0
 keep quote.id for "a day"
 

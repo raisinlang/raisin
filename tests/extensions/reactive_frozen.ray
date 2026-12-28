@@ -28,6 +28,8 @@ def start():
 counts["n"] += 1
 print(start(), remember(1), bump())
 
+take x
+
 x : 1
 y : x * 10
 shown1 : ("y is", y, "log", log)

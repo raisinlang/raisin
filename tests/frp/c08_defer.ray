@@ -12,6 +12,10 @@
 # over one item, `retry for _ in [timeout]: True`: the retry comes in an
 # update of its own, right after the timeout's, and sees idle set (Sodium's
 # defer is split of a one-element list too).
+
+take initiate
+take timeout
+
 initiate:
     msg: ""
 timeout : False

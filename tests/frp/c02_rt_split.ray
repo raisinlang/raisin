@@ -9,6 +9,9 @@
 # each part is a definition reading it: no tuple or split needed. Before
 # the first down, down is None (it hasn't fired: an explicit None), and so
 # are its parts.
+
+take mouse
+
 mouse:
     type: "move"
     x: 0
