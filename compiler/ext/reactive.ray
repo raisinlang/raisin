@@ -2036,6 +2036,8 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         sdeps = a["%sdeps"]
         meta = _row_meta(v, name, f, shared, oi, cx)
         meta["adds"] = adds.get(f, False)
+        if meta["adds"]:
+            v = _exactly(v, name, f)
         meta["quick"] = adds.get("%quick", False)
         fdeps, fself = _top_uses(cx, defined, v, name, reader = name, shared = shared)
         if fself:
@@ -2217,6 +2219,23 @@ def _adds(e, name, f):
     if e["op"] == "+" and _adds(y, name, f):
         return _reads_none(x, name)
     return (e["op"] == "+" or e["op"] == "-") and _adds(x, name, f) and _reads_none(y, name)
+
+def _exactly(e, name, f):
+    """e, field f of relation name that only adds to what it was (_adds), as
+    _r_adds of what the row adds (e with its read of name.f made 0), which
+    adds it to the field's earlier value: of floats, the total is kept
+    exactly (#246)."""
+    p = e["pos"]
+    return _prelude_call("_r_adds", [_name(VALUES, p), _name(STATE, p), _str(name, p), _str(f, p), _adds_part(e, name, f)], p)
+
+def _adds_part(e, name, f):
+    """e, an _adds expression, with its read of name.f made 0."""
+    if _own_field(e, name) == f or e["kind"] != "binop":
+        return {"kind": "int", "val": 0, "pos": e["pos"]}
+    x, y = _sub(e["x"]), _sub(e["y"])
+    if e["op"] == "+" and _adds(y, name, f) and _reads_none(x, name):
+        return dict(e, y = _adds_part(y, name, f))
+    return dict(e, x = _adds_part(x, name, f))
 
 def _reads_none(e, name):
     uses = []
@@ -6599,6 +6618,8 @@ def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, 
                            "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads, "looks": looks}
     if name + "~rows[]" not in values:
         values[name + "~rows[]"] = {}
+    if adds and name + _R_EXACT not in values:
+        values[name + _R_EXACT] = {}
 
 def _r_stored(state, t):
     return t in state["relations"] and not _r_only_new(state, t)
@@ -7045,6 +7066,53 @@ def _r_rows_at(steps, at):
             hi = mid
     return lo
 
+def _r_adds(values, state, name, f, part):
+    """The earlier value of field f of relation name, which only adds to what
+    it was (_adding: `total: c.total + o.price`), plus part, what the row
+    adds (as `c.total` reads it: _r_rel_self; the identity the first time).
+    Of floats, exactly: the exact total of the member's field is kept beside
+    it (_r_exact), and the field is that, rounded once (#246); so it doesn't
+    depend on the order of the rows, and a correction can take a row's part
+    off again (_r_rows_quick). An inf or a nan is added as `+` adds it."""
+    old = _r_sub(_r_rel_self(values, state, name), f)
+    k = state["tid"]
+    if _is_id(old):
+        # (the first row: what an earlier member of the key, or the member
+        # before its rows were gone through again, had is no longer of use)
+        if k != None and name + _R_EXACT in values and (k, f) in values[name + _R_EXACT]:
+            _r_rows_set(state, values[name + _R_EXACT], (k, f), None)
+        return part
+    to = type(old)
+    tp = type(part)
+    if to != "float" and tp != "float" or to != "int" and to != "float" or tp != "int" and tp != "float":
+        return old + part
+    parts = _r_exact(values, name, k, f, old)
+    if parts == None or not _fsum_number(parts, part):
+        return old + part
+    if k != None and name + _R_EXACT in values:
+        _r_rows_set(state, values[name + _R_EXACT], (k, f), parts)
+    return _fsum_round(parts)
+
+# values[name + _R_EXACT], of a relation with fields that only add (_adding):
+# (member's key, field) -> the exact total of a float field, as floats that
+# don't overlap (the prelude's _fsum_add); the field is that rounded. One
+# that is missing, or doesn't round to the field (a saved state from before,
+# an upgrade), starts again from the field's value.
+_R_EXACT = "~exact[]"
+
+def _r_exact(values, name, k, f, v):
+    """A new list of the exact total of field f of member k of relation
+    name, whose value is v (a number), or None if v is an inf or a nan."""
+    if type(v) == "float" and v - v != 0.0:
+        return None
+    have = values.get(name + _R_EXACT, {}).get((k, f)) if k != None else None
+    if have != None and _fsum_round(have) == v:
+        return list(have)
+    parts = []
+    if not _fsum_number(parts, v):
+        return None
+    return parts
+
 def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, stored, loose):
     """Member k (old) put right after a correction without its other rows
     being gone through (_r_rows_run): what a corrected row added before is
@@ -7055,7 +7123,8 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
     has of each relation), or "no" if that can't be done (nothing has been
     changed then).
 
-    Only for ints: a sum of floats depends on the order of its terms."""
+    A sum of floats is taken off and added exactly (_r_adds), but not one
+    with an inf or a nan."""
     meta = state["rows"][name]
     log = values[name + "~rows[]"][k]
     of = _r_rowsof(values, state, name)
@@ -7083,11 +7152,17 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             todo.append((s[0], t, rk, None))
     if not todo or many and [1 for x in todo if x[0] <= log[first][0]]:
         return "no"
-    if [1 for f, _, _, _ in fields if not hasattr(old, f)] or [1 for f in meta["adds"] if type(getattr(old, f)) != "int"]:
+    if [1 for f, _, _, _ in fields if not hasattr(old, f)] or [1 for f in meta["adds"] if type(getattr(old, f)) != "int" and type(getattr(old, f)) != "float"]:
         return "no"
     zero = {f: 0 if f in meta["adds"] else getattr(old, f) for f, _, _, _ in fields}
     adding = [e for e in fields if e[0] in meta["adds"]]
     sums = {f: getattr(old, f) for f in meta["adds"]}
+    exact = {}  # field -> its exact total, once a float is in it (_r_exact)
+    for f in meta["adds"]:
+        if type(sums[f]) == "float":
+            exact[f] = _r_exact(values, name, k, f, sums[f])
+            if exact[f] == None:
+                return "no"
     lasts = _r_rows_last(values, state, name, k, stored)  # (rows; the keys are in state["rowlast"])
     news = []
     edits = []
@@ -7097,9 +7172,8 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             cur = dict(zero)
             _r_rows_step(values, state, name, adding, k, cur, {t: was[t].get(rk)}, {t: True}, dict(lasts, **{t: was[t].get(rk)}), s[3] or {}, {}, {t: True}, False)
             for f in meta["adds"]:
-                if type(cur[f]) != "int":
+                if not _r_quick_add(sums, exact, f, cur[f], -1):
                     return "no"
-                sums[f] -= cur[f]
         have = _r_ix(values, state, t)["have"]
         if rk not in have:
             edits.append((at, None))
@@ -7123,13 +7197,14 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             _r_rows_step(values, state, name, fields, k, cur, env, hit, dict(lasts, **env), reads, {}, {t: True}, False)
             reads = _r_rows_noted(reads, state["notes"])
             for f in meta["adds"]:
-                if type(cur[f]) != "int":
+                if not _r_quick_add(sums, exact, f, cur[f], 1):
                     return "no"
-                sums[f] += cur[f]
         step = (at, stay, (), reads, ok, 1)
         news.append(step)
         edits.append((at, step))
     edits = sorted(edits, key = lambda e: e[0])
+    for f, parts in exact.items():
+        sums[f] = _fsum_round(parts)
     # the last row of each relation, and the fields that are made from those
     cur = {f: sums[f] if f in sums else getattr(old, f, None) for f, _, _, _ in fields}
     redone = {f: True for f in sums if sums[f] != getattr(old, f)}
@@ -7171,7 +7246,25 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
     for f in _r_idfields(state, name):
         if f in cur and (_n_none(cur[f]) or cur[f] != getattr(old, f)):
             return "no"
+    for f, parts in exact.items():
+        _r_rows_set(state, values[name + _R_EXACT], (k, f), parts)
     return cur, news, edits, lost, {t: end[1][t] for t, end in ends.items()}
+
+def _r_quick_add(sums, exact, f, x, sign):
+    """sums[f] + sign * x (sign: 1 or -1), for _r_rows_quick: of ints as they
+    are, and once a float is in it, exactly (exact[f]). False if that can't
+    be: x is no number, or an inf or a nan."""
+    t = type(x)
+    if t != "int" and t != "float":
+        return False
+    if f not in exact:
+        if t == "int" and type(sums[f]) == "int":
+            sums[f] += sign * x
+            return True
+        exact[f] = []
+        if not _fsum_number(exact[f], sums[f]):
+            return False
+    return _fsum_number(exact[f], -x if sign < 0 else x)
 
 def _r_rows_edit(values, state, name, k, edits, ends):
     """Change member k's steps as _r_rows_quick says."""

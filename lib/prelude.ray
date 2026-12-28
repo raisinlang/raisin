@@ -134,14 +134,8 @@ def sum(x, start = 0):
         return out
     if type(start) == "int":
         whole += start
-    # the ints as floats, exactly: each the rest of the one before
-    for _ in range(40):
-        if whole == 0:
-            break
-        f = float(whole)
-        if not _fsum_add(parts, f):
-            return out
-        whole -= int(f)
+    if not _fsum_number(parts, whole):
+        return out
     if type(start) == "int":
         return _fsum_round(parts) + 0.0  # (an int adds +0: sum([-0.0]) is 0.0)
     return _fsum_round(parts)
@@ -170,6 +164,21 @@ def _fsum_add(parts, x):
         parts.pop()
     parts.append(x)
     return True
+
+def _fsum_number(parts, x):
+    """_fsum_add of x, an int or a float: an int as floats, exactly, each the
+    rest of the one before. False as _fsum_add says, or if the int is too
+    large."""
+    if type(x) == "float":
+        return _fsum_add(parts, x)
+    for _ in range(40):
+        if x == 0:
+            return True
+        f = float(x)
+        if not _fsum_add(parts, f):
+            return False
+        x -= int(f)
+    return x == 0
 
 def _fsum_round(parts):
     """The exact total of parts (_fsum_add), rounded once to a float."""

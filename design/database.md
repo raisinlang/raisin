@@ -202,7 +202,7 @@ them.
 | A new order in `customer_total` | 0.15 |
 | Correcting an order in `customer_total`, for a customer with 10 orders | 0.5 |
 | The same, for a customer with 8,000 orders | 0.3 |
-| The same, if the total is of floats | 96 |
+| The same, if the total is of floats | 0.3 |
 | A new order in `order_page`, with 8,000 orders | 0.4 |
 | Renaming a customer with 8 orders, in `order_page` | 0.3 |
 | A new order when a comprehension without an equality reads all 16,000 | 1.6 |
@@ -216,19 +216,12 @@ So three things still cost time in proportion to the data:
 - a comprehension is computed again on every change of what it reads, and reads
   all the rows if no equality narrows them down;
 - a correction runs the block again over all of the member’s rows, unless its
-  sums are of ints, which are adjusted by the difference;
+  fields only add up numbers, which are adjusted by the difference (floats are
+  kept exactly, so that taking a row’s part off restores the total);
 - an `on` that compares otherwise than for equality (`tick.n > x.at`) asks every
   member, on every update.
 
 ## What is missing
-
-### Large sums of floats
-
-A total of ints is corrected by the difference. One of floats isn’t: adding and
-taking off would drift, and the result depends on the order of the terms, so the
-block runs again over all of the member’s rows. Counting in the smallest unit
-(cents) avoids it. A decimal type ([issue 209](https://github.com/raisinlang/raisin/issues/209)), or a sum that is kept
-exactly and rounded once, would fix it for good.
 
 ### Queries that aren’t in the program
 
