@@ -32,6 +32,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/http/httputil"
 	"os"
 	"os/exec"
@@ -1292,30 +1293,82 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 		g.front(w, r)
 		return
 	}
-	key := r.URL.Query()[g.field]
-	if key == nil && !reads {
-		// (read here, and again by the group)
+	affinity := g.routes.Load().affinity
+	var posted []byte // (read here, and again by the group)
+	if !reads && (r.URL.Query()[g.field] == nil || affinity != "") {
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		if err := r.ParseForm(); err == nil {
-			key = r.PostForm[g.field]
-		}
-		if fields := map[string]any{}; key == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && json.Unmarshal(body, &fields) == nil {
-			if text, ok := fields[g.field].(string); ok {
-				key = []string{text}
-			}
-		}
-		r.Body = io.NopCloser(bytes.NewReader(body))
+		posted = body
 	}
-	if key == nil {
+	key, has := requestValue(r, posted, g.field)
+	if !has && !reads && affinity != "" {
+		if _, ok := requestValue(r, posted, affinity); ok {
+			g.everyGroupHTTP(w, r, posted)
+			return
+		}
+	}
+	if !has {
 		http.Error(w, fmt.Sprintf("This server is split by %s: say which, as in %s?%s=...", g.field, r.URL.Path, g.field), http.StatusBadRequest)
 		return
 	}
-	g.of(key[0]).web.ServeHTTP(w, r)
+	g.of(key).web.ServeHTTP(w, r)
+}
+
+// requestValue is the value of field in r: in its address, or else in what it
+// posted (body, read: r.Body is left to read it again), a form's or JSON's.
+func requestValue(r *http.Request, body []byte, field string) (string, bool) {
+	if v := r.URL.Query()[field]; v != nil {
+		return v[0], true
+	}
+	if body == nil {
+		return "", false
+	}
+	defer func() { r.Body = io.NopCloser(bytes.NewReader(body)) }()
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.PostForm = nil
+	if err := r.ParseForm(); err == nil {
+		if v := r.PostForm[field]; v != nil {
+			return v[0], true
+		}
+	}
+	if fields := map[string]any{}; strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && json.Unmarshal(body, &fields) == nil {
+		if text, ok := fields[field].(string); ok {
+			return text, true
+		}
+	}
+	return "", false
+}
+
+// everyGroupHTTP has each group take a form or POST that names only the
+// --affinity field, as everyGroup a gRPC request: it is
+// answered once all have, with the first group's answer, or the first that
+// failed.
+func (g *groups) everyGroupHTTP(w http.ResponseWriter, r *http.Request, body []byte) {
+	g.busy.Add(1)
+	defer g.busy.Add(-1)
+	to := g.all
+	got := make([]*httptest.ResponseRecorder, len(to))
+	var all sync.WaitGroup
+	for i, gr := range to {
+		got[i] = httptest.NewRecorder()
+		req := r.Clone(r.Context())
+		req.Body = io.NopCloser(bytes.NewReader(body))
+		all.Go(func() { gr.web.ServeHTTP(got[i], req) })
+	}
+	all.Wait()
+	answer := got[0]
+	for _, res := range got {
+		if res.Code >= 400 {
+			answer = res
+			break
+		}
+	}
+	maps.Copy(w.Header(), answer.Header())
+	w.WriteHeader(answer.Code)
+	w.Write(answer.Body.Bytes())
 }
 
 // front makes a page of what all groups have.
@@ -1428,6 +1481,16 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 	conf["id"] = fmt.Sprintf("%x", time.Now().UnixNano())
 	conf["journal"] = ""
 	conf["split"] = g.field
+	if rt := g.routes.Load(); rt.affinity != "" {
+		conf["affinity"] = rt.affinity
+		every := []any{}
+		for _, m := range rt.methods {
+			if rt.affinityField(m) != nil {
+				every = append(every, m.name+"_request")
+			}
+		}
+		conf["broadcast"] = every
+	}
 	nowFn := func() float64 {
 		if t, err := time.Parse(time.RFC3339, g.now); err == nil {
 			return float64(t.UnixNano()) / 1e9
@@ -1470,12 +1533,16 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 // answer answers what a page needs of the groups. false: it is something else.
 func (f *front) answer(q, arg string) (*string, error, bool) {
 	switch q {
-	case "members_of":
-		if err := f.need(f.g.all, []string{arg}, nil); err != nil {
+	case "members_of", "first_members_of": // (first: of a relation that each group has a copy of)
+		of := f.g.all
+		if q == "first_members_of" {
+			of = of[:1]
+		}
+		if err := f.need(of, []string{arg}, nil); err != nil {
 			return nil, err, true
 		}
 		texts := []string{}
-		for _, gr := range f.g.all {
+		for _, gr := range of {
 			texts = append(texts, f.has[gr].Members[arg])
 		}
 		text := strings.Join(texts, "\n")

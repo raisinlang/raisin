@@ -194,7 +194,8 @@ the program must be able to handle each of its values without looking at any oth
   and others are data that every group can have, such as a symbol's prices,
   split by the first and give the second to every group:
   `--split=order_id --affinity=symbol`. Then one busy symbol's orders are taken on
-  several cores, and each group keeps all of the prices.
+  several cores, and each group keeps all of the prices. A form or request that
+  names only the symbol goes to every group, and a page shows the prices once.
 
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:

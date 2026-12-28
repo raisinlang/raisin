@@ -5615,10 +5615,17 @@ event to the group of its FIELD:
   - What looks at several orders of a symbol at once (an exchange's book, an
     account's limits, positions) can't be split so: each group sees only its
     own orders.
-  - Not yet: a form or a `POST` that names only FIELD2 is refused, as one
-    without FIELD is; a page lists a relation of what every group took
-    (`price`) once for each group; a component asked by FIELD2 is asked of one
-    group; and each group has every symbol's data, not only that of some
+  - A form or a `POST` that names FIELD2 and not FIELD (in its address, its
+    form or its JSON) goes to every group too, and is answered with the first
+    group's answer, or the first that failed: the OMS's form that halts a
+    symbol.
+  - A page shows a relation that every group has a copy of once, the first
+    group's: one made only of such events (read through the program's
+    variables), as the OMS's `price` and `halted`. A relation made of no
+    event, or also of others, has the rows of all groups.
+  - A component is asked of the group of FIELD, and refused without it, as
+    before: one asked by FIELD2 alone would see only one group's orders.
+  - Not yet: each group has every symbol's data, not only that of some
     (#259).
   - `--split=check:FIELD --affinity=FIELD2` gives such an event to every group
     too. The two are kept as one value, `--split=order_id,affinity=symbol`, which

@@ -66,10 +66,11 @@ def converse(until, lines):
         return None
     return text.split("\n")
 
-def members_of(name):
+def members_of(name, first = False):
     """What each group of a split server has of relation name: a list of
-    texts, each the list of its members, as source."""
-    return ask_str("members_of", name).split("\n")
+    texts, each the list of its members, as source. first: only the first
+    group's (of a relation that each has a copy of)."""
+    return ask_str("first_members_of" if first else "members_of", name).split("\n")
 
 def ask_group(key):
     """The next component that is asked is asked of the group of key."""

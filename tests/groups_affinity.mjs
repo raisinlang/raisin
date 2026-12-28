@@ -2,7 +2,8 @@
 // EXTENSIONS.md, "Groups", #259): the order management system
 // (examples/oms), whole and in 3 groups. An order's events go to one group,
 // a price, which only names its symbol, to every group: each group checks
-// its orders against the same prices. The answers must be those of the whole
+// its orders against the same prices; so does a form that halts a symbol.
+// A page shows the orders, prices and halts once. The answers must be those of the whole
 // server, and --split=check must find nothing that differs.
 //
 //   node tests/groups_affinity.mjs
@@ -70,9 +71,38 @@ same("the prices that each group took", journals.map((j) => j.split("Price_reque
 const orders = journals.map((j) => j.split("Place_request").length - 1);
 if (orders.some((n) => n === 0)) bad(`a group has no orders: ${orders}`);
 
-// a page of the orders shows each once
-const shown = (await (await fetch(`${split.web}/`)).text()).match(/<tr><td>A\d+</g)?.length;
-same("orders on the page", shown, (await (await fetch(`${whole.web}/`)).text()).match(/<tr><td>A\d+</g)?.length);
+// a form that names only the symbol goes to every group too: halting ACME
+// refuses its new orders in each
+const post = async (s, form) => {
+  const res = await fetch(`${s.web}/halt`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
+  return res.status;
+};
+const halts = async (s) => {
+  const out = [];
+  out.push(await post(s, { symbol: "ACME", halted: "true" }));
+  for (const r of [place("A22", "ACME", 1, 5, 11.0), place("A23", "BOLT", 1, 5, 20.1)]) {
+    const end = await s.send(r, () => {});
+    out.push([end.code, end.text.replace(/id \d+/g, "id")]);
+  }
+  out.push(await post(s, { symbol: "ACME", halted: "false" }));
+  const end = await s.send(place("A24", "ACME", 1, 5, 11.0), () => {});
+  out.push([end.code, end.text.replace(/id \d+/g, "id")]);
+  return out;
+};
+const ha = await halts(whole);
+same("halting ACME, split", await halts(split), ha);
+if (!(ha[0] < 400 && ha[1][0] !== 0 && ha[2][0] === 0 && ha[4][0] === 0)) bad(`halting ACME doesn't refuse its orders, and only while it is halted: ${JSON.stringify(ha)}`);
+same("the halts that each group took", [1, 2, 3].map((k) => readFileSync(`${split.journal}.group${k}`, "utf8").split("halt : ").length - 1), [2, 2, 2]);
+
+// a page shows each order once, and each price and halt once though every
+// group has them
+const page = async (s) => {
+  const text = await (await fetch(`${s.web}/`)).text();
+  return [/<tr><td>A\d+</g, /<tr><td>(ACME|BOLT)<\/td><td>[0-9.]+</g, /<li>ACME: /g].map((re) => text.match(re)?.length ?? 0);
+};
+const pw = await page(whole);
+same("orders, prices and halts on the page", await page(split), pw);
+same("prices and halts on the whole's page", pw.slice(1), [2, 1]);
 await whole.stop("SIGTERM");
 await split.stop("SIGTERM");
 
@@ -80,7 +110,7 @@ await split.stop("SIGTERM");
 const check = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
 if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--split=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
-else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout)) bad(`--split=check doesn't say that the prices went to every group: ${check.stdout}`);
+else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--split=check doesn't say that the prices went to every group: ${check.stdout}`);
 
 if (!failed) console.log(`groups_affinity: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each)`);
 process.exit(failed ? 1 : 0);
