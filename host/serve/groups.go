@@ -9,6 +9,13 @@
 //
 // A group is told which one it is (--group=K/N), so that the keys that it gives
 // are no other's: K, K + N, K + 2N, ...
+//
+// With --affinity=FIELD2 as well (#259), a gRPC request that has no FIELD
+// but has FIELD2 goes to every group: --split=order_id --affinity=symbol has each
+// group take some of the orders, and all of them the prices, which only name
+// the symbol. It is answered once every group has taken it, with the first
+// group's answer. (The value is kept as part of --split's:
+// order_id,affinity=symbol.)
 package main
 
 import (
@@ -132,9 +139,10 @@ type groups struct {
 // routes says which group a gRPC request is for. Another release may have
 // others.
 type routes struct {
-	field   string
-	fields  map[string]string  // the field in the messages of a method, by its name, where it is another
-	methods map[string]*method // by path
+	field    string
+	affinity string             // --affinity's field, or ""
+	fields   map[string]string  // the field in the messages of a method, by its name, where it is another
+	methods  map[string]*method // by path
 }
 
 type group struct {
@@ -196,7 +204,7 @@ type groupsOf struct {
 func runGroups(args []string) {
 	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
-	n, fronts, root := 0, 1, ""
+	n, fronts, root, affinity := 0, 1, "", ""
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
@@ -208,6 +216,8 @@ func runGroups(args []string) {
 		switch name {
 		case "--split":
 			split = v
+		case "--affinity":
+			affinity = v
 		case "--groups":
 			var err error
 			if v == "auto" {
@@ -269,6 +279,12 @@ func runGroups(args []string) {
 		}
 	}
 	split, check := strings.CutPrefix(split, "check:")
+	if affinity != "" {
+		if split == "" {
+			die(errors.New("--affinity=FIELD needs --split=FIELD"))
+		}
+		split += ",affinity=" + affinity
+	}
 	plays := slices.Contains(pass, "--mode=play")
 	var file *clusterFile // nil: this server isn't one of a cluster
 	if !alone && !check && !plays {
@@ -780,8 +796,12 @@ func routesOf(split, descriptorSet string) (*routes, error) {
 			rt.field = name
 			continue
 		}
+		if a, ok := strings.CutPrefix(part, "affinity="); ok && i > 0 && a != "" && !strings.Contains(a, ".") {
+			rt.affinity = a
+			continue
+		}
 		if i == 0 || !of || field == "" {
-			return nil, fmt.Errorf("--split=%s: want FIELD, or FIELD,METHOD.FIELD,...", split)
+			return nil, fmt.Errorf("--split=%s: want FIELD, or FIELD,METHOD.FIELD,... (and ,affinity=FIELD)", split)
 		}
 		if names[name] == nil {
 			return nil, fmt.Errorf("--split: %s: the descriptor set has no method %s", part, name)
@@ -794,11 +814,22 @@ func routesOf(split, descriptorSet string) (*routes, error) {
 		rt.fields[name] = field
 	}
 	for _, m := range rt.methods {
-		if fd := rt.keyField(m); fd != nil && (fd.IsList() || fd.IsMap() || fd.Message() != nil) {
-			return nil, fmt.Errorf("--split: %s.%s isn't one value", m.input.Name(), fd.Name())
+		for _, fd := range []protoreflect.FieldDescriptor{rt.keyField(m), rt.affinityField(m)} {
+			if fd != nil && (fd.IsList() || fd.IsMap() || fd.Message() != nil) {
+				return nil, fmt.Errorf("--split: %s.%s isn't one value", m.input.Name(), fd.Name())
+			}
 		}
 	}
 	return rt, nil
+}
+
+// affinityField is the field of m's requests that --affinity names, if they
+// have no keyField: such a request goes to every group. Else nil.
+func (g *routes) affinityField(m *method) protoreflect.FieldDescriptor {
+	if g.affinity == "" || g.keyField(m) != nil {
+		return nil
+	}
+	return m.input.Fields().ByName(protoreflect.Name(g.affinity))
 }
 
 // keyField is the field of m's requests that says which group, or nil.
@@ -943,10 +974,58 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 			return status.Error(codes.InvalidArgument, err.Error())
 		}
 		to = []*group{g.of(req.Get(fd).String())}
+	} else if !m.streaming && !g.one() && rt.affinityField(m) != nil {
+		return g.everyGroup(stream, m, in)
 	} else if !m.streaming && !g.one() {
 		return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, so this server, which is split by it, can't tell which group it is for", path, g.field)
 	}
 	return g.pass(stream, m, in, to)
+}
+
+// everyGroup has each group take a request for m (one answer) that names
+// only the --affinity field: it is answered once all have, with the first
+// group's answer, or the first error that one of them gave. (Those that took
+// it have it then: a client that sends it again has them take it twice,
+// unless the program says `once`.)
+func (g *groups) everyGroup(stream grpc.ServerStream, m *method, in []byte) error {
+	g.busy.Add(1)
+	defer g.busy.Add(-1)
+	ctx := stream.Context()
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		md = md.Copy()
+		for k := range md {
+			if strings.HasPrefix(k, ":") || strings.HasPrefix(k, "grpc-") || k == "content-type" || k == "user-agent" || k == "te" {
+				delete(md, k)
+			}
+		}
+		ctx = metadata.NewOutgoingContext(ctx, md)
+	}
+	outs := make([][]byte, len(g.all))
+	errs := make([]error, len(g.all))
+	var wg sync.WaitGroup
+	for i, gr := range g.all {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s, err := gr.open(ctx, &grpc.StreamDesc{}, m.path)
+			if err == nil {
+				if err = s.SendMsg(&in); err == io.EOF {
+					err = nil // (RecvMsg says why)
+				}
+			}
+			if err == nil {
+				err = s.RecvMsg(&outs[i])
+			}
+			errs[i] = err
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return stream.SendMsg(&outs[0])
 }
 
 // pass has the groups `to` answer a request for m, whose message is in.

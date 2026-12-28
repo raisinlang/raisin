@@ -32,7 +32,8 @@
 #                     own dialect, and checked so.)
 #   --descriptor_set  tests/proto/test.binpb (the gRPC examples and tests:
 #                     examples/grpc/shop.binpb; the exchange and its
-#                     test: examples/exchange/fix.binpb), or the file's own
+#                     test: examples/exchange/fix.binpb; the OMS:
+#                     examples/oms/oms.binpb), or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the programs that a host calls (serve/*, session/*, release/*, system/*, journal/*, tests/files/main.ray: test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
@@ -81,6 +82,7 @@ one() {
   ds=--descriptor_set=tests/proto/test.binpb
   case "$src" in examples/exchange/*|tests/exchange/*) ds=--descriptor_set=examples/exchange/fix.binpb ;; esac
   case "$src" in examples/grpc/*|tests/grpc*/*) ds=--descriptor_set=examples/grpc/shop.binpb ;; esac
+  case "$src" in examples/oms/*) ds=--descriptor_set=examples/oms/oms.binpb ;; esac
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own" ] && ds=--descriptor_set=$own
   forms=""

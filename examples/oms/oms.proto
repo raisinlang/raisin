@@ -1,0 +1,58 @@
+// The messages of an order management system (OMS): a firm's orders,
+// checked against the market's prices, and filled by its broker
+// (examples/oms/oms.ray). Regenerate oms.binpb with
+//   go run -C tools/protoc . -I ../../examples/oms -o ../../examples/oms/oms.binpb oms.proto
+syntax = "proto3";
+
+package oms;
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+// A new order of the firm's: order_id is the firm's own, and stays the
+// order's for its whole life.
+message NewOrder {
+  string order_id = 1;
+  string symbol = 2;
+  Side side = 3;
+  int64 qty = 4;
+  double limit = 5;
+  string account = 6;
+}
+
+message OrderAck {
+  string order_id = 1;
+  string status = 2;
+}
+
+// The latest price of a symbol, from the market.
+message Quote {
+  string symbol = 1;
+  double bid = 2;
+  double ask = 3;
+}
+
+message QuoteAck {}
+
+// A fill of an order, from the broker.
+message Execution {
+  string order_id = 1;
+  int64 qty = 2;
+  double px = 3;
+}
+
+message FillAck {
+  string order_id = 1;
+  int64 filled = 2;
+  double avg_px = 3;
+  string status = 4;
+}
+
+service Oms {
+  rpc Place(NewOrder) returns (OrderAck);
+  rpc Price(Quote) returns (QuoteAck);
+  rpc Fill(Execution) returns (FillAck);
+}

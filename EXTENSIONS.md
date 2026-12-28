@@ -5569,7 +5569,40 @@ event to the group of its FIELD:
 - A request for a stream without the field goes to every group, and the client
   gets what they all send, as one stream. The messages for one key come in
   order, those for keys of different groups in any order.
-- Any other request without the field is refused, with `UNIMPLEMENTED`.
+- Any other request without the field is refused, with `UNIMPLEMENTED`, but
+  for one with the field of `--affinity` (below).
+- Two keys: `--affinity=FIELD2` gives an event that has no FIELD, but FIELD2,
+  to every group. Only the events of one order of an order management system
+  (examples/oms) have to be taken one after another; a price only names its
+  symbol, and every group can have it:
+
+      raisinserve --split=order_id --affinity=symbol --groups=4 \
+        --descriptor_set=examples/oms/oms.binpb --grpc=:50081 examples/oms/oms.ray
+
+  So a busy symbol's orders are taken on several cores, which `--split=symbol`
+  can't do, and each group keeps every symbol's prices, which is the work that
+  is done again. FIELD is the partition key, which says where an event has to
+  be, and FIELD2 the affinity key, which says only what is worth keeping
+  together (as Kafka's partition key, and Apache Ignite's affinity key).
+  - A gRPC request with FIELD2 and without FIELD (of a method whose message has
+    no FIELD) is taken by each group,
+    which journals it for itself, and answered once all have, with the first
+    group's answer, or with the first error that one of them gave. Those that
+    took it have it then: one sent again is taken twice by them, unless the
+    program says `once` ("Repeated events").
+  - A call that the program makes because of such an event is made by each
+    group: right for one about an order, not for one about the symbol.
+  - What looks at several orders of a symbol at once (an exchange's book, an
+    account's limits, positions) can't be split so: each group sees only its
+    own orders.
+  - Not yet: a form or a `POST` that names only FIELD2 is refused, as one
+    without FIELD is; a page lists a relation of what every group took
+    (`price`) once for each group; a component asked by FIELD2 is asked of one
+    group; and each group has every symbol's data, not only that of some
+    (#259).
+  - `--split=check:FIELD --affinity=FIELD2` gives such an event to every group
+    too. The two are kept as one value, `--split=order_id,affinity=symbol`, which
+    can't be changed afterwards either. Test: tests/groups_affinity.mjs.
 - A page shows what it would without `--split`, or is refused (400, with the
   reason). `/api` is the same:
   - A relation has the rows of all groups, in the order of their ids (without

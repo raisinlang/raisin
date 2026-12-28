@@ -190,6 +190,11 @@ the program must be able to handle each of its values without looking at any oth
 - A page can list a relation of all groups. One that shows a single variable, such as
   `$count`, is refused, as each group has its own.
 - A form or a gRPC request without the field is refused.
+- If only some events have to be taken one after another, such as each order's,
+  and others are data that every group can have, such as a symbol's prices,
+  split by the first and give the second to every group:
+  `--split=order_id --affinity=symbol`. Then one busy symbol's orders are taken on
+  several cores, and each group keeps all of the prices.
 
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:
