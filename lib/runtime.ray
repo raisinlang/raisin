@@ -2925,6 +2925,23 @@ def _printing(m):
         arr_set("Vals", non_null(gget("repr_path")), gget("repr_depth"), null("eq")),
     ))
 
+    # i32: is string s a name as it is (letters, digits and _, not a digit
+    # first)? A field's name that isn't is written @"…" (EXTENSIONS.md)
+    add_func(m, "rt_plain_name", [("s", STR)], [I32], locals = [("a", U8A), ("i", I32), ("c", I32)], body = seq(
+        set("a", field("Str", "b", get("s"))),
+        if_(eqz(arr_len(get("a"))), ret(i32(0))),
+        set("c", arr_get_u("U8", get("a"), i32(0))),
+        if_(op("i32.and", op("i32.ge_u", get("c"), i32(48)), op("i32.le_u", get("c"), i32(57))), ret(i32(0))),
+        for_i32("i", i32(0), arr_len(get("a")), seq(
+            set("c", arr_get_u("U8", get("a"), get("i"))),
+            if_(eqz(op("i32.or", op("i32.or",
+                op("i32.and", op("i32.ge_u", op("i32.or", get("c"), i32(32)), i32(97)), op("i32.le_u", op("i32.or", get("c"), i32(32)), i32(122))),
+                op("i32.and", op("i32.ge_u", get("c"), i32(48)), op("i32.le_u", get("c"), i32(57)))),
+                op("i32.eq", get("c"), i32(95)))), ret(i32(0))),
+        )),
+        i32(1),
+    ))
+
     add_func(m, "rt_buf_value", [("b", BUF), ("v", V), ("quote", I32)], [], locals = [
         ("items", ref("Vals", True)),  # nullable: assigned inside if/else, used after
         ("n", I32),
@@ -3022,7 +3039,10 @@ def _printing(m):
                 set("k", arr_get("Vals", field("Dict", "keys", get("d")), get("i"))),
                 if_(eqz(is_null(get("k"))), seq(
                     if_(get("j"), str_(", ")),
-                    call("rt_buf_value", b, get("k"), i32(0)),
+                    if_(call("rt_plain_name", as_("Str", get("k"))), call("rt_buf_value", b, get("k"), i32(0)), seq(
+                        byte(64),  # @
+                        call("rt_buf_value", b, get("k"), i32(1)),
+                    )),
                     str_(" = "),
                     call("rt_buf_value", b, arr_get("Vals", field("Dict", "vals", get("d")), get("i")), i32(1)),
                     inc("j"),

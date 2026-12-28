@@ -4365,6 +4365,13 @@ def _r_text(v):
         return "None"
     return repr(v)
 
+def _r_name(k):
+    """How the feed writes variable k: as it is, or as @"…" if it isn't
+    letters, digits and _ (EXTENSIONS.md, "Names written as strings")."""
+    if k != "" and k[0] in _R_IDSTART and not [c for c in k.elems() if c not in _R_IDCHARS] and k not in _R_KEYWORDS:
+        return k
+    return "@" + repr(k)
+
 def _r_given(v):
     """What a line of the feed has for v: its text; or, for a host that runs
     in this thread and wants the value itself (_told), "\x00" and its number
@@ -4392,9 +4399,9 @@ def _r_baseline(values, state):
         if not _r_feeds(state, k):
             continue
         if k + "[]" in values:
-            _hprint("%" + k + " = " + _r_given([m for m in _r_all(values, state, k)]))
+            _hprint("%" + _r_name(k) + " = " + _r_given([m for m in _r_all(values, state, k)]))
         else:
-            _hprint("%" + k + " = " + _r_given(values[k]))
+            _hprint("%" + _r_name(k) + " = " + _r_given(values[k]))
 
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
@@ -4407,7 +4414,7 @@ def _r_feed(state, saved, values, changed):
             continue
         if k + "[]" not in values:
             if k not in saved or not _r_same(saved[k], values[k]):  # (not one recomputed as it was)
-                out.append("%" + k + " = " + _r_given(values[k]))
+                out.append("%" + _r_name(k) + " = " + _r_given(values[k]))
             continue
         old = state["undo"][k]["had"] if k in state["undo"] else {}  # (only what changed is looked at, not every member)
         cur = _r_ix(values, state, k)["have"]
@@ -4417,12 +4424,12 @@ def _r_feed(state, saved, values, changed):
                 continue
             said[key] = True
             if key not in old or old[key][1] == 0 or not _r_same(old[key][0], cur[key]):
-                out.append("%" + k + " + " + _r_given(cur[key]))
+                out.append("%" + _r_name(k) + " + " + _r_given(cur[key]))
         for m in state["removed"].get(k, []):
             key = getattr(m, "id", None)
             if key not in cur and key not in said:
                 said[key] = True
-                out.append("%" + k + " - " + _r_text(key))
+                out.append("%" + _r_name(k) + " - " + _r_text(key))
     return out
 
 def _r_put_sent(values, state, name, changed):
@@ -4866,7 +4873,7 @@ def _r_repeated(values, state, name, v):
         return False
     came, k, _ = _r_once(values, state, name, v)
     if came and state.get("feed", False):
-        _hprint("%" + name + " ~ " + _r_text(k))
+        _hprint("%" + _r_name(name) + " ~ " + _r_text(k))
     return came
 
 # ---- events told apart by another field than the key (`take a fill on held exec_id`;
@@ -5038,7 +5045,7 @@ def _r_drop(values, state, name, keys, say):
             if at != None:
                 at.pop(k, None)
             if say:
-                _hprint("%" + name + " - " + _r_text(k))
+                _hprint("%" + _r_name(name) + " - " + _r_text(k))
 
 def _r_adopt(values, state, vs):
     """After a restore of vs: what it lacks of the entries of _r_forgets
@@ -8376,6 +8383,15 @@ def _r_tokens(p):
         elif c in _R_IDSTART:
             name = _r_ident(p)
             toks.append({"k": "kw" if name in _R_KEYWORDS else "name", "v": name, "pos": i})
+            continue
+        elif c == "@" and (d == "\"" or d == "'"):
+            p["i"] += 1
+            name = _r_string(p, False, False)
+            if p["err"] != None:
+                return None
+            if name == "":
+                return _r_fail(p, "a name can't be empty", i)
+            toks.append({"k": "name", "v": name, "pos": i})
             continue
         elif _R_PUNCT2.get(s[i:i + 2], False):
             toks.append({"k": "op", "v": s[i:i + 2], "pos": i})

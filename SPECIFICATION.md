@@ -109,6 +109,13 @@ inferred to `.ray_it` files and reads type declarations from `.ray_t` files
 
 The tokens are Starlark's, with one more: ?? for coalescing Nones.
 
+A name may also be written as `@` and a string literal, as in Zig:
+`@"report.txt"` is the name `report.txt`, and `@"order"` is the same name
+as `order`. Such a name can have any character in it, or be a keyword, but
+can't be empty. What writes a name as source (the [change
+feed](#the-change-feed), a struct's repr, the type checker's files) writes
+it as `@"…"` if it isn't letters, digits and `_`.
+
 The keywords and reserved words are Starlark's. Three reserved words gain a use:
 
 - `is` is an operator, but only in `x is None` and `x is not None`.
@@ -1257,7 +1264,7 @@ programs" and "gRPC").
                | 'struct' '(' [identifier '=' Value {',' identifier '=' Value} [',']] ')'
                | '.' identifier ['(' Value {',' Value} [','] ')'] .
 
-An input line assigns values to reactive variables. Values are literals
+An `identifier` may be written `@"…"` here too. An input line assigns values to reactive variables. Values are literals
 only: no expressions, names, tuples, dicts or bytes. A
 [case value](#data-types-case-values) must be of a case that the program
 (or its `.proto` files) creates, with as many values. Blank lines and `#`
@@ -1517,6 +1524,8 @@ Starlark's.
                     .
 
     ReturnStmt      = ... | 'return' StructBlock .   (in a component)
+
+    identifier      = ... | '@' string .     (the string's value: `@"report.txt"`)
 
     Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
     Comparison      = ... | Test 'is' ['not'] 'None' .

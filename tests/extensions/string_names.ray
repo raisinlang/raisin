@@ -1,0 +1,14 @@
+# Names written as strings, @"…" (EXTENSIONS.md, "Names written as strings").
+@"a.b" = 3
+x = @"a.b" + 1
+@"if" = 2
+print(@"a.b", x, @"if", @"x", @'x')
+
+def f(@"my arg", n = 1):
+    return @"my arg" * n
+
+print(f(@"my arg" = "ab", n = 2))
+s = struct(@"a-b" = 1, @"c" = 2)
+print(s, getattr(s, "a-b"), s.c)
+print(unrepr(repr(s)) == s)
+print(repr(struct(@"\n" = 1)))
