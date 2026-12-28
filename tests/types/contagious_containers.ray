@@ -30,6 +30,6 @@ def unioned(e, k):
     return s.union([2], [3])
 
 def made(e, k):
-    return bytes([65, e.get(k)])
+    return (bytes([65, e.get(k)])) ?? None
 
 tick : 1

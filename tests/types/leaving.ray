@@ -1,0 +1,49 @@
+# With contagious None (on here: the program has a reactive variable), an
+# operation on a value that may be None gives None, and so does one that
+# may fail (an index, int(s), a recursive call). Inside an expression that
+# is fine: None is checked only where a value leaves, as a def's return
+# value, a lambda's value, a global's, an element of a list or dict, a
+# field of a struct() or what a method stores. There it may be None only
+# where the program says so: None itself, d.get(k), a parameter, a call of a
+# def that may give None of its own, or an expression ended with ?? (a
+# default, or ?? None). (err_leaving.ray: where it isn't.)
+def add(x, y):
+    return x + y                      # a parameter: add(None, 1) is None
+
+def add_first_or(x, y, z):
+    return (x + y.get("a") + z) ?? 0
+
+def inc(n):
+    return n + 1
+
+def add_inc(x, y, z):
+    return (x + inc(y.get("a")) + z) ?? 0
+
+def nand(a, b):
+    return not (a and b)
+
+def nanded(x, y):
+    return nand(x, y.get("a")) ?? True
+
+def chained(a):
+    return (a.get("k").b.c + 1) ?? 0  # one ?? for the whole chain
+
+def maybe(a):
+    return a.get("k")[0] ?? None      # None, where the program says so
+
+def asked(d, k):
+    return d.get(k)                   # d.get(k): asked for
+
+def local(d, k):
+    n = len(d.get(k))                 # a local: checked where it leaves
+    return n ?? 0
+
+def stored(d, k):
+    xs = [d.get(k) ?? 0]
+    xs.append((d.get(k) + 1) ?? 0)
+    return {"n": len(xs), "first": xs[0] ?? 0}
+
+total = (add(1, 2) + inc({"a": 1}.get("b"))) ?? 0
+first = (lambda xs: xs[0] ?? None)([1])
+
+tick : 1

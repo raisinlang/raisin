@@ -14,4 +14,4 @@ def wrapped_equal(a, b):
 
 print(same_list([1, 2], [1, 2]))
 print(wrapped_equal(1, 2))
-maybe = wrapped_equal({"a": 1}.get("b"), 1)   # bool | None: a None inside
+maybe = (wrapped_equal({"a": 1}.get("b"), 1)) ?? None  # bool | None: a None inside

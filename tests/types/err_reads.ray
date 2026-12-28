@@ -13,7 +13,7 @@ def apply(f, x):
     return f(x)
 
 def reader(path):
-    return lambda: read_file(path)
+    return lambda: read_file(path) ?? None
 
 def with_default(x, get = read_file):
     return get(x)
@@ -48,4 +48,4 @@ q:
 a row on n > 0:
     id: n
     text: read_file(path)             # in a relation
-r : sorted([path], key = lambda x: read_file(x))
+r : sorted([path], key = lambda x: read_file(x) ?? None)

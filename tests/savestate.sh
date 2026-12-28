@@ -12,7 +12,7 @@ rm -rf $d; mkdir -p $d
 fail=0
 bad() { echo "savestate: $*"; fail=1; }
 cat > $d/p.ray <<'P'
-RATE = int((read_file("out/savestate/rate") ?? "0").strip())
+RATE = int((read_file("out/savestate/rate") ?? "0").strip()) ?? 0
 an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id
     filled: (order.filled ?? 0) + (fill.qty ?? 0) * RATE

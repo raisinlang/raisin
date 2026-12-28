@@ -2476,7 +2476,7 @@ def _value_page(server, me, name, query, now, messages, error):
     r = server["reactives"][name]
     v = _value(server, name)
     if type(v) == "list" and v and len([m for m in v if type(m) == "dict"]) == len(v):
-        return _changelist(server, me, name, v, query, now, messages, error)
+        return _changelist(server, me, name, v, query, now, messages, error) ?? None
     base = "/admin/" + quote(name)
     body = ['  <div class="title-row">', "    <h1>%s <code class=\"varname\">%s</code></h1>" % (esc(humanize(name)), esc(name)),
             '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r.source else "", "  </div>"]
@@ -2548,7 +2548,7 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
             return _status(404, "%s is a lone variable: it has no members" % name)
         return _value_page(server, me, name, query, now, messages, error)
     if len(parts) == 1:
-        return _changelist(server, me, name, _members(server, name), query, now, messages, error)
+        return _changelist(server, me, name, _members(server, name), query, now, messages, error) ?? None
     id = parts[1]
     fields = _admin_fields(server, name)
     if len(parts) == 2:

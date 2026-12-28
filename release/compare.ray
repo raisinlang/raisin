@@ -519,7 +519,7 @@ def _relation(c, name, d, before):
         if is_sent and f in had:
             return "keep"
         if of_rows[f]:
-            return "calc" if differs(f) or any([r.field in mine if r.name == name else r.name in events and not r.keyed and _hits(c, r) for r in refs_of[f]]) else "keep"
+            return "calc" if differs(f) or any([(r.field in mine if r.name == name else r.name in events and not r.keyed and _hits(c, r)) ?? False for r in refs_of[f]]) else "keep"
         return "fill" if f not in had and f != "del" else "keep"
 
     for _ in range(3 * len(fields) + 2):
@@ -536,7 +536,7 @@ def _relation(c, name, d, before):
 
     # the ones that add up, over the steps, what isn't known step by step
     def adds(f):
-        return any([r.name == name and r.field is not None and r.field == f for r in refs_of[f]])
+        return any([(r.name == name and r.field is not None and r.field == f) ?? False for r in refs_of[f]])
 
     unknown = {f: True for f in fields if not of_rows[f]}
 
@@ -563,7 +563,7 @@ def _relation(c, name, d, before):
     on_moved = print_of(old, before) != print_of(next, d)
     came = any([_moved(c, t) for t in events])
     deletes = (does.get("del") ?? "") == "calc"
-    moved = any([(r.field is not None or r.iter or r.name not in events) and (_hits(c, r) or r.iter and _moved(c, r.name)) for r in others]) or any([r.field in mine for r in own])
+    moved = any([((r.field is not None or r.iter or r.name not in events) and (_hits(c, r) or r.iter and _moved(c, r.name))) ?? False for r in others]) or any([(r.field in mine) ?? False for r in own])
     again = False
     if not is_sent and (ids_moved or on_moved or came or moved or deletes and (differs("del") or "del" in mine) or "del" in had and "del" not in fields):
         if ids_moved and copied:

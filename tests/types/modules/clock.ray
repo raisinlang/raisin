@@ -6,7 +6,7 @@ STARTED = time.now().unix
 TICK = lambda: time.now().unix
 
 def seconds(n):
-    return cast(time.now().unix, int) + n
+    return (cast(time.now().unix, int) + n) ?? None
 
 def stamp(t):
     return str(time.from_timestamp(t) - time.from_timestamp(0))

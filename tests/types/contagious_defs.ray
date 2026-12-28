@@ -25,7 +25,7 @@ def double(x):
     return x * 2
 
 def doubled(d, k):
-    return double(d.get(k))         # int | None: x * 2 of a None
+    return (double(d.get(k))) ?? None  # int | None: x * 2 of a None
 
 def size(xs):
     n = 0
@@ -43,11 +43,11 @@ def apply(f, x):
     return f(x)
 
 def applied(d, k):
-    return apply(double, d.get(k))
+    return (apply(double, d.get(k))) ?? None
 
 inc = lambda x: x + 1
 
 def lambdas(d, k):
-    return inc(d.get(k))            # (x + 1 of a None)
+    return (inc(d.get(k))) ?? None  # (x + 1 of a None)
 
 tick : 1

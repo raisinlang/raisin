@@ -4,6 +4,9 @@ tests/types/err_ask.ray:16:17: error: struct has no field 'qtty' (did you mean '
 tests/types/err_ask.ray:3:4: note: the struct is struct[id: int, cust: _, qty: _, tags: list[str]] (a member of relation 'order')
     3 | an order:
       |    ^
+tests/types/err_ask.ray:20:17: error: field 'n' of struct() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   20 |         n: order[id].qty + 1
+      |                 ^
 tests/types/err_ask.ray:24:19: error: the divisor of // may be 0: check it first (if n != 0: ...), or divide by a constant that isn't 0
    24 |         x: 100 // n
       |                   ^
@@ -22,4 +25,4 @@ tests/types/err_ask.ray:9:11: note: o.tags.append() mutates parameter 'o'
 tests/types/err_ask.ray:40:16: error: component 'pushed' may mutate a collection that it didn't make: best.append() mutates the value of reactive variable 'best'
    40 |         x: best.append(n)
       |                ^
-6 type errors in tests/types/err_ask.ray
+7 type errors in tests/types/err_ask.ray

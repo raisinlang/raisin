@@ -16,7 +16,7 @@ def local(y):
 
 # not generalized: recursive, assigned twice, or a default value (shared
 # by every call)
-fact = lambda n: 1 if n <= 1 else n * fact(n - 1)
+fact = lambda n: (1 if n <= 1 else n * fact(n - 1)) ?? None
 twice = lambda x: x
 twice = lambda x: x
 withdefault = lambda x, acc = []: acc + [x]

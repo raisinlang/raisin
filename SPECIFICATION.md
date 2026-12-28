@@ -1360,6 +1360,19 @@ Unless the program is checked with `--starlarkcompat`:
   None anywhere in them, since a None inside would make the comparison
   None (see "Comparisons look inside"). A `.ray_t`
   annotation must declare it where the `def` needs it.
+- Inside an expression, most of these positions lift instead: a value
+  there that may be None makes the result `T | None`. Not lifted: a
+  statement's condition or iterable, a reactive definition's value, the
+  receiver of a method that changes it, and `write_file`'s arguments.
+  None is then checked where a value leaves: a `def`'s return value, a
+  lambda's value, a global's value, an element of a list or dict, the
+  value of an item assignment, a field of `struct()`, and what a method
+  stores. There, a None that comes from an operation on a value that may
+  be None, or from a fallible operation, is a type error ("give a
+  default (x ?? default), or end it with ?? None to let it be None"):
+  `return x + d.get(k)` is one, `return (x + d.get(k)) ?? 0` and
+  `return d.get(k)` aren't. A parameter that the return value uses so
+  gets the bound `PassesNone`: a call that gives it a None is `T | None`.
 - A reactive variable, and each field of its struct block, has no None
   in its type, unless its definition ends in `?? None` or is `None`.
   Updates that would put a None there fail, so readers can rely on this.

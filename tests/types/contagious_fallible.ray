@@ -8,7 +8,7 @@
 # written out, int("12"), a % format with values of known types.
 
 def formatted(fmt, n):
-    return fmt.format(n)
+    return (fmt.format(n)) ?? None
 
 def filled(n):
     return "{} of {}".format(n, n + 1)      # every field has an argument
@@ -17,33 +17,33 @@ def named(n):
     return "{n}".format(n = n)
 
 def parted(s, sep):
-    return s.partition(sep)[0]
+    return (s.partition(sep)[0]) ?? None
 
 def parted_ok(s):
     return s.partition(",")[0]
 
 def popped(d):
-    return d.popitem()
+    return (d.popitem()) ?? None
 
 def record():
     d = {"a": 1}
     d.popitem()
-    return d["a"]                   # (no longer a record's entry)
+    return (d["a"]) ?? None  # (no longer a record's entry)
 
 def stepped(xs, k):
-    return xs[::k]
+    return (xs[::k]) ?? None
 
 def reversed_ok(xs):
     return xs[::-1]
 
 def made(xs):
-    return bytes(xs)
+    return (bytes(xs)) ?? None
 
 def read(path):
-    return read_file(path)
+    return (read_file(path)) ?? None
 
 def based(s, b):
-    return int(s, b)
+    return (int(s, b)) ?? None
 
 def percent(n):
     return "%d items" % (n,)        # n must be a number
@@ -52,11 +52,11 @@ def percent_s(x):
     return "%s and %r" % (x, x)
 
 def starts(s, p):
-    return s.startswith(p)
+    return (s.startswith(p)) ?? None
 
 def ratio(xs, i):                   # a float, or None: the other return
     if i == 0:                      # needn't be optional
         return 1.0
-    return xs[i] / 2.0
+    return (xs[i] / 2.0) ?? None
 
 tick : 1

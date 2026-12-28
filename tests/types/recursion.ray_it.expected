@@ -12,7 +12,7 @@ def later(n: int) -> list[int]
 def counter[T: Add[U, T], U](start: T) -> (by: U) -> T:
     state: list[T]
     def bump(by: U) -> T
-def pairs[T: Iterable[U], U](xs: T) -> list[tuple[U, U]]:
+def pairs[T: PassesNone & Iterable[U], U](xs: T) -> list[tuple[U, U]]:
     def pair[V](x: V) -> tuple[V, V]
 def outer[T](k: T) -> list[T]:
     def middle(v: T) -> (w: T) -> list[T]:

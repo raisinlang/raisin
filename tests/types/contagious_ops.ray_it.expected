@@ -5,7 +5,7 @@ def with_or[T: GetItem[Literal["a"], int]](d: T) -> int
 def with_coalesce[T: GetItem[Literal["a"], int]](d: T) -> int
 def negated[T: GetItem[Literal["a"], int]](d: T) -> bool
 def chosen[T: GetItem[Literal["a"], bool]](d: T) -> int
-def tested[T: NotNone](x: T) -> int
+def tested[T: PassesNone](x: T) -> int
 def compared[T: GetItem[Literal["a"], U], U](d: T) -> bool | None
 def known[T: Contagious](x: T) -> bool
 def compared_early[T, U: GetItem[Literal["k"], T]](x: T | None, d: U) -> bool | None:

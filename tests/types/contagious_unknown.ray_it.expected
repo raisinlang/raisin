@@ -3,7 +3,7 @@
 
 order: list[struct[id: int, qty: Data]]
 order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
-def others[T: Iterable[struct[other: U, **R]], U, **R](rs: T) -> list[U]
+def others[T: PassesNone & Iterable[struct[other: U, **R]], U, **R](rs: T) -> list[U]
 n_others: int
 xs: list[Data]
 seen: list[Any | None]

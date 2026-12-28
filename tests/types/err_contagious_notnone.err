@@ -1,76 +1,70 @@
-tests/types/err_contagious_notnone.ray:30:16: error: the condition of while may be None (it is bool | None): give a value that isn't None (x ?? default)
-   30 |     while flags.get("on"):                     # while
+tests/types/err_contagious_notnone.ray:33:16: error: the condition of while may be None (it is bool | None): give a value that isn't None (x ?? default)
+   33 |     while flags.get("on"):                     # while
       |                ^
-tests/types/err_contagious_notnone.ray:33:10: error: argument 1 of len() may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   33 | n = len(d.get("a"))                            # a builtin's argument
+tests/types/err_contagious_notnone.ray:36:10: error: the value of global 'n' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   36 | n = len(d.get("a"))                            # a builtin's argument
       |          ^
-tests/types/err_contagious_notnone.ray:34:35: error: argument 'reverse' of sorted() may be None (it is _ | None): give a value that isn't None (x ?? default)
-   34 | k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
+tests/types/err_contagious_notnone.ray:37:35: error: the value of global 'k' may be None (it is list[int] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   37 | k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
       |                                   ^
-tests/types/err_contagious_notnone.ray:35:11: error: argument 'x' of size(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   35 | b = size(d.get("a"))                           # NotNone, in a def's bound
+tests/types/err_contagious_notnone.ray:38:11: error: the value of global 'b' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   38 | b = size(d.get("a"))                           # NotNone, in a def's bound
       |           ^
-tests/types/err_contagious_notnone.ray:16:16: note: required here (argument 1 of len())
-   16 |     return len(x)
-      |                ^
-tests/types/err_contagious_notnone.ray:36:15: error: argument 'x' of test(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
-   36 | c = test(flags.get("off"))
+tests/types/err_contagious_notnone.ray:39:15: error: argument 'x' of test(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+   39 | c = test(flags.get("off"))
       |               ^
-tests/types/err_contagious_notnone.ray:19:8: note: required here (the condition of if)
-   19 |     if x:
+tests/types/err_contagious_notnone.ray:22:8: note: required here (the condition of if)
+   22 |     if x:
       |        ^
-tests/types/err_contagious_notnone.ray:37:16: error: argument 'xs' of first_true(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
-   37 | t = first_true([flags.get("x")])               # (inside a list)
+tests/types/err_contagious_notnone.ray:40:16: error: argument 'xs' of first_true(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+   40 | t = first_true([flags.get("x")])               # (inside a list)
       |                ^
-tests/types/err_contagious_notnone.ray:24:30: note: required here (the condition of a comprehension)
-   24 |     return [x for x in xs if x]
+tests/types/err_contagious_notnone.ray:27:30: note: required here (the condition of a comprehension)
+   27 |     return [x for x in xs if x]
       |                              ^
-tests/types/err_contagious_notnone.ray:38:6: error: the left operand of or may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   38 | o = d.get("a") or [2]                          # or
+tests/types/err_contagious_notnone.ray:41:6: error: the value of global 'o' may be None (it is list[int] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   41 | o = d.get("a") or [2]                          # or
       |      ^
-tests/types/err_contagious_notnone.ray:39:10: error: the left operand of and may be None (it is bool | None): give a value that isn't None (x ?? default)
-   39 | a = flags.get("on") and True                   # and
+tests/types/err_contagious_notnone.ray:42:10: error: the value of global 'a' may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   42 | a = flags.get("on") and True                   # and
       |          ^
-tests/types/err_contagious_notnone.ray:40:14: error: the operand of not may be None (it is bool | None): give a value that isn't None (x ?? default)
-   40 | x = not flags.get("on")                        # not
+tests/types/err_contagious_notnone.ray:43:14: error: the value of global 'x' may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   43 | x = not flags.get("on")                        # not
       |              ^
-tests/types/err_contagious_notnone.ray:41:15: error: the condition of a conditional expression may be None (it is bool | None): give a value that isn't None (x ?? default)
-   41 | y = 1 if flags.get("on") else 2                # a conditional expression
+tests/types/err_contagious_notnone.ray:44:15: error: the value of global 'y' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   44 | y = 1 if flags.get("on") else 2                # a conditional expression
       |               ^
-tests/types/err_contagious_notnone.ray:42:29: error: the condition of a comprehension may be None (it is bool | None): give a value that isn't None (x ?? default)
-   42 | z = [1 for _ in [1] if flags.get("on")]        # a comprehension's if
+tests/types/err_contagious_notnone.ray:45:29: error: the value of global 'z' may be None (it is list[int] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   45 | z = [1 for _ in [1] if flags.get("on")]        # a comprehension's if
       |                             ^
-tests/types/err_contagious_notnone.ray:43:17: error: the left operand of and may be None (it is bool | None): give a value that isn't None (x ?? default)
-   43 | w = (d.get("a") == [1]) and True               # a comparison that may be None
-      |                 ^
-tests/types/err_contagious_notnone.ray:44:10: error: the condition of a conditional expression may be None (it is Any: nothing is known about it, None included): give a value that isn't None (x ?? default)
-   44 | u = 1 if field("a") else 2                     # an Any that may be None
-      |          ^
-tests/types/err_contagious_notnone.ray:45:9: error: argument 1 of abs() may be None (it is Any: nothing is known about it, None included): give a value that isn't None (x ?? default)
-   45 | v = abs(field("a"))
+tests/types/err_contagious_notnone.ray:46:7: error: the value of global 'w' may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   46 | w = (d.get("a") == [1]) and True               # a comparison that may be None
+      |       ^
+tests/types/err_contagious_notnone.ray:50:9: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
+   50 | if flags.get("on"):                            # if
       |         ^
-tests/types/err_contagious_notnone.ray:47:9: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
-   47 | if flags.get("on"):                            # if
-      |         ^
-tests/types/err_contagious_notnone.ray:50:11: error: what for iterates over may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   50 | for i in d.get("a"):                           # for
+tests/types/err_contagious_notnone.ray:53:11: error: what for iterates over may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   53 | for i in d.get("a"):                           # for
       |           ^
-tests/types/err_contagious_notnone.ray:52:19: error: what a comprehension iterates over may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   52 | it = [i for i in d.get("a")]                   # a comprehension's for
+tests/types/err_contagious_notnone.ray:55:19: error: the value of global 'it' may be None (it is list[int] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   55 | it = [i for i in d.get("a")]                   # a comprehension's for
       |                   ^
-tests/types/err_contagious_notnone.ray:53:11: error: the value whose .upper() is called may be None (it is str | None): give a value that isn't None (x ?? default)
-   53 | up = names.get(1).upper()                      # a method
+tests/types/err_contagious_notnone.ray:56:11: error: the value of global 'up' may be None (it is str | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   56 | up = names.get(1).upper()                      # a method
       |           ^
-tests/types/err_contagious_notnone.ray:56:17: error: argument 's' of shout(): expected str, got str | None: the value may be None
-   56 | sh = shout(names.get(1))                       # (s is a str: s.strip())
+tests/types/err_contagious_notnone.ray:59:17: error: argument 's' of shout(): expected str, got str | None: the value may be None
+   59 | sh = shout(names.get(1))                       # (s is a str: s.strip())
       |                 ^
-tests/types/err_contagious_notnone.ray:55:13: note: str is expected because of this (.strip is used here)
-   55 |     return s.strip()
+tests/types/err_contagious_notnone.ray:58:13: note: str is expected because of this (.strip is used here)
+   58 |     return s.strip()
       |             ^
-tests/types/err_contagious_notnone.ray:62:13: error: argument 'xs' of total(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
-   62 | tt = total(d.get("a"))                         # (xs: Iterable)
+tests/types/err_contagious_notnone.ray:65:13: error: argument 'xs' of total(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   65 | tt = total(d.get("a"))                         # (xs: Iterable)
       |             ^
-tests/types/err_contagious_notnone.ray:59:14: note: required here (for loop over it)
-   59 |     for x in xs:
+tests/types/err_contagious_notnone.ray:62:14: note: required here (for loop over it)
+   62 |     for x in xs:
       |              ^
-20 type errors in tests/types/err_contagious_notnone.ray
+tests/types/err_contagious_notnone.ray:71:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   71 | p = "a b".split(names.get(1))
+      |          ^
+19 type errors in tests/types/err_contagious_notnone.ray

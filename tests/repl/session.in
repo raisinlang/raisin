@@ -40,7 +40,7 @@ z
 "%s-%d" % ("a", z)
 .reset
 def half(n):
-    return {2: 5, 5: 2, 10: 1}[n]
+    return {2: 5, 5: 2, 10: 1}[n] ?? None
 
 r : 2
 h : half(r)
