@@ -1166,6 +1166,9 @@ tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
 tests/extensions/self_so_far.ray: ok
 tests/extensions/stalled_warning.ray: ok
+tests/extensions/string_names.ray: ok
+tests/extensions/string_names_err_empty.ray: tests/extensions/string_names_err_empty.ray:2:1: a name can't be empty
+tests/extensions/string_names_reactive.ray: ok
 tests/extensions/sum.ray: ok
 tests/extensions/take.ray: ok
 tests/extensions/take_err_article.ray: 1 type error

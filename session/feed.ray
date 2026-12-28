@@ -91,7 +91,7 @@ def _told(feed, l, out, values):
     if l[:1] != "%" or end < 0 or (l[1:2] != "@" and not is_name(l[1:end])) or l[end:end + 1] != " " or l[end + 2:end + 3] != " " or l[end + 1] not in "=+~-":
         return
     written, op, value = l[1:end], l[end + 1], l[end + 3:]
-    name = unrepr(written[1:]) if written.startswith("@") else written
+    name = (cast(unrepr(written[1:]), str) ?? written) if written.startswith("@") else written
     if feed["asked"]:
         values.append(l[1:])
     if feed["baseline"]:
