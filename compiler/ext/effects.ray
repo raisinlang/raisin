@@ -1,0 +1,197 @@
+# ext/effects.ray — whether the requests of a gRPC method that a program
+# serves have side effects, and whether they are idempotent (#283;
+# EXTENSIONS.md, "gRPC", "Side effects and retries").
+#
+# What the type checker (typecheck/infer.ray, which compares it with the
+# .proto's idempotency_level) and bin/raisinserve (serve/grpc.ray's plan,
+# which goes by it) share, so that both say the same of a program.
+#
+# A request of method M has no side effects when its answer is the only
+# thing that depends on it: of the program's reactive variables, only
+# M_response reads M_request, directly or through others; no component
+# (`ref def`) and no page reads either; and M_response reads no request but
+# its own (M_request.f), and none of its own earlier answers. A helper that
+# only M_response reads still counts, as it keeps a value of its own.
+#
+# It is idempotent when it has no side effects, or when the program says
+# `once M_request.f` (ext/once.ray): then a retry with the same f changes
+# nothing, and is answered with the first answer. (Without `once`, a retry
+# is a new member of M_request; that it still comes to the same state could
+# be told from the shape of what depends on it, which isn't done yet: such
+# a method is taken to be not idempotent.)
+
+load("../resolve.ray", "free_names", "plain_name")
+
+# idempotency_level (google/protobuf/descriptor.proto, MethodOptions), each
+# stricter than the one before
+LEVELS = ("IDEMPOTENCY_UNKNOWN", "IDEMPOTENT", "NO_SIDE_EFFECTS")
+
+def _text(x):
+    """x, a value in a syntax tree walked without knowing its shape (a
+    name), as a str: "" if it isn't one."""
+    return x if type(x) == "string" else ""
+
+def _names_in(x, out):
+    """Appends to out the names that x, any part of a syntax tree, mentions,
+    plain (x for previous(x)). (Also those that it binds itself: a
+    dependence too many is safe here.)"""
+    t = type(x)
+    if t == "dict":
+        if _text(x.get("kind")) == "name":
+            out.append(plain_name(_text(x.get("id"))))
+            return
+        for k, v in x.items():
+            if _text(k) != "pos":
+                _names_in(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _names_in(v, out)
+
+def _whole_reads(x, name, out):
+    """Appends True to out for each read of name in x, any part of a syntax
+    tree, other than name.f, a field of the member that the definition is
+    about: len(name), a loop over it, a member by its key (name[k])."""
+    t = type(x)
+    if t == "dict":
+        kind = _text(x.get("kind"))
+        if kind == "name" and _text(x.get("id")) == name:
+            out.append(True)
+            return
+        if kind == "dot":
+            inner = x.get("x")
+            if type(inner) == "dict" and _text(inner.get("kind")) == "name" and _text(inner.get("id")) == name:
+                return
+        for k, v in x.items():
+            if _text(k) != "pos":
+                _whole_reads(v, name, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _whole_reads(v, name, out)
+
+def _reads(s):
+    """The names that statement s, a reactive definition or a def, mentions
+    (_names_in)."""
+    names = []
+    if type(s) != "dict":
+        return names
+    for k in ("params", "body", "value", "on_expr", "loop", "cond"):
+        _names_in(s.get(k), names)
+    return names
+
+def effects(stmts, shown = []):
+    """For each method M whose M_response the program stmts (its top-level
+    statements, as parsed) defines: {"level": the strictest of LEVELS that it
+    is known to be, "why": why it isn't NO_SIDE_EFFECTS ("" if it is),
+    "at": where that is (the position of a definition, or of a read),
+    "once": the field of `once M_request.f`, or "", "pos": M_response's
+    definition}. shown: the names that the pages read (template.ray's
+    page_reads)."""
+    defs = {}  # name -> [statement], reactive definitions and defs
+    once = {}  # input -> the field of `once input.f`
+    order = []
+    for s in stmts:
+        kind = _text(s.get("kind"))
+        if kind == "once" and _text(s.get("name")) not in once:
+            once[_text(s.get("name"))] = _text(s.get("field"))  # (as ext/once.ray's once_fields)
+        if kind != "reactive" and kind != "def":
+            continue
+        n = _text(s.get("name"))
+        if n not in defs:
+            order.append(n)
+        defs.setdefault(n, []).append(s)
+    readers = {}  # name -> the names whose definitions read it
+    for n in order:
+        for s in defs[n]:
+            for m in _reads(s):
+                if n not in readers.setdefault(m, []):
+                    readers[m].append(n)
+    out = {}
+    for n in order:
+        first = defs[n][0]
+        if not n.endswith("_response") or _text(first.get("kind")) != "reactive":
+            continue
+        meth = n[:-len("_response")]
+        req = meth + "_request"
+        # what depends on the requests, in the order of the program
+        dep = {}
+        todo = [req]
+        for _ in range(len(order) + 1):
+            if not todo:
+                break
+            more = []
+            for x in todo:
+                for r in readers.get(x, []):
+                    if r not in dep:
+                        dep[r] = True
+                        more.append(r)
+            todo = more
+        why = ""
+        at = first.get("pos")
+        for d in order:
+            if d not in dep or d == n:
+                continue
+            s = defs[d][0]
+            if _text(s.get("kind")) == "reactive":
+                why = d + " depends on " + req
+                at = s.get("pos")
+                break
+            if type(s) == "dict" and "ref" in s:
+                why = "component " + d + " depends on " + req
+                at = s.get("pos")
+                break
+        if why == "" and n in readers.get(n, []):
+            why = n + " reads its own earlier answers"
+        if why == "":
+            whole = []
+            for t in defs[n]:
+                if _text(t.get("kind")) == "reactive":
+                    _whole_reads(t.get("value"), req, whole)
+                    _whole_reads(t.get("on_expr"), req, whole)
+                    _whole_reads(t.get("loop"), req, whole)
+                    _whole_reads(t.get("cond"), req, whole)
+            if whole:
+                why = n + " reads other requests than the one it answers (" + req + " as a whole)"
+        if why == "":
+            for x in [req, n] + [d for d in order if d in dep and d != n]:
+                if x in shown:
+                    why = "a page reads $" + x
+                    break
+        f = once.get(req, "")
+        level = "NO_SIDE_EFFECTS" if why == "" else "IDEMPOTENT" if f != "" else "IDEMPOTENCY_UNKNOWN"
+        out[meth] = {"level": level, "why": why, "at": at, "once": f, "pos": first.get("pos")}
+    return out
+
+def describe(meth, e):
+    """What effects() found of method meth (e), in a few words."""
+    if e["level"] == "NO_SIDE_EFFECTS":
+        return meth + ": no side effects"
+    idem = "idempotent (once " + meth + "_request." + e["once"] + ")" if e["once"] != "" else "not known to be idempotent (no once " + meth + "_request.id)"
+    return meth + ": side effects (" + e["why"] + "), " + idem
+
+def strictness(level):
+    """level's place in LEVELS (an unknown level is the least strict)."""
+    for i, x in enumerate(LEVELS):
+        if x == level:
+            return i
+    return 0
+
+def mismatch(meth, e, declared, where):
+    """(is it an error, the message) if declared, the idempotency_level that
+    method meth's .proto gives it (where: its service's full name), isn't
+    what effects() found (e); else None. A level that says more than was
+    found is an error; one that says less, a warning."""
+    have = strictness(e["level"])
+    said = strictness(declared)
+    full = where + "/" + meth
+    if said > have:
+        if e["level"] == "IDEMPOTENT":
+            return (True, full + " has side effects, though its idempotency_level is " + declared + ": " + e["why"] +
+                    " (it is idempotent, by once " + meth + "_request." + e["once"] + ": IDEMPOTENT would fit)")
+        if declared == "NO_SIDE_EFFECTS":
+            return (True, full + " has side effects, though its idempotency_level is " + declared + ": " + e["why"])
+        return (True, full + " isn't known to be idempotent, though its idempotency_level is " + declared + ": " + e["why"] +
+                ", and nothing says `once " + meth + "_request.id` (a field that tells a retry)")
+    if said < have:
+        what = "has no side effects" if e["level"] == "NO_SIDE_EFFECTS" else "is idempotent (once " + meth + "_request." + e["once"] + ")"
+        return (False, full + " " + what + ", which its .proto can say: option idempotency_level = " + e["level"] + ";")
+    return None

@@ -99,6 +99,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "next": 0,
         "errors": [],
         "warnings": [],
+        "effects": [],  # (what ext/effects.ray found of the gRPC methods served: infer.ray, _grpc_effects)
         "later": [],
         "seen": {},
         "pending": [],

@@ -1,5 +1,6 @@
 # Types inferred from grpc.ray by raisin's type checker (typecheck/main.ray).
 # Rewritten by every check: put annotations in grpc.ray_t instead.
+# gRPC Place: side effects (Quote_call depends on Place_request), not known to be idempotent (no once Place_request.id)
 
 def total[T: Iterable[struct[qty: int, **R]], **R](items: T) -> int:
     n: int

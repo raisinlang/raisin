@@ -5423,6 +5423,39 @@ reading these relations:
   the messages' fields (`Place_response (as a shop.OrderReply, for
   shop.Shop/Place): expected int for total_qty, got str`), and that a
   field read of a reply is the reply's or the call's.
+- Side effects and retries: the type checker also finds, of each method that
+  the program serves, whether its requests have side effects and whether it is
+  idempotent, and says so in the types it writes (`# gRPC Quote: no side
+  effects`). A request has no side effects when its answer is the only thing
+  that depends on it: no reactive variable but `M_response` reads `M_request`,
+  directly or through others (a helper on the way to the answer counts too, as
+  it keeps a value of its own); no component (`ref def`) and no page reads
+  either; and `M_response` reads only the request it answers (`M_request.f`),
+  not `M_request` as a whole (`len(M_request)`), nor its own earlier answers.
+  A method is idempotent when it has no side effects, or when the program says
+  `once M_request.f` ("Repeated events"): a retry with the same `f` (the
+  message's `id`, say) changes nothing, and is answered as the first was.
+  (Without `once`, a retry is a new request; that it still comes to the same
+  state could be told from the shape of what depends on it, which isn't done
+  yet: such a method is taken to be not idempotent.)
+
+      ref a Quote_response:                      # no side effects
+          id Quote_request_id: Quote_request.id
+          price: PRICES.get(Quote_request.sku, 1.0)
+
+      once Place_request.id                      # side effects, but idempotent
+      a placed:
+          id customer: Place_request.customer
+
+  The `.proto` can say the same with `option idempotency_level = ...;` in the
+  `rpc`'s block. If it says more than the program shows (`NO_SIDE_EFFECTS` for
+  a method that has side effects, `IDEMPOTENT` for one without `once`), that is
+  an error, at the variable that depends on the request; if it says less, a
+  warning. bin/raisinserve goes by what the checker finds, the same code in
+  serve/grpc.ray's `plan`, not by the `.proto`. Code: compiler/ext/effects.ray,
+  typecheck/infer.ray (`_grpc_effects`), compiler/descriptors.ray (the
+  level). Tests: tests/types/grpc_effects.ray, err_grpc_effects.ray (with
+  tests/proto/effects.proto).
 - Not covered: methods that take a stream of requests; TLS and authentication (calls and the
   server are plaintext); metadata and deadlines set by the program; a
   program choosing a status code for its answer; several services with a

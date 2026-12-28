@@ -1,0 +1,9 @@
+# effects.ray's walkers of any AST value, so that what one tests of it says
+# nothing of the nodes that it is given.
+def _text(x: Any | None) -> str
+def _names_in(x: Any | None, out: list[str])
+def _whole_reads(x: Any | None, name: str, out: list[bool])
+def _reads(s: Any | None) -> list[str]
+# (what it says of each method; the program as parsed is any value to it)
+type Effects = dict[level: str, why: str, at: tuple[int, int], once: str, pos: tuple[int, int]]
+def effects(stmts: Any, shown: list[str] = ...) -> dict[str, Effects]

@@ -69,6 +69,12 @@ type method struct {
 	input, output       protoreflect.MessageDescriptor
 	streaming           bool // the answer is a stream
 	clientStreaming     bool // the request is
+	// Of a method served: what the type checker finds of its requests
+	// (compiler/ext/effects.ray, by serve/grpc.ray's plan): "NO_SIDE_EFFECTS",
+	// "IDEMPOTENT" or "IDEMPOTENCY_UNKNOWN". That is what goes, not the
+	// .proto's idempotency_level, which isn't read (the checker refuses a
+	// program whose .proto says more than it finds).
+	level string
 }
 
 func methods(files *protoregistry.Files) []*method {

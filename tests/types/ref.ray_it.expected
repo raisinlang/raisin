@@ -1,5 +1,6 @@
 # Types inferred from ref.ray by raisin's type checker (typecheck/main.ray).
 # Rewritten by every check: put annotations in ref.ray_t instead.
+# gRPC Place: side effects (open_count depends on Place_request), not known to be idempotent (no once Place_request.id)
 
 shop: proto.FileDescriptor["shop.proto"]
 open_count: int

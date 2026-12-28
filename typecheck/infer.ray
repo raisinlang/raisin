@@ -38,6 +38,7 @@ load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/reads.ray", "mark_reads")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
+load("../compiler/ext/effects.ray", "describe", "effects", "mismatch")
 load("../compiler/ext/ask.ray", "asked_inside", "is_asked", "settle", "to_check", "why_not")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
@@ -52,7 +53,7 @@ load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda
 load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
-load("../template/template.ray", "server_fields")
+load("../template/template.ray", "page_reads", "server_fields")
 load("refs.ray", "check_refs", "components_of", "refs_of")
 load(
     "stubs.ray",
@@ -514,6 +515,33 @@ def collect_bound(stmts, bound, order, top = True):
                 # its implicit relation of errors (EXTENSIONS.md)
                 _errors_of(bound, order, _str(s["name"]), s["pos"])
 
+def _grpc_effects(st, fc, stmts):
+    """Whether the requests of each gRPC method that the program stmts
+    serves have side effects, and whether it is idempotent (ext/effects.ray),
+    against the idempotency_level that its .proto gives it: one that says
+    more is an error, one that says less a warning. What was found goes in
+    st["effects"] (lines, for the .ray_it)."""
+    shown = []
+    templates = st["templates"]
+    if type(templates) != "NoneType":
+        for r in page_reads(templates):
+            if r["path"]:
+                shown.append(r["path"][0])
+    found = effects(stmts, shown)
+    for meth in sorted(found):
+        role = grpc_role(st["pb"], meth + "_response")
+        if type(role) == "NoneType":
+            continue
+        e = found[meth]
+        st["effects"].append(describe(meth, e))
+        bad = mismatch(meth, e, role[0]["idempotency"], role[0]["service"])
+        if type(bad) == "NoneType":
+            continue
+        if bad[0]:
+            report(st, _ctx(fc, e["at"]), bad[1])
+        else:
+            warn(st, _ctx(fc, e["pos"]), bad[1])
+
 def _implicit_relations(stmts, scope, bound, order):
     """Implicit relations (EXTENSIONS.md): a name that a relation's
     definition (or that of a lone variable a relation reads) reads and that
@@ -654,6 +682,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         inputs = [n for n in order if _kind_is(bound[n]["implicit"], "members")]
         for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]):
             report(st, _ctx(fc, at), msg)
+        if type(st["pb"]) != "NoneType":
+            _grpc_effects(st, fc, stmts)
         _implicit_transaction(stmts, scope, bound, order)
         mark_lookups(stmts, [n for n in order if _kind_is(bound[n]["implicit"], "members") or _kind_is(bound[n]["implicit"], "errors") or _reads_members(bound[n]["reactive"])] +
                             [n + "_error" for n in order if type(bound[n]["reactive"]) != "NoneType"])

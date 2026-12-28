@@ -449,7 +449,11 @@ def main():
     warnings = format_errors(st, path, st["warnings"])
     if warnings and not printing:
         print("\n".join(warnings))
-    text = render_types(mod, ["# " + l if l else "#" for l in warnings])
+    notes = ["# " + l if l else "#" for l in warnings]
+    if st["effects"]:
+        # (the gRPC methods served: EXTENSIONS.md, "Side effects and retries")
+        notes += ["# gRPC " + l for l in st["effects"]]
+    text = render_types(mod, notes)
     if printing:
         print(text[:-1])
     else:

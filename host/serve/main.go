@@ -1051,7 +1051,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			all[m.path] = m
 			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming, "client_streaming": m.clientStreaming})
 		}
-		plan, err := g.call("plan", program, ms, g.targets)
+		plan, err := g.call("plan", program, ms, g.targets, templates)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1073,6 +1073,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 				g.byName[all[ps].name] = all[ps]
 				if role == "served" {
 					g.served[ps] = all[ps]
+					all[ps].level, _ = md["effects"].(string)
 				}
 			}
 		}

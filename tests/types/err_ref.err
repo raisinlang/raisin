@@ -19,6 +19,9 @@ tests/types/err_ref.ray:18:5: error: Place_call.items.qtyy isn't sent: shop.Item
 tests/types/err_ref.ray:20:5: error: Quote_response is int, not a struct of shop.PriceReply's fields
    20 | ref Quote_response : 3
       |     ^
+tests/types/err_ref.ray:20:5: warning: shop.Prices/Quote has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+   20 | ref Quote_response : 3
+      |     ^
 tests/types/err_ref.ray:22:5: error: ref totals: no page reads $totals or posts to /totals, and it is no gRPC method's M_response or M_call (did you mean 'total'?)
    22 | ref totals : 1                  # the page has $total
       |     ^
