@@ -50,3 +50,20 @@ ref a Set_response:
     id Set_request_id: Set_request.id
     key: Set_request.key
     n: Set_request.n
+
+# no side effects, but the answer isn't made in the request's own update:
+# a stream, whose messages later updates send
+ref a Watch_response:
+    Watch_request_id: Watch_request.id
+    key: Watch_request.key
+    n: 0
+
+# ... and one that a later release names
+a release:
+    id id: 0
+    later: 0
+
+ref a Later_response:
+    id Later_request_id: release.later
+    key: "released"
+    n: 0

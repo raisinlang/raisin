@@ -1074,6 +1074,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 				if role == "served" {
 					g.served[ps] = all[ps]
 					all[ps].level, _ = md["effects"].(string)
+					all[ps].now, _ = md["now"].(bool)
 				}
 			}
 		}

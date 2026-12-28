@@ -29,6 +29,10 @@ service Store {
   // less than the program shows: warnings
   rpc Peek(Ask) returns (Answer);
   rpc Set(Ask) returns (Answer);
+  // answered later than in the request's own update: a stream, and one
+  // whose answer something else names
+  rpc Watch(Ask) returns (stream Answer);
+  rpc Later(Ask) returns (Answer);
   // more than the program shows: errors (err_grpc_effects.ray)
   rpc Count(Ask) returns (Answer) {
     option idempotency_level = NO_SIDE_EFFECTS;

@@ -75,6 +75,9 @@ type method struct {
 	// .proto's idempotency_level, which isn't read (the checker refuses a
 	// program whose .proto says more than it finds).
 	level string
+	// now: its answer is made in the update that takes the request (not a
+	// stream, nor keyed by what comes later), as the checker finds too.
+	now bool
 }
 
 func methods(files *protoregistry.Files) []*method {
