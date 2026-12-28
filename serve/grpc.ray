@@ -159,7 +159,6 @@ def setup(server, plan, waiting = {}):
         "again": {},  # those of "waiting" whose answer was there before they came (their key was another's)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
-        "due": False,  # is after() to be called, for what now() left?
     }
     server["changed"] = {}
     server["why"] = {m["name"] + "_response_error": {} for m in plan["served"]}
@@ -258,33 +257,34 @@ def now(server, m, fields):
     """Sends a request for served method m, one of the plan's quick, whose
     message has no id; fields: its fields, as source (`a = 1, b = 2`).
     Returns (its key, (code, message) if it is refused, what after() does,
-    due, later): the answer is found in what the program printed, if that says it plainly.
-    Then the server's state takes it in only when later() is called, which is
-    to be before anything else is asked of the server (else later is None);
-    due: is after() to be called then, as there may be more to send?"""
+    later): the answer is found in what the program printed, if that says it
+    plainly, and there is no more that may be for others (a stream's
+    messages, a call). Then the server's state takes it in only when later()
+    is called, which is to be before anything else is asked of the server
+    (else later is None)."""
     g = server["grpc"]
     rid = _next_id(server, m)
     lines = printed_for(server, ["%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rid)])
     found = quick(m, g["keys"][m], rid, lines)
-    if found is None:
+    if found is None or (found["more"] and (g["called"] or g["waiting"])):
+        # (with more that may be for others, as a stream's messages or a
+        # call: found in this call, as many() does, so that they are sent with
+        # the answer, on disk with it, and no second call of after() holds up
+        # the next request)
         changed, log = taken(server, lines)
         id, refused = _requested(server, m, rid, False, changed, log)
-        return id, refused, after(server), False, None
+        return id, refused, after(server), None
     sending_text(server, m + "_response", found["text"])
-    if found["more"] and (g["called"] or g["waiting"]):
-        g["due"] = True
-    due = g["due"]
 
     def later():
         taken(server, lines)
-        if not due:
-            after(server)  # (it finds nothing to send)
+        after(server)  # (it finds nothing to send)
 
-    return rid, None, {"ready": [_ready(m, rid, found["value"])], "calls": []}, due, later
+    return rid, None, {"ready": [_ready(m, rid, found["value"])], "calls": []}, later
 
 def many(server, reqs):
     """now(), for several requests that the program is given in one call, each (m,
-    fields): ([a key, or (code, message)], what after() does, due, later)."""
+    fields): ([a key, or (code, message)], what after() does, later)."""
     g = server["grpc"]
     rids = [_next_id(server, m) for m, _ in reqs]
     parts = printed_each(server, [
@@ -316,15 +316,13 @@ def many(server, reqs):
         calls += did["calls"]
     server["idle"] = idle
     sending_texts(server, texts)
-    due = g["due"]
 
     def later():
         for part in untaken:
             taken(server, part)
-        if not due:
-            after(server)  # (it finds nothing to send)
+        after(server)  # (it finds nothing to send)
 
-    return out, {"ready": ready, "calls": calls}, due, later
+    return out, {"ready": ready, "calls": calls}, later
 
 def _requested(server, m, rid, again, changed, log):
     """What came of a request for method m: (its key, None), or (None, (code,
@@ -513,7 +511,6 @@ def after(server):
     response's struct, as serve.ray reads values; error: (code, message)
     or None), "calls": [(method, call id, value)] the requests to make}."""
     g = server["grpc"]
-    g["due"] = False
     changed = server["changed"]
     server["changed"] = {}
     for m in g["served"]:

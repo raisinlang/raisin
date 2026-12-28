@@ -2161,6 +2161,19 @@ the work that it does once it is answered.) The program does more here
 than alone in one thread: a trade's reports go to ANN's stream. Less than
 a third of a rest is the program's; the largest other part is that wait.
 
+That wait was a second call of node for each order: an answer that the
+program's output said plainly went out first, and serve/grpc.ray's after()
+was called again for the rest of what the update did (here, the reports
+for ANN's stream), with a journal wait of its own. Now now() does as many()
+did: when the update printed more that may be for others (a stream's
+messages, a call), it takes it all in that call, and the answer and the
+rest go out together, after one journal wait. With --optimize, 4 runs
+against the timing alone: totals 2.89 / 3.89 -> 2.45 / 3.47 ms (rests 15%,
+trades 11% less), 99% 5.72 / 6.94 -> 3.87 / 5.48. serve.ray's part grew
+(0.22 -> 0.51 ms: it does after()'s work before the answer now), waiting
+went from 0.88 ms to 0.01, and a stream's reports go out with the answer,
+not about 0.9 ms after it.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
