@@ -19,6 +19,9 @@ tests/types/err_unref/index.html:3:1: note: it is posted to here
 tests/types/err_unref.ray:16:3: error: Place_response needs `ref` before its definition (`ref a Place_response`), since it is what gRPC method shop.Shop/Place answers with
    16 | a Place_response:               # what gRPC method Place answers with
       |   ^
+tests/types/err_unref.ray:16:3: warning: shop.Shop/Place has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+   16 | a Place_response:               # what gRPC method Place answers with
+      |   ^
 tests/types/err_unref.ray:24:5: error: component orders_of needs `ref` before its def (`ref def orders_of(...)`), since a page asks it
    24 | def orders_of(sku):             # a page asks it
       |     ^

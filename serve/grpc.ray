@@ -37,7 +37,7 @@
 #     key of its own; a stream that ends well says nothing.
 #
 # Go calls, under one lock with serve.ray's handle():
-#   plan(path, methods, targets)   which methods the program serves and calls
+#   plan(path, methods, targets, templates)   which methods the program serves and calls
 #   setup(server, plan)            after serve.ray's start(); the calls there are
 #   request(server, m, fields)     a request for served method m
 #   now(server, m, fields)         the same, answered from what the program
@@ -49,20 +49,28 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
-load("host.ray", "answer_early")
+load("../template/template.ray", "page_reads")
+load("host.ray", "answer_early", "is_file", "list_dir")
 load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_each", "printed_for", "read", "rest", "sending", "sending_text", "sending_texts", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
-def plan(path, methods, targets):
+def plan(path, methods, targets, templates = ""):
     """Which of methods (each {name, path, service, streaming: is the answer
     a stream, client_streaming: is the request one}) the
     program at path serves (it defines name_response) and calls (it
     defines name_call; targets: is there an address to call it at).
-    Returns {served: [method], called: [method], extra: the implicit
+    templates: the directory of its pages.
+    Returns {served: [method, with "effects": the idempotency_level that its
+    requests are found to have, as the type checker finds it
+    (ext/effects.ray), which is what goes, not the .proto's], called: [method], extra: the implicit
     relations to observe, keys: {method: the field of a member of
     M_response that is its request's key}, sent_by: {method: the field that
     tells what was sent of M_response}, feed: the variables that this file
     and serve.ray read when there are no pages, errors: [text]}."""
-    prog = program(read_file(path), path)
+    shown = []
+    if templates != "":
+        pages = [(n, read_file(templates + "/" + n)) for n in sorted(list_dir(templates)) if n.endswith(".html") and is_file(templates + "/" + n)]
+        shown = [r["path"][0] for r in page_reads(pages)]
+    prog = program(read_file(path), path, shown)
     defined = {v.name: True for v in prog.vars}
     fields_of = {v.name: [f.name for f in v.fields] for v in prog.vars}
     ids_of = {v.name: [f.name for f in v.fields if f.key] for v in prog.vars}
@@ -98,7 +106,7 @@ def plan(path, methods, targets):
                 out["errors"].append("%s_response must name the request it answers: `id %s_request_id: %s_request.id` (or its own key, `id id: ...`)" % (n, n, n))
                 continue
             out["sent_by"][n] = "id" if m["streaming"] else out["keys"][n]
-            out["served"].append(m)
+            out["served"].append(dict(m, effects = prog.effects[n]["level"] if n in prog.effects else "IDEMPOTENCY_UNKNOWN"))
             if n + "_request" not in defined:
                 out["extra"].append(n + "_request")
         if calls:

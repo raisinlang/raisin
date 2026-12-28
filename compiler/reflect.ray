@@ -26,6 +26,7 @@ load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
 load("ext/keep.ray", "keeps")
 load("ext/once.ray", "once_fields")
+load("ext/effects.ray", "effects")
 load("ext/component.ray", "asked_components")
 load("ext/ask.ray", "why_not")
 load("resolve.ray", "plain_name", "previous_of", "read_through")
@@ -301,10 +302,11 @@ def _component(s, lines):
         why = why_not(s),
     )
 
-def program(src, path):
+def program(src, path, shown = []):
     """The reactive variables of the program src (from file path), in
     order, its components, and the names it reads anywhere (in defs too), in
-    order."""
+    order; and of each gRPC method that it serves, its side effects
+    (ext/effects.ray; shown: the names that the pages read)."""
     lines = src.split("\n")
     # (matching, new and functions of the program's made of `from`: as what
     # they return; an error in one is the compiler's to report)
@@ -322,6 +324,7 @@ def program(src, path):
         names = names,
         once = once_fields(stmts),
         keep = keeps(stmts),
+        effects = effects(stmts, shown),
     )
 
 def parse_value(text):

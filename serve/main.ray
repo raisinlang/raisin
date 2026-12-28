@@ -64,8 +64,8 @@ def _lead(state):
     lead(state["server"])
     return None, ""
 
-def _plan(state, path, methods, targets):
-    return plan(path, methods, targets), ""
+def _plan(state, path, methods, targets, templates):
+    return plan(path, methods, targets, templates), ""
 
 def _setup(state, p):
     return setup(state["server"], p, state["waiting"]), ""
