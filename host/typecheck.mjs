@@ -2,7 +2,7 @@
 // "Static types").
 //
 //   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR]
-//                           [--hints=FILE] [--mode=releasable|safe] [--recursion] [--write_release] <file.ray>...
+//                           [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.ray_t if that file exists, and writes the
@@ -32,9 +32,6 @@
 // one that FILE.release beside it holds (EXTENSIONS.md, "Checking a release")?
 // If not, that is a type error (exit status 1). One without that file can.
 // A definition that is gone, with what it held, is a warning.
-// --recursion: with --mode, it is to be compiled with --recursion, as the
-// server's (bin/raisinserve's): then it can't be released (give the check
-// the server's options).
 // --write_release: write FILE.release: the program as it is now is released.
 //
 // The checker itself is a Starlark program, typecheck/main.ray: this
@@ -63,14 +60,13 @@ function write(fd, data) {
   }
 }
 
-const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--hints=FILE] [--mode=releasable|safe] [--recursion] [--write_release] <file.ray>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   const mode = args.findLast((a) => a === "--mode=releasable" || a === "--mode=safe")?.slice("--mode=".length);
   const releasing = args.includes("--write_release");
-  const recursion = args.includes("--recursion");
-  let options = args.filter((a) => a.startsWith("--") && a !== "--write_release" && a !== "--recursion" && a !== `--mode=${mode}`);
+  let options = args.filter((a) => a.startsWith("--") && a !== "--write_release" && a !== `--mode=${mode}`);
   const files = args.filter((a) => !a.startsWith("--"));
   if (files.length === 0 || options.some((a) => a !== "--print" && !a.startsWith("--hints=") && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
@@ -105,7 +101,7 @@ function main() {
     if (res.status !== 0 || !(mode || releasing)) continue;
     const own = options.filter((a) => /^--(starlarkcompat|form=.*|descriptor_set=.*)$/s.test(a));
     try {
-      const { errors, warnings } = mode ? checkRelease(file, own, mode, [], recursion) : { errors: null, warnings: "" };
+      const { errors, warnings } = mode ? checkRelease(file, own, mode) : { errors: null, warnings: "" };
       if (errors) {
         write(2, warnings + errors);
         status = Math.max(status, 1);

@@ -31,7 +31,7 @@ def _nothing(p: Program, x: Node, absent: (Ref) -> str) -> str
 def _default_of(e: Node) -> str | None
 def _clocks(p: Program) -> list[At]
 def _kind_of(p: Program, n: str) -> str
-def compare(old: Program, next: Program, sent: dict[str, bool], recursion: bool = ..., safe: bool = ...) -> struct[plan: Plan, errors: list[Message], notes: list[Message], lost: list[Message]]
+def compare(old: Program, next: Program, sent: dict[str, bool], safe: bool = ...) -> struct[plan: Plan, errors: list[Message], notes: list[Message], lost: list[Message]]
 def _bad(c: Both, at: At, text: str) -> None
 def _note(c: Both, at: At, text: str) -> None
 def _lose(c: Both, at: At, text: str) -> None

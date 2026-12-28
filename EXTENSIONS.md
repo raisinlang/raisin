@@ -2457,7 +2457,13 @@ diagnostics.
       input that is defined now;
     - a kept value that has a block of fields now and had none, or the other
       way round;
-    - a program that reads the clock when it starts, and `--recursion`.
+    - a program that reads the clock when it starts.
+  - No release is made of a program that is compiled with `--recursion`,
+    the first one included: a function that calls itself may never end, and
+    an upgrade works out values of the state. A server that starts so is
+    refused at once, before there is any data (`--mode=play` runs it). One
+    that runs a release made before this rule goes on with it, but can't
+    upgrade.
   - A definition or input that is gone takes what it held with it. That is no
     error, as it may be meant: the upgrade says so, and the check warns
     (`warning: total is gone, with what it held, which the next upgrade drops`).
@@ -2469,8 +2475,6 @@ diagnostics.
     It is written when a release begins. Commit it with the program: then
     each start, and `node host/typecheck.mjs --mode=releasable shop.ray`, on
     a laptop or in CI, says at once what the next upgrade would refuse, with its place.
-    Give the check the server's options: `--recursion`, if the server has it,
-    makes it refuse as the server would.
     `--write_release` of typecheck.mjs writes it for the program as it is.
     A program without one passes. The journal's own last release counts for more
     than the file, which may be from another server. If a changed example or

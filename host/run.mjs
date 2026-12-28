@@ -177,7 +177,7 @@ import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
 import { askJournal, finishChange, giveJournal, tellJournal } from "./askjournal.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
-import { Refused, atStart, upgrade } from "./upgrade.mjs";
+import { RECURSIVE, Refused, atStart, upgrade } from "./upgrade.mjs";
 import { playOn, played, refusePlayed } from "./play.mjs";
 import { checkRelease, writeReleaseFile, written } from "./releasefile.mjs";
 
@@ -833,6 +833,7 @@ export function main(cli, called = null) {
   try {
     if (recording && mode !== "play") refusePlayed(journal);
     current = recording ? theirRelease(journal) : null;
+    if (recording && mode !== "play" && !current && flags.includes("--recursion")) throw new Error(RECURSIVE);
     if (resuming && !current) throw new Error(`${journal}.releases has no release to run`);
     const compilerBytes = compiler && readFileSync(compiler);
     // checked before it is compiled, so that it is compiled once: with
@@ -861,7 +862,7 @@ export function main(cli, called = null) {
       if (recording) sources = readSources(file, options, (readHeader(bytes)?.deps.map(([p]) => p) ?? []).filter((p) => !hints || p !== resolve(hints)));
       // (a journal's last release says more than the file; and without one
       // there is no state to drop, so what the check warns of isn't said)
-      const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion")).errors;
+      const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes).errors;
       if (why) {
         write(2, why);
         return 1;

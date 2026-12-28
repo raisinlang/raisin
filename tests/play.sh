@@ -78,9 +78,21 @@ has "the second release" "%total = 5"
 has "the second release" "dear = True, id = 2"
 cmp -s $d/first $d/shop.release && bad "shop.release is still the first one"
 node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs after the release"
-# ... but not to be compiled with --recursion, as the server's would be
-node host/typecheck.mjs --mode=releasable --recursion $d/shop.ray > $d/out.txt 2>&1 && bad "typecheck.mjs --recursion"
-has "typecheck.mjs --recursion" "it is compiled with --recursion, and a function that calls itself may never end"
+# ---- no release is made with --recursion: not the first, nor one after it
+cp $d/shop1 $d/rec.ray
+rec() { run --journal=$d/r --releases "$@" $d/rec.ray < /dev/null; }
+rec --recursion && bad "a first release with --recursion"
+has "a first release with --recursion" "no release is made of a program that is compiled with --recursion"
+[ -e $d/r.releases ] && bad "a first release with --recursion began"
+rec --recursion --mode=play || bad "--recursion in play mode"
+run --recursion $d/rec.ray < /dev/null || bad "--recursion without a journal"
+rm -rf $d/r $d/r.*
+rec || bad "a release without --recursion"
+rec --recursion || bad "the same program with --recursion goes on"
+echo 'twice: total * 2' >> $d/rec.ray
+rec --recursion && bad "a second release with --recursion"
+has "a second release with --recursion" "The program isn't released: no release is made of a program that is compiled with --recursion"
+rec || bad "the second release without --recursion"
 # ... and a definition that is gone, with what it held, is a warning
 grep -v '^total:' $d/shop.ray > $d/gone.ray
 cp $d/shop.release $d/gone.release

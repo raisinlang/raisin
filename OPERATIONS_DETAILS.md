@@ -93,7 +93,7 @@ answered. The state is saved in the background after each ten seconds of the pro
 | `--replay` | | has a changed program work out all events again |
 | `--release` | | runs a program that was rolled back: [rolling back](#rolling-back) |
 | `--now=TEXT` | the clock | a fixed time, for tests |
-| `--globalreassign`, `--recursion`, `--starlarkcompat` | | the compiler's. Programs with `--recursion` can't be upgraded |
+| `--globalreassign`, `--recursion`, `--starlarkcompat` | | the compiler's. A program with `--recursion` isn't released: only `--mode=play` (or no journal) runs it |
 
 **One server at a time** can use a journal. A second one waits for ten seconds, in case the first is just
 ending, and then stops: `another server runs with this journal`. The lock is on `order.journal.lock`, and goes
@@ -277,8 +277,7 @@ refused too.
     node ~/raisin/host/typecheck.mjs --forms=. --mode=releasable order.ray
 
 It compares with `order.release`, the description of the last release, which a start leaves beside the
-program. Commit that file, so that it is there. If the server runs with `--recursion`, give the check that too, so
-that it refuses as the server would. A definition that is gone, with what it held, is a warning: it may be meant. The
+program. Commit that file, so that it is there. A definition that is gone, with what it held, is a warning: it may be meant. The
 journal's own last release counts for more, so an upgrade can still refuse what this passes.
 
 **To begin again without data,** stop the server, and delete `order.journal*` and `order.release`. If the second
