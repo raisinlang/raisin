@@ -1,5 +1,5 @@
 
-ﬂ
+±
 effects.protoeffects"5
 Ask
 id (Rid
@@ -7,13 +7,15 @@
 n (Rn"(
 Answer
 key (	Rkey
-n (Rn2€
+n (Rn2≠
 Store*
 Look.effects.Ask.effects.Answer"ê)
 Put.effects.Ask.effects.Answer"ê$
 Add.effects.Ask.effects.Answer%
 Peek.effects.Ask.effects.Answer$
-Set.effects.Ask.effects.Answer+
+Set.effects.Ask.effects.Answer(
+Watch.effects.Ask.effects.Answer0&
+Later.effects.Ask.effects.Answer+
 Count.effects.Ask.effects.Answer"ê*
 Bump.effects.Ask.effects.Answer"ê*
 Keep.effects.Ask.effects.Answer"ê*

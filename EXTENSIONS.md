@@ -5452,7 +5452,14 @@ reading these relations:
   a method that has side effects, `IDEMPOTENT` for one without `once`), that is
   an error, at the variable that depends on the request; if it says less, a
   warning. bin/raisinserve goes by what the checker finds, the same code in
-  serve/grpc.ray's `plan`, not by the `.proto`. Code: compiler/ext/effects.ray,
+  serve/grpc.ray's `plan`, not by the `.proto`.
+  The checker also says whether a method's answer is made in the update that
+  takes its request (`answered in the request's own update`), or later: a
+  stream, or an answer keyed by what comes after (`id id:
+  Quote_reply.Quote_call_id`, an `on` that doesn't name the request). That is
+  apart from side effects, as a stream that only reads is still free of them,
+  and it is what answering a request without an event (#226) needs too.
+  Code: compiler/ext/effects.ray,
   typecheck/infer.ray (`_grpc_effects`), compiler/descriptors.ray (the
   level). Tests: tests/types/grpc_effects.ray, err_grpc_effects.ray (with
   tests/proto/effects.proto).

@@ -61,7 +61,8 @@ def plan(path, methods, targets, templates = ""):
     templates: the directory of its pages.
     Returns {served: [method, with "effects": the idempotency_level that its
     requests are found to have, as the type checker finds it
-    (ext/effects.ray), which is what goes, not the .proto's], called: [method], extra: the implicit
+    (ext/effects.ray), which is what goes, not the .proto's, and "now":
+    is its answer made in the request's own update], called: [method], extra: the implicit
     relations to observe, keys: {method: the field of a member of
     M_response that is its request's key}, sent_by: {method: the field that
     tells what was sent of M_response}, feed: the variables that this file
@@ -70,7 +71,7 @@ def plan(path, methods, targets, templates = ""):
     if templates != "":
         pages = [(n, read_file(templates + "/" + n)) for n in sorted(list_dir(templates)) if n.endswith(".html") and is_file(templates + "/" + n)]
         shown = [r["path"][0] for r in page_reads(pages)]
-    prog = program(read_file(path), path, shown)
+    prog = program(read_file(path), path, shown, [m["name"] for m in methods if m["streaming"]])
     defined = {v.name: True for v in prog.vars}
     fields_of = {v.name: [f.name for f in v.fields] for v in prog.vars}
     ids_of = {v.name: [f.name for f in v.fields if f.key] for v in prog.vars}
@@ -106,7 +107,10 @@ def plan(path, methods, targets, templates = ""):
                 out["errors"].append("%s_response must name the request it answers: `id %s_request_id: %s_request.id` (or its own key, `id id: ...`)" % (n, n, n))
                 continue
             out["sent_by"][n] = "id" if m["streaming"] else out["keys"][n]
-            out["served"].append(dict(m, effects = prog.effects[n]["level"] if n in prog.effects else "IDEMPOTENCY_UNKNOWN"))
+            found = prog.effects.get(n)
+            known = type(found) != "NoneType"
+            out["served"].append(dict(m, effects = found["level"] if known else "IDEMPOTENCY_UNKNOWN",
+                                      now = known and found["late"] == ""))
             if n + "_request" not in defined:
                 out["extra"].append(n + "_request")
         if calls:

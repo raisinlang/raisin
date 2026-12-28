@@ -31,6 +31,10 @@ def _text(x):
     name), as a str: "" if it isn't one."""
     return x if type(x) == "string" else ""
 
+def _true(x):
+    """Is x, any value, True?"""
+    return type(x) == "bool" and x == True
+
 def _names_in(x, out):
     """Appends to out the names that x, any part of a syntax tree, mentions,
     plain (x for previous(x)). (Also those that it binds itself: a
@@ -78,14 +82,49 @@ def _reads(s):
         _names_in(s.get(k), names)
     return names
 
-def effects(stmts, shown = []):
+def _late(defs, order, n, req, streams):
+    """Why the answer to a request of method n[:-9] (n: M_response) isn't
+    made in the update that takes the request (#226 can answer only one that
+    is), or "" if it is: its answers are a stream, or the member that names
+    the request (by M_request_id, or by its own key) is keyed by something
+    that comes later (`id id: Quote_reply.Quote_call_id`, `on from(M_response,
+    release)`). defs, order: the program's (effects)."""
+    meth = n[:-len("_response")]
+    if meth in streams:
+        return "its answers are a stream"
+    reactive = {d: True for d in order if _text(defs[d][0].get("kind")) == "reactive"}
+    for t in defs[n]:
+        if _text(t.get("kind")) != "reactive":
+            continue
+        names = []
+        _names_in(t.get("on_expr"), names)
+        if names and req not in names:
+            return n + "'s `on` doesn't name " + req
+        value = t.get("value")
+        args = value.get("args") if type(value) == "dict" else None
+        for a in args if type(args) == "list" else []:
+            if type(a) != "dict":
+                continue
+            f = _text(a.get("name"))
+            if f == req + "_id" or f == "id" and _true(a.get("idfield")):
+                names = []
+                _names_in(a.get("value"), names)
+                other = [x for x in names if x in reactive and x != req]
+                if other or req not in names:
+                    later = other[0] if other else names[0] if names else "a constant"
+                    return n + "." + f + " comes from " + later + ", not from " + req
+    return ""
+
+def effects(stmts, shown = [], streams = []):
     """For each method M whose M_response the program stmts (its top-level
     statements, as parsed) defines: {"level": the strictest of LEVELS that it
     is known to be, "why": why it isn't NO_SIDE_EFFECTS ("" if it is),
     "at": where that is (the position of a definition, or of a read),
     "once": the field of `once M_request.f`, or "", "pos": M_response's
-    definition}. shown: the names that the pages read (template.ray's
-    page_reads)."""
+    definition, "late": why its answer isn't made in the request's own
+    update, or "" (_late)}. shown: the names that the pages read
+    (template.ray's page_reads); streams: the methods whose answers are a
+    stream."""
     defs = {}  # name -> [statement], reactive definitions and defs
     once = {}  # input -> the field of `once input.f`
     order = []
@@ -158,15 +197,16 @@ def effects(stmts, shown = []):
                     break
         f = once.get(req, "")
         level = "NO_SIDE_EFFECTS" if why == "" else "IDEMPOTENT" if f != "" else "IDEMPOTENCY_UNKNOWN"
-        out[meth] = {"level": level, "why": why, "at": at, "once": f, "pos": first.get("pos")}
+        out[meth] = {"level": level, "why": why, "at": at, "once": f, "pos": first.get("pos"), "late": _late(defs, order, n, req, streams)}
     return out
 
 def describe(meth, e):
     """What effects() found of method meth (e), in a few words."""
+    when = "; answered in the request's own update" if e["late"] == "" else "; answered later (" + e["late"] + ")"
     if e["level"] == "NO_SIDE_EFFECTS":
-        return meth + ": no side effects"
+        return meth + ": no side effects" + when
     idem = "idempotent (once " + meth + "_request." + e["once"] + ")" if e["once"] != "" else "not known to be idempotent (no once " + meth + "_request.id)"
-    return meth + ": side effects (" + e["why"] + "), " + idem
+    return meth + ": side effects (" + e["why"] + "), " + idem + when
 
 def strictness(level):
     """level's place in LEVELS (an unknown level is the least strict)."""

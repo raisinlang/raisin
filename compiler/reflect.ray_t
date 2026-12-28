@@ -63,7 +63,7 @@ type Program = struct[
     effects: dict[str, Effects],  # of each gRPC method that it serves (ext/effects.ray)
 ]
 
-type Effects = dict[level: str, why: str, at: Pos, once: str, pos: Pos]
+type Effects = dict[level: str, why: str, at: Pos, once: str, pos: Pos, late: str]
 
 # a statement typed at a server's prompt
 type Part = struct[
@@ -74,7 +74,7 @@ type Part = struct[
     order: list[str],       # the names of the first struct(...) in it
 ]
 
-def program(src: str, path: str, shown: list[str] = ...) -> Program
+def program(src: str, path: str, shown: list[str] = ..., streams: list[str] = ...) -> Program
 def question(src: str, path: str) -> list[Part]
 def parse_value(text: str) -> Literal
 def template_lists(src: str, path: str, known: dict[str, list[str]]) -> list[tuple[Pos, str, list[str]]]

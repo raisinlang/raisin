@@ -527,7 +527,13 @@ def _grpc_effects(st, fc, stmts):
         for r in page_reads(templates):
             if r["path"]:
                 shown.append(r["path"][0])
-    found = effects(stmts, shown)
+    pool = st["pb"]
+    streams = []
+    if type(pool) != "NoneType":
+        for m, ms in pool["methods"].items():
+            if len(ms) == 1 and ms[0]["server_streaming"]:
+                streams.append(m)
+    found = effects(stmts, shown, streams)
     for meth in sorted(found):
         role = grpc_role(st["pb"], meth + "_response")
         if type(role) == "NoneType":

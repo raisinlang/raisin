@@ -302,11 +302,12 @@ def _component(s, lines):
         why = why_not(s),
     )
 
-def program(src, path, shown = []):
+def program(src, path, shown = [], streams = []):
     """The reactive variables of the program src (from file path), in
     order, its components, and the names it reads anywhere (in defs too), in
     order; and of each gRPC method that it serves, its side effects
-    (ext/effects.ray; shown: the names that the pages read)."""
+    (ext/effects.ray; shown: the names that the pages read, streams: the
+    methods whose answers are a stream)."""
     lines = src.split("\n")
     # (matching, new and functions of the program's made of `from`: as what
     # they return; an error in one is the compiler's to report)
@@ -324,7 +325,7 @@ def program(src, path, shown = []):
         names = names,
         once = once_fields(stmts),
         keep = keeps(stmts),
-        effects = effects(stmts, shown),
+        effects = effects(stmts, shown, streams),
     )
 
 def parse_value(text):
