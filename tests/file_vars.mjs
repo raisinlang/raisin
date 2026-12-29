@@ -105,6 +105,17 @@ fs.writeFileSync(at("rate.txt"), "7\n");
 assert.deepEqual(changes("", "--journal=j").filter((l) => /^%(rate|count) /.test(l)), ["%rate = 9", "%count = 4", "%rate = 7"]);
 n++;
 
+// the state keeps the size and hash of what a file held, not its text: a
+// change that keeps its size is seen too
+fs.writeFileSync(at("rate.txt"), "8\n");
+assert.deepEqual(changes(".snapshot\n", "--journal=j").filter((l) => /^%rate /.test(l)), ["%rate = 7", "%rate = 8"]);
+for (let i = 0; i < 100 && !fs.existsSync(at("j.snapshot")); i++) execFileSync("sleep", ["0.1"]);
+const kept = fs.readFileSync(at("j.snapshot"), "utf8");
+assert.match(kept, /rate\.txt~reads.2 -?\d+/);
+assert.equal(kept.split('"8\\n"').length, 2); // (the variable's value only)
+assert.deepEqual(changes("", "--journal=j").filter((l) => /^%rate /.test(l)), ["%rate = 8"]);
+n++;
+
 // a file read a line at a time that is shorter than what was read: said, and not read
 fs.writeFileSync(at("requests.in"), "x\n");
 const cut = run("read.ray", "", "--journal=j");
