@@ -17,14 +17,11 @@
 # On mouse-up, the document takes what was shown just before (`previous(shown)`),
 # axis lock included.
 
-take mouse
-take shift
-
-mouse:
+take mouse:
     kind: "move"              # "down", "move", "up"
     x: 0
     y: 0
-shift : False                 # axis lock while held
+take shift : False                 # axis lock while held
 
 DOC = [struct(id = "tri", x = 10, y = 10, w = 20, h = 20), struct(id = "hex", x = 60, y = 10, w = 20, h = 20)]
 NO_DRAG = struct(id = 0, elem = "", x0 = 0, y0 = 0, dx = 0, dy = 0)

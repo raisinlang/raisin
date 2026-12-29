@@ -11,12 +11,9 @@
 # need a "no click yet" value (d: 0) so that startup's merge (plain
 # `??`) adds nothing.
 
-take minus
-take plus
-
-plus:
+take plus:
     clicked: False
-minus:
+take minus:
     clicked: False
 plus_delta:
     d: 1 if plus.clicked else 0

@@ -7,19 +7,17 @@ shop = proto.file("shop.proto")
 
 take a Place_request
 take a Quote_reply
-take a note
-take shown
 
 give open_count : len([o for o in order])
 give done : None if open_count > 3 else "not done"
-give shown : "all"
+give take shown : "all"
 give page:
     title: "Orders"
     first: 1
     next: "more"
     unused: 1          # a page need not show all there is
 
-a note:            # only a form names it
+take a note on held id:  # only a form names it
     text: ""
 
 give an order:

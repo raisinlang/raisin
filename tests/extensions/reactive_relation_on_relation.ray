@@ -10,9 +10,8 @@ def total(xs):
     return n
 
 take a request
-take tick
 
-tick : 0
+take tick : 0
 
 # what a request asks for, and the tick that it came at
 asked on from(request):

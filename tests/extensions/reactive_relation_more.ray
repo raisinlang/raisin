@@ -1,11 +1,7 @@
 # More relations (`a name:` / `an name:` + a struct block).
 # option:changes
 
-take deposit
-take a note
-take tick
-
-deposit:
+take deposit:
     account_id: 0
     account: "none"
     amount: 0
@@ -27,12 +23,12 @@ a ledger_line:
 
 # a trigger without an id (an int): every change adds a member, with the
 # next key after the largest
-tick : 0
+take tick : 0
 a tick_log:
     at: tick
 
 # a relation that reads no reactive variable: standard input assigns it
-a note:
+take a note on held id:
     text: ""
 
 # a lone variable computed from a relation is unset until the relation has

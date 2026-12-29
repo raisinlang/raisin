@@ -5,14 +5,9 @@
 # `once report.exec_id`: by another field than the key. (Of inputs that
 # keep their events: keep_once.ray has one that doesn't.)
 
-take a fill
-take a report
+take a fill on held id, unique id
+take a report on held id, unique exec_id
 take a request
-
-keep fill.id
-keep report.id
-once fill.id
-once report.exec_id
 
 def small(qty):
     if qty > 100:

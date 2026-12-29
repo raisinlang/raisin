@@ -26,10 +26,7 @@ ROWS = 3
 WIN_W = 150
 WIN_H = 100
 
-take a Tiles_reply
-take scroll
-
-scroll:                       # the scroll origin, from dragging
+take scroll:                       # the scroll origin, from dragging
     x: 0
     y: 0
 
@@ -56,7 +53,7 @@ a Tiles_call for t in fetch.new if started ?? False:   # each tile to fetch, one
     tile: t
 shown1 : ("fetch", Tiles_call.tile) if Tiles_call else None
 
-a Tiles_reply:                # a tile arrived
+take a Tiles_reply on held id:  # a tile arrived
     tile: 0
     image: ""
 

@@ -19,9 +19,7 @@
 # a definition with triggers (the mouse; the document: the drop), so
 # only its events recompute it.
 
-take mouse
-
-mouse:
+take mouse:
     kind: "none"              # "down", "move", "up"
     x: 0
     y: 0

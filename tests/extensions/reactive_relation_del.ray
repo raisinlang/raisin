@@ -6,9 +6,7 @@
 # fields; it must be a bool (reactive_relation_del_bool.ray).
 # option:changes
 
-take a task
-
-a task:                       # from standard input
+take a task on held id:  # from standard input
     todo_id: 0
     name: ""
     left: 0

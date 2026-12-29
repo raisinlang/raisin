@@ -3,15 +3,14 @@
 # A method whose idempotency_level (effects.proto) says more than the
 # program shows: errors (EXTENSIONS.md, "Side effects and retries").
 
-take a Count_request
+take a Count_request on held id
 take a Bump_request
-take a Keep_request
-take an Echo_request
-take a Seen_request
+take a Keep_request on unique id
+take an Echo_request on held id
+take a Seen_request on held id
 take a Shown_request
 
 # NO_SIDE_EFFECTS, but a variable reads the requests
-keep Count_request.id
 
 counted : len(Count_request)
 
@@ -31,7 +30,6 @@ give a Bump_response:
     n: Bump_request.n
 
 # NO_SIDE_EFFECTS, but kept is kept: idempotent, by once
-once Keep_request.id
 
 a kept:
     id key: Keep_request.key
@@ -43,7 +41,6 @@ give a Keep_response:
     n: Keep_request.n
 
 # NO_SIDE_EFFECTS, but the answer counts the requests that came before
-keep Echo_request.id
 
 give an Echo_response:
     id Echo_request_id: Echo_request.id
@@ -51,7 +48,6 @@ give an Echo_response:
     n: len(Echo_request)
 
 # NO_SIDE_EFFECTS, but a component that a page asks reads the requests
-keep Seen_request.id
 
 give a Seen_response:
     id Seen_request_id: Seen_request.id

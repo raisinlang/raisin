@@ -1,5 +1,7 @@
-# error: keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)
-keep fill.id.x
+# error: keep is said on the take line now: `take a fill on held id`
+# (the statement that it was)
+keep fill.id
+take a fill
 an s:
     id fill_id: fill.id
     q: fill.qty

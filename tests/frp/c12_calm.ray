@@ -12,9 +12,7 @@
 # values (and a function value compares by identity). (The change feed
 # calms too: it reports a value only when its repr differs.)
 
-take sa
-
-sa : 1
+take sa : 1
 calmed : sa + 0
 sends from(sa): (sends ?? 0) + 1
 calms from(calmed): (calms ?? 0) + 1

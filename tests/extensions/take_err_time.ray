@@ -1,3 +1,2 @@
 # error: time is given its values by raisin, not taken: it needs no `take`
-take time
-time : 0
+take time : 0

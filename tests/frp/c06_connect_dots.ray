@@ -6,9 +6,7 @@
 # click, would draw a line from (0, 0) to the default click position;
 # the observer skips it.)
 
-take click
-
-click:
+take click:
     x: 0
     y: 0
 line : struct(x0 = line.x1 if line else 0, y0 = line.y1 if line else 0, x1 = click.x, y1 = click.y)

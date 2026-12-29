@@ -4,9 +4,7 @@
 # (order's key, `id id: ...`), and order.id a product_request.
 # option:changes
 
-take request
-
-request:
+take request:
     order_id: 0
     name: "foo"
     qty: 1

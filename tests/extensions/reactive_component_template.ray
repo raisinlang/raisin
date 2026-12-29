@@ -3,9 +3,7 @@
 # (here, one field per field of s).
 # option:changes
 
-take s
-
-s:
+take s:
     a: 1
     b: 2
 def plus(x):

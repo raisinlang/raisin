@@ -1,8 +1,8 @@
-# error: keep is for an input that the program doesn't define: s is defined, and so keeps its value (or its members)
+# error: held is for an input that the program doesn't define: s is defined, and so keeps its value (or its members)
 
 take a fill
 
-keep s.id
+take a s on held id
 an s:
     id fill_id: fill.id
     q: fill.qty

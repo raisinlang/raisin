@@ -5,18 +5,15 @@
 # the program reads of it is there.
 
 take an order_request          # new.html posts to /order_request
-take request                   # ... and to /request, which the program defines
-take limit                     # ... and to /limit
 take a Quote_request           # shop.Prices/Quote's requests
 take a Place_reply             # (Place is called below: its replies)
-take extra                     # defined, so the admin's pages may give it one
 
-request:
+take request:  # ... and to /request, which the program defines
     item: "apple"
     count: 1
 
-limit : 10
-extra : ""
+take limit : 10  # ... and to /limit
+take extra : ""  # defined, so the admin's pages may give it one
 
 an order:
     id id: order_request.id

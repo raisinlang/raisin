@@ -24,20 +24,16 @@
 # fields' writes are merged into the calls (a `??` merge: the book's
 # StreamJunction).
 
-take edit_day
-take edit_month
-take remote
-
-remote:                       # from the back end
+take remote:                       # from the back end
     known: False
     year: 0
     month: 0
     day: 0
 edit_year:                    # user edits, one per field
     text: ""
-edit_month:
+take edit_month:
     text: ""
-edit_day:
+take edit_day:
     text: ""
 
 def parse_int(t):

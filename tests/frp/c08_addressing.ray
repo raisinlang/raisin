@@ -11,9 +11,8 @@
 # member by an index of the key, not a scan.
 
 take a bite
-take a person
 
-a person:                     # people arriving (from standard input)
+take a person on held id:  # people arriving (from standard input)
     name: ""
 a human:                      # each person, and the bites they got
     id id: person.id

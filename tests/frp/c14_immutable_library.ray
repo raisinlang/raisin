@@ -11,9 +11,7 @@
 # and the type checker rejects a definition that mutates a value it
 # didn't make.
 
-take add
-
-add : ""                      # sAddTrack: a title added
+take add : ""                      # sAddTrack: a title added
 
 def add_track(lib, title):
     out = dict(lib)

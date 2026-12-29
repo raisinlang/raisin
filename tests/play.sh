@@ -210,7 +210,7 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   sed -i 's/ required>/&<input name="note">/' $d/site/index.html
   serve && { bad "served, with a field that old rows can't have"; stop; }
   has "a server that can't start its program says why" "order.note is new"
-  { echo 'keep order_in.id'; cat $d/shop1; } > $d/kept.ray
+  sed 's/^take an order_in$/take an order_in on held id/' $d/shop1 > $d/kept.ray
   node host/typecheck.mjs --write_release $d/kept.ray > $d/out.txt 2>&1
   sed -i 's/^    qty: order_in.qty/& + (order_in.tip ?? 0)/' $d/kept.ray
   node host/typecheck.mjs --mode=safe $d/kept.ray > $d/out.txt 2>&1 && bad "a new field of events that were kept is safe"

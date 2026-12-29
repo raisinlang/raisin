@@ -101,9 +101,8 @@ ${VIEWS}`,
   },
   // rows that are corrected, deleted and made again; elements; lookups; floats
   views: {
-    old: `take an item_in
+    old: `take an item_in on held item_id
 
-keep item_in.item_id
 an item from(item_in):
     id: item_in.item_id
     shop: item_in.shop
@@ -118,9 +117,8 @@ a tag for t in item.tags:
     id tag: t
     n: (tag.n ?? 0) + 1
 `,
-    next: `take an item_in
+    next: `take an item_in on held item_id
 
-keep item_in.item_id
 an item from(item_in):
     id: item_in.item_id
     shop: item_in.shop
@@ -150,9 +148,8 @@ twice: most * 2
   },
   // another key, all fields derived, and a relation that is gone
   keys: {
-    old: `take a sale
+    old: `take a sale on held sold_id
 
-keep sale.sold_id
 a sold from(sale):
     id: sale.sold_id
     who: sale.who
@@ -165,9 +162,8 @@ a sum from(week):
     id n: week.n
     days: (sum.days ?? 0) + 1
 `,
-    next: `take a sale
+    next: `take a sale on held sold_id
 
-keep sale.sold_id
 a sold from(sale):
     id: sale.sold_id
     who: sale.who
@@ -248,9 +244,8 @@ an account on from(order) or from(payment):
   {
     what: "a changed rate counts from the next event on; a new field is filled in",
     old: `take an order_in
-take rate
 
-rate: 5
+take rate: 5
 an order from(order_in):
     qty: order_in.qty
     fee: order_in.qty * rate
@@ -258,9 +253,8 @@ double: rate * 2
 sumfee: sum([o.fee for o in order])
 `,
     next: `take an order_in
-take rate
 
-rate: 7
+take rate: 7
 an order from(order_in):
     qty: order_in.qty
     fee: order_in.qty * rate * 10
@@ -301,9 +295,8 @@ an order from(order_in):
   {
     what: "what was looked up when a row came stays, with the fields that it has now",
     old: `take a customer_in
-take an order_in
+take an order_in on held order_id
 
-keep order_in.order_id
 a customer from(customer_in):
     id: customer_in.customer_id
     rate: customer_in.rate
@@ -316,9 +309,8 @@ a line from(order):
     rate: customer[order.who].rate ?? 0
 `,
     next: `take a customer_in
-take an order_in
+take an order_in on held order_id
 
-keep order_in.order_id
 a customer from(customer_in):
     id: customer_in.customer_id
     rate: customer_in.rate
@@ -338,9 +330,8 @@ a line from(order):
   },
   {
     what: "events that aren't kept any more: what they did stays",
-    old: `take a pay
+    old: `take a pay on held id
 
-keep pay.id
 an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
@@ -365,9 +356,8 @@ an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
 `,
-    next: `take a pay
+    next: `take a pay on held id
 
-keep pay.id
 an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
@@ -382,17 +372,15 @@ a day from(pay):
   },
   {
     what: "what is sent stays whole; a new relation that is sent starts empty, also for what is corrected later",
-    old: `take a pay
+    old: `take a pay on held id
 
-keep pay.id
 a report from(pay):
     id pay_id: pay.id
     n: pay.n
     double: report.n * 2
 `,
-    next: `take a pay
+    next: `take a pay on held id
 
-keep pay.id
 a report from(pay) and pay.n > 3:
     id pay_id: pay.id
     n: pay.n
@@ -410,15 +398,13 @@ a notice from(pay):
   },
   {
     what: "a lone block gets its new fields, and keeps the others",
-    old: `take click
-
-click: struct(x=0)
+    old: `
+take click: struct(x=0)
 last from(click):
     x: click.x
 `,
-    next: `take click
-
-click: struct(x=0, y=7)
+    next: `
+take click: struct(x=0, y=7)
 last from(click):
     x: click.x + 1
     y: click.y ?? 0

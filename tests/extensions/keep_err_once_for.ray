@@ -1,10 +1,8 @@
-# error: fill keeps its events, and so their ids: once fill.id can't be for a time
+# error: fill is held for ever, and so its events' ids: unique id can't be for a time
 
-take a fill
+take a fill on held id, unique id for 5
 
 time : 0
-keep fill.id
-once fill.id for 5
 an s:
     id fill_id: fill.id
     q: fill.qty

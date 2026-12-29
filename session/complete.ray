@@ -31,7 +31,10 @@ def complete(s, history, buffer, commands, text, before):
     commands; where an argument of a call starts, first the parameters the
     call can name, as "name = " (label: how to list it, "name =", before its
     type). After `give`, the names that it can be for, of the services of the
-    descriptor set; and in the block of one, first its message's fields."""
+    descriptor set; and in the block of one, first its message's fields.
+    After `take`, the names that it can be for, of the services and the
+    forms; after its `on`, held and unique, and after those, the fields of
+    what it is given; and in the block of a held one, first those fields."""
     dotted = before.lstrip()
     if commands and not buffer and dotted[:1] == "." and (dotted == "." or dotted[1:].isalpha()):
         return dotted, _picked([{"name": c, "detail": ""} for c in _COMMANDS], dotted)
@@ -64,9 +67,23 @@ def complete(s, history, buffer, commands, text, before):
         receiver = receiver_before(head[:-1])
         if receiver == "":
             return "", []
-        return word, _picked([{"name": n, "detail": d} for n, d, _ in ask("attrs", receiver)], word)
+        if receiver in _relations(history, buffer) and (":" in head or buffer):
+            # (in a reactive definition a relation, a taken one too, reads as
+            # its current member: the fields of its members)
+            found = ask("attrs", "[_m for _m in %s][0]" % receiver)
+        else:
+            found = ask("attrs", receiver)
+        return word, _picked([{"name": n, "detail": d} for n, d, _ in found], word)
     if not buffer and head.split() in (["give"], ["give", "a"], ["give", "an"]) and head[-1:] in (" ", "\t"):
         return word, _picked([{"name": n, "detail": ""} for n, f, _ in _gives(s, history) if f == ""], word)
+    at, name = _taking(head)
+    if not buffer and at != "" and head[-1:] in (" ", "\t"):
+        if at == "name":
+            return word, _picked([{"name": n, "detail": ""} for n, f, _ in _takes(s, history) if f == ""], word)
+        if at == "clause":
+            said = head.replace(",", " ").split()
+            return word, _picked([{"name": w + " ", "label": w, "detail": ""} for w in ("held", "unique") if w not in said], word)
+        return word, _picked([{"name": f, "detail": t} for n, f, t in _takes(s, history) if n == name and f != ""], word)
     # at the start of an argument of a call: the parameters it can name (the
     # lines before count: a call may go on over several)
     items = []
@@ -85,11 +102,62 @@ def complete(s, history, buffer, commands, text, before):
             had = [l.strip().partition(":")[0] for l in buffer]
             of = named[2] if named[1] in ("a", "an") and len(named) > 2 else named[1]
             items += [{"name": f + ": ", "label": f + ":", "detail": t} for n, f, t in _gives(s, history) if n == of and f != "" and f not in had]
+        if named[:2] == ["give", "take"]:
+            named = named[1:]
+        if named[:1] == ["take"] and len(named) > 2 and named[1] in ("a", "an") and (not blocks or indent_of(blocks[0]) == indent_of(text)):
+            # (a held relation's block: the fields of what it is given, but
+            # the one that it is held by, which the key gives)
+            had = [l.strip().partition(":")[0] for l in buffer]
+            by = named[named.index("held") + 1] if "held" in named and named.index("held") + 1 < len(named) else "id"
+            items += [{"name": f + ": ", "label": f + ":", "detail": t} for n, f, t in _takes(s, history) if n == named[2] and f != "" and f not in had and f != by]
     if word != "":
         r = typecheck(s, history, ["--names"])
         names = [n for n in r.out.split("\n") if n != "" and n not in _HIDDEN and (not n.startswith("_") or word.startswith("_"))]
         items += [{"name": n, "detail": ""} for n in sorted(names + words("\n".join(buffer + [text])) + KEYWORDS)]
     return word, _picked(items, word)
+
+def _relations(history, buffer):
+    """The relations that the inputs history and the lines buffer define or
+    take, as they are written (`a fill:`, `take an order`, `give take a
+    price on held symbol:`): {name: True}."""
+    out = {}
+    for e in history:
+        for l in (e.src if e.kind == "code" else "").split("\n") + buffer:
+            ws = l.replace(":", " ").split()
+            if ws[:1] == ["give"]:
+                ws = ws[1:]
+            if ws[:1] == ["take"]:
+                ws = ws[1:]
+            if len(ws) > 1 and ws[0] in ("a", "an"):
+                out[ws[1]] = True
+    return out
+
+def _taking(head):
+    """Where head, a line before the cursor, is in a take line: ("name", "")
+    after `take`, `take a` or `take an` (a name comes next); ("clause", name)
+    where `held` or `unique` comes (after `on`, or a clause's ","); ("field",
+    name) after one of them (a field of name's events); else ("", "")."""
+    words = head.replace(",", " , ").split()
+    if words[:1] == ["give"]:
+        words = words[1:]
+    if words[:1] != ["take"]:
+        return ("", "")
+    if words in (["take"], ["take", "a"], ["take", "an"]):
+        return ("name", "")
+    if len(words) < 4 or words[1] not in ("a", "an") or words[3] != "on":
+        return ("", "")
+    last = words[-1]
+    if last in ("on", ","):
+        return ("clause", words[2])
+    if last in ("held", "unique"):
+        return ("field", words[2])
+    return ("", "")
+
+def _takes(s, history):
+    """What a `take` can name (typecheck/main.ray's --takes): (name, "", "")
+    and, for each of the fields of what it is given, (name, field, type)."""
+    r = typecheck(s, history, ["--takes"])
+    return [(l.split("\t") + ["", ""])[:3] for l in r.out.split("\n") if l != ""] if r.ok else []
 
 def _gives(s, history):
     """What a `give` can be for (typecheck/main.ray's --gives): (name, "", "")

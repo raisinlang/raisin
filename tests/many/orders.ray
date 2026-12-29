@@ -6,7 +6,6 @@ def checked(request):
     return request.customer
 
 take a Place_request
-take note
 
 give an order:
     id Place_request_id: Place_request.id
@@ -18,4 +17,4 @@ give a Place_response:
     total_qty: 1
     skus: []
 
-give note : "none"
+give take note : "none"

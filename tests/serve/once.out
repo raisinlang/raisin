@@ -62,7 +62,7 @@ HTTP/1.1 409 Conflict
 == -H Content-Type: application/json -d {"account": 1} http://localhost:18473/api/note
 HTTP/1.1 422 Unprocessable Entity
 
-{"error":"note has no id, which tells whether it has come before (once note.id)","fields":[],"transaction":{"errors":[{"field":"id","trigger":"note","value":null,"variable":"note","variable_id":null}],"event":{"account":1,"id":8,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
+{"error":"note has no id, which tells whether it has come before (unique id)","fields":[],"transaction":{"errors":[{"field":"id","trigger":"note","value":null,"variable":"note","variable_id":null}],"event":{"account":1,"id":8,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
 
 == http://localhost:18473/
 HTTP/1.1 200 OK

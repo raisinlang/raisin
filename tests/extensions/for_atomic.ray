@@ -6,9 +6,7 @@ def save(l):
     write_file("out/for_atomic.txt", ",".join(l))
     return len(l)
 
-take text
-
-text : []
+take text : []
 line for l in text: l
 seen for w in line.split(" "): w
 size from(seen): {"a": 1, "b": 2, "c": 3}[seen]

@@ -1,7 +1,7 @@
-# error: once is for an input: s is computed from other reactive variables (fill)
+# error: unique is for an input: s is computed from other reactive variables (fill)
 
 take a fill
 
-once s.id
+take a s on unique id
 an s:
     id fill_id: fill.id

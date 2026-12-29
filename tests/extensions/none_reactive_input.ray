@@ -17,13 +17,11 @@ def double(v):
     return v * 2
 
 take a req
-take q
-take qs
 
-qs : [1, 2]
+take qs : [1, 2]
 shown1 : show_errors("qs errors", [e for e in qs_error])
 
-q : 3
+take q : 3
 shown2 : show_errors("q errors", [e for e in q_error])
 
 an order:

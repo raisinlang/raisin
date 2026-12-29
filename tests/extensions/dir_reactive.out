@@ -1,12 +1,16 @@
 start ["limit", "request", "request_error"]
 by value ["d", "limit", "request", "request_error"]
-after price ["d", "limit", "price", "price_error", "request", "request_error"]
-after total ["d", "limit", "order", "order_error", "price", "price_error", "request", "request_error", "total", "total_error"]
-all ["clicks", "clicks_error", "count", "count_error", "d", "limit", "order", "order_error", "price", "price_error", "request", "request_error", "total", "total_error"]
+after price ["d", "limit", "limit_now", "limit_now_error", "price", "price_error", "quote", "quote_error", "request", "request_error"]
+after total ["d", "limit", "limit_now", "limit_now_error", "order", "order_error", "price", "price_error", "quote", "quote_error", "request", "request_error", "total", "total_error"]
+all ["clicks", "clicks_error", "count", "count_error", "d", "limit", "limit_now", "limit_now_error", "order", "order_error", "price", "price_error", "quote", "quote_error", "request", "request_error", "total", "total_error"]
 dir(tuple) [] dir(list) ["append", "clear"]
 in a function []
 %request = []
 %request_error = []
+%quote = []
+%quote_error = []
+%limit_now_error = []
+%limit_now = 3
 %price_error = []
 %price = 10
 %order = []
@@ -19,6 +23,8 @@ in a function []
 %count = None
 %shown1_error = []
 %shown1 = ("dir(order)", [], "members", 0)
+%shown3_error = []
+%shown3 = ("dir(quote[\"Q\"])", ["id", "px", "symbol"], True)
 %fields_error = []
 %fields = None
 %shown2_error = []

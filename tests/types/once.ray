@@ -1,12 +1,9 @@
-# `once fill.exec_id`: each fill must have the field, which is a read of it
-# as any other (its type: what the program does with it).
+# `take a fill on unique exec_id`: each fill must have the field, which is a
+# read of it as any other (its type: what the program does with it).
 
-take a fill
+take a fill on unique exec_id
 
-once fill.exec_id
-once trade.id
-
-a trade:
+take a trade on held id, unique id:
     qty: 0
 
 a shipment:

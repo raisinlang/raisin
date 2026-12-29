@@ -4,12 +4,10 @@
 # changed follow it, and no others.
 
 take a cancel_in
-take a customer
+take a customer on held id
 take a line_in
-take an order
+take an order on held id
 
-keep customer.id
-keep order.id
 a page from(order) or (page is not None and customer is not None and customer.id == page.cust):
     id order_id: order.id
     cust: order.cust

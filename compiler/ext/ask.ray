@@ -20,6 +20,7 @@
 # reflect.ray share. At run time: ext/reactive.ray, `_r_ask_component`.
 
 load("../resolve.ray", "free_names", "plain_name")
+load("../spell.ray", "article")
 
 def _text(x):
     """x, a name the parser gave: a str."""
@@ -317,7 +318,7 @@ def settle(stmts, gone, transaction, known):
             if n == "transaction" and transaction:
                 refuse(s, "it reads transaction, which is about the last event, whoever sent it")
             elif n in gone:
-                refuse(s, "it reads " + n + ", whose events are gone once used (to keep them, write `keep " + n + ".id`)")
+                refuse(s, "it reads " + n + ", whose events are gone once used (to keep them, write `take " + article(n) + " " + n + " on held id`)")
             elif written in ("write_file", "%prelude._r_write_file"):
                 refuse(s, "it writes files")
             elif not written.startswith("%") and not known(n):

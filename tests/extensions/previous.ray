@@ -5,11 +5,8 @@
 # in a struct block, where x is the block so far, it is the block before.
 # option:changes
 
-take mode
-take n
-
-n: 1
-mode: "a"
+take n: 1
+take mode: "a"
 early on from(n): (n, previous(late), previous(label))
 late: n * 100
 label: mode + "!"

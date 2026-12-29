@@ -4,9 +4,8 @@
 # lists them, now (all) or before the update (earlier), finds them by a field
 # (tot) or takes the last one (latest) reads the same as if they never came.
 
-take a req
+take a req on held id
 
-keep req.id
 def chk(n):
     if n == 13:
         fail("unlucky")

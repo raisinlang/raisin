@@ -4,10 +4,8 @@
 # option:changes
 
 take a basket_in
-take an order_request
-take least
+take an order_request on held id
 
-keep order_request.id
 an order_line for line in order_request.lines if line.qty != 0:
     id place: (order_request.id, line.sku)
     qty: line.qty
@@ -19,7 +17,7 @@ a product_total for line in order_request.lines:
 big : [l.place for l in order_line if l.qty > 5]
 
 # of a relation that the program defines; the list reads something else too
-least : 0
+take least : 0
 a basket:
     id basket_in_id: basket_in.id
     fruit: basket_in.fruit

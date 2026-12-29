@@ -10,9 +10,7 @@ def put(dir, text):
 
 write_file(D + ("/none" if MODE == "startup" else "") + "/start.txt", "started")
 
-take save
-
-save : struct(dir = "sub", text = "first")
+take save : struct(dir = "sub", text = "first")
 saved : put(save.dir, save.text)
 event : (transaction.event_name if transaction is not None else "none")
 

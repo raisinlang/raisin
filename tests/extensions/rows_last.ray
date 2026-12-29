@@ -3,10 +3,9 @@
 # it came. Once it has none, what it made from a row and an event stays.
 # option:changes
 
-take an order
+take an order on held id
 take a tip
 
-keep order.id
 a customer on (from(order) and order.qty > 5) or from(tip):
     id cust: order.cust ?? tip.cust
     total: customer.total + (order.qty if new(customer, order) else 0)

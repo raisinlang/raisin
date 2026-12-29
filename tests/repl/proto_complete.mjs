@@ -51,3 +51,25 @@ await shop.feed('    status: "ok"');
 await show(shop, "    s");
 await show(shop, "    t");
 await show(shop, "    skus: t");
+
+// after `take`, what the services' methods give a program; after its `on`,
+// held and unique, and the fields of its message; in a held one's block,
+// those fields, but the one that it is held by
+const buy = start("examples/grpc/shop.binpb");
+await show(buy, "take ");
+await show(buy, "take a Pl");
+await show(buy, "take a Place_request on ");
+await show(buy, "take a Place_request on held ");
+await show(buy, "take a Place_request on held customer, ");
+await show(buy, "take a Place_request on unique c");
+await buy.feed("take a Place_request on held customer:");
+await show(buy, "    c");
+await show(buy, "    s");
+// and what reads a taken relation: its name, and its members' fields
+const fills = start("examples/grpc/shop.binpb");
+await fills.feed("take a fill on held sku:");
+await fills.feed("    qty: 0");
+await fills.feed("");
+await show(fills, "n : fi");
+await show(fills, "n : fill.q");
+await show(fills, "n : fill[\"x\"].");

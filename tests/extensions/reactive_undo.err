@@ -1,145 +1,145 @@
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:18:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:17:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
-<stdin>:11: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:12:13
+<stdin>:11: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:11:13
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
-Error in fail: fail: unlucky
-Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:18:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
-Error in fail: fail: unlucky
-<stdin>:18: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:12:13
-Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:17:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
+Error in fail: fail: unlucky
+<stdin>:18: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:11:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:18:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
-Error in fail: fail: unlucky
-<stdin>:39: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:12:13
-Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:17:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
+Error in fail: fail: unlucky
+<stdin>:39: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:11:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:26:13: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:25:13: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:26:13: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
-Error in fail: fail: unlucky
-<stdin>:54: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:12:13
-Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:29:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:25:13: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
+Error in fail: fail: unlucky
+<stdin>:54: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:11:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
 Traceback (most recent call last):
-  tests/extensions/reactive_undo.ray:18:11: in <toplevel>
-  tests/extensions/reactive_undo.ray:12:13: in chk
+  tests/extensions/reactive_undo.ray:28:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
 Error in fail: fail: unlucky
-<stdin>:60: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:12:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:17:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:11:13: in chk
+Error in fail: fail: unlucky
+<stdin>:60: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:11:13

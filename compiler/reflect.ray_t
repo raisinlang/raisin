@@ -58,8 +58,8 @@ type Program = struct[
     vars: list[Var],
     components: list[Component],
     names: list[str],
-    once: dict[str, str],   # `once fill.id`: input -> the field that names its events
-    keep: dict[str, bool],  # `keep fill.id`: input -> True, or False if for a time
+    once: dict[str, str],   # `take a fill on unique id`: input -> the field that names its events
+    keep: dict[str, bool],  # `take a fill on held id`: input -> True, or False if for a time
     effects: dict[str, Effects],  # of each gRPC method that it serves (ext/effects.ray)
     taken: dict[str, bool], # `take qty`, `take a fill`: what something outside gives values
 ]

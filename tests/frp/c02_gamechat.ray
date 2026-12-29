@@ -5,12 +5,9 @@
 # and when both fire in one transaction it sees both: here, as orElse,
 # the left one wins.
 
-take onegai
-take thanks
-
-onegai:
+take onegai:
     clicked: True
-thanks:
+take thanks:
     clicked: True
 canned from(onegai) or from(thanks): "Onegai shimasu" if onegai ?? False else "Thank you"
 shown1 : ("text:", repr(canned ?? ""))

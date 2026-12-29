@@ -234,7 +234,7 @@ def looks_like_statement(s):
     if first in _STATEMENT:
         return True
     if first in ("once", "keep", "take") and _word(s, toks, 1) not in ("", "in", "not", "is", "and", "or", "if"):
-        return True  # `once fill.id`, `keep fill.id`, `take qty`
+        return True  # `take a fill on unique id`, `take a fill on held id`, `take qty`
     return opens_block(s, tokens(s)) or _assigns(s, toks)
 
 def is_effect(s):
@@ -331,7 +331,7 @@ def _definition(s, toks):
 def reactive_defs(s):
     """The reactive definitions in s, `name : ...` (or `a name :` / `an name
     :` / `a name on expr :`, a relation; or `name on expr :`), with or
-    without a `give` before it, starting a
+    without a `give` or a `take` before it (`take qty : 3`), starting a
     statement at the top level (at column 0, outside brackets and strings):
     struct(name, rest, relation), rest being the definition's text after its
     name."""
@@ -348,6 +348,8 @@ def reactive_defs(s):
         stmt = toks[k:end]
         if _word(s, stmt, 0) == "give" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) == ":"):
             stmt = stmt[1:]  # (`give an order:`: compiler/parser.ray, `_starts_give`)
+        if _word(s, stmt, 0) == "take" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) in ("", "newline")):
+            stmt = stmt[1:]  # (`take qty : 3`, `take a price on held symbol:`: compiler/parser.ray, `_starts_take`)
         d = _definition(s, stmt)
         if d < 0 or _word(s, stmt, d) in _NOT_NAMES:
             continue

@@ -4,13 +4,9 @@
 # What only the block reads doesn't make it asked.
 # option:changes
 
-take click
-take enabled
-take price
-
-click : 0
-price : 10
-enabled : False
+take click : 0
+take price : 10
+take enabled : False
 # when click comes, not when price does
 sold on from(click): price
 # when either comes: the one that didn't come is None

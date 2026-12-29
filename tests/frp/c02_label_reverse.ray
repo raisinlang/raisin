@@ -3,8 +3,6 @@
 # text, and its reverse. Sodium: SLabel(msg.text), msg.text.map(reverse).
 # A cell is a lone variable, and map on a cell is a definition reading it.
 
-take msg
-
-msg : "Hello"
+take msg : "Hello"
 rev : "".join(reversed(list(msg.elems())))
 shown1 : ("label:", msg, "| reversed:", rev)

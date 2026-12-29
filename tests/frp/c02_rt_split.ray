@@ -10,9 +10,7 @@
 # the first down, down is None (it hasn't fired: an explicit None), and so
 # are its parts.
 
-take mouse
-
-mouse:
+take mouse:
     type: "move"
     x: 0
     y: 0

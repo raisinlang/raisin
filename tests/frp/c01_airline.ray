@@ -4,9 +4,6 @@
 # lone definition reading two lone variables is a lift; dates are
 # "YYYY-MM-DD" strings, which compare in date order.
 
-take dep
-take ret
-
-dep : "2026-09-01"
-ret : "2026-08-15"
+take dep : "2026-09-01"
+take ret : "2026-08-15"
 valid : dep <= ret

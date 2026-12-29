@@ -15,10 +15,8 @@ def contact_of(customer):
 take a Place_failure
 take a Place_reply
 take a Quote_reply
-take an order
-take an ask
 
-an order:
+take an order on held id:
     customer: "ann"
     sku: "apple"
     qty: 1
@@ -31,7 +29,7 @@ give a Place_call:        # each new order makes a call
     items: [struct(sku = order.sku, qty = order.qty)] * order.n
     notes: [struct(key = "n", value = str(order.n))]
 
-an ask:
+take an ask on held id:
     sku: "apple"
 
 give a Quote_call:        # each new ask makes a call

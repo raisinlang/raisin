@@ -7,10 +7,8 @@
 # samples time. Input: reactive_time.in.
 # option:changes
 
-take main
-
 time : 0
-main:
+take main:
     n: 0
 PERIOD = 1000
 ticks on from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None

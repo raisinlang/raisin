@@ -32,16 +32,12 @@ SEVENTEEN == 17 or fail("1 then 7: got %r, want 17" % SEVENTEEN)
 FULL = key_step(struct(value = 123, beeps = 3), struct(key = "4"), False, True)
 FULL == struct(value = 123, beeps = 3) or fail("a fourth digit doesn't beep: got %r" % FULL)
 
-take active
-take clear
-take key
-
 # the component, under test: its inputs, and its outputs observed
-key:
+take key:
     key: ""
-clear:
+take clear:
     cleared: True
-active : True
+take active : True
 kp from(key) or from(clear): keypad(key, clear, active)
 ke : kp.k ?? K0               # (None until a key or a clear)
 shown1 : ("value", ke.value, "beeps", ke.beeps)

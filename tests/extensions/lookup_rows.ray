@@ -3,11 +3,8 @@
 # where it changes a field that is used with it, or the key.
 # option:changes
 
-take an order
-take a product
-
-keep order.id
-keep product.id
+take an order on held id
+take a product on held id
 
 a bill on from(order) and product[order.prod] is not None:
     id cust: order.cust

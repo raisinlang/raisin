@@ -6,9 +6,6 @@
 # inside a definition, the book's other use, is a snapshot: see
 # c02_translate. Every read in a definition is a dependency.)
 
-take x
-take y
-
-x : 0
-y : 0
+take x : 0
+take y : 0
 scene : "ball at (%d, %d)" % (x, y)

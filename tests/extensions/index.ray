@@ -3,13 +3,10 @@
 # "Automatic indexes"): the results, their order and what fails are those of
 # reading every member. (tests/index.mjs does random changes.)
 
-take a customer
-take an order
-
-a customer:
+take a customer on held id:
     id id: 0
     region: ""
-an order:
+take an order on held id:
     id id: 0
     cust: 0
     place: (0, 0)

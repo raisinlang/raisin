@@ -5,9 +5,8 @@
 
 take an executionreport
 take a replacerequest
-take a newordersingle
 
-a newordersingle:
+take a newordersingle on held id:
     clordid: ""
     qty: 0
 a replace:

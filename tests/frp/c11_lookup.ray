@@ -17,18 +17,13 @@
 # plain struct that changes only with a new request (a struct block's
 # implicit id would change on every request computed, even a dropped one).
 
-take a Define_failure
-take a Define_reply
-take look_up
-take word
-
-word : ""
-look_up:
+take word : ""
+take look_up:
     clicked: False
-a Define_reply:               # from the server: the definition
+take a Define_reply on held id:  # from the server: the definition
     Define_call_id: 0
     text: ""
-a Define_failure:             # from the server: an error
+take a Define_failure on held id:  # from the server: an error
     Define_call_id: 0
     message: ""
 

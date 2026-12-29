@@ -14,9 +14,7 @@
 # as the book's append). There's no flicker either (observers run once
 # per transaction).
 
-take click
-
-click : ""
+take click : ""
 
 deselect from(click): previous(selected) if previous(selected) else None
 select from(click): click if click else None

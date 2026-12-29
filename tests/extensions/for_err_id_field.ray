@@ -2,7 +2,7 @@
 
 take an l
 
-keep order.id
+take an order on held id
 a line for l in order.lines:
     id key: sku + "!"
     sku: l.sku

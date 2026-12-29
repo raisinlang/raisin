@@ -33,7 +33,7 @@
 %counter ! can't be asked: it keeps a value from one event to the next (n reads n)
 %crossed ! can't be asked: it keeps a value from one event to the next (fields a, b read each other)
 %pressed ! can't be asked: its parameter press is an event or a row (it reads press.x)
-%gone ! can't be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)
+%gone ! can't be asked: it reads order_in, whose events are gone once used (to keep them, write `take an order_in on held id`)
 %now_only ! can't be asked: it reads previous(...), and between updates no event has just come
 %said ! can't be asked: it reads transaction, which is about the last event, whoever sent it
 %writer ! can't be asked: it writes files

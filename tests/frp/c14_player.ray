@@ -18,12 +18,9 @@
 # reads pause as a snapshot.
 PLAYLIST = ["intro", "song", "outro"]
 
-take pause
-take player_ev
-
-player_ev:                    # from the player's I/O: a playback tick or the end
+take player_ev:                    # from the player's I/O: a playback tick or the end
     kind: "none"
-pause : False
+take pause : False
 
 def step(p, e, paused):
     if e.kind == "ended":

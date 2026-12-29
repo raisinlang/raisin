@@ -2,10 +2,7 @@
 # on it, and a relation at most one member.
 # option:changes
 
-take a fill
-take s
-
-s : 0
-a fill:
+take s : 0
+take a fill on held id:
     qty: 0
 shown1 : ("s:", s, "| fills:", [f.qty for f in fill])

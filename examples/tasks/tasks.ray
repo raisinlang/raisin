@@ -11,27 +11,23 @@
 # only its owner's: the others' pages, forms and /api don't have it (the
 # admins see all). What else each user may do is the program's to say.
 
-take admins                     # (the admins may change these two at /admin)
-take anonymous_posts
-take a task_request
-take a user
+take a task_request on held id
 
 # The users: what signup.html sends (the server checks that the name is
 # free, and turns the password into its hash).
-a user:
+take a user on held id:
     name: ""
     password: ""
 
 # Anyone may sign up (else only an admin could add users, at /admin/user).
-anonymous_posts : ["user"]
+take anonymous_posts : ["user"]
 
 # Who may use /admin, the pages the server makes for every reactive
 # variable (EXTENSIONS.md, "Admin").
-admins : ["alice"]
+take admins : ["alice"]  # (the admins may change these two at /admin)
 
 # edit.html's forms change the request that made a task, so requests stay
 # (each would be gone once used: EXTENSIONS.md, "Which events are kept").
-keep task_request.id
 
 def owner(was, by):
     """Who owns a task: who made it; only they may change it."""

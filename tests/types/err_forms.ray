@@ -3,7 +3,6 @@
 # that no form sends, a field a member may lack read other than before a
 # ??, a block whose fields aren't what the form sends.
 
-take a fill
 take an order_request
 
 an order:
@@ -13,6 +12,6 @@ an order:
     total: order_request.price * 2
     fine: order_request.price ?? 0.0
 
-a fill:
+take a fill on held id:
     qty: 1
     side: "buy"

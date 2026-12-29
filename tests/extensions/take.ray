@@ -3,10 +3,9 @@
 # the forms' and the services' side); `time` needs none; and `take` is
 # still an ordinary name.
 # option:changes
-take qty
 take a fill
 
-qty : 1
+take qty : 1
 price : 2
 time : 0
 total : qty * price

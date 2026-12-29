@@ -1,0 +1,5 @@
+# error: fill is both defined and taken: what something outside gives isn't computed, and the values of its fields that an event or a key leaves out go in a block under its take line (`take a fill on held id:`)
+take a fill
+a fill:
+    qty: 0
+n : fill.qty

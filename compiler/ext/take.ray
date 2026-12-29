@@ -1,4 +1,4 @@
-# ext/take.ray — `take order_request`, `take a fill`, `take an order`: a source
+# ext/take.ray — `take qty : 0`, `take a fill`, `take a price on held symbol`: a source
 # that something outside the program gives values (EXTENSIONS.md, "Names that
 # something outside gives values").
 #
@@ -51,9 +51,12 @@ def take_errors(stmts, implicit, repl = False):
     input."""
     errors = [(s["pos"], NESTED_TAKE) for s in nested_once(stmts, "take")]
     defs = {}
+    from_take = {}  # (of what is defined on its take line: `take qty : 0`; a later definition redefines it, --globalreassign)
     for s in stmts:
         if s["kind"] == "reactive":
             defs[_text(s["name"])] = s  # (the last, of several in a session)
+            if "taken" in s:
+                from_take[_text(s["name"])] = True
     known = {n: True for n in implicit}
     for n in defs:
         known[n] = True
@@ -64,6 +67,8 @@ def take_errors(stmts, implicit, repl = False):
         n = _text(s["name"])
         pos = s["namepos"]
         relation = s["relation"]
+        if n in seen and repl:
+            continue  # (in a session, a later take line says more of it: `take a fill on held id`)
         if n in seen:
             errors.append((s["pos"], n + " is taken twice"))
             continue
@@ -76,7 +81,7 @@ def take_errors(stmts, implicit, repl = False):
                 if relation:
                     errors.append((pos, "take " + s["article"] + " " + n + ": nothing in the program reads " + n + "'s members (a relation reads its fields: `x from(" + n + "): " + n + ".qty`)"))
                 else:
-                    errors.append((pos, "take " + n + ": the program doesn't define " + n + ", and a lone variable that something outside gives values has a definition too, its value until then (`" + n + " : 0`); members of a relation that the program doesn't define are taken as `" + taken_as(n, True) + "`"))
+                    errors.append((pos, "take " + n + ": a lone variable that something outside gives values has a value until then, on its take line (`take " + n + " : 0`); members of a relation are taken as `" + taken_as(n, True) + "`"))
                 continue
             if n in implicit and not relation:
                 errors.append((pos, n + " is a relation (the program reads fields of its members, and doesn't define it): `" + taken_as(n, True) + "`"))
@@ -97,6 +102,11 @@ def take_errors(stmts, implicit, repl = False):
         if len(reads) > 0 or triggers > 0:
             why = " (" + ", ".join(reads) + ")" if len(reads) > 0 else ""
             errors.append((pos, taken_as(n, relation) + ": " + n + " is computed from other reactive variables" + why + ", so nothing outside can give it a value"))
+        elif n not in from_take and not repl:
+            if relation:
+                errors.append((d["pos"], n + " is both defined and taken: what something outside gives isn't computed, and the values of its fields that an event or a key leaves out go in a block under its take line (`" + taken_as(n, True) + " on held id:`)"))
+            else:
+                errors.append((d["pos"], n + " is both defined and taken: its value until something outside gives one goes on its take line (`take " + n + " : value`)"))
     taken = takes(stmts)
     for n in implicit:
         if n not in taken and n not in OF_RAISIN and n not in ("None", "True", "False"):  # (from(x, None): the type checker's)

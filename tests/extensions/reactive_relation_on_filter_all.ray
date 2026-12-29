@@ -4,9 +4,7 @@
 # reads shares an id field with it.
 # option:changes
 
-take reading
-
-reading:
+take reading:
     v: 0
 
 high : reading if reading.v > 100 else None

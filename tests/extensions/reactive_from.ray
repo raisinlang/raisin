@@ -1,9 +1,9 @@
 # option:changes
 # `on` may be left out right before `from(`: `x from(y):` is `x on from(y):`,
 # for a lone variable and a relation.
-click: 0
-price: 10
-words: ""
+take click: 0
+take price: 10
+take words: ""
 
 clicks from(click): (clicks ?? 0) + 1
 sold from(click) and price < 20: price
@@ -31,6 +31,3 @@ print(f(1))
 
 take an order
 take a tip
-take click
-take price
-take words

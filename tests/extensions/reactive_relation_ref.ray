@@ -2,9 +2,7 @@
 # is for that member, and not the one with the dependency's id.
 # option:changes
 
-take deposit
-
-deposit:
+take deposit:
     account_id: 0
     amount: 0
 

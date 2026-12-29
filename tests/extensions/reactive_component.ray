@@ -14,16 +14,11 @@ def spinner(plus, minus, init = 0):
         value: (value ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0)
         text: "[%d]" % value
 
-take minus1
-take plus1
-take plus2
-take scale
-
-plus1:
+take plus1:
     n: 0
-minus1:
+take minus1:
     n: 0
-plus2:
+take plus2:
     n: 0
 s1 on from(plus1) or from(minus1): spinner(plus1, minus1)
 s2 on from(plus2) or from(minus1): spinner(plus2, minus1, init = 10)     # minus1 is shared: both go down
@@ -32,7 +27,7 @@ shown1 : ("s1", s1.text ?? "[0]", "s2", s2.text ?? "[10]")
 # a component made of a component (a field that is an instance: a nested
 # block), a parameter that a comprehension's variable shadows, and a
 # reactive variable of the program read directly (when a trigger fires)
-scale : 1
+take scale : 1
 
 def labeled(label, plus, minus, x = 3):
     return:

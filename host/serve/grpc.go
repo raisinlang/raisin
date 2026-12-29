@@ -495,7 +495,7 @@ type grpcHost struct {
 	byName    map[string]*method       // the methods served and called, by name
 	served    map[string]*method       // the methods served, by path
 	methodsMu sync.RWMutex             // held with mu to change byName and served: to read them, one is enough
-	waiting   map[string][]chan answer // (several: a request repeated, `once M_request.id`)
+	waiting   map[string][]chan answer // (several: a request repeated, `take a M_request on unique id`)
 	conns     map[string]*grpc.ClientConn
 	targets   map[string]string // service ("" for any) -> address
 	uncalled  bool              // calls aren't made, but fail (--mode=play)

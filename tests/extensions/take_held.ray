@@ -1,0 +1,29 @@
+# option:changes
+# `take` lines that say how an input's events are told apart (EXTENSIONS.md,
+# "Which events are kept", "Repeated events"): `held f` keeps one for each f,
+# the newest; `unique f` ignores a repeat; in either order. A held relation's
+# block gives what an event leaves out, and stands in for a key that hasn't
+# come: price["Q"] is its default, though no price has come for Q, and isn't
+# listed.
+HOUR = 3600
+time : 0
+
+take a price on held symbol:
+    px: 1
+    venue: "x"
+take a fill on unique exec_id, held exec_id
+take a quote on held symbol for 2 * HOUR
+take limit : 10
+
+a position from(fill):
+    id symbol: fill.symbol
+    qty: (position.qty ?? 0) + fill.qty
+    px: price[fill.symbol].px
+    over: position.qty + fill.qty > limit if position is not None else fill.qty > limit
+
+q : price["Q"]
+prices : sorted([(p.symbol, p.px) for p in price])
+a seen from(quote):
+    id symbol: quote.symbol
+quotes : sorted([q.symbol for q in quote])
+fills : len(fill)

@@ -13,3 +13,14 @@
 "    s" @4: skus: : list[str] | set | sorted | status | str | struct | sum
 "    t" @4: total_qty: : int | take | time | tuple | type
 "    skus: t" @10: take | time | tuple | type
+"take " @5: Place_request | Place_reply | Place_failure | Quote_request | Quote_reply | Quote_failure
+"take a Pl" @7: Place_request | Place_reply | Place_failure
+"take a Place_request on " @24: held  | unique 
+"take a Place_request on held " @29: customer: str | side: .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int) | items: list[struct[sku: str, qty: int]] | notes: list[struct[key: str, value: str]] | contact: .email(str) | .phone(str) | None
+"take a Place_request on held customer, " @39: unique 
+"take a Place_request on unique c" @31: customer: str | contact: .email(str) | .phone(str) | None
+"    c" @4: contact: : .email(str) | .phone(str) | None | cast | chr | continue | customer
+"    s" @4: side: : .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int) | set | sorted | str | struct | sum
+"n : fi" @4: fill | fill_error
+"n : fill.q" @9: qty: int
+"n : fill[\"x\"]." @14: id: int | sku: str | qty: int

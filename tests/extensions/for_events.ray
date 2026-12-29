@@ -10,16 +10,13 @@ take a batch
 take a delivery
 take a msg
 take a price_update
-take nums
-take rate
-take text
 
-text : []
+take text : []
 line for l in text: l
 word for w in line.split(" ") if line != "skip": w
 count on from(word): count + 1
 
-nums : []
+take nums : []
 SHARE = {5: 20, 4: 25, 50: 2}   # no share of 0
 q for i, d in enumerate(nums): 100 * i + SHARE[d]
 said : (transaction.event_name, len(transaction.errors)) if transaction is not None else None
@@ -38,7 +35,7 @@ a price for p in price_update.prices:
     id symbol: p.symbol
     amount: p.amount
 # no key: a new member for each, whatever else changes
-rate : 1
+take rate : 1
 an alert for m in batch.messages if m != "":
     text: "%s of %s at %d" % (m, batch.who, rate)
 a msg_seen:

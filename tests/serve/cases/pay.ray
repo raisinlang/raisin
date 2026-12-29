@@ -2,12 +2,10 @@
 
 def card(number): return .card(number)
 
-take a payment
-
 cheque : .cheque
 
 # Payments
-give a payment:
+give take a payment on held id:
     amount: 0
     method: .cash
 

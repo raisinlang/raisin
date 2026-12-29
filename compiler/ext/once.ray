@@ -1,5 +1,6 @@
-# ext/once.ray — `once fill.id`: an input whose repeated events are ignored
-# (EXTENSIONS.md, "Repeated events").
+# ext/once.ray — `take a fill on unique id`: an input whose repeated events are
+# ignored (EXTENSIONS.md, "Repeated events"). The parser makes a "once"
+# statement of each `unique` (compiler/parser.ray).
 #
 # What the compiler (ext/reactive.ray), the type checker and
 # reflect.ray share: which inputs the program's `once` statements name, and
@@ -9,7 +10,7 @@
 
 load("../resolve.ray", "free_names", "plain_name")
 
-NESTED = "once must be at top level"
+NESTED = "take must be at top level"
 
 def _text(x):
     """x, a name the parser gave: a str."""
@@ -58,16 +59,16 @@ def once_errors(stmts, implicit):
         n = _text(s["name"])
         pos = s["pos"]
         if n in seen:
-            errors.append((pos, "once is said twice of " + n))
+            errors.append((pos, "unique is said twice of " + n))
             continue
         seen[n] = True
         if n not in defs:
             if n not in implicit:
-                errors.append((pos, "once is for an input, and " + n + " isn't one: no relation reads a field of it"))
+                errors.append((pos, "unique is for an input, and " + n + " isn't one: no relation reads a field of it"))
             continue
         d = defs[n]
         if not d.get("relation", False):
-            errors.append((pos, "once is for an input relation, which keeps its events: " + n + " is a lone variable"))
+            errors.append((pos, "unique is for an input relation, which keeps its events: " + n + " is a lone variable"))
             continue
         uses = []
         for part in [d["value"], d.get("on_expr")]:
@@ -75,5 +76,5 @@ def once_errors(stmts, implicit):
         names = [plain_name(_text(u["id"])) for u in uses]  # (x, for previous(x))
         reads = sorted({m: True for m in names if m != n and m in known})
         if reads:
-            errors.append((pos, "once is for an input: " + n + " is computed from other reactive variables (" + ", ".join(reads) + ")"))
+            errors.append((pos, "unique is for an input: " + n + " is computed from other reactive variables (" + ", ".join(reads) + ")"))
     return errors

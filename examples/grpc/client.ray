@@ -13,9 +13,8 @@ shop = proto.file("shop.proto")
 
 take a Place_failure
 take a Place_reply
-take an order
 
-an order:        # what the form posts
+take an order on held id:  # what the form posts
     customer: "ann"
     sku: "apple"
     qty: 1

@@ -1,15 +1,13 @@
 # Things for sale: the admin's test (tests/serve.sh), a program with a
 # relation the forms post to, one made from it, and lone variables.
 
-take an item
-take page_size
-take subscribers
+take an item on held id
 
 # How many products a page shows.
-page_size : 20
+take page_size : 20
 
 # Who gets the newsletter.
-subscribers : ["ann@example.com"]
+take subscribers : ["ann@example.com"]
 
 # What is for sale: a product for each item index.html posts.
 give a product:
@@ -26,4 +24,3 @@ give a product:
 catalog_size : len(product)
 
 # (the admin changes and deletes items, too)
-keep item.id

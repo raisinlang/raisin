@@ -28,7 +28,8 @@ load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's
 load("../compiler/descriptors.ray", "GRPC_OUT", "GRPC_ROLES", "grpc_role")
 load("../compiler/ext/take.ray", "taken_as", "takes")
 load("../compiler/spell.ray", "article")
-load("types.ray", "CASE", "con_args", "flatten", "is_con", "label_name")
+load("proto.ray", "grpc_struct")
+load("types.ray", "CASE", "con_args", "flatten", "is_con", "label_name", "show")
 load("unify.ray", "head", "hint", "note_at", "report")
 
 def _str(x):
@@ -142,3 +143,29 @@ def _check_form(st, b, name, form, at):
         if f not in have:
             file, posn = form["at"][f]
             report(st, {"file": file, "pos": posn, "role": ""}, "form field " + f + " isn't sent: " + name + " has no field '" + f + "'" + hint(f, have), notes)
+
+def take_names(st):
+    """What `take` can name, of the services and the forms (for completion,
+    typecheck/main.ray's --takes): for each name, a line of it, and one for
+    each field of what it is given: the name, the field and its type (a
+    form's: the kind of its input), with tabs."""
+    out = []
+    pool = st["pb"]
+    if type(pool) != "NoneType":
+        for m in sorted(pool["methods"]):
+            for suffix in _GRPC_IN:
+                name = m + suffix
+                role = grpc_role(pool, name)
+                if type(role) == "NoneType":
+                    continue
+                out.append(name)
+                t = grpc_struct(pool, role[2])
+                for it in flatten(t["row"]) if t["kind"] == "trec" else []:
+                    if it["kind"] == "tf":
+                        out.append(name + "\t" + label_name(it["label"]) + "\t" + show(it["type"]))
+    forms = st["forms"] if type(st["forms"]) != "NoneType" else {}
+    for name in sorted(forms):
+        out.append(name)
+        for f, kind, _ in forms[name]["fields"]:
+            out.append(name + "\t" + f + "\t" + kind)
+    return out

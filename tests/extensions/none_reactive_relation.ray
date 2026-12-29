@@ -5,11 +5,7 @@
 # option:changes
 prices = {"apple": 3, "pear": 2}
 
-take rate
-take request
-take a sale
-
-request:
+take request:
     order_id: 1
     parcel_id: 1
     item: "apple"
@@ -31,7 +27,7 @@ a parcel:
 
 # a relation that reads no reactive variable, assigned on standard input:
 # a member with a None field isn't applied either
-a sale:
+take a sale on held id:
     item: ""
     price: 0
 
@@ -44,7 +40,7 @@ last : order.item
 def per(a, b):
     return a // b if b != 0 else fail("division by zero")
 
-rate : 1
+take rate : 1
 rated:
     line_id: 1
     rate: rate

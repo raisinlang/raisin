@@ -28,7 +28,6 @@ def made(n):
     )
 
 take a req
-take poke
 
 an item:
     n: req.n
@@ -46,7 +45,7 @@ def show(poke, items):
                                                 sorted(v.tags[1][0]), v.frozen[1][0], v.frozen[2][1][1][0])]))
     return "\n".join(lines)
 
-poke : 0
+take poke : 0
 shown1 : show(poke, [i for i in item]) if item else None
 
 # a relation's members, shared with another variable

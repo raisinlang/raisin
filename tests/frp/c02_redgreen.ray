@@ -7,12 +7,9 @@
 # reads as None (so `red ?? False` tells which). It holds its value
 # between events, and `?? ""` is hold's initial value.
 
-take green
-take red
-
-red:
+take red:
     clicked: True
-green:
+take green:
     clicked: True
 color from(red) or from(green): "red" if red ?? False else "green"
 shown1 : ("label:", repr(color ?? ""))

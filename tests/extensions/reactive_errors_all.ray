@@ -13,15 +13,13 @@ def shown(x):
 take a put
 take a req
 take a scale
-take m
-take n
 
-n : 1
+take n : 1
 a : T[n]
 b : T[n] + 1
 sum : a + b                    # left out if either fails
 more : shown(sum) + T[n]       # so is this, though it would fail by itself
-m : 1
+take m : 1
 other : T[m]                   # it reads nothing that failed: its own error
 half : shown(m * 2)
 was on from(m): previous(a) + T[m]   # a's value before the update can't fail

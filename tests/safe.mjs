@@ -120,7 +120,7 @@ const ORDERS_EDITS = {
     cleanNew: [["        fail(\"negative\")\n", "        fail(\"negative\")\n    if e.mode == \"x\":\n        fail(\"x\")\n"]],
     req: [["who: order.who ?? clean(place).who\n", "who: order.who ?? (clean(place).who + (\"!\" if place.loud else \"\"))\n"]],
     delTrap: [["    touched: (", "    del: order.canceled and order.qty == 1\n    touched: ("]],
-    keep: [["RATE = 3\n", "RATE = 3\nkeep note.id\n"]],
+    keep: [["take a note\n", "take a note on held id\n"]],
     viewTrap: [["o.qty >= int(least)]", "o.qty > int(least)]"]],
     whole: [["top: opens[0].qty if", "top: opens[0].qty + len(str(opens[0])) * 0 if"]],
     cur: [["    n: customer.n + 1", "    n: customer.n + 1\n    lastt: order.touched"]],

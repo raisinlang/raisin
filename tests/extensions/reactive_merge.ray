@@ -6,19 +6,14 @@
 # reactive_merge.in.
 # option:changes
 
-take a
-take b
-take bar
-take baz
-
-bar:
+take bar:
     x: 1
-baz:
+take baz:
     x: 2
 foo : bar ?? baz              # a merge
 
-a : 1 ?? None                 # (may be None)
-b : 10
+take a : 1 ?? None                 # (may be None)
+take b : 10
 n : a ?? b                    # a merge
 plain : a ?? (b + 0)          # not a merge: b + 0 isn't a bare name
 

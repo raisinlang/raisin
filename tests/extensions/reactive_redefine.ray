@@ -5,17 +5,15 @@
 # the two, follows the new x), and its value counts as a change of x.
 
 take a request
-take a
-take b
 
-a : 1
+take a : 1
 x : a + 1
 y : x * 10
 x : a + 2
 
 # redefined by a value that reads no reactive variable: a source, which
 # standard input updates and nothing recomputes
-b : a * 3
+take b : a * 3
 b : 100
 
 # a relation keeps its members; shipment follows the new order

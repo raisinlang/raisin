@@ -16,16 +16,12 @@
 # The edge cases need no code of their own: "synchronous" is two events
 # in one input line.
 
-take ack
-take connect
-take net
-
-connect:                      # requestConnect()
+take connect:                      # requestConnect()
     on: False
-net:                          # the network connection
+take net:                          # the network connection
     status: "down"            # "up", "failed"
     sessions: 0               # active sessions, once up
-ack:                          # a client acknowledges tear-down
+take ack:                          # a client acknowledges tear-down
     n: 1
 
 def step(c, connect, net, ack):

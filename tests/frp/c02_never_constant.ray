@@ -12,8 +12,6 @@
 # source that nothing sends to (which standard input could still set).
 DOZEN = 12
 
-take typed
-
-typed : "init"
+take typed : "init"
 field : typed                 # STextField(init): nothing to merge
 shown1 : ("field:", field, "| dozen:", DOZEN)

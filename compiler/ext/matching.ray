@@ -542,6 +542,8 @@ def _fields(info, n, seen):
     fs = dict(fs)
     if _flag(s, "implicit_id"):
         fs["id"] = True
+    for f in _list(_get(s, "held")):
+        fs[_str(f)] = True  # (`take a price on held symbol:`: its events and its default have it)
     if not closed:
         fs.update(read)
     return fs, closed

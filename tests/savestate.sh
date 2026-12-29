@@ -70,9 +70,9 @@ LC_ALL=C sed '2s/i\([A-Z]\)/i!\1/' $d/keep > $d/j.state; cmp -s $d/keep $d/j.sta
 same "a state damaged inside" replayed; cp $d/keep $d/j.state
 echo .snapshot | run $d/p.ray > /dev/null 2>&1 # (the journal starts again, with the same lines)
 cp $d/full $d/j; run --savestate=1000000 $d/p.ray < /dev/null 2> /dev/null | tail -1 > $d/a; run $d/p.ray < /dev/null 2> /dev/null | tail -1 | cmp -s - $d/a || bad "a snapshot since: a different state"
-# events that have come before (once) are still known
+# events that have come before (unique) are still known
 rm -f $d/j $d/j.*
-{ echo 'once fill.id'; cat $d/p0; } > $d/once.ray
+sed 's/^take a fill$/take a fill on unique id/' $d/p0 > $d/once.ray
 saving $d/in "" 0 $d/once.ray; [ -s $d/j.state ] || bad "once: no state saved: $(cat $d/err)"
 echo 'fill : struct(id = 1, order_id = 2, qty = 1)' | run --savestate=1000000 $d/once.ray 2> /dev/null > $d/got
 used && [ "$(tail -1 $d/got)" = '%fill ~ 1' ] || bad "once: a repeat after a restart: $(tail -1 $d/got)"

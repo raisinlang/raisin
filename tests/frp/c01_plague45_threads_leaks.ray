@@ -17,15 +17,11 @@
 # is for each dialog that there is (`dialog is not None`) and doesn't
 # show it yet.
 
-take closed
-take opened
-take price
-
-opened:                       # an event: the dialog opens
+take opened:                       # an event: the dialog opens
     dialog_id: 0
-closed:
+take closed:
     dialog_id: 0
-price : 10
+take price : 10
 
 def view(dialog_id, now, close):
     """The dialog's view of the price, counting its recomputations."""

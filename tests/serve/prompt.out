@@ -182,8 +182,8 @@ least = 8</textarea>
   <pre class="errornote" role="alert">question:2:4: error: struct has no field &#39;qtty&#39; (did you mean &#39;qty&#39;?); it has &#39;id&#39;, &#39;owner&#39;, &#39;product_id&#39;, &#39;qty&#39;
     2 |   o.qtty for o in order
       |    ^
-shop.ray:19:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
-   19 | an order:
+shop.ray:18:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
+   18 | an order:
       |    ^</pre>
 == [o for o in order
   <pre class="errornote" role="alert">question:1:18: got end of file, want &#39;]&#39;, for, or if</pre>
@@ -212,7 +212,7 @@ shop.ray:19:4: note: the struct is struct[id: int, owner: str, product_id: int, 
   question:1:5: in question
 Error in fail: fail: no</pre>
 == [o for o in order_in]
-  <pre class="errornote" role="alert">the question can&#39;t be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)</pre>
+  <pre class="errornote" role="alert">the question can&#39;t be asked: it reads order_in, whose events are gone once used (to keep them, write `take an order_in on held id`)</pre>
 == "<b>"
   <pre class="answer">&lt;b&gt;</pre>
   <p class="paginator">N ms</p>

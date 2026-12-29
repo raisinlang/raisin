@@ -1,8 +1,6 @@
-# error: keep must be at top level
+# error: take must be at top level
 if True:
-    keep fill.id
-
-take a fill
+    take a fill on held id
 
 an s:
     id fill_id: fill.id

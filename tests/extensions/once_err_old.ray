@@ -1,0 +1,4 @@
+# error: once is said on the take line now: `take a fill on unique exec_id`
+take a fill
+once fill.exec_id
+n : fill.qty

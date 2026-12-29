@@ -265,5 +265,5 @@ HTTP/1.1 400 Bad Request
 == -b out/serve_ask_ann.jar http://localhost:18473/api/newest
 HTTP/1.1 400 Bad Request
 
-{"error":"newest can't be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)"}
+{"error":"newest can't be asked: it reads order_in, whose events are gone once used (to keep them, write `take an order_in on held id`)"}
 

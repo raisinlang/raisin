@@ -129,6 +129,8 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "matching": program_info([], []),
         "case_files": [],  # [(path, its case values and patterns)] (compiler/ext/case.ray)
         "forgotten": {},  # the inputs whose events are gone once used (ext/keep.ray)
+        "held": {},  # input -> the field it is held by, if not id (`take a price on held symbol`: keep_fields)
+        "defaults": {},  # the held inputs with a block: a key that no member has reads as their default
         "probe": None,
         "read": read if type(read) != "NoneType" else _no_file,
         "has_start": has_start if type(has_start) != "NoneType" else _no_start,

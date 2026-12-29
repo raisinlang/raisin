@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test of `once M_request.f` (EXTENSIONS.md, "Repeated events") in
+# Test of `take a M_request on unique f` (EXTENSIONS.md, "Repeated events") in
 # bin/raisinserve's gRPC: tests/grpc_once/once.ray serves shop.Shop/Place,
 # and tests/grpc/caller.ray calls it, driven by forms posted with curl. A
 # request repeated before the first is answered waits for that answer;

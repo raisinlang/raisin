@@ -15,14 +15,10 @@
 # transaction, including the pause and resume themselves; an observer
 # prints only when a value changes.)
 
-take main_clock
-take pause
-take resume
-
-main_clock : 0.0
-pause:
+take main_clock : 0.0
+take pause:
     kind: "pause"
-resume:
+take resume:
     kind: "resume"
 
 def step(s, paused, resumed, clock):

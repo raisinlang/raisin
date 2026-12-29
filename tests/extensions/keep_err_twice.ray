@@ -1,9 +1,7 @@
-# error: keep is said twice of fill
+# error: take ... on says `held` once
 
-take a fill
+take a fill on held id, held id
 
-keep fill.id
-keep fill.id
 an s:
     id fill_id: fill.id
     q: fill.qty

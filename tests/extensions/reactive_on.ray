@@ -9,20 +9,13 @@
 # definition. Input: reactive_on.in.
 # option:changes
 
-take a_ev
-take b_ev
-take click
-take english
-take price
-take translate
-
-click:
+take click:
     n: 0
 count on from(click): count + 1                 # a counter of events
 shown1 : ("count:", count ?? 0)
 
-english : "I like FRP"
-translate:
+take english : "I like FRP"
+take translate:
     go: True
 latin on from(translate): " ".join([w + "us" for w in english.split(" ")])   # a snapshot of english
 shown2 : ("latin:", latin ?? "")
@@ -30,13 +23,13 @@ shown2 : ("latin:", latin ?? "")
 cleared on from(click): ""                      # an event mapped to a constant: fires each time
 shown3 : ("cleared fired, count", count) if (cleared == "") ?? False else None
 
-price : 10
+take price : 10
 total on from(click) or from(price): count * 100 if click is not None else price   # click is None when only price changed
 shown4 : ("total:", total ?? -1)
 
-a_ev:
+take a_ev:
     v: 0
-b_ev:
+take b_ev:
     v: 0
 latest on from(a_ev) or from(b_ev):                     # each field keeps its own trigger's latest
     a: a_ev.v

@@ -1,7 +1,7 @@
 # Components that a host asks between updates (EXTENSIONS.md, "Asking a
 # component").
 
-take a click
+take a click on held id
 take a customer_in
 take an order_in
 
@@ -17,7 +17,6 @@ an order:
 a press:
     at: click.at
 
-keep click.id
 last from(click): click.at
 best : max([o.qty for o in order] + [0])
 mine : [o for o in order]

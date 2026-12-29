@@ -1,3 +1,3 @@
-# error: once is for an input relation, which keeps its events: x is a lone variable
-once x.id
+# error: unique is for an input relation, which keeps its events: x is a lone variable
+take a x on unique id
 x : 1

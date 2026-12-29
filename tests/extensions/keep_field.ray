@@ -5,15 +5,11 @@
 # has, fails.
 HOUR = 3600
 
-take a quote
-take a report
-take a trade
+take a quote on held symbol for 2 * HOUR
+take a report on held exec_id
+take a trade on held nr, unique nr
 
 time : 0
-keep report.exec_id
-keep quote.symbol for 2 * HOUR
-once trade.nr
-keep trade.nr
 
 a position from(report):
     id symbol: report.symbol

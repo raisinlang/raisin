@@ -2,12 +2,10 @@
 # "Lookup by key").
 # option:changes
 
-take a customer
-take an edit
+take a customer on held id
+take an edit on held id
 take an order
-take a wish
-
-keep customer.id
+take a wish on held id
 
 def greet(c):
     return "hi " + c.name
@@ -24,7 +22,6 @@ a line on from(order):
     found: [greet(customer[k]) for k in [99, order.cust] if customer[k] is not None]
 
 # in `on`: orders of customers that aren't there are left out
-keep wish.id
 a granted on from(wish) and customer[wish.cust] is not None:
     id wish_id: wish.id
     what: wish.what
@@ -34,7 +31,6 @@ first: customer[1]
 first_name: customer[1].name ?? "nobody"
 
 # in the relation itself: its members as they were before the update
-keep edit.id
 a task on from(edit):
     id id: edit.id
     id edit_id: edit.id
