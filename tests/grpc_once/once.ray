@@ -2,10 +2,8 @@
 # customer, and one that has come before is ignored; its answer is the
 # first one's, given once the form `release` is posted.
 
-take a Place_request
+take a Place_request on unique customer
 take a release
-
-once Place_request.customer
 
 give a placed:
     id Place_request_id: Place_request.id

@@ -33,9 +33,7 @@ const until = async (what, test) => {
 const running = new Set();
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
-const program = `take an order
-take a user
-keep order.id
+const program = `take an order on held id
 
 give an item:
     id id: order.id
@@ -43,7 +41,7 @@ give an item:
 
 give item_count : len(item)
 
-a user:
+take a user on held id:
     name: ""
     password: ""
 

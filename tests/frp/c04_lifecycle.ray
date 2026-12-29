@@ -14,17 +14,13 @@
 # None: with contagious None, None is what went wrong, and `x == None`
 # doesn't compile, so Sodium's Optional<Fuel> has no direct counterpart.
 
-take nozzle1
-take nozzle2
-take nozzle3
-
-nozzle1:
+take nozzle1:
     fuel: 1
     up: False
-nozzle2:
+take nozzle2:
     fuel: 2
     up: False
-nozzle3:
+take nozzle3:
     fuel: 3
     up: False
 nozzle : nozzle1 ?? nozzle2 ?? nozzle3

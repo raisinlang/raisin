@@ -2,9 +2,6 @@
 # never made on startup.
 # option:changes
 
-take limit
-take packet
-
-packet : [7]
+take packet : [7]
 big for n in packet if n > (previous(limit) ?? 0): n
-limit : 0
+take limit : 0

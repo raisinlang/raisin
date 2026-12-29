@@ -10,13 +10,10 @@
 # which reads down without depending on it. withLatestFrom's "nothing
 # until there has been a mouse-down" is down being None until it fires.
 
-take down
-take up
-
-down:
+take down:
     x: 0
     y: 0
-up:
+take up:
     x: 0
     y: 0
 cross from(down) or from(up): down ?? up

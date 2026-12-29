@@ -1,9 +1,7 @@
-# `once`: an input it can't be said of, and a field that the input hasn't.
-once trade.exec_id
-once sold.id
-
-a trade:
+# `unique`: an input it can't be said of, and a field that the input hasn't.
+take a trade on held id, unique exec_id:
     qty: 0
+take a sold on unique id
 
 a sold:
     id trade_id: trade.id

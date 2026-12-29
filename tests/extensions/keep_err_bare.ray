@@ -1,5 +1,5 @@
-# error: keep also names the field that says which events are the same one, corrected: `keep fill.id`
-keep fill
+# error: `held` names a field of fill's events: `held id`
+take a fill on held
 an s:
     id fill_id: fill.id
     q: fill.qty

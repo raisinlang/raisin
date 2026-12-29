@@ -1,8 +1,8 @@
-# error: keep is for an input, and fil isn't one: no relation reads a field of it
+# error: held is for an input, and fil isn't one: no relation reads a field of it
 
 take a fill
 
-keep fil.id
+take a fil on held id
 an s:
     id fill_id: fill.id
     q: fill.qty

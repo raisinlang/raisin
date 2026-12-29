@@ -1,5 +1,5 @@
-# error: once is for an input: fill is computed from other reactive variables (price)
-once fill.id
+# error: unique is for an input: fill is computed from other reactive variables (price)
+take a fill on unique id
 price: 1
 a fill:
 	was: previous(price)

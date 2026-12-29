@@ -1,0 +1,46 @@
+%fill = []
+%fill_error = []
+%quote = []
+%quote_error = []
+%time_error = []
+%time = 0
+%price = []
+%price_error = []
+%limit_error = []
+%limit = 10
+%position = []
+%position_error = []
+%q_error = []
+%q = struct(id = None, px = 1, symbol = "Q", venue = "x")
+%prices_error = []
+%prices = []
+%seen = []
+%seen_error = []
+%quotes_error = []
+%quotes = []
+%fills_error = []
+%fills = 0
+%fill + struct(exec_id = "a", id = 1, qty = 3, symbol = "X")
+%position + struct(id = 1, over = False, px = 1, qty = 3, symbol = "X")
+%fills = 1
+%price + struct(id = 1, px = 7, symbol = "X", venue = "x")
+%prices = [("X", 7)]
+%price + struct(id = 1, px = 8, symbol = "X", venue = "x")
+%prices = [("X", 8)]
+%fill + struct(exec_id = "b", id = 2, qty = 2, symbol = "X")
+%position + struct(id = 1, over = False, px = 8, qty = 5, symbol = "X")
+%fills = 2
+%fill ~ 2
+%fill_error + struct(field = "exec_id", fill_id = None, id = 1, trigger = "fill", value = None)
+%fill + struct(exec_id = "c", id = 3, qty = 20, symbol = "Y")
+%position + struct(id = 2, over = True, px = 1, qty = 20, symbol = "Y")
+%fills = 3
+%quote + struct(id = 1, symbol = "X")
+%seen + struct(id = 1, symbol = "X")
+%quotes = ["X"]
+%time = 10800
+%quote + struct(id = 2, symbol = "Y")
+%seen + struct(id = 2, symbol = "Y")
+%quotes = ["Y"]
+%quote - 1
+%limit = 100

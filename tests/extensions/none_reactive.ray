@@ -13,11 +13,8 @@ def show(label, v):
 
 prices = {"apple": 3}
 
-take item
-take qty
-
-item : "apple"
-qty : 2
+take item : "apple"
+take qty : 2
 price : prices.get(item)
 sale : prices.get(item + "-sale") ?? None   # may be None
 total : double(price) * qty

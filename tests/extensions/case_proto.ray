@@ -67,10 +67,8 @@ def shade(c):
 
 print(shade(green(3)), green(3) == C.GREEN)
 
-take paint
-
 # in reactive variables, and on standard input
-paint:
+take paint:
     color: C.RED
     choice: Choice.num(1)
 

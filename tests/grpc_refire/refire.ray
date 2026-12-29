@@ -2,14 +2,12 @@
 # (ask, a form) that also reads state (note, another form). Changing the
 # state alone must not call Quote again: nothing new came in.
 
-take an ask
-take note
 take a Quote_reply
 
-an ask:
+take an ask on held id:
     sku: "apple"
 
-note: "none"
+take note: "none"
 
 give a Quote_call:
     id id: ask.id    # one call per ask: a change of note recomputes it

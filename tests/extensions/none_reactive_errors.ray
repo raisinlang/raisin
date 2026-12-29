@@ -31,13 +31,9 @@ def size(xs):
 table = {"a": 1}
 lists = {"a": [1, 2]}
 
-take items
-take key
-take n
-
-n : 4
-key : "a"
-items : [1, 2, 3]
+take n : 4
+take key : "a"
+take items : [1, 2, 3]
 half : ratio(100, n)
 entry : table[key] + 1
 pair : pick(items, n - 4)

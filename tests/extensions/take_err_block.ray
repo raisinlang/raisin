@@ -1,0 +1,4 @@
+# error: only a held relation has a block, the values of its members' fields that an event or a key hasn't given: `take a fill on held id:`
+take a fill:
+    qty: 0
+n : fill.qty

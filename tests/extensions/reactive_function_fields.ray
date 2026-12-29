@@ -9,7 +9,6 @@ load("modules/reads_mod.ray", mod_lots = "lots")
 take a cancel
 take a fill
 take a newordersingle
-take fee
 
 qty from(fill): fill.qty
 
@@ -44,7 +43,7 @@ an order on new(newordersingle) or matching(fill) or matching(cancel):
         due: order.fees.due + part(order, qty ?? 0)
     all: order.all + whole(order, qty ?? 0)   # adds the last qty again
 
-fee : 1
+take fee : 1
 sum:                          # (a lone block; fee : 2 gives live again)
     live: fee > 0
     total: sum.total + part(sum, qty ?? 0)

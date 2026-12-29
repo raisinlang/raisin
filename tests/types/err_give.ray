@@ -5,8 +5,6 @@
 shop = proto.file("shop.proto")
 
 take a Place_request
-take a note
-take shown
 
 give a Plase_response:           # no such method
     id Place_request_id: Place_request.id
@@ -25,12 +23,12 @@ give Quote_response : 3
 
 give totals : 1                  # the page has $total
 give count : 3
-shown : "all"
+take shown : "all"
 give page:
     title: "x"
     at: 3
 
-a note:
+take a note on held id:
     text: ""
 
 give an order:

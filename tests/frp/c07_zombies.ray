@@ -32,10 +32,7 @@ PORTAL = (6, 4)
 HOLES = [(2, 2), (9, 5)]
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 
-take start
-take tick
-
-tick:
+take tick:
     n: 0
 
 def rand(seed):
@@ -78,7 +75,7 @@ def turn(c, chars):
     zs = [(z.body.x, z.body.y) for z in chars if z.kind == "zombie"]
     return "zombie" if c.kind == "zombie" or (c.body.x, c.body.y) in zs else "human"
 
-start:                        # standard input: a character comes in
+take start:                        # standard input: a character comes in
     char_id: 0
     kind: "human"
     body:

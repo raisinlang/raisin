@@ -2,9 +2,7 @@
 # (1 the first time), so it counts the times the struct has been computed.
 # option:changes
 
-take w
-
-w : 2
+take w : 2
 box:
   width: w
   area: w * w

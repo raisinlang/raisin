@@ -18,20 +18,15 @@
 #     time (here the input gives the times; bin/raisinserve sends real
 #     time).
 
-take a Details_reply
-take a Lookup_reply
-take key
-take picked
-
-key:                          # a key press, and the field's text after it
+take key:                          # a key press, and the field's text after it
     code: 0                   # 9 Tab, 13 Enter, 27 Esc, else typing
     text: ""
-picked:                       # a city picked in the pop-up
+take picked:                       # a city picked in the pop-up
     city: ""
-a Lookup_reply:               # from the server (here: standard input)
+take a Lookup_reply on held id:  # from the server (here: standard input)
     q: ""
     items: [""]
-a Details_reply:
+take a Details_reply on held id:
     city: ""
     info: ""
 

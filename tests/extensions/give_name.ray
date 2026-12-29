@@ -2,9 +2,7 @@
 # option:changes
 # option:unchecked
 
-take n
-
-n : 1
+take n : 1
 give on n > 1: n
 give on : 3
 m : on + 1

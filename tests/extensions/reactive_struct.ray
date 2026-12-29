@@ -2,14 +2,11 @@
 # `name : struct(field = value, ...)`.
 # option:changes
 
-take step
-take w
-
 a:
  b: 123
  c: 456
 
-w : 3
+take w : 3
 box:
     size:                       # blocks nest
         width: w
@@ -23,7 +20,7 @@ box:
     ]
 shown1 : box.size.width * box.size.height
 
-step : 1
+take step : 1
 counter:                        # self-reference, as with struct(...)
   n: counter.n + step
   log: counter.log + [step]

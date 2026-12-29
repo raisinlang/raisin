@@ -4,13 +4,12 @@
 # aren't compared: a second fill of 5 counts, though its cost is the same.
 # option:changes
 
-take a bill
+take a bill on held id
 take a cancel
 take a fill
 take a newordersingle
-take fee
 
-fee : 1
+take fee : 1
 an order on new(newordersingle) or matching(fill) or matching(cancel):
     id clordid: newordersingle.clordid
     cost: (fill.qty ?? 0) * 10
@@ -33,7 +32,6 @@ sum:
         due: fee * sum.cost
 
 # and for stored rows, when they come and when one is corrected
-keep bill.id
 a customer from(bill):
     id cust: bill.cust
     cost: bill.qty * 10

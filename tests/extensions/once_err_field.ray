@@ -1,4 +1,4 @@
-# error: once names an input and the field that tells its events apart: `once fill.id`
-once fill
+# error: `unique` names a field of fill's events: `unique id`
+take a fill on unique
 an s:
     id fill_id: fill.id

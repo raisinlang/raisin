@@ -1,11 +1,8 @@
 # `x for v in list if c: value` (EXTENSIONS.md, "Several from one"): the
 # types of rows, and of events.
 
-take a batch
-take an order_request
-
-keep order_request.id
-once batch.id
+take a batch on unique id
+take an order_request on held id
 
 an order_line for i, line in enumerate(order_request.lines) if line.qty != 0:
     id place: (order_request.id, i)

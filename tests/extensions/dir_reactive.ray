@@ -1,7 +1,7 @@
 # dir() at the top level of a program with reactive variables: they are
 # listed once defined, with their relations of errors (x_error), as the
 # module's globals are; the runtime's own names ("%reactive", ...) never
-# are. And dir() of a relation read as its list of members is [], as
+# are; what is taken is listed too. And dir() of a relation read as its list of members is [], as
 # for a tuple, not the list's methods. Input: dir_reactive.in.
 # option:changes
 limit = 3
@@ -10,6 +10,9 @@ d = dir
 print("by value", d())
 
 take a request
+take a quote on held symbol:
+    px: 1
+take limit_now : 3
 
 price : 10
 print("after price", dir())
@@ -27,6 +30,9 @@ count on from(clicks): count + 1
 print("all", dir())
 
 shown1 : ("dir(order)", dir(order), "members", len(order))
+# (what is taken is listed as what is defined is, and a held relation's
+# default has its fields)
+shown3 : ("dir(quote[\"Q\"])", dir(quote["Q"]), "limit_now" in dir())
 print("dir(tuple)", dir((1, 2)), "dir(list)", dir([])[:2])
 
 # in a definition, a relation stands for its current member (a struct)

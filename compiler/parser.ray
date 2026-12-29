@@ -67,15 +67,20 @@
 #                              compiler/ext/loop.ray)
 #                              give: where the `give` before it is, if it
 #                              has one (typecheck/gives.ray)
-#   once {x, name, field, secs}   `once fill.id` (extension: reactive
-#                              variables, compiler/ext/once.ray): x is the
-#                              dot node, name fill, field id; secs: the
-#                              expression of `once fill.id for secs`, or None
-#   keep {x, name, field, secs}  `keep fill.id`, `keep fill.id for secs` (the same,
-#                              compiler/ext/keep.ray): x is the name node
-#   take {name, namepos, relation, article}  `take qty`, `take a fill`, `take an
+#   once {x, name, field, secs, take}  `unique id` on a take line, `take a fill on
+#                              unique id` (extension: reactive variables,
+#                              compiler/ext/once.ray): x is a dot node,
+#                              fill.id, name fill, field id; secs: the
+#                              expression of `unique id for secs`, or None
+#   keep {x, name, field, secs, take}  `held id`, `held id for secs` on a take
+#                              line (the same, compiler/ext/keep.ray)
+#   take {name, namepos, relation, article, held}  `take qty`, `take a fill`, `take an
 #                              order` (compiler/ext/take.ray): relation True
-#                              with an article ("a" or "an"), else article ""
+#                              with an article ("a" or "an"), else article "";
+#                              held: the fields of its `held f` (or []). After it
+#                              come the reactive definition that its `: value` or
+#                              block makes, with taken: where the take is, and
+#                              its keep and once
 #
 # Case values and `match` (an extension, EXTENSIONS.md) have no nodes of
 # their own. `.name(x)` is a call of the prelude's _case_new, with
@@ -267,7 +272,7 @@ def parse_stmt(p, out):
     elif k == "name" and peek(p)["val"] == "give" and _starts_give(p):
         _parse_give(p, out)
     elif k == "name" and peek(p)["val"] == "take" and _starts_take(p):
-        out.append(_parse_take(p))
+        out.extend(_parse_take(p))
     elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
@@ -320,8 +325,10 @@ def _parse_give(p, out):
     first = len(out)
     if start["kind"] == "name" or start["kind"] == "def":
         parse_stmt(p, out)
+    if len(out) > first + 1 and out[first]["kind"] == "take" and out[first + 1]["kind"] == "reactive":
+        first += 1  # (`give take qty : 0`: what outside gives it is also what something outside refers to)
     if len(out) == first or out[first]["kind"] not in ("reactive", "def"):
-        error_at(p, start, "`give` goes before a reactive definition, `give x : value` or `give an x:`, or a component's, `give def c(...): return:`")
+        error_at(p, start, "`give` goes before a reactive definition, `give x : value` or `give an x:`, a component's, `give def c(...): return:`, or a take line with a value, `give take x : value`")
     d = out[first]
     if d["kind"] == "def" and not (len(d["body"]) > 0 and d["body"][-1].get("block_return", False)):
         error_at(p, start, "`give def` is for a component, a def whose body is `return:` + a struct block, which a page asks; a function is no name that something outside refers to")
@@ -334,11 +341,21 @@ def _starts_take(p):
     t = p["toks"][i + 1]
     return t["kind"] == "name" and (t["val"] != "on" or p["toks"][i + 2]["kind"] in ("newline", "eof"))
 
+TAKE_ON = ("`on` after a taken relation says how its events are told apart: `held f` (one is kept for each f, the newest), " +
+           "`unique f` (one whose f has come is a repeat), or both, in either order: `take a fill on held id, unique exec_id`")
+
 def _parse_take(p):
     """`take x`, `take a fill`, `take an order`: a source, or a relation's members,
     that something outside the program gives values: a form, a gRPC method
     or standard input (extension: reactive variables; compiler/ext/take.ray,
-    typecheck/takes.ray)."""
+    typecheck/takes.ray). A relation's line may say how its events are told
+    apart, `take a fill on held id, unique exec_id` (in either order, each
+    with `for` and a number of seconds if it is for a time: a "keep" and a
+    "once" statement, compiler/ext/keep.ray and once.ray), and a held one may
+    have a block of fields, its members' values where an event or a key
+    hasn't given one; a lone variable's line its value till one comes,
+    `take qty : 1` or a block. Returns the statements: the take, then the
+    definition, the keep and the once that it says."""
     n = node("take", advance(p))
     t = advance(p)
     n["article"] = ""
@@ -348,74 +365,111 @@ def _parse_take(p):
     n["relation"] = n["article"] != ""
     n["name"] = text(t)
     n["namepos"] = pos(t)
-    if tok(p) not in ("newline", "eof"):
-        error_at(p, peek(p), "take is followed by a name alone, `take qty`, or a relation's, `take a fill`, `take an order`; a value that it has until something outside gives one is defined on a line of its own (`qty : 1`)")
-    if tok(p) != "eof":
+    at_name = p["i"] - 1
+    out = [n]
+    clauses = []
+    if tok(p) == "name" and peek(p)["val"] == "on":
+        on = advance(p)
+        if not n["relation"]:
+            error_at(p, on, "`on` is for a taken relation's events: `take a " + n["name"] + " on held id`; a lone variable has one value")
+        seen = {}
+        for _ in range(len(p["toks"])):
+            w = peek(p)
+            if tok(p) != "name" or w["val"] not in ("held", "unique"):
+                error_at(p, w, TAKE_ON)
+            advance(p)
+            word = text(w)
+            if word in seen:
+                error_at(p, w, "take ... on says `" + word + "` once: `held` names the field by which its events are kept, `unique` the one by which a repeat is known")
+            seen[word] = True
+            f = peek(p)
+            if tok(p) != "name":
+                error_at(p, f, "`" + word + "` names a field of " + n["name"] + "'s events: `" + word + " id`")
+            advance(p)
+            c = node("keep" if word == "held" else "once", w)
+            c["name"] = n["name"]
+            c["field"] = text(f)
+            c["take"] = True
+            name = node("name", t)
+            name["id"] = n["name"]
+            x = node("dot", f)
+            x["x"] = name
+            x["name"] = text(f)
+            c["x"] = x
+            c["secs"] = None
+            if tok(p) == "for":
+                advance(p)
+                start = peek(p)
+                c["secs"] = parse_test(p)
+                if tok(p) not in ("newline", "eof", ",", ":"):
+                    error_at(p, start, "`for` takes a number of seconds: `take a " + n["name"] + " on " + word + " " + text(f) + " for 30 * 86400`")
+            clauses.append(c)
+            if tok(p) != ",":
+                break
+            advance(p)
+    n["held"] = [c["field"] for c in clauses if c["kind"] == "keep"]
+    if tok(p) == ":":
+        if n["relation"] and not n["held"]:
+            error_at(p, peek(p), "only a held relation has a block, the values of its members' fields that an event or a key hasn't given: `take " +
+                                 n["article"] + " " + n["name"] + " on held id:`")
+        if n["relation"] and not starts_struct_block(p, -1):
+            error_at(p, peek(p), "a taken relation's block is one `field: value` per line, under `take " + n["article"] + " " + n["name"] + " on held ...:`")
+        colon = p["i"]
+        p["i"] = at_name
+        d = []
+        if starts_struct_block(p) or n["relation"]:
+            d = [parse_struct_def(p, n["relation"], n["article"] if n["relation"] else None, colon)]
+        else:
+            parse_simple_stmt(p, d, True)
+        if len(d) != 1 or d[0]["kind"] != "reactive":
+            error_at(p, t, "take " + n["name"] + " : value, its value until something outside gives one")
+        d[0]["taken"] = n["pos"]
+        d[0]["held"] = n["held"]
+        out.append(d[0])
+    elif tok(p) not in ("newline", "eof"):
+        error_at(p, peek(p), "take is followed by a name alone, `take qty`, or a relation's, `take a fill`; then, for a relation, how its events are told apart, " +
+                             "`take a fill on held id`; then a value that it has until something outside gives one, `take qty : 1`")
+    elif tok(p) != "eof":
         advance(p)
-    return n
+    return out + clauses
 
 def _parse_once(p):
-    """`once fill.id`: an event of input fill whose id has come before is
-    ignored (extension: reactive variables; compiler/ext/once.ray)."""
-    n = node("once", advance(p))
-    start = peek(p)
-    x = parse_test(p)
-    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
-        error_at(p, start, "once names an input and the field that tells its events apart: `once fill.id`")
-    n["x"] = x
-    n["name"] = text(start)
-    n["field"] = x["name"]
-    n["secs"] = _parse_for_secs(p, "once fill.id for 7 * 86400")
-    return n
+    """`once fill.id`, which is written `take a fill on unique id` now: an error that says so."""
+    start = p["toks"][p["i"] + 1]
+    f = p["toks"][p["i"] + 3]["val"] if p["i"] + 3 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "." else "id"
+    error_at(p, peek(p), "once is said on the take line now: `take " + article(text(start)) + " " + text(start) + " on unique " + (f if type(f) == "string" else "id") + "`")
 
 def _parse_keep(p):
-    """`keep fill.id`: input fill's events stay, one for each id (extension:
-    reactive variables; compiler/ext/keep.ray)."""
-    n = node("keep", advance(p))
-    start = peek(p)
-    x = parse_test(p)
-    if x["kind"] == "name" and tok(p) in ("newline", "eof", "for"):
-        error_at(p, start, "keep also names the field that says which events are the same one, corrected: `keep " + text(start) + ".id`")
-    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
-        error_at(p, start, "keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)")
-    n["x"] = x
-    n["name"] = text(start)
-    n["field"] = x["name"]
-    n["secs"] = _parse_for_secs(p, "keep fill.id for 30 * 86400")
-    return n
+    """`keep fill.id`, which is written `take a fill on held id` now: an error that says so."""
+    start = p["toks"][p["i"] + 1]
+    f = p["toks"][p["i"] + 3]["val"] if p["i"] + 3 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "." else "id"
+    error_at(p, peek(p), "keep is said on the take line now: `take " + article(text(start)) + " " + text(start) + " on held " + (f if type(f) == "string" else "id") + "`")
 
-def _parse_for_secs(p, example):
-    """The rest of the line of a `once` or `keep`: `for` and a number of
-    seconds (its expression), or nothing (None)."""
-    secs = None
-    if tok(p) == "for":
-        advance(p)
-        start = peek(p)
-        secs = parse_test(p)
-        if tok(p) not in ("newline", "eof"):
-            error_at(p, start, "`for` takes a number of seconds: `" + example + "`")
-    if tok(p) != "eof":
-        advance(p)
-    return secs
-
-def parse_struct_def(p, relation, article = None):
+def parse_struct_def(p, relation, article = None, colon = None):
     """`name :` + newline + indented `field : value` lines: sugar for
     `name : struct(field = value, ...)` (extension: reactive variables).
     relation: it was preceded by `a` or `an` (article), and may say
-    which members an event is for, `a name on expr:`."""
+    which members an event is for, `a name on expr:`. colon: the index of
+    the ":" of a take line's block (the rest of its head is the take's:
+    `take a price on held symbol:`)."""
     t = advance(p)
     n = node("reactive", t)
     n["name"] = text(t)
-    if relation and tok(p) == "for":
+    if type(colon) != "NoneType":
+        p["i"] = colon
+        relation_head = False
+    else:
+        relation_head = relation
+    if relation_head and tok(p) == "for":
         _parse_loop(p, n)
-    if relation and _at_on(p, p["i"]):
+    if relation_head and _at_on(p, p["i"]):
         _skip_on(p)
         n["on_expr"] = _parse_on_expr(p, n["name"])
         if tok(p) == "for":
             error_here(p, LOOP_ON)
-    if relation and tok(p) == "if":
+    if relation_head and tok(p) == "if":
         error_here(p, "a relation has no condition (if): " + NO_CONDITION)
-    if relation and tok(p) == "name" and peek(p)["val"] == "when":
+    if relation_head and tok(p) == "name" and peek(p)["val"] == "when":
         error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
     n["colon"] = pos(peek(p))
     if relation and not starts_struct_block(p, -1):

@@ -3,9 +3,8 @@
 # option:changes
 
 take a new
-take replace_request
 
-replace_request : struct(clordid = "", quantity = 0)
+take replace_request : struct(clordid = "", quantity = 0)
 
 replace:
     clordid: replace_request.clordid

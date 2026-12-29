@@ -9,8 +9,6 @@
 take a fill
 take a price
 take a request
-take a_name
-take a_size
 
 an order:
     id id: request.order_id
@@ -23,8 +21,8 @@ an order:
         total: (price.amount ?? 0) * (request.qty ?? order.qty)
 
 # a lone block: `seen` keeps the first name until the name changes
-a_name : "x"
-a_size : 1
+take a_name : "x"
+take a_size : 1
 tag:
     seen: tag.seen + a_name
     size: a_size

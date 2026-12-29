@@ -1,3 +1,3 @@
-# error: take qty: the program doesn't define qty, and a lone variable that something outside gives values has a definition too
+# error: take qty: a lone variable that something outside gives values has a value until then, on its take line (`take qty : 0`)
 take qty
 x : 1

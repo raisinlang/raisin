@@ -1,2 +1,2 @@
 # error: take is followed by a name alone, `take qty`, or a relation's
-take qty : 1
+take qty 1

@@ -7,9 +7,7 @@
 # the repeated 3, as its value doesn't change. A definition with a
 # trigger is a stream: `sx_plus_1 on x` fires on every send.
 
-take x
-
-x : 0
+take x : 0
 x_plus_1 : x + 1
 
 sx_plus_1 from(x): x + 1

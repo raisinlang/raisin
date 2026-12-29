@@ -3,13 +3,8 @@
 # may read one written below it and get its value from this update.
 # option:changes
 
-take item
-take a price
-take report
-take request
-
-request : struct(id = "", qty = 0)
-report : struct(id = "")
+take request : struct(id = "", qty = 0)
+take report : struct(id = "")
 
 # a lone block: total reads tax and net, both below it; tax reads net
 order:
@@ -35,10 +30,10 @@ a line:
 # a read of another relation keyed by an id field (sku): price is the
 # member with the stock's sku, so value is computed after sku, though
 # written above it
-a price:
+take a price on held id:
     sku: ""
     amount: 0
-item:
+take item:
     name: ""
     sku: ""
 a stock on from(stock, item):

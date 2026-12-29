@@ -14,9 +14,7 @@
 # statement, which makes the call None, and the update is refused.
 log = []
 
-take price
-
-price : 1
+take price : 1
 total : price * 3
 
 def note(x):

@@ -156,11 +156,9 @@ has "%total = 50" "a rollback cut short"
 # what else can differ: a value that wouldn't be sent any more, one more,
 # an answer in place of a failure, and a repeated event
 cat > old.ray <<'P'
-take an ask
+take an ask on unique qty
 take a big
 take a Go_request
-
-once ask.qty
 
 an asked:
     id id: ask.id
@@ -177,7 +175,7 @@ a Go_response:
     id Go_request_id: Go_request.id
     size: {1: 100, 2: 50, 4: 25}.get(Go_request.size)
 P
-sed -e '/^once/d; s/^take a Go_request$/&\ntake a ready/; s/big\./ask./; s/, 4: 25//; /^a Go_resp/,$s/: Go_request/: ready/; s/Go_request.size/ready.size/' -e 's/^an asked/a bigger:\n    id id: big.id\n\n&/' old.ray > new.ray
+sed -e 's/^take an ask on unique qty$/take an ask/; s/^take a Go_request$/&\ntake a ready/; s/big\./ask./; s/, 4: 25//; /^a Go_resp/,$s/: Go_request/: ready/; s/Go_request.size/ready.size/' -e 's/^an asked/a bigger:\n    id id: big.id\n\n&/' old.ray > new.ray
 rm -rf j j.*
 ask 1 2 | start old > /dev/null
 { ask 2 3; sent 2 3; echo 'big : struct(id = 7, qty = 70)'; ask 8 3

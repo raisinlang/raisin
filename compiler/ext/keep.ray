@@ -1,5 +1,6 @@
-# ext/keep.ray — `keep fill.id`, `keep quote.id for 30 * DAY`: inputs whose events
-# stay (EXTENSIONS.md, "Which events are kept").
+# ext/keep.ray — `take a fill on held id`, `take a quote on held symbol for 30 * DAY`:
+# inputs whose events stay (EXTENSIONS.md, "Which events are kept"). The
+# parser makes a "keep" statement of each `held` (compiler/parser.ray).
 #
 # What the compiler (ext/reactive.ray), the type checker and
 # reflect.ray share: which inputs keep their events, and what is wrong with
@@ -10,9 +11,10 @@
 # newest is left (reactive.ray, `_r_upsert`, `_r_forget`).
 
 load("once.ray", "nested_once")
+load("../spell.ray", "article")
 load("../resolve.ray", "free_names", "plain_name", "previous_of")
 
-NESTED_KEEP = "keep must be at top level"
+NESTED_KEEP = "take must be at top level"
 
 def _text(x):
     """x, a name the parser gave: a str."""
@@ -55,11 +57,12 @@ def keep_errors(stmts, implicit, repl = False):
     """What is wrong with the `keep` statements of the program stmts, and
     with the times that its `once` statements give, whose implicit relations
     are implicit (names): [(position, message)]. repl: in a session, where
-    `fill : value` after `keep fill.id` gives it an event (session/session.ray)."""
+    `fill : value` after `take a fill on held id` gives it an event (session/session.ray)."""
     errors = [(s["pos"], NESTED_KEEP) for s in nested_once(stmts, "keep")]
     reactive = {_text(s["name"]): True for s in stmts if s["kind"] == "reactive"}
     begun = {_text(s["name"]): s["pos"] for s in reversed(stmts) if s["kind"] == "reactive"}
     kept = keeps(stmts)
+    taken_def = {_text(s["name"]): True for s in stmts if s["kind"] == "reactive" and "taken" in s}
     timed = _source_time(stmts)
     seen = {}
     for s in stmts:
@@ -76,19 +79,19 @@ def keep_errors(stmts, implicit, repl = False):
                 if m in reactive or m in implicit:
                     errors.append((u["pos"], "how long is a number of seconds, the same for ever: it can't read reactive variable " + m))
             if not timed:
-                errors.append((pos, s["kind"] + " ... for a time goes by the program's `time`, and it has none (define one: `time : 0`)"))
+                errors.append((pos, ("held" if s["kind"] == "keep" else "unique") + " ... for a time goes by the program's `time`, and it has none (define one: `time : 0`)"))
         if s["kind"] == "once":
-            if type(secs) != "NoneType" and (kept.get(n, False) or n in reactive):
-                errors.append((pos, n + " keeps its events, and so their ids: once " + n + "." + _text(s["field"]) + " can't be for a time"))
+            if type(secs) != "NoneType" and kept.get(n, n in reactive):
+                errors.append((pos, n + " is held for ever, and so its events' ids: unique " + _text(s["field"]) + " can't be for a time"))
             continue
         if n in seen:
-            errors.append((pos, "keep is said twice of " + n))
+            errors.append((pos, "held is said twice of " + n))
         elif n in reactive and repl and begun[n] > pos:
             pass
-        elif n in reactive:
-            errors.append((pos, "keep is for an input that the program doesn't define: " + n + " is defined, and so keeps its value (or its members)"))
-        elif n not in implicit:
-            errors.append((pos, "keep is for an input, and " + n + " isn't one: no relation reads a field of it"))
+        elif n in reactive and not taken_def.get(n, False):
+            errors.append((pos, "held is for an input that the program doesn't define: " + n + " is defined, and so keeps its value (or its members)"))
+        elif n not in implicit and n not in reactive:
+            errors.append((pos, "held is for an input, and " + n + " isn't one: no relation reads a field of it"))
         seen[n] = True
     return errors
 
@@ -105,8 +108,8 @@ def keep_reads(gone, s, shared):
         if n not in gone:
             continue
         if u.get("iter", False):
-            errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `keep " + n + ".id`)"))
+            errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `take " + article(n) + " " + n + " on held id`)"))
         elif previous_of(_text(u["id"])) != "" and n in shared:
             errors.append((u["pos"], "previous(" + n + ") is never there in " + _text(s["name"]) + "'s block: " + n +
-                                     "'s events are gone once used (to keep them, write `keep " + n + ".id`)"))
+                                     "'s events are gone once used (to keep them, write `take " + article(n) + " " + n + " on held id`)"))
     return errors

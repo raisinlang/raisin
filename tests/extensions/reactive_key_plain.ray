@@ -3,7 +3,6 @@
 # option:changes
 
 take a request
-take w
 
 a plain on from(plain, request):
     id: request.plain_id
@@ -19,7 +18,7 @@ a copied:
     *f in id, qty: plain.f
 
 # a lone block's key
-w : 2
+take w : 2
 counted:
     id: counted.id + 10
     w: w

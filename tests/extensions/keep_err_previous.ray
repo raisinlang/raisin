@@ -1,4 +1,4 @@
-# error: previous(fill) is never there in s's block: fill's events are gone once used (to keep them, write `keep fill.id`)
+# error: previous(fill) is never there in s's block: fill's events are gone once used (to keep them, write `take a fill on held id`)
 
 take a fill
 

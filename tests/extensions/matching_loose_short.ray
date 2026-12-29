@@ -3,9 +3,7 @@
 # to the member's fields, whether `on` got as far as reading it or not.
 # option:changes
 
-take input
-
-input:
+take input:
     kind: "tick"
 sc : input.kind
 a game on (game is None) == (input.kind == "play" and sc == "play"):

@@ -5,9 +5,7 @@
 # Here a struct block's implicit key (message_id) is that counter: each
 # new value is the previous one + 1. (For a relation, the next free key.)
 
-take packet
-
-packet : ""
+take packet : ""
 
 message:
     text: packet.upper()

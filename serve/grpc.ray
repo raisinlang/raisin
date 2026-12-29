@@ -242,7 +242,7 @@ def request(server, m, fields):
     g = server["grpc"]
     rel = m + "_request"
     given = [v for n, v in fields if n == "id"]
-    once = server["once"].get(rel, "")  # (`once M_request.f`)
+    once = server["once"].get(rel, "")  # (`take a M_request on unique f`)
     named = [v for n, v in fields if n == once]
     came = None  # (the request that this one repeats)
     if named:

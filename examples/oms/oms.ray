@@ -34,7 +34,6 @@ oms = proto.file("oms.proto")
 take a Price_request
 take a Place_request
 take a Fill_request
-take a halt
 
 # the latest price of each symbol
 give a price:
@@ -47,7 +46,7 @@ give a Price_response:
 
 # a symbol that the desk halted, or let trade again (the form on /): what
 # names only the symbol goes to every group
-a halt:
+take a halt on held id:
     symbol: ""
     halted: True
 

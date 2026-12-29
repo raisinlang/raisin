@@ -12,11 +12,8 @@
 # differs, so mapping each click to "" was no event at all (naive never
 # clears).
 
-take clear
-take typed
-
-typed : "Hello"               # the user's typing (each edit an event)
-clear:                        # the Clear button
+take typed : "Hello"               # the user's typing (each edit an event)
+take clear:                        # the Clear button
     clicked: True
 
 naive_cleared : "" if clear.clicked else ""

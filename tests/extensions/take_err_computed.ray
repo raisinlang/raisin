@@ -1,4 +1,3 @@
 # error: take total: total is computed from other reactive variables (qty), so nothing outside can give it a value
-take total
 qty : 1
-total : qty * 2
+take total : qty * 2

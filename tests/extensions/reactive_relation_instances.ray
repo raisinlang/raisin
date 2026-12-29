@@ -23,13 +23,9 @@ def new_zombie(zombie, arrived, tick, human, others):
         moves: 0 if zombie is None else moves + (1 if tick > 0 else 0)
         del: pos in HOLES
 
-take human
-take spawn
-take tick
-
-human : 10
-spawn : 0
-tick : 0
+take human : 10
+take spawn : 0
+take tick : 0
 
 arrived on from(spawn):
     zombie_id: zombie_id + 1

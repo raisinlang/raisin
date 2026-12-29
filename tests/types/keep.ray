@@ -2,15 +2,12 @@
 # listed; the rest has its newest event.
 DAY = 86400
 
-take a fill
-take a quote
+take a fill on held id
+take a quote on held id for 30 * DAY
 take a request
-take a trade
+take a trade on unique id for 0.5 * DAY
 
 time : 0
-keep fill.id
-keep quote.id for 30 * DAY
-once trade.id for 0.5 * DAY
 
 an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id

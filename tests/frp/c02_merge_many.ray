@@ -5,11 +5,7 @@
 # merge(list, f), is a definition with triggers: see
 # c02_merge_simultaneous.)
 
-take a
-take b
-take c
-
-a : 0
-b : 0
-c : 0
+take a : 0
+take b : 0
+take c : 0
 any : a ?? b ?? c

@@ -15,14 +15,10 @@
 # afresh when selected. The relation's `on` says which frames are for the
 # channel that there is: those that it doesn't show yet. The screen shows the live one, or fuzz.
 
-take button
-take one
-take two
-
 fuzz : "fuzz"
-one : "news, frame 0"
-two : "cartoon, frame 0"
-button:                       # 0 fuzz (default), 1 or 2
+take one : "news, frame 0"
+take two : "cartoon, frame 0"
+take button:                       # 0 fuzz (default), 1 or 2
     channel: 0
 
 pick from(button): struct(tuned_id = button.channel, ch = button.channel) if button.channel in (1, 2) else None

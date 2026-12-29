@@ -52,8 +52,8 @@
 %shown14 = None
 %half_error + struct(field = "", half_id = None, id = 1, trigger = "n", value = None)
 %pair_error + struct(field = "", id = 1, pair_id = None, trigger = "n", value = None)
-%shown9 = "half_error n None [\"error | fail: division by zero | tests/extensions/none_reactive_errors.ray:14:38\", \"reactive | half | tests/extensions/none_reactive_errors.ray:41:8\"]"
-%shown11 = "pair_error n None [\"error | list index -4 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:43:8\"]"
+%shown9 = "half_error n None [\"error | fail: division by zero | tests/extensions/none_reactive_errors.ray:14:38\", \"reactive | half | tests/extensions/none_reactive_errors.ray:37:8\"]"
+%shown11 = "pair_error n None [\"error | list index -4 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:39:8\"]"
 %n = 5
 %half = 20
 %pair = 5
@@ -70,11 +70,11 @@
 %shown8 = ("observer", 2)
 %entry_error + struct(entry_id = None, field = "", id = 1, trigger = "key", value = None)
 %count_error + struct(count_id = None, field = "", id = 1, trigger = "key", value = None)
-%shown10 = "entry_error key None [\"error | key \\\"zz\\\" not in dict | tests/extensions/none_reactive_errors.ray:42:14\", \"op | + | tests/extensions/none_reactive_errors.ray:42:20\", \"reactive | entry | tests/extensions/none_reactive_errors.ray:42:9\"]"
-%shown12 = "count_error key None [\"error | int value is not iterable | tests/extensions/none_reactive_errors.ray:27:5\", \"reactive | count | tests/extensions/none_reactive_errors.ray:46:9\"]"
+%shown10 = "entry_error key None [\"error | key \\\"zz\\\" not in dict | tests/extensions/none_reactive_errors.ray:38:14\", \"op | + | tests/extensions/none_reactive_errors.ray:38:20\", \"reactive | entry | tests/extensions/none_reactive_errors.ray:38:9\"]"
+%shown12 = "count_error key None [\"error | int value is not iterable | tests/extensions/none_reactive_errors.ray:27:5\", \"reactive | count | tests/extensions/none_reactive_errors.ray:42:9\"]"
 %pair_error + struct(field = "", id = 2, pair_id = None, trigger = "n", value = None)
 %ok_error + struct(field = "", id = 1, ok_id = None, trigger = "n", value = None)
-%shown11 = "pair_error n None [\"error | list index -4 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:43:8\"]\npair_error n None [\"error | list index 496 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:43:8\"]"
+%shown11 = "pair_error n None [\"error | list index -4 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:39:8\"]\npair_error n None [\"error | list index 496 out of range [-3:2] | tests/extensions/none_reactive_errors.ray:17:14\", \"op | + | tests/extensions/none_reactive_errors.ray:18:14\", \"function | pick | tests/extensions/none_reactive_errors.ray:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.ray:39:8\"]"
 %n = 4
 %half = 25
 %pair = 3

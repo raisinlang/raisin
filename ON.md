@@ -192,7 +192,7 @@ Whether something can be corrected depends on whether it stays:
 | | Stays? | When it comes again with the same key |
 |---|---|---|
 | What the program defines, like `an order:` | yes | It is a **correction**: the old one no longer counts |
-| An input with `keep` | yes | It is a **correction** too |
+| An input with `held` | yes | It is a **correction** too |
 | Any other input, like `fill` | no, it is an **event** | It is one more event: what the first did stays |
 
 So `customer.total + order.qty` counts each order once, however often it
@@ -200,13 +200,11 @@ changes, and `order.filled + fill.qty` counts each fill that comes.
 To count the changes themselves, use `previous`, as above. It takes one step for
 each update.
 
-`keep` says which field is the key of an input, since messages from elsewhere
+`held` says which field is the key of an input, since messages from elsewhere
 often have one of their own:
 
 ```raisin
-take a report
-
-keep report.execid
+take a report on held execid
 
 a position from(report):
     id symbol: report.symbol
@@ -222,12 +220,12 @@ a position from(report):
 %position + struct(id = 1, qty = 13, symbol = "X")
 ```
 
-The last report corrects the first one. With `keep report.id` it would be a
+The last report corrects the first one. With `take a report on held id` it would be a
 third report, as it brings no `id`, and the total would be 18.
 
 A customer that needs an event worked out again can't be corrected, because the
 event is gone. The change is then refused, with a message that says what to
-`keep`.
+`held`.
 
 ## What a name means in `on`
 
@@ -285,7 +283,7 @@ what triggers an update.
 **Events are forgotten once used.** `order` above is defined by the program, so
 its members stay. `fill` and `order_request` are plain inputs: in a later update
 they are `None`. To read an input when something else arrives, write
-`keep order_request.id` at the top of the program.
+`take an order_request on held id` at the top of the program.
 
 ## Looking a member up by its key
 
@@ -293,10 +291,9 @@ they are `None`. To read an input when something else arrives, write
 one. The key can be anything, so the two relations need no id field in common:
 
 ```raisin
-take a customer
 take an order
 
-a customer:
+take a customer on held id:
     id id: ""
     name: ""
 
@@ -319,9 +316,9 @@ a line from(order):
 - **A missing customer refuses the order,** because `name` would be `None`. To
   allow it, say what to use instead: `customer[order.customer].name ?? "?"`. To
   leave such orders out, ask in `on`: `from(order) and customer[order.customer]
-  is not None`. That needs `keep order.id`; an order that is only an event is then
+  is not None`. That needs `take an order on held id`; an order that is only an event is then
   an error instead.
-- **An input needs `keep`.** Its events are forgotten once used, so there would
+- **An input needs `held`.** Its events are forgotten once used, so there would
   be nothing to look up.
 - **`previous(customer)[key]`** is that customer as it was before the update.
 - **In its own block,** `task[task_request.parent]` is that task as it was before the
@@ -404,13 +401,11 @@ arrives, and comparing with `None` gives `None`, not False. `new`, `matching` an
 
 ### Ignore an event that is sent twice
 
-A sender that isn't sure its event arrived sends it again. `once` ignores the
+A sender that isn't sure its event arrived sends it again. `unique` ignores the
 repeat, so that it isn't counted twice:
 
 ```raisin
-take a fill
-
-once fill.id
+take a fill on unique id
 
 an order:
     id order_id: fill.order_id
@@ -425,9 +420,9 @@ an order:
 %order + struct(filled = 8, id = 5, order_id = 5)
 ```
 
-`keep` causes events to be held. It names the field that says which event is
-which, as `once` does.
-`once` causes events to be deduped.
+`held` causes events to be held. It names the field that says which event is
+which, as `unique` does.
+`unique` causes events to be deduped.
 
 || A fill comes with || once: || keep: relations || keep: lone variables reading fill ||
 | Same id as another, same content | ignored | ignored | computed again |
@@ -484,9 +479,7 @@ An order often comes with its lines in a list. `for` takes the place of `on`,
 and makes a member of each element:
 
 ```raisin
-take an order_request
-
-keep order_request.id
+take an order_request on held id
 
 an order_line for line in order_request.lines:
     id place: (order_request.id, line.sku)
@@ -511,7 +504,7 @@ a product from(order_line):
 %product - 2
 ```
 
-The order stays, because of `keep`, so its lines are what its list says now:
+The order stays, because of `held`, so its lines are what its list says now:
 sending the order again corrected one line and removed the other. The id field
 says which line is which.
 
@@ -538,7 +531,7 @@ If one element fails, nothing that its input line did stays.
 
 An id field that contains the input's own `id`, as `place` does, raises a
 question: what if the same order comes again? So such a program has to
-say `keep order_request.id` (a correction) or `once order_request.id` (a repeat,
+say `take an order_request on held id` (a correction) or `take an order_request on unique id` (a repeat,
 ignored).
 
 A lone variable can do it too: `total for n in packet: total + n`.
@@ -562,11 +555,9 @@ computed. `from(click)` is True if a click just came, and here too, `on` can be
 left out right before it:
 
 ```raisin
-take click
-take price
 
-click: 0
-price: 10
+take click: 0
+take price: 10
 clicks from(click): (clicks ?? 0) + 1
 sold from(click) and price < 20: price
 cheapest on price < (cheapest ?? 1000): price
@@ -603,6 +594,6 @@ With several, `from(click) or from(key)`, the one that didn't come is `None`.
 | A correction needs events that are gone | While running, in `order_error` |
 | `from`, `new` or `matching` is given two things with no id field name in common | When compiling |
 | Two elements of a kept row's list have the same id fields, and no field adds up | While running, in `order_line_error` |
-| An id field of a `for` has the `id` of an input with neither `keep` nor `once` | When compiling |
+| An id field of a `for` has the `id` of an input with neither `held` nor `unique` | When compiling |
 | A field adds to its own value, but a member can only ever have one row | When compiling: use `previous` |
 | A field looks as if it steps on an event that it doesn't name (`n: start.n if new(count, start) else n + 1`, on a tick) | When compiling: a warning, and n keeps its value |

@@ -13,12 +13,9 @@
 # update of its own, right after the timeout's, and sees idle set (Sodium's
 # defer is split of a one-element list too).
 
-take initiate
-take timeout
-
-initiate:
+take initiate:
     msg: ""
-timeout : False
+take timeout : False
 
 msg from(initiate): initiate.msg
 retry for _ in [timeout]: True               # defer: a new update

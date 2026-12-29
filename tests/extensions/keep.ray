@@ -7,9 +7,8 @@ HOUR = 3600
 take a fill
 take an invoice
 take a payment
-take a quote
-take a request
-take factor
+take a quote on held id for 2 * HOUR
+take a request on held id
 
 time : 0
 
@@ -18,7 +17,6 @@ an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id
     filled: (order.filled ?? 0) + (fill.qty ?? 0)
     left: (request.qty ?? 0) - order.filled
-keep request.id
 
 # as above, with nothing kept: what a payment's invoice was is not known
 an account on new(account, invoice) or matching(account, payment):
@@ -28,11 +26,10 @@ an account on new(account, invoice) or matching(account, payment):
 
 # the newest is there to read, whatever changes
 last_payment : payment.amount
-factor : 1
+take factor : 1
 scaled : factor * payment.amount
 
 a price:
     id symbol: quote.symbol
     px: quote.px
-keep quote.id for 2 * HOUR
 quotes : [q.px for q in quote]

@@ -10,11 +10,8 @@
 # typing, the book's label example.) Until the first click latin is None
 # (it hasn't fired), and `?? ""` is hold's initial value.
 
-take english
-take translate
-
-english : "I like FRP"
-translate:
+take english : "I like FRP"
+take translate:
     clicked: True
 
 def latin_of(t):

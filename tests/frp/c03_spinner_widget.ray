@@ -19,23 +19,17 @@ def spinner(typed, plus, minus, init = "0"):
         text: typed.text if typed is not None else str(parse_int(text ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0))
         value: parse_int(text)
 
-take minus2
-take plus1
-take plus2
-take typed1
-take typed2
-
-typed1:
+take typed1:
     text: "1"
-plus1:
+take plus1:
     n: 0
 minus1:
     n: 0
-typed2:
+take typed2:
     text: "10"
-plus2:
+take plus2:
     n: 0
-minus2:
+take minus2:
     n: 0
 s1 from(typed1) or from(plus1) or from(minus1): spinner(typed1, plus1, minus1, init = "1")
 s2 from(typed2) or from(plus2) or from(minus2): spinner(typed2, plus2, minus2, init = "10")

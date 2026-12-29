@@ -2,13 +2,10 @@
 # matched by the id that the order had then, also when it is corrected.
 # option:changes
 
-take a replace
-take a report
-take a single
+take a replace on held id
+take a report on held id
+take a single on held id
 
-keep single.id
-keep replace.id
-keep report.id
 an order on new(single) or ((replace.orig == order.clordid) ?? False) or matching(report):
     id clordid: replace.clordid ?? single.clordid ?? order.clordid
     qty: replace.qty ?? single.qty ?? order.qty

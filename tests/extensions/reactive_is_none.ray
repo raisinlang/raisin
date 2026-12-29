@@ -3,12 +3,9 @@
 # counts as None, as for ??.
 # option:changes
 
-take click
-take key
-
-click:
+take click:
     n: 0
-key:
+take key:
     k: ""
 
 pressed on from(click) or from(key):

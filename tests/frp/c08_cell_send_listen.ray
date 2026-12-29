@@ -4,6 +4,4 @@
 # 30. An observer runs on startup with the current value, then
 # after each update.
 
-take x
-
-x : 0
+take x : 0

@@ -1,4 +1,4 @@
-# error: order is a lone variable: `take order`
-take an order
+# error: order is both defined and taken: its value until something outside gives one goes on its take line (`take order : value`)
+take order
 order : 1
 x : order + 1

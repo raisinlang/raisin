@@ -4,13 +4,11 @@
 # takes them out instead.
 # option:changes
 
-take a fill
-take an order
+take a fill on held id
+take an order on held id
 take a shut
 take a tip
 
-keep order.id
-keep fill.id
 # total adds up both, so a corrected order needs the tips
 a sum on from(order) or from(tip):
     id cust: order.cust ?? tip.cust

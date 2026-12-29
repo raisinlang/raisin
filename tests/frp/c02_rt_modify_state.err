@@ -1,4 +1,4 @@
 Traceback (most recent call last):
-  tests/frp/c02_rt_modify_state.ray:34:18: in <toplevel>
-  tests/frp/c02_rt_modify_state.ray:31:9: in record
+  tests/frp/c02_rt_modify_state.ray:32:18: in <toplevel>
+  tests/frp/c02_rt_modify_state.ray:29:9: in record
 Error: cannot insert into frozen hash table

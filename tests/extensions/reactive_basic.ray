@@ -16,24 +16,18 @@ def sum_(xs):
         n += x
     return n
 
-take height
-take label
-take prices
-take tax
-take width
-
-width : 3
-height : 4
+take width : 3
+take height : 4
 size : area(width, height)
 big : size > 20               # changes less often than size
 shown1 : describe("size", size)
 
-prices : [10, 20]
-tax : 10
+take prices : [10, 20]
+take tax : 10
 price_total : total(prices, tax)
 shown2 : describe("total", price_total)
 
-label : "item"
+take label : "item"
 tagged : {label: price_total}
 
 # a comprehension variable named like a reactive variable hides it

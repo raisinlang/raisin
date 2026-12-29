@@ -129,10 +129,14 @@ function scan(text) {
         bind("load", renamed ? renamed.text : t.value, renamed ? renamed.from : t.inner, 0, code.length, { path, orig: t.value });
       });
       return;
-    } else if (indent === 0 && a.text === "take" && b?.type === "id" && (ts.length === 2 || (ts.length === 3 && /^an?$/.test(b.text) && c?.type === "id"))) {
-      // take name, take a name: what something outside gives values
-      const x = ts[ts.length - 1];
+    } else if (indent === 0 && (a.text === "take" ? b : c)?.type === "id" && (a.text === "take" || (a.text === "give" && b?.text === "take"))) {
+      // take name, take a name, take qty : 1, give take a price on held
+      // symbol: ...: what something outside gives values (and its block)
+      let k = a.text === "give" ? 2 : 1;
+      if (/^an?$/.test(ts[k].text) && ts[k + 1]?.type === "id") k++;
+      const x = ts[k];
       bind("reactive", x.text, x.from, 0, code.length, { taken: true });
+      if (ts.at(-1).text === ":") block = { name: x.text, indent, from: line.from, to: end(n) };
       done = ts.length;
     } else if (indent === 0 && a.type === "id" && !KEYWORDS.has(a.text)) {
       // name: expr, a name: ..., name on expr: ..., name from(...) ...: ...

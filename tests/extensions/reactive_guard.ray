@@ -8,9 +8,7 @@
 # (`100 // n` after `n != 0`).
 # option:changes
 
-take n
-
-n : 0
+take n : 0
 value on n >= 0: n
 big on from(n) and n > 10: n
 inverse on n != 0: 100 // n

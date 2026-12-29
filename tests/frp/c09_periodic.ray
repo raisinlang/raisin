@@ -11,10 +11,8 @@
 # test's input: each main event comes with its time; bin/raisinserve sends
 # real time.)
 
-take main
-
 time : 0
-main:
+take main:
     n: 0
 PERIOD = 1000
 ticks from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None

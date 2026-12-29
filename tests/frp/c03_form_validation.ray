@@ -13,17 +13,11 @@
 # made in a loop).
 MAX_EMAILS = 4
 
-take email1
-take email2
-take email3
-take name
-take number
-
-name : ""
-number : 1
-email1 : ""
-email2 : ""
-email3 : ""
+take name : ""
+take number : 1
+take email1 : ""
+take email2 : ""
+take email3 : ""
 email4 : ""
 
 def name_problem(t):

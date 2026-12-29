@@ -583,9 +583,9 @@ def _implicit_relations(stmts, scope, bound, order):
                 read_fields([r["value"], r.get("on_expr")], n, fields)
             members = implicit("members", u["pos"])
             members["optional"] = sorted([_str(f) for f, g in fields.items() if g])
-            if n in once:  # (`once fill.id`: each event must have it)
+            if n in once:  # (`take a fill on unique id`: each event must have it)
                 fields[once[n]] = False
-            if n in by:  # (`keep fill.exec_id`: so must it that)
+            if n in by:  # (`take a fill on held exec_id`: so must it that)
                 fields[by[n]] = False
             members["needed"] = sorted([_str(f) for f, g in fields.items() if not g])
             members["optional"] = [f for f in members["optional"] if f not in members["needed"]]
@@ -699,6 +699,10 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if [s for s in stmts if s["kind"] == "reactive"]:
             # (the program: not a module that it loads, which has none)
             st["forgotten"] = forgotten(stmts, inputs)
+            # (`take a price on held symbol`: price[k] is by symbol; and with a
+            # block, a symbol that no member has reads as its default)
+            st["held"] = keep_fields(stmts)
+            st["defaults"] = {_str(s["name"]): True for s in stmts if s["kind"] == "keep" and len([d for d in stmts if d["kind"] == "reactive" and _str(d["name"]) == _str(s["name"]) and "taken" in d]) > 0}
             st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
             txn = [n for n in order if _kind_is(bound[n]["implicit"], "transaction")]
             settle(stmts, st["forgotten"], len(txn) > 0 or TRANSACTION not in bound, lambda n: True)
@@ -1718,13 +1722,19 @@ def _infer_lookup(st, fc, e):
     if not is_con(members, "list"):
         return T_ANY
     member = members["args"][0]
+    name = plain_name(e["x"]["id"])
+    held = st["held"]
+    by = held.get(name, "id")
     if not is_con(resolve(key), "None"):
         some = maybe_none(st, key)
-        want = attr_type(st, member, "id", _ctx(fc, e["pos"], "the id of a member"), fc["scope"]["level"])
-        unify_report(st, some if type(some) != "NoneType" else key, want, _ctx(fc, e["i"]["pos"], "the key of a member of '" + plain_name(e["x"]["id"]) + "' (its id)"))
+        want = attr_type(st, member, by, _ctx(fc, e["pos"], "the " + by + " of a member"), fc["scope"]["level"])
+        unify_report(st, some if type(some) != "NoneType" else key, want, _ctx(fc, e["i"]["pos"], "the key of a member of '" + name + "' (its " + by + ")"))
     t = fc["narrow"].get(lookup_path(e))
     if type(t) != "NoneType":
         return t  # (tested: _narrowable_entry)
+    defaults = st["defaults"]
+    if name in defaults and type(maybe_none(st, key)) == "NoneType" and not is_con(resolve(key), "None"):
+        return member  # (a key that no member has gives its default: `take a price on held symbol:`)
     return mk_opt(member)
 
 def entry_path(e):
@@ -3659,7 +3669,7 @@ def _infer_stmt(st, fc, s):
     elif k == "keep" and _str(s["field"]) == "id":
         _infer_secs(st, fc, s)  # (every event has a key, given or not)
     elif k == "once" or k == "keep":
-        # `once fill.id`, `keep fill.exec_id`: a read of the field, of an event
+        # `take a fill on unique id`, `take a fill on held exec_id`: a read of the field, of an event
         b = fc["scope"]["vars"].get(_str(s["name"]))
         if type(b) != "NoneType" and b["kind"] == "relation":  # (else once_errors or keep_errors has said what it is)
             rfc = dict(fc)
@@ -3669,7 +3679,7 @@ def _infer_stmt(st, fc, s):
     # load: bound by declare_scope; pass, break, continue: nothing
 
 def _infer_secs(st, fc, s):
-    """The number of seconds of `keep x.f for secs`, `once x.f for secs`."""
+    """The number of seconds of `take an x on held f for secs`, `take an x on unique f for secs`."""
     if type(s["secs"]) != "NoneType":
         ctx = _ctx(fc, s["secs"]["pos"], "how long, in seconds")
         flow_report(st, infer_expr(st, fc, s["secs"]), con("float", [], ctx), ctx)
@@ -4104,6 +4114,25 @@ def _not_member_field(f):
     written (its key, given its own type, or del)?"""
     return type(f) == "NoneType" or f == "id" or f == "del"
 
+def _held_key(s):
+    """The field by which relation s, taken with a block, is held (`take a
+    price on held symbol:`): "id", unless it is another."""
+    got = s.get("held")
+    held = [_str(f) for f in got] if type(got) == "list" else []
+    return held[0] if len(held) > 0 else "id"
+
+def _held_field(st, fc, s, at, t = None):
+    """[the field of the members of relation s by which it is held, if its
+    block doesn't have it (of type t, or a fresh one)], or []."""
+    if type(s) != "dict":
+        return []
+    f = _held_key(s)
+    args = s["value"]["args"]
+    names = [_str(a["name"]) for a in args if type(a["name"]) == "string"] if type(args) == "list" else []
+    if f == "id" or f in names:
+        return []
+    return [field(lit(f), t if type(t) != "NoneType" else _fresh(st, fc), at)]
+
 def _on_shape(st, fc, s):
     """The members' type of relation s, as far as its block says before
     inferring it: its fields (and id), those that allow None (`... ??
@@ -4114,7 +4143,7 @@ def _on_shape(st, fc, s):
     if s["kind"] != "reactive":
         fail("typecheck: not a relation: a " + s["kind"])
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
-    items = [field(lit("id"), _id_type(st, fc, s, at), at)]
+    items = [field(lit("id"), _id_type(st, fc, s, at), at)] + _held_field(st, fc, s, at)
     for a in s["value"]["args"]:
         if not _not_member_field(a["name"]):
             v = _fresh(st, fc)
@@ -4197,6 +4226,11 @@ def _infer_on_relation(st, fc, s, b, oi):
             v = _fresh(st, fc)
             ftypes[a["name"]] = mk_opt(v) if st["contagious"] and _marked_none(a["value"]) else v
             fitems.append(field(lit(a["name"]), ftypes[a["name"]], at0))
+    # (`take a price on held symbol:` and a block without symbol: its
+    # events, and its default, have one, of the type that they give it)
+    keyt = _fresh(st, fc)
+    keyed = _held_field(st, fc, s, at0, keyt)
+    fitems += keyed
     full = rec(row(fitems), at0)
     if type(b) != "NoneType" and b["kind"] == "relation":
         rfc["self_full"] = (s["name"], full)
@@ -4214,6 +4248,8 @@ def _infer_on_relation(st, fc, s, b, oi):
         rfc["exclusive"] = ex
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
+    if len(keyed) > 0:
+        items += _held_field(st, fc, s, at, keyt)
     # (a forgotten input that the block reads and `on` doesn't: there only if
     # it comes with what `on` asks)
     absent = {}
@@ -4394,6 +4430,11 @@ def _infer_reactive(st, fc, s):
             key = "id"
             idf = field(lit(key), con("int", [], _ctx(fc, s["pos"], "the id that a struct block gets")), _ctx(fc, s["pos"], "the id that a struct block gets"))
             t = rec(row([idf, h["row"]]), h["at"])
+    if s.get("relation", False) and "taken" in s:
+        h = head(st, t)
+        extra = _held_field(st, fc, s, _ctx(fc, s["pos"], "the field that '" + s["name"] + "' is held by"))
+        if h["kind"] == "trec" and len(extra) > 0:
+            t = rec(row(extra + [h["row"]]), h["at"])
     if type(b) == "NoneType" or not (b["kind"] == "var" or b["kind"] == "relation") or fc["scope"]["superseded"].get(s["pos"], False):
         return
     if st["contagious"]:

@@ -578,7 +578,7 @@ async function pages() {
   const template = (i, says) => writeFileSync(`${at(i)}/index.html`, `<i>${says}</i><p>$note</p><b $for="noted(1)">$noted.text</b><form method="post" action="/note"><input name="note"></form>`);
   for (const i of [0, 1, 2]) {
     mkdirSync(at(i));
-    writeFileSync(`${at(i)}/p.ray`, 'take note\n\ngive note : "0"\n\ngive def noted(times = 1):\n    return:\n        text: note * times\n');
+    writeFileSync(`${at(i)}/p.ray`, 'give take note : "0"\n\ngive def noted(times = 1):\n    return:\n        text: note * times\n');
     template(i, "first");
   }
   const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);

@@ -88,16 +88,14 @@ xs
 def total(p, q):
     return p * q
 
-take price
-take qty
-price: 10
-qty: 3
+take price: 10
+take qty: 3
 total_: total(price, qty)
 print(total_)
 qty: 5
 price: 7
 print(xs, total_)`);
-  assert.equal(s.history.length, 14, printed());
+  assert.equal(s.history.length, 12, printed());
   const text = joinFile(s.history);
   assert.equal(text, `xs = [1]
 _1 = xs.append(2) ?? 0
@@ -107,10 +105,8 @@ print(xs)
 def total(p, q):
     return p * q
 
-take price
-take qty
-price: 10
-qty: 3
+take price: 10
+take qty: 3
 total_: total(price, qty)
 print(total_)
 #>>> qty: 5

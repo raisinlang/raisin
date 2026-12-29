@@ -8,18 +8,14 @@
 # only when what it reads changed, so each adds its event up once.
 # option:changes
 
-take item
-take a price
-take sale
-
-a price:                       # from standard input
+take a price on held id:  # from standard input
     sku: ""
     amount: 0
-item:                          # an event: items into stock
+take item:                          # an event: items into stock
     name: ""
     sku: ""
     qty: 0
-sale:                          # an event: a sale from the stock of a name
+take sale:                          # an event: a sale from the stock of a name
     name: ""
     qty: 0
     minprice: 0

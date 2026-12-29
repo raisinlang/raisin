@@ -28,7 +28,7 @@ const same = (what, got, want) => {
 class Shop extends Server {
   constructor(name, at, ...args) {
     mkdirSync(`${dir}/${name}`, { recursive: true });
-    writeFileSync(`${dir}/${name}/shop.ray`, "take an order\nkeep order.id\n\na position:\n    id symbol: order.symbol\n    qty: order.qty\n");
+    writeFileSync(`${dir}/${name}/shop.ray`, "take an order on held id\n\na position:\n    id symbol: order.symbol\n    qty: order.qty\n");
     writeFileSync(`${dir}/${name}/index.html`, `<i $for="order">$order.symbol</i><form method="post" action="/order"><input name="symbol" required><input name="qty"></form>`);
     super(dir, name, at);
     this.dir = `${dir}/${name}`;

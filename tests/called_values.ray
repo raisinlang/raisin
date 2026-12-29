@@ -20,9 +20,8 @@ VALUES = [
 print(len(VALUES), "values")
 
 take a pick
-take n
 
-n : 0
+take n : 0
 x : VALUES[n]
 both : [x, struct(n = 1, x = x)]
 a row from(pick):

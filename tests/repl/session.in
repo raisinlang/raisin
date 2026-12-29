@@ -275,11 +275,11 @@ an order:
 
 fill : struct(id = 1, qty = 5)
 fill : struct(id = 1, qty = 5)
-once fill.id
+take a fill on unique id
 fill : struct(id = 1, qty = 5)
 fill : struct(id = 1, qty = 6)
 order
-once fil.id
+take a fil on unique id
 .reset
 take a fill
 an order:
@@ -289,13 +289,12 @@ an order:
 fill : struct(id = 1, qty = 5)
 fill : struct(id = 2, qty = 7)
 fill
-keep fill.id
+take a fill on held id
 fill
-keep fil.id
+take a fil on held id
 .reset
-take a customer
 take an order
-a customer:
+take a customer on held id:
 	id id: ""
 	name: ""
 
@@ -310,7 +309,7 @@ a line on from(order):
 	id order_id: order.id
 	name: customer[order.cust].name
 
-keep order.id
+take an order on held id
 order
 order : struct(id = 1, cust = "a")
 order : struct(id = 2, cust = "b")
@@ -323,7 +322,7 @@ a line for l in order.lines:
 	id place: (order.id, l.sku)
 	qty: l.qty
 
-keep order.id
+take an order on held id
 order : struct(id = 1, lines = [struct(sku = "a", qty = 1), struct(sku = "b", qty = 2)])
 order : struct(id = 1, lines = [struct(sku = "b", qty = 5)])
 line

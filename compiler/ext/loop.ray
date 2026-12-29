@@ -2,7 +2,7 @@
 # from one"): one event of x, or one row of relation x, for each element of
 # a list.
 #
-#   keep order_request.id
+#   take an order_request on held id
 #   an order_line for line in order_request.lines:
 #       id place: (order_request.id, line.sku)
 #       qty: line.qty
@@ -255,8 +255,8 @@ def _expand(cx, s):
             own = {}
             read_fields(e, src, own)
             if "id" in own:
-                errors.append((e["pos"], "what is " + src + " " + "with the same id again? Say `keep " + src + ".id`: a correction, whose " + name + "s take the place of those before; or `once " + src +
-                                         ".id`: a repeat, ignored (" + f + ", which says whose each element is, has " + src + ".id)"))
+                errors.append((e["pos"], "what is " + src + " " + "with the same id again? Say `take " + article(src) + " " + src + " on held id`: a correction, whose " + name + "s take the place of those before; or `take " + article(src) + " " + src +
+                                         " on unique id`: a repeat, ignored (" + f + ", which says whose each element is, has " + src + ".id)"))
                 return [out]
         o = name + "_id" if f == "id" else f
         made.append(_arg(o, _sub(_copy(e)), a["pos"]))

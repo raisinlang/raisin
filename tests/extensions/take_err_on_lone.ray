@@ -1,0 +1,2 @@
+# error: `on` is for a taken relation's events: `take a qty on held id`; a lone variable has one value
+take qty on held id

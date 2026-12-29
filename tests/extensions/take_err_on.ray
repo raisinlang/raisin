@@ -1,0 +1,3 @@
+# error: `on` after a taken relation says how its events are told apart
+take a fill on first id
+n : fill.qty

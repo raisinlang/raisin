@@ -656,9 +656,9 @@ defined by a struct block").
         size: request.qty
 
 A relation starts empty. Its definition isn't evaluated on startup, only
-by updates. A relation whose block reads no reactive variable is never
-evaluated: it declares the fields, and its members come from standard
-input.
+by updates. A relation whose members come from outside is taken, not
+defined ([`take`](#what-outside-gives-take)); a held one's block, on its
+take line, is never evaluated: it declares the fields and their defaults.
 
 **Reading a relation.** In a definition, a relation is its *current
 member* (the member added last), or its [keyed member](#keyed-reads).
@@ -731,7 +731,8 @@ them all.
 #### Rows and events
 
 What comes for a relation `x` is a *stored row* if it is a member of a
-relation that the program defines, or of an implicit relation with `keep`.
+relation that the program defines, or of an input that is held
+([`held`](#kept-events)).
 Else it is an event.
 
 - A stored row that comes again with the same key is a correction: the
@@ -790,8 +791,11 @@ wherever a relation can be read, also in an expression typed in the REPL
   written.
 - What a stored row's member looks up is kept with the row
   ([Rows and events](#rows-and-events)), for each key.
-- An implicit relation needs [`keep`](#kept-events): looking up a forgotten
-  event is an error.
+- An implicit relation needs [`held`](#kept-events): looking up a forgotten
+  event is an error. A held one is looked up by the field it is held by
+  (`take a price on held symbol`: `price["IBM"]`), and one with a block
+  gives its default for a key that no member has
+  ([Defaults](#defaults)).
 - The type of `key` must be that of `x`'s `id`. The type of `x[key]` is the
   member's or None. A test (`customer[order.customer_id] is not None`)
   tells that it isn't, for the same `x` and a key that is a name, a field
@@ -823,53 +827,83 @@ undefined name, or one that is called, is still "undefined".
 
 #### What outside gives: `take`
 
+    take qty : 1
+    take a fill
+    take a price on held symbol:
+        px: 0.0
+    take an order on held id, unique clordid
+
 `take x`, or `take an x` for a relation (`take a fill`, `take an order`),
 a statement of its own at top level, says that something outside the
 program gives `x` values: standard input,
 and through it bin/raisinserve's forms and gRPC requests. An implicit
 relation must be taken (a compile error otherwise), and a
-line of input for a name that isn't taken fails. A taken lone variable is
-a source with a definition of its own, its value until a line gives one;
-a taken name that the program computes from other reactive variables is
-an error, and so is one taken twice, or `time` or `write_failed`, which
-raisin gives values itself. The article is either, and says that `x` is a
-relation; without it, `x` is a lone variable.
+line of input for a name that isn't taken fails. A taken lone variable has
+its value until a line gives one on its take line, `take qty : 1` (or a
+struct block under `take request:`); it is an error to take one without
+it, to define a taken name besides (`take qty` and `qty : 1`), to take a
+name twice, or to take `time` or `write_failed`, which raisin gives values
+itself. The article is either, and says that `x` is a relation; without
+it, `x` is a lone variable.
+
+A relation's take line may say, after `on`, how its events are told
+apart: `held f`, which keeps them ([Kept events](#kept-events)), and
+`unique f`, which ignores a repeat ([Repeated events](#repeated-events)),
+each at most once, in either order, separated by a comma. Each may end in
+`for s`, a number of seconds. Only a held relation may have a block
+([Defaults](#defaults)).
 
 #### Kept events
 
-An implicit relation has its newest member only once an update is over:
+An input that isn't held has its newest member only once an update is over:
 the events before it are forgotten. That deletes nothing made from them,
 and recomputes nothing. In the block of a relation it shares an id field
 with, it reads as None unless one has just come. Iterating over it in a
 definition is an error, and so is looking up a member by key.
 
-    keep request.id
-    keep quote.id for 30 * 86400
+    take a request on held id
+    take a quote on held symbol for 30 * 86400
 
-`keep x.id`, at top level, keeps every member of the implicit relation `x`.
-`keep x.id for s` keeps those that came at most `s` seconds ago by the
-program's variable `time`, and the newest. A key given to an event is
-greater than any int key that `x` has had, forgotten ones too.
+`held id` keeps every member of the input. `held f for s` keeps those that
+came at most `s` seconds ago by the program's variable `time`, and the
+newest. A key given to an event is greater than any int key that the
+input has had, forgotten ones too.
 
-The field named is what tells the events of `x` apart; one must be named.
-With another than the key, `keep x.f`, an event whose `f` equals that of a
-kept member is given that member's `id`, and so replaces it. An event
-without `f` fails, and so does one that brings an `id` that is another
-member's, or that isn't that of the member with its `f`.
+The field named is what tells the events apart. With another than the
+key, `held f`, an event whose `f` equals that of a kept member is given
+that member's `id`, and so replaces it; `x[key]` finds the member by `f`.
+An event without `f` fails, and so does one that brings an `id` that is
+another member's, or that isn't that of the member with its `f`.
+
+#### Defaults
+
+    take a price on held symbol:
+        px: 0.0
+        venue: "none"
+
+A held relation's block gives each field a value: an event that leaves
+a field out has the block's, and a key that no member has reads as the
+block's values with that key: `price["IBM"]` before a price for IBM has
+come is `struct(id = None, px = 0.0, symbol = "IBM", venue = "none")`
+(its `id` is a None that says that no such member is there, unless it is
+held by `id`). So does a keyed read ([Keyed reads](#keyed-reads)) for a
+member whose symbol has none. The default is no member: it isn't listed,
+`len(price)` doesn't count it, and it is never an event. The block reads
+no reactive variable, and doesn't give the field that the relation is
+held by.
 
 #### Repeated events
 
-`once fill.id`, at top level, says that the field `id` names the events of
-the input `fill` (an implicit relation, or one whose block reads no
-reactive variable). An event that repeats one that has come, with
+`take a fill on unique id` says that the field `id` names the events of
+the input `fill`. An event that repeats one that has come, with
 that field and all the others equal, is then ignored: it is no update,
 and no error. One with an equal `id` and another content, or without an
 `id`, fails: `fill_error` gets a member. The field may be another than the
-key (`once fill.exec_id`); then the key that an event is given isn't
-compared. If `fill` isn't kept, its events' ids still are, and neither a
-key that isn't the field named nor a field `time` is compared. `once
-fill.id for s` forgets the ids of events that came more than `s` seconds
-ago, by `time`; it is for an input that isn't kept for ever.
+key (`unique exec_id`); then the key that an event is given isn't
+compared. If `fill` isn't held, its events' ids still are kept, and
+neither a key that isn't the field named nor a field `time` is compared.
+`unique id for s` forgets the ids of events that came more than `s`
+seconds ago, by `time`; it is for an input that isn't held for ever.
 
 #### Relations of errors
 
@@ -985,8 +1019,7 @@ other than a bare name: `nickname ?? (real_name + "")`.
 
     ReactiveLoop = ['a' | 'an'] identifier 'for' LoopVariables 'in' Test {CompClause} ':' value .
 
-    take an order_request
-    keep order_request.id
+    take an order_request on held id
     an order_line for line in order_request.lines if line.qty != 0:
         id place: (order_request.id, line.sku)
         qty: line.qty
@@ -998,7 +1031,7 @@ clauses of a comprehension. It has no `on`. The list must read a reactive variab
 other than `x`, and is None (an empty list) or a list or tuple.
 
 - If `x` is a relation and the list is in a member of a relation that the program
-  defines, or of an input with `keep`, the elements are *rows*: `x` has them for as
+  defines, or of a held input, the elements are *rows*: `x` has them for as
   long as the member's list does. They are made, corrected and deleted in the update that
   changes the member. `x` must have an `id` field, by which an element
   is known again; two elements of a list may have the same only if a field of `x`
@@ -1010,7 +1043,7 @@ other than `x`, and is None (an empty list) or a list or tuple.
 - `value` reads the event that has the list as it was when the list was
   computed.
 - If an `id` field of `x` reads the `id` of an input, the program must have
-  `keep` or `once` for that input.
+  `held` or `unique` for that input.
 - A `for` over all members of a relation (`for o in order`) is an error.
 
 ### Components
@@ -1062,7 +1095,7 @@ Nothing changes, and nothing is kept.
   without one, or with None, it is a string.
 - A component can't be asked if a field depends on its own value; if it
   reads `transaction`, `previous(x)`, `new`, `matching`, `from` or an implicit
-  relation without [`keep`](#kept-events); if it reads a field of a
+  relation that isn't [held](#kept-events); if it reads a field of a
   parameter; if a default isn't a number, a string, True, False or None;
   or if it has id fields, `del` or field templates, or calls `write_file`.
 - An error, or an unhandled None in a field, means that there is no answer.
@@ -1233,12 +1266,11 @@ and a relation at most one member. A line that isn't valid is
 reported as `<stdin>:line:col: message` and ignored.
 
 Only a variable that the program takes ([`take`](#what-outside-gives-take))
-and whose definition reads no other reactive variable (a *source*), or an
-implicit relation, can be assigned. A source defined by a struct block takes the
-value as constructor arguments. A struct gives fields by name, and a list
-gives them in the block's order. Fields that aren't given take the
-values written in the block. A struct assigned without its key gets one,
-as the block would give it.
+can be assigned. A taken name with a struct block (`take request:`, or a
+held relation's) takes the value as constructor arguments. A struct gives
+fields by name, and a list gives them in the block's order. Fields that
+aren't given take the values written in the block. A struct assigned
+without its key gets one, as the block would give it.
 
 A value must not contain a None, unless its definition allows one there.
 It must also be of the type of the value it replaces, as far as that
@@ -1463,14 +1495,18 @@ Starlark's.
                     | '_' .
     SimpleStmt      = ... | identifier ':' ['*'] Test .
 
-    ReactiveStmt    = 'once' identifier '.' identifier NEWLINE
-                    | 'take' ['a' | 'an'] identifier NEWLINE
+    ReactiveStmt    = 'take' identifier [':' Test] NEWLINE
+                    | 'take' identifier StructBlock
+                    | 'take' ('a' | 'an') identifier [TakeOn] NEWLINE
+                    | 'take' ('a' | 'an') identifier TakeOn StructBlock   (TakeOn with 'held')
                     | identifier On ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier [On] ':' StructBlock
                     | ('a' | 'an') identifier [On] ':' Call NEWLINE
                     .
     On              = 'on' Test | Test .    (without 'on': a Test that begins with 'from' '(')
+    TakeOn          = 'on' TakeClause [',' TakeClause] .
+    TakeClause      = ('held' | 'unique') identifier ['for' Test] .   (each at most once)
 
     StructBlock     = ':' NEWLINE INDENT FieldLine {FieldLine} OUTDENT .
     FieldLine       = ['id'] identifier [On] ':' Test NEWLINE
@@ -1486,7 +1522,7 @@ Starlark's.
     Comparison      = ... | Test 'is' ['not'] 'None' .
     Operand         = ... | '.' identifier ['(' Test {',' Test} [','] ')'] .
 
-`a`, `an`, `on`, `once`, `take`, `id`, `match` and `case` are recognized only where these
+`a`, `an`, `on`, `take`, `held`, `unique`, `id`, `match` and `case` are recognized only where these
 productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 

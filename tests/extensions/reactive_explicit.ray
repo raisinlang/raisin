@@ -16,27 +16,21 @@ PRICES = {"apple": 3}
 def nothing():
     return None
 
-take click
-take closed
-take ended
-take a fill
-take item
-
-closed : True
+take closed : True
 view : None if closed else "open"
-item : "kiwi"
+take item : "kiwi"
 price : PRICES.get(item) ?? None
-a fill:
+take a fill on held id:
     qty: 0
 filled : fill.qty
 summary:
     note: None
     qty: fill.qty
-click : 0
+take click : 0
 doubled on from(click): click * 2
 shown1 : ("values:", view, price, filled, summary, doubled)
 
 copy : NOTHING if not closed else 1
-ended : False
+take ended : False
 gone : nothing() if ended else 1
 shown2 : ("copy", copy, "gone", gone)

@@ -14,13 +14,14 @@
 # only M_response reads still counts, as it keeps a value of its own.
 #
 # It is idempotent when it has no side effects, or when the program says
-# `once M_request.f` (ext/once.ray): then a retry with the same f changes
+# `take a M_request on unique f` (ext/once.ray): then a retry with the same f changes
 # nothing, and is answered with the first answer. (Without `once`, a retry
 # is a new member of M_request; that it still comes to the same state could
 # be told from the shape of what depends on it, which isn't done yet: such
 # a method is taken to be not idempotent.)
 
 load("../resolve.ray", "free_names", "plain_name")
+load("../spell.ray", "article")
 
 # idempotency_level (google/protobuf/descriptor.proto, MethodOptions), each
 # stricter than the one before
@@ -120,13 +121,13 @@ def effects(stmts, shown = [], streams = []):
     statements, as parsed) defines: {"level": the strictest of LEVELS that it
     is known to be, "why": why it isn't NO_SIDE_EFFECTS ("" if it is),
     "at": where that is (the position of a definition, or of a read),
-    "once": the field of `once M_request.f`, or "", "pos": M_response's
+    "once": the field of `take a M_request on unique f`, or "", "pos": M_response's
     definition, "late": why its answer isn't made in the request's own
     update, or "" (_late)}. shown: the names that the pages read
     (template.ray's page_reads); streams: the methods whose answers are a
     stream."""
     defs = {}  # name -> [statement], reactive definitions and defs
-    once = {}  # input -> the field of `once input.f`
+    once = {}  # input -> the field of `take an input on unique f`
     order = []
     for s in stmts:
         kind = _text(s.get("kind"))
@@ -205,7 +206,7 @@ def describe(meth, e):
     when = "; answered in the request's own update" if e["late"] == "" else "; answered later (" + e["late"] + ")"
     if e["level"] == "NO_SIDE_EFFECTS":
         return meth + ": no side effects" + when
-    idem = "idempotent (once " + meth + "_request." + e["once"] + ")" if e["once"] != "" else "not known to be idempotent (no once " + meth + "_request.id)"
+    idem = "idempotent (" + meth + "_request is taken on unique " + e["once"] + ")" if e["once"] != "" else "not known to be idempotent (no `take " + article(meth + "_request") + " " + meth + "_request on unique id`)"
     return meth + ": side effects (" + e["why"] + "), " + idem + when
 
 def strictness(level):
@@ -226,12 +227,12 @@ def mismatch(meth, e, declared, where):
     if said > have:
         if e["level"] == "IDEMPOTENT":
             return (True, full + " has side effects, though its idempotency_level is " + declared + ": " + e["why"] +
-                    " (it is idempotent, by once " + meth + "_request." + e["once"] + ": IDEMPOTENT would fit)")
+                    " (it is idempotent, as " + meth + "_request is taken on unique " + e["once"] + ": IDEMPOTENT would fit)")
         if declared == "NO_SIDE_EFFECTS":
             return (True, full + " has side effects, though its idempotency_level is " + declared + ": " + e["why"])
         return (True, full + " isn't known to be idempotent, though its idempotency_level is " + declared + ": " + e["why"] +
-                ", and nothing says `once " + meth + "_request.id` (a field that tells a retry)")
+                ", and nothing says `take " + article(meth + "_request") + " " + meth + "_request on unique id` (a field that tells a retry)")
     if said < have:
-        what = "has no side effects" if e["level"] == "NO_SIDE_EFFECTS" else "is idempotent (once " + meth + "_request." + e["once"] + ")"
+        what = "has no side effects" if e["level"] == "NO_SIDE_EFFECTS" else "is idempotent (" + meth + "_request is taken on unique " + e["once"] + ")"
         return (False, full + " " + what + ", which its .proto can say: option idempotency_level = " + e["level"] + ";")
     return None

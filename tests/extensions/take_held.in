@@ -1,0 +1,11 @@
+fill : struct(exec_id = "a", symbol = "X", qty = 3)
+price : struct(symbol = "X", px = 7)
+price : struct(symbol = "X", px = 8)
+fill : struct(exec_id = "b", symbol = "X", qty = 2)
+fill : struct(exec_id = "b", symbol = "X", qty = 2)
+fill : struct(exec_id = "b", symbol = "X", qty = 4)
+fill : struct(exec_id = "c", symbol = "Y", qty = 20)
+quote : struct(symbol = "X")
+time : 10800
+quote : struct(symbol = "Y")
+limit : 100

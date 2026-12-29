@@ -4,9 +4,7 @@
 # option:unchecked
 # option:changes
 
-take n
-
-give n : 1
+give take n : 1
 give double from(n): n * 2
 give big on n > 1: n
 give pair:

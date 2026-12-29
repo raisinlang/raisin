@@ -9,14 +9,11 @@ take an Enter_failure
 take an Enter_reply
 take a Reports_failure
 take a Reports_reply
-take a cancel
-take an enter
-take a logon
 
-a logon:
+take a logon on held id:
     client: ""
 
-an enter:
+take an enter on held id:
     client: ""
     cl_ord_id: ""
     symbol: "ACME"
@@ -25,7 +22,7 @@ an enter:
     price: 1.0
     ord_type: "ORD_TYPE_LIMIT"
 
-a cancel:
+take a cancel on held id:
     client: ""
     cl_ord_id: ""
     orig_cl_ord_id: ""

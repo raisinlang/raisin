@@ -6,13 +6,10 @@
 # here, and so is `new` where it is called, though it is a variable too.)
 # option:changes
 
-take execution_report
-take new
-
-new:
+take new:
     clordid: ""
     quantity: 0
-execution_report:
+take execution_report:
     clordid: ""
     lastqty: 0
 an order on new(order, new) and new.clordid != "" or matching(order, execution_report) and ((execution_report.lastqty <= quantity - filled) ?? False):

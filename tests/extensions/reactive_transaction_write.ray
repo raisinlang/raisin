@@ -17,9 +17,8 @@ def save(n):
     return n
 
 take an item
-take n
 
-n : 0
+take n : 0
 saved : save(n)
 a kept:
     id id: item.id

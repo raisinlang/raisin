@@ -42,6 +42,7 @@
 load("../system/host.ray", "json_decode", "json_encode", "same")
 load("host.ray", "agree", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "note_sent", "now", "sign", "spawn", "tell", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
+load("../compiler/spell.ray", "article")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 load("prompt.ray", "compose", "prompt_body", "rows_of")
@@ -394,7 +395,7 @@ def start(config):
         # seconds since 1970 (UTC), on startup and with each update; with a
         # variable `alarm`, tick() sends it when the alarm is due
         "timed": "time" in reactives and reactives["time"].source,
-        # `once fill.id`: input -> the field that names its events; and of
+        # `take a fill on unique id`: input -> the field that names its events; and of
         # the last lines sent, input -> the key of the member that its event
         # repeated (it was ignored)
         "once": program(src, path).once,
@@ -408,7 +409,7 @@ def start(config):
         # grpc.ray answers from: name -> {repr(id): [text]}
         "why": {},
         # the inputs whose events the program forgets once used: they have
-        # their newest member only (`keep fill.id`: EXTENSIONS.md, "Which
+        # their newest member only (`take a fill on held id`: EXTENSIONS.md, "Which
         # events are kept")
         "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
     }
@@ -438,7 +439,7 @@ def lead(server):
 
 def _forgotten(src, path, reactives, extra):
     """{input: True} for the program's implicit relations, but those that it
-    keeps (`keep fill.id`)."""
+    keeps (`take a fill on held id`)."""
     prog = program(src, path)
     defined = {v.name: True for v in prog.vars}
     names = [n for n, r in reactives.items() if r.implicit] + [n for n in extra if type(n) == "string"]
@@ -451,10 +452,10 @@ def _check_edits(server, forms):
     for name, t in forms.items():
         if name in server["forgotten"] and t["edits"] and server["once"].get(name, "") != "id":
             file, pos = t["edits"][0]
-            fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `keep %s.id` in %s" % (
-                server["templates"], file, pos[0], pos[1], name, name, name, server["program"]))
+            fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `take %s %s on held id` in %s" % (
+                server["templates"], file, pos[0], pos[1], name, name, article(name), name, server["program"]))
         if name in server["forgotten"] and _templates_read(server["templates"], '$for="' + name + '"'):
-            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`keep %s.id` keeps them)" % (name, name))
+            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`take %s %s on held id` keeps them)" % (name, article(name), name))
 
 def _read_history(path):
     """The entries of the admin's history file (a JSON object a line)."""
@@ -1049,7 +1050,7 @@ def _reactives(server):
     return server["reactives"]
 
 def _came(server, name, f, v):
-    """The member of input name whose field f is v (`once name.f`: the event
+    """The member of input name whose field f is v (`take a name on unique f`: the event
     that one with this f repeats), or None."""
     found = None
     for m in _members(server, name):
@@ -1528,7 +1529,7 @@ def _post(server, req, name, me = None):
             line = "%s : %s" % (name, _source(v))
     else:
         args = [key + " = " + _source(id)] if id is not None else []
-        # `once name.f`: the event that this one repeats, if it has come
+        # `take a name on unique f`: the event that this one repeats, if it has come
         once = server["once"].get(name, "")
         if once == "id":
             came = member

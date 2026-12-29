@@ -218,9 +218,9 @@ order = struct(fill_id = 1, id = 1, n = 10)
 # fill 1 has come before: ignored
 <input 7>:1: update not applied: fill 1 has come before, with different qty
 [struct(fill_id = 1, id = 1, n = 10)]
-<input 9>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
-      | once fil.id
-      | ^
+<input 9>:1:15: error: unique is for an input, and fil isn't one: no relation reads a field of it
+      | take a fil on unique id
+      |               ^
 session cleared
 order = struct(fill_id = 1, id = 1, n = 5)
 order = struct(fill_id = 2, id = 2, n = 7)
@@ -229,25 +229,24 @@ order = struct(fill_id = 1, id = 1, n = 5)
 order = struct(fill_id = 2, id = 2, n = 7)
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
-<input 8>:1:1: error: keep is for an input, and fil isn't one: no relation reads a field of it
-      | keep fil.id
-      | ^
+<input 8>:1:15: error: held is for an input, and fil isn't one: no relation reads a field of it
+      | take a fil on held id
+      |               ^
 session cleared
 struct(id = "a", name = "Ann")
 Ann
-None
-none
-<input 9>:1:10: error: the key of a member of 'customer' (its id): int vs str
+struct(id = "b", name = "")
+
+<input 8>:1:10: error: the key of a member of 'customer' (its id): int vs str
       | customer[1]
       |          ^
-<input 5>:1:16: note: str comes from here (the key of a member of 'customer' (its id))
+<input 4>:1:16: note: str comes from here (the key of a member of 'customer' (its id))
       | print(customer["a"])
       |                ^
 []
 []
 line = struct(id = 1, name = "Ann", order_id = 1)
-line_error = struct(field = "name", id = 1, line_id = 2, trigger = "order", value = None)
-# line.name was None: there is no customer["b"], at <input 11>:3:8
+line = struct(id = 2, name = "", order_id = 2)
 a
 Ann
 session cleared

@@ -1,8 +1,6 @@
-# error: once is said twice of fill
+# error: take ... on says `unique` once
 
-take a fill
+take a fill on unique id, unique id
 
-once fill.id
-once fill.id
 an s:
     id fill_id: fill.id

@@ -13,13 +13,10 @@
 # and the crosshair shows in between, as in Sodium with two separate
 # send()s outside a transaction.
 
-take chosen
-take item
-
-item:
+take item:
     selection_id: 0
     name: ""
-chosen : 1
+take chosen : 1
 
 a selection on new(selection, item) or (selection is not None and selection.on != (selection.id == chosen)):
     id id: item.selection_id

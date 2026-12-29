@@ -52,10 +52,9 @@ a value:
 def show(poke, vs):
     return "\n".join([" ".join([str(poke), str(v.n), str(v.numbers), str(v.texts), str(v.held), str(depth(v.deep)), str(v.none)]) for v in vs])
 
-poke : 0
+take poke : 0
 shown : show(poke, [v for v in value])
 
 # (taken here, at the end: reactive_state_values.old holds the places of
 # the lines above, as an earlier raisin wrote them)
 take a req
-take poke

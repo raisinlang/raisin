@@ -9,7 +9,8 @@
 #       _complete_probe_(x), which may be inside a def), --params=NAME
 #       and --params-probe likewise the parameters a call can name, and
 #       --names the
-#       names in scope, and --gives what `give` can name (for completion)
+#       names in scope, --gives what `give` can name and --takes what
+#       `take` can (for completion)
 #   node host/typecheck.mjs [--print] prog.ray...        (the usual way)
 #
 # Infers the types of prog.ray (and of the modules it loads), checking
@@ -65,6 +66,7 @@ load("unify.ray", "method_type", "new_state")
 # "for" and "if", and the checker of this file must see the tree first)
 load("../template/template.ray", "form_types")
 load("gives.ray", "give_names")
+load("takes.ray", "take_names")
 load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
 
 MAX_SHOWN = 100  # diagnostics printed for one program
@@ -394,7 +396,7 @@ def main():
             probe = a
         elif a.startswith("--params="):
             params = a[len("--params="):]
-        elif a == "--names" or a == "--gives":
+        elif a == "--names" or a == "--gives" or a == "--takes":
             listing = a
         elif a.startswith("--descriptor_set="):
             pool = schema(read_file(a[len("--descriptor_set="):]), "--starlarkcompat" not in argv)
@@ -428,6 +430,8 @@ def main():
             lines = attributes(st, mod, attrs)
         elif listing == "--gives":
             lines = give_names(st)
+        elif listing == "--takes":
+            lines = take_names(st)
         else:
             lines = names(st, mod)
         print("\n".join(lines))

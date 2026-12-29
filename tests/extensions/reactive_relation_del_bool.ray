@@ -3,9 +3,7 @@
 # (A program can't say so, the type checker sees to that: an input can.)
 # option:changes
 
-take a task
-
-a task:
+take a task on held id:
     left: 0
     done: False
 

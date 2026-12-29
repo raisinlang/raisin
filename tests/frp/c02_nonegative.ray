@@ -7,12 +7,9 @@
 # means not changing, so nothing reading value is recomputed: the event
 # stops there, as a filtered event does.
 
-take minus
-take plus
-
-plus:
+take plus:
     clicked: False
-minus:
+take minus:
     clicked: False
 plus_delta:
     d: 1 if plus.clicked else 0

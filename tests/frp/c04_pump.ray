@@ -25,32 +25,24 @@
 # snapshot of the loop has it). The point of
 # sale's notification and the outputs are at top level.
 
-take clear_sale
-take keypad
-take nozzle1
-take nozzle2
-take nozzle3
-take price1
-take pulses
-
 # ---- inputs
-nozzle1:
+take nozzle1:
     fuel: 1
     up: False
-nozzle2:
+take nozzle2:
     fuel: 2
     up: False
-nozzle3:
+take nozzle3:
     fuel: 3
     up: False
-clear_sale:                   # from the point of sale: unlock the pump
+take clear_sale:                   # from the point of sale: unlock the pump
     cleared: True
-keypad:
+take keypad:
     key: ""                   # "0" to "9", or "C"
-pulses:
+take pulses:
     n: 0
 calibration : 0.1             # liters per pulse
-price1 : 2.0
+take price1 : 2.0
 price2 : 2.5
 price3 : 3.0
 

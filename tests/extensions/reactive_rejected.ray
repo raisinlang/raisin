@@ -5,12 +5,9 @@
 # option:changes
 
 take a bite
-take closed
-take level
-take a person
 
 # a field reading a relation with no member yet
-a person:
+take a person on held id:
     human_id: 0
     name: ""
 a human:
@@ -22,11 +19,11 @@ shown1 : ("humans:", [h.name for h in human])
 # a None its definition doesn't make explicit (it isn't written there,
 # and there's no `?? None`)
 VIEWS = {"open": "open"}
-closed : False
+take closed : False
 view : VIEWS.get("closed" if closed else "open")
 
 # read x_error: then that is how the program is told, and nothing is printed
-level : 1
+take level : 1
 INVERSES = {1: 10}
 inverse : INVERSES.get(level)
 shown2 : ("inverse errors:", len(inverse_error))

@@ -20,9 +20,8 @@ VIEWS = {"open": "open"}
 COSTS = {2: 20, 5: 45}
 
 take a request
-take closed
 
-closed : False
+take closed : False
 view : VIEWS.get("closed" if closed else "open")   # None when closed: the update fails
 
 an order:

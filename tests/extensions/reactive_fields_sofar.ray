@@ -6,11 +6,8 @@
 # relation's member.
 # option:changes
 
-take report
-take request
-
-request : struct(id = "", qty = 0)
-report : struct(id = "")
+take request : struct(id = "", qty = 0)
+take report : struct(id = "")
 
 state:
     pending: request.id

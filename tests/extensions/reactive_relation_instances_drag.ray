@@ -9,9 +9,7 @@
 # (without one, nothing happens).
 # option:changes
 
-take mouse
-
-mouse:
+take mouse:
     kind: "none"
     x: 0
     y: 0

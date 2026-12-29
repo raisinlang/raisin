@@ -15,18 +15,14 @@
 # The notification area is a definition over all the members
 # (`for c in client`), as CellJunction's combination is.
 
-take leave
-take notify
-take register
-
-register:                     # an application registers
+take register:                     # an application registers
     client_id: 0
     name: ""
     notification: ""
-notify:                       # client client_id's notification changes
+take notify:                       # client client_id's notification changes
     client_id: 0
     text: ""
-leave:                        # client client_id deregisters
+take leave:                        # client client_id deregisters
     client_id: 0
 
 a client on new(client, register) or matching(client, notify) or matching(client, leave):

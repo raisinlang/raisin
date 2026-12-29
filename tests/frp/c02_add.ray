@@ -3,11 +3,8 @@
 # number), and their sum: a.lift(b, (a_, b_) -> a_ + b_). A definition
 # reading two variables is a lift of any arity.
 
-take txt_a
-take txt_b
-
-txt_a : "5"
-txt_b : "10"
+take txt_a : "5"
+take txt_b : "10"
 
 def parse_int(t):
     return (int(t) ?? 0) if t.isdigit() else 0

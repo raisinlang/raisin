@@ -1,4 +1,4 @@
-# error: what is order_request with the same id again? Say `keep order_request.id`
+# error: what is order_request with the same id again? Say `take an order_request on held id`
 
 take a line
 take an order_request

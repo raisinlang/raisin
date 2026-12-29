@@ -265,11 +265,8 @@ error, "this expression has no effect: use its value, or print it
 
     load("shapes.ray", "area")
 
-    take width                # what standard input may give values
-    take height
-
-    width : 3                 # reactive variables: `name : expr`
-    height : 4
+    take width : 3                 # reactive variables: `name : expr`
+    take height : 4
     size : area(width, height)
 
 A variable defined at top level with `:` instead of `=` is *reactive*. A
@@ -685,7 +682,7 @@ diagnostics.
       lone variable that reads it is computed again, as with any read.
     - In x's own block, it is the member as it was before the update, as
       those iterated over are.
-    - An input needs `keep`, as to iterate over it. `keep x.id` and `x[key]`
+    - An input needs `held`, as to iterate over it. `take a x on held id` and `x[key]`
       make x an input, also where no field of it is read.
     - Where a member is worked out again after a correction, it reads
       what it did when the row came ("Rows and events"): the step holds
@@ -835,7 +832,7 @@ diagnostics.
     executionreport if executionreport.qty > 0 else None`, for `an order`
     that reads `fill`); one that only other lone definitions read is
     still "undefined". It has its newest member only, once an update is
-    over, unless the program says `keep request.id` ("Which events are kept").
+    over, unless the program says `take a request on held id` ("Which events are kept").
     Else it is a relation like any other: it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
@@ -1086,10 +1083,10 @@ diagnostics.
     tests/types/err_reactive_on.ray.
 - Rows and events: what a relation's `on` takes is either a *stored row*,
   a member of a relation that the program defines or of an input with
-  `keep`, or an *event*: any other input, or a lone variable. A row can
+  `held`, or an *event*: any other input, or a lone variable. A row can
   be corrected, moved and deleted later; what an event did is final.
 
-      keep order.id
+      take an order on held id
 
       a customer from(order) and order.qty > 0:
           id cust: order.cust
@@ -1125,7 +1122,7 @@ diagnostics.
     refused: the update fails, and x_error gets a member (field `on`). A
     deletion takes such rows out instead.
   - A correction that needs an event worked out again is refused, with a
-    message that says what to `keep`: where a field that adds up reads both the
+    message that says what to `held`: where a field that adds up reads both the
     corrected row and the event, or `on` reads a field that an event
     changed. A field that reads only events keeps what it has.
   - A row names its member by the ids that the member had when the row came: a
@@ -1172,10 +1169,10 @@ diagnostics.
     design/database.md.
 - Repeated events: a system that isn't told that its event arrived sends
   it again, and what adds up events (`filled: order.filled + fill.qty`)
-  would count it twice. `once` says which field of an input names its
+  would count it twice. `unique` says which field of an input names its
   events, and one that has come before is then ignored:
 
-      once fill.id
+      take a fill on unique id
 
       an order on new(order, request) or matching(order, fill):
           id clordid: (request ?? order).clordid
@@ -1191,32 +1188,33 @@ diagnostics.
     So does an event without an id, which couldn't be told from
     another (it isn't given one). So an input whose events
     are edited by sending them again (order_request in
-    examples/order/order.ray) isn't one for `once`.
+    examples/order/order.ray) isn't one for `unique`.
   - An event whose update failed was undone, so it hasn't come: sent
     again, it is taken as new.
-  - Any field will do: `once fill.exec_id`, for one whose name isn't
+  - Any field will do: `take a fill on unique exec_id`, for one whose name isn't
     `id`. The key that such an event is given isn't part of its content;
     one that it brings is, for an input that is kept, and may not be
     another event's.
   - An id is known for ever, though the event is gone ("Which events are
-    kept"), unless `once fill.id for 7 * DAY` says for how long: after a
+    kept"), unless `take a fill on unique id for 7 * DAY` says for how long: after a
     restart too, from the journal or a snapshot.
   - On a line that gives several values, only the repeated event is left out
     (`time : 5; fill : ...` moves the time all the same).
-  - `once` is at top level, anywhere in the main file, once for an input: an
-    implicit relation, or one whose block reads no reactive variable. In
+  - `unique` is said on the input's take line, after `on`, beside `held` or
+    alone, in either order (`take a fill on held id, unique exec_id`). In
     the REPL it holds for the events after it. The word is an ordinary
-    name anywhere else.
+    name anywhere else. (A program that says `once fill.id` is told to write
+    it on the take line.)
   - A POST that repeats an event has the answer of one that works, with
     the member that there is, or, if it is gone, what was sent, with
     the first one's key (without `transaction`, nor messages); one
     with another content is a 409. A field `time` that the
     server gave the first doesn't make the second differ. A gRPC request
-    that repeats one (`once Place_request.order_ref`) has its answer, when
+    that repeats one (`take a Place_request on unique order_ref`) has its answer, when
     it comes if it hasn't yet; one with another content is
     `ALREADY_EXISTS`.
   - Code: compiler/ext/once.ray (`once_fields`, `once_errors`),
-    parser.ray (`_parse_once`), reactive.ray (at run time `_r_once`,
+    parser.ray (`_parse_take`, which makes a "once" statement of `unique`), reactive.ray (at run time `_r_once`,
     `_r_repeated`), serve/serve.ray (`_came`, `_post`), serve/grpc.ray
     (`request`). Tests: tests/extensions/once*.ray, tests/types/once.ray,
     err_once.ray, tests/serve/once/,
@@ -1224,29 +1222,47 @@ diagnostics.
 - Which events are kept: an input that the program doesn't define (an
   implicit relation) is a stream of events, and what matters of them is
   what the program made of them. So each is gone once it is used: when
-  an update is over, such an input has its newest member only. `keep`
+  an update is over, such an input has its newest member only. `held`
   says otherwise:
 
-      keep request.id                # all of them
-      keep quote.id for 30 * DAY     # those of the last 30 days
+      take a request on held id
+      take a quote on held symbol for 30 * DAY
 
       an order on new(order, request) or matching(order, fill):
           id order_id: (request ?? order).order_id
           filled: (order.filled ?? 0) + (fill.qty ?? 0)
 
-  - `keep` names the field that tells the events apart, as `once` does. An
+  - `held` names the field that tells the events apart, as `unique` does. An
     event that has the same value there as one that is kept is that one,
-    corrected ("Rows and events"). `keep request` without a field is an
+    corrected ("Rows and events"). `held` without a field is an
     error.
-  - The key: with `keep request.id`, an event without an `id` is given a
+  - The key: with `take a request on held id`, an event without an `id` is given a
     new one, and so is another event.
-  - Another field: with `keep report.exec_id`, a report with the
+  - Another field: with `take a report on held exec_id`, a report with the
     `exec_id` of one that is kept gets that one's `id`, and replaces it.
     So what adds up reports counts it once, and `[r for r in report]` has
     it once. An event without the field is an error. So is one that brings
     an `id` of its own, if that isn't the one that the report with that
     `exec_id` has, or is that of a report with another. `report[key]` is
-    still by `id`.
+    by `exec_id` too: `report["e7"]`.
+  - Defaults: a held relation may have a block under its take line, the
+    values of its fields where an event leaves one out, which also stands
+    in for a key that no member has:
+
+        take a price on held symbol:
+            px: 0.0
+
+    `price["IBM"]`, and the price that a position with symbol IBM reads in
+    its block, is `struct(id = None, px = 0.0, symbol = "IBM")` until a
+    price for IBM comes (its `id` a None that says that there is no such
+    member). It is no member: `[p for p in price]` and `len(price)` leave
+    it out, and it is never an event. So the checker doesn't take such a
+    lookup to be maybe None. The block reads no reactive variable; a field
+    that it gives the one it is held by only says its type (`id id: ""`:
+    keys that are strings). Only a held relation has a block, and a name
+    that is taken isn't defined besides: what a relation of the program
+    with a block of constants did is `take a fill on held id:` with the
+    block (tests/extensions/take_held.ray).
   - What was made from an event stays: forgetting `request` 1 deletes no
     order (it isn't a deletion, which `on` sees), and recomputes nothing.
     A relation that the program defines (`an order:`, `a user:`) keeps
@@ -1256,7 +1272,7 @@ diagnostics.
   - In a relation's block, one that shares an id field with it is None
     unless it has just come (as in `on`). An input that is kept is its
     stored member that matches ("Matching events to members"). So this,
-    which looks a request up when a fill comes, needs `keep request.id`:
+    which looks a request up when a fill comes, needs `take a request on held id`:
 
         left: (request.qty ?? 0) - (fill.qty ?? 0)
 
@@ -1265,7 +1281,7 @@ diagnostics.
     computed for one event from another one must have that one kept, or
     in a field of its own (`qty: (request ?? order).qty`). Without
     the `??`, it is a type error, "request may be None here".
-  - What needs the old ones is a compile error that says to write `keep`:
+  - What needs the old ones is a compile error that says to write `held`:
     listing them (`[f for f in fill]`, `len(fill)`), and
     `previous(fill)` in a block that matches it. A REPL expression, the
     admin's pages, /api and the templates show the newest.
@@ -1279,10 +1295,10 @@ diagnostics.
     old as the `time` when it came. They go when an update moves the
     time, or when the next event comes, before that is listed. The
     newest always stays.
-  - `once fill.id` still knows every event that has come: their ids stay,
-    each with a hash of the content. `once fill.id for 7 * DAY` forgets
+  - `take a fill on unique id` still knows every event that has come: their ids stay,
+    each with a hash of the content. `take a fill on unique id for 7 * DAY` forgets
     those too, and an event sent again later counts as new. An event's
-    `time`, and its key if `once` names another field, aren't compared
+    `time`, and its key if `unique` names another field, aren't compared
     then (a retry may have others), and an event with another content
     is said to have "different content" once the first is gone. (32 bits
     of hash: of 4 billion such mistakes one is taken for a repeat. Two
@@ -1291,27 +1307,30 @@ diagnostics.
   - bin/raisinserve doesn't start if a form changes an event that is gone
     (one with an input `id`): the member's other fields, and who posted
     it, would be too. So examples/order and examples/tasks say
-    `keep order_request.id` and `keep task_request.id`. In a program with users,
+    `take an order_request on held id` and `take a task_request on held id`. In a program with users,
     a POST that names such an event by `id` is a 404 but for the admins.
     A page that lists one (`$for="fill"`) gets a warning. The admin has
     no delete button where `del` is asked by such an input.
-  - `keep` is at top level, anywhere in the main file, once for an input
-    that a relation reads and nothing defines. The word is an ordinary
-    name anywhere else. In the REPL, whose session runs again from its
-    start, a `keep` typed later brings back those that came before it.
+  - `held` is said on the input's take line, after `on` (with `for`, if it is
+    for a time). The word is an ordinary name anywhere else. In the REPL,
+    whose session runs again from its start, a `held` typed later brings
+    back those that came before it. (A program that says `keep fill.id` is
+    told to write it on the take line.)
   - A journal has every event still, and its replay gives the same
     state. A snapshot (or a saved state) has what the program has: with
-    `keep` added to the program later, those forgotten before the
+    `held` added to the program later, those forgotten before the
     snapshot don't come back.
   - The change feed (`--changes`) says nothing when an event goes because
     the next has come: a host knows that a `+` of such an input replaces
     what it had. One that `for` lets go is a `-`.
   - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_fields`,
-    `keep_reads`), parser.ray (`_parse_keep`), reactive.ray (at run time
+    `keep_reads`), parser.ray (`_parse_take`, which makes a "keep" statement
+    of `held`), reactive.ray (at run time
     `_r_named`, `_r_forgets`,
-    `_r_forget`, `_r_upsert`, `_r_matching`), typecheck/infer.ray
-    (`_infer_on_relation`), serve/serve.ray (`_check_edits`). Tests:
-    tests/extensions/keep*.ray, tests/types/keep.ray, err_keep.ray,
+    `_r_forget`, `_r_upsert`, `_r_matching`, and for defaults `_r_default`,
+    `_r_lookup`), typecheck/infer.ray
+    (`_infer_on_relation`, `_infer_lookup`), serve/serve.ray (`_check_edits`). Tests:
+    tests/extensions/keep*.ray, take_held.ray, tests/types/keep.ray, err_keep.ray,
     tests/serve/keep/.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
@@ -1672,7 +1691,7 @@ diagnostics.
   and `if`s, `for i, v in enumerate(list)`). It takes the place of the
   `on`, for a relation (`an x for ...:`) and for a lone variable:
 
-      keep order_request.id
+      take an order_request on held id
       an order_line for line in order_request.lines if line.qty != 0:
           id place: (order_request.id, line.sku)
           qty: line.qty
@@ -1682,7 +1701,7 @@ diagnostics.
 
   What an element is follows from what the list is in. In a member that
   stays (of a relation that the program defines, or of an input with
-  `keep`), it is a *row*. In anything else (an event, a lone variable) it
+  `held`), it is a *row*. In anything else (an event, a lone variable) it
   is an *event*. A lone x takes events, whatever the list is in. ("Rows and
   events" says what these two are.) The language has no other way to do it
   (a value that begins with `*` is an error that says how to write it).
@@ -1707,7 +1726,7 @@ diagnostics.
     - If the list, its conditions or an id field read something else that is reactive (`if line.qty >
       least`), the lists of all members are worked out again when that
       changes. They can't read `previous(...)`.
-    - With `keep order_request.id for SECS`, what came of an order that is
+    - With `take an order_request on held id for SECS`, what came of an order that is
       forgotten stays, and can no longer be corrected.
   - Events (total, above): each element is an update of its own, right
     after the one that made the list and before the next input line, in
@@ -1736,12 +1755,12 @@ diagnostics.
     fails the update.
   - The same event twice: where an id field has the input's own `id`
     (`id place: (order_request.id, line.sku)`), the program has to say what the
-    same id again means, with `keep order_request.id` (a correction) or `once order_request.id` (a
+    same id again means, with `take an order_request on held id` (a correction) or `take an order_request on unique id` (a
     repeat, ignored), else it doesn't compile. Without the input's `id` in
     its key, or in a lone x, the elements of an event add up as events do,
     and nothing need be said. The compiler can't know that another field, `clordid` say,
-    identifies the event: `keep order_request.clordid` says so.
-    (The REPL doesn't ask, as there `keep` is typed after what reads the
+    identifies the event: `take an order_request on held clordid` says so.
+    (The REPL doesn't ask, as there `held` is typed after what reads the
     input.)
   - Errors, all when compiling: a list that reads no reactive variable, or
     x itself; an `on` as well; a list over a whole relation, `for o in
@@ -1935,7 +1954,7 @@ diagnostics.
     from one event to the next (`n: (n ?? 0) + 1`); if it reads
     `transaction`, `previous(x)`, `new`, `matching` or `from`, or an input
     whose events are gone once used ("Which events are kept"; write
-    `keep order_in.id`); if a parameter is an event or a row (it reads
+    `take an order_in on held id`); if a parameter is an event or a row (it reads
     `press.x`: text has no fields); if a default isn't a number, a string,
     True, False or None; if it has id fields or `del`, writes files, or
     has a field template. That is no error of the program's: such a
@@ -2337,7 +2356,7 @@ diagnostics.
     old values is listed.
   - *Derived* is what is calculated and stored in a relation (`order.qty`),
     and what is calculated from such values only (`bids: sorted([o for o in
-    order ...])`). Not derived is an input, with `keep` or without; what is
+    order ...])`). Not derived is an input, with `held` or without; what is
     calculated from one and not stored (`cancel: struct(id = Cancel_request.id)`);
     `previous(x)`; the earlier value of a variable outside a relation (a
     counter); and, in a relation's field, a variable outside one (`time`, a
@@ -2348,7 +2367,7 @@ diagnostics.
     it adds up is partly kept, it is kept too.
   - A new field that refers to an event gets what it is without one, i.e.
     what comes after its `??`, and the upgrade says how many rows got that.
-    One that refers to an input with `keep` is read from its stored row. One that looks something up
+    One that refers to an input with `held` is read from its stored row. One that looks something up
     (`product[order.sku].price`) gets today's value; an old one keeps what it
     had looked up.
   - A new relation, or one whose `on` has changed, is worked out from the rows
@@ -2444,7 +2463,7 @@ diagnostics.
       fine, one less isn't): give it another name, or keep the old one for a
       release and work the new one out from it;
     - another key of a relation that has kept fields, or whose members
-      events made, or another field after `keep`: a new relation, worked out
+      events made, or another field after `held`: a new relation, worked out
       from the old one;
     - other id fields of rows that were made from events: a new relation too;
     - an `on` that has to be asked again about the old rows, and reads a kept
@@ -2498,7 +2517,7 @@ diagnostics.
       `.UNRECOGNIZED(number)`). If it took such events, it is a change to treat
       them otherwise now, and not safe;
     - without a .proto file, a field that the last release neither read nor
-      stored, as it does with all of an event that it keeps (`keep`) or puts in a field.
+      stored, as it does with all of an event that it keeps (`held`) or puts in a field.
       It has to be read with a `??`: an event without it would be refused;
     - an input that the last release didn't have.
   - New definitions may work on old events, if they can't fail, refuse an event or send
@@ -4813,7 +4832,7 @@ reads no other becomes a line of the program's standard input.
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted key must still have that value (as
   text), else 409. So a form filled in before someone else's change fails.
-- A POST sent twice: "Repeated events" (`once fill.exec_id`).
+- A POST sent twice: "Repeated events" (`take a fill on unique exec_id`).
 - Answers: a POST that works redirects (303) to the page it came from
   (its Referer, if on this server; else `/`). One that fails renders that
   page again with the variable `error` (422, or 409): the field that
@@ -5436,7 +5455,7 @@ reading these relations:
   work) in one call, in the order in which they came. They share one sync of the journal, and with several copies what
   these have to say to each other. Each is still an event of its own, with its own id, line of
   the journal and answer, and one that is refused has no effect on the others. Given one at a time are streams, requests
-  whose message has an `id`, those that are `once M_request.id`, and all in a program with a source `time`. With 16 clients asking at once, a simple journaled
+  whose message has an `id`, those that are `take a M_request on unique id`, and all in a program with a source `time`. With 16 clients asking at once, a simple journaled
   request is taken 1,410 times a second (840 one at a time); with three copies on the same 4 cores, 880 (280).
   Code: host/serve/grpc.go (`give`), serve/grpc.ray (`many`). Test: tests/many.mjs.
 - The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
@@ -5457,26 +5476,25 @@ reading these relations:
   either; and `M_response` reads only the request it answers (`M_request.f`),
   not `M_request` as a whole (`len(M_request)`), nor its own earlier answers.
   A method is idempotent when it has no side effects, or when the program says
-  `once M_request.f` ("Repeated events"): a retry with the same `f` (the
+  `take a M_request on unique f` ("Repeated events"): a retry with the same `f` (the
   message's `id`, say) changes nothing, and is answered as the first was.
-  (Without `once`, a retry is a new request; that it still comes to the same
+  (Without `unique`, a retry is a new request; that it still comes to the same
   state could be told from the shape of what depends on it, which isn't done
   yet: such a method is taken to be not idempotent.)
 
       take a Quote_request
-      take a Place_request
+      take a Place_request on unique id
 
       give a Quote_response:                      # no side effects
           id Quote_request_id: Quote_request.id
           price: PRICES.get(Quote_request.sku, 1.0)
 
-      once Place_request.id                      # side effects, but idempotent
       a placed:
           id customer: Place_request.customer
 
   The `.proto` can say the same with `option idempotency_level = ...;` in the
   `rpc`'s block. If it says more than the program shows (`NO_SIDE_EFFECTS` for
-  a method that has side effects, `IDEMPOTENT` for one without `once`), that is
+  a method that has side effects, `IDEMPOTENT` for one without `unique`), that is
   an error, at the variable that depends on the request; if it says less, a
   warning. bin/raisinserve goes by what the checker finds, the same code in
   serve/grpc.ray's `plan`, not by the `.proto`.
@@ -5623,7 +5641,7 @@ event to the group of its FIELD:
     which journals it for itself, and answered once all have, with the first
     group's answer, or with the first error that one of them gave. Those that
     took it have it then: one sent again is taken twice by them, unless the
-    program says `once` ("Repeated events").
+    program says `unique` ("Repeated events").
   - A call that the program makes because of such an event is made by each
     group: right for one about an order, not for one about the symbol.
   - What looks at several orders of a symbol at once (an exchange's book, an
@@ -5940,9 +5958,8 @@ nothing else can be given one:
 
     take an order_request           # new.html and edit.html post to /order_request
     take a Quote_request            # shop.proto: rpc Quote(PriceRequest) returns (PriceReply)
-    take qty                        # standard input: `qty : 3`
 
-    qty : 1                         # (its value until then)
+    take qty : 1                         # (its value until then)
 
     shop.ray:2:8: error: take a Quote_requst: it is no gRPC method's M_request,
     M_reply or M_failure (did you mean 'Quote_request'?)
@@ -5950,11 +5967,15 @@ nothing else can be given one:
 - It is a statement of its own: `take NAME` for a lone variable, `take a
   NAME` or `take an NAME` for a relation's members (either article: the
   checker's messages, and raisin's own programs, say "an" where English
-  would, `take an order`, `take a user`). Nothing else goes on its line;
-  a lone variable that is taken has its definition on a line of its own,
-  its value until something gives it one, and that definition reads no
-  other reactive variable (it is a source). A relation that the program
-  doesn't define, an implicit relation ("Relations"), has no definition.
+  would, `take an order`, `take a user`). A lone variable that is taken
+  has its value until something gives it one on the same line, `take qty
+  : 1`, or in a block under `take request:`, and that value reads no
+  reactive variable. A relation's line may say how its events are told
+  apart, `take a fill on held id, unique exec_id` ("Which events are
+  kept", "Repeated events"), and a held one may have a block of defaults,
+  `take a price on held symbol:`. A taken name isn't defined anywhere
+  else: `take qty` with `qty : 1` is an error that says to write `take qty
+  : 1`. `give take qty : 1` says that something outside refers to it too.
   `take` stays an ordinary name elsewhere (`take : 3`).
 - It must be used for whatever something outside gives values: a form
   that posts to a name, a gRPC method's `M_request`, `M_reply` and
@@ -5991,8 +6012,12 @@ nothing else can be given one:
   may be taken before the input that defines it.
 - Code: compiler/ext/take.ray (`take_errors`, shared by the compiler and
   the type checker), typecheck/takes.ray, compiler/parser.ray's
-  `_parse_take`, compiler/ext/reactive.ray's `_r_taken`. Tests:
-  tests/types/take.ray, err_take.ray, tests/extensions/take*.ray.
+  `_parse_take`, compiler/ext/reactive.ray's `_r_taken`; in the REPL,
+  Tab after `take` offers what the services and forms give, after its
+  `on` `held` and `unique`, and after those the fields of what it is given
+  (session/complete.ray, typecheck/main.ray's `--takes`). Tests:
+  tests/types/take.ray, err_take.ray, tests/extensions/take*.ray,
+  tests/repl/proto_complete.mjs.
 
 ## Several copies
 
@@ -6027,7 +6052,7 @@ has users or shows lone variables. More servers then take no more events than on
   it (`--copies_timeout=DURATION`), and the backup leads, usually within a
   second. When the old one is back, and has what it missed, it leads again after about five seconds. What the old one hadn't answered fails with `UNAVAILABLE`,
   whether or not it was taken: a client that sends it again, to another
-  server, is safe if the program says `once` ("Repeated events"). Streams end
+  server, is safe if the program says `unique` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
   (`M_failure`), as after a restart ("gRPC").
 - A leader that is cut off from the others in the middle of an event may have a

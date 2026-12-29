@@ -23,9 +23,8 @@
 
 take a bank
 take a card
-take method
 
-give method : "card"    # which form the page shows (one for everyone)
+give take method : "card"    # which form the page shows (one for everyone)
 
 paid from(card) or from(bank):
     key: "card-%d" % card.id if card is not None else "bank-%d" % bank.id

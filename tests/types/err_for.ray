@@ -1,8 +1,7 @@
 # what a `for` gives has a type like any other value
 
-take an order
+take an order on held id
 
-keep order.id
 a line for l in order.lines:
     id place: (order.id, l.sku)
     qty: l.qty * 2

@@ -2,10 +2,9 @@
 
 take an order_in
 take a product_in
-take a user
 take a visit_in
 
-a user:
+take a user on held id:
     name: ""
     password: ""
 

@@ -103,10 +103,12 @@ await is("give total : 3\nx : total|", "1:5");
 await is("give a row:\n    n: 1\nx : row|.n", "1:7");
 await is("give : 3\nx : give|", "1:0");
 
-// `take`: a relation that the program doesn't define is found there, and a
-// taken name that it defines at its definition
+// `take`: what something outside gives values is found at its take line,
+// with its value or its block, and its fields in that block
 await is("take a fill\nx from(fill): fil|l.qty", "1:7");
-await is("take qty\nqty : 1\nx : qt|y", "2:0");
+await is("take qty : 1\nx : qt|y", "1:5");
+await is("give take a price on held symbol:\n    px: 1\nx : pri|ce[\"a\"].px", "1:12");
+await is("take a price on held symbol:\n    px: 1\nx : price[\"a\"].p|x", "2:4");
 
 // HTML
 await like("<a class=x hre|f=\"pick_time.html?a=1\">", /^examples\/spa\/pick_time\.html: /, "examples/spa/index.html");

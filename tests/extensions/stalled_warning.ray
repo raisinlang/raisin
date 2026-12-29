@@ -5,9 +5,8 @@
 # option:changes
 
 take a start
-take tick
 
-tick : struct(t = 0)
+take tick : struct(t = 0)
 a count on new(start) or (count is not None and tick is not None):
     id id: start.count_id
     n: start.n if new(count, start) else n + 1

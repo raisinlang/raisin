@@ -1,9 +1,7 @@
 # descriptor_set: examples/grpc/shop.binpb
 # tests/copies.mjs's server of shop.Shop/Place, run in three copies: numbers the orders, one a customer. An order sent again gets its first answer.
 
-take a Place_request
-
-once Place_request.customer
+take a Place_request on unique customer
 
 give count from(Place_request): (count ?? 0) + 1
 

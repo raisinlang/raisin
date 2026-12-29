@@ -39,12 +39,10 @@ PHONE = "212-555-1212"
 SHOWN = 3                            # times on a page
 
 take an appointment_request
-take a user
-take a day_config
 
 # ---- the users: attendants, whom an admin adds at /admin/user (no one
 # signs up; the first user may, on /signup)
-a user:
+take a user on held id:
     name: ""
     password: ""
 
@@ -52,7 +50,7 @@ admins : ["admin"]                   # who may see the appointments
 anonymous_posts : ["appointment_request"]   # anyone may book
 
 # ---- a day's own hours, instead of the zman's (set at /admin/day_config)
-a day_config:
+take a day_config on held id:
     date: ""                         # 2026-12-24
     opening: ""                      # 18:00
     closing: ""                      # 21:00
