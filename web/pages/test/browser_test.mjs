@@ -1,7 +1,7 @@
 // The pages of the repository's files (web/build.mjs's site) in Chromium,
 // with ../../github/test/fake_github.mjs for GitHub.
 //   node web/pages/test/browser_test.mjs [site] [screenshots' directory]
-// Needs Playwright (test.sh doesn't run it).
+// Needs Playwright (test.sh doesn't run it: it takes about 3.5 minutes).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -194,8 +194,9 @@ async function testTests() {
 
   // a directory
   await page.goto(`${home}tests/compile_errors`);
-  await page.click("text=Run the 33 tests here");
-  await page.waitForSelector(".tests >> text=33 pass");
+  const count = Object.keys(hashes).filter((p) => /^tests\/compile_errors\/[^/]+\.ray$/.test(p)).length;
+  await page.click(`text=Run the ${count} tests here`);
+  await page.waitForSelector(`.tests >> text=${count} pass`);
   await shot(page, "directory");
   await page.click(".files a:has-text('float.ray')");
   await page.waitForSelector("#viewer-text");

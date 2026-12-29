@@ -1,7 +1,7 @@
 // The page itself (web/build.mjs's site) in Chromium, with fake_github.mjs
 // for GitHub: signing in, saving, going on elsewhere, someone else's file.
 //   node web/github/test/browser_test.mjs [site] [screenshots' directory]
-// Needs Playwright (test.sh doesn't run it).
+// Needs Playwright (test.sh doesn't run it: it takes about 25 s).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
