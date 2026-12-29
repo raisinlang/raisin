@@ -6116,8 +6116,7 @@ holds its value:
   name, if there is one, beside what standard input, a form or a gRPC method
   gives it:
 
-      take @"rate.txt"
-      @"rate.txt" : "2"                # its value while there is no file
+      take @"rate.txt" : "2"                # its value while there is no file
       rate : int(@"rate.txt".strip())
 
       take a @"requests.in"            # a line at a time
