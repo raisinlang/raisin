@@ -4,7 +4,8 @@
 // (session/session.ray's journal), with the dialect, the screen
 // and the ↑/↓ history: reloading the page (or Stop) restores it, by
 // replaying the journal. .reset clears it (not the screen, nor the ↑/↓
-// history), as does a change of dialect.
+// history), as does a change of dialect; the reset button clears it and
+// the screen.
 // (Several tabs share it: the last input saved wins.)
 // A protobuf schema (a FileDescriptorSet, "Schema…") is saved apart from
 // the session: .reset keeps it; loading or removing one replays the
@@ -76,6 +77,7 @@ addEventListener("pagehide", () => {
 let worker = null;
 let pending = 0; // lines sent, not yet answered with a prompt
 let loading = false; // the worker is loading the compiler, restoring the session
+let resetting = false; // the reset button's .reset is running
 const history = Array.isArray(load("lines")) ? load("lines") : [];
 let histAt = history.length;
 // what is on the screen: [class, text, marks, num] (marks: of an echoed
@@ -209,6 +211,7 @@ term.addEventListener("scroll", hideTip);
 function setBusy() {
   if (!loading) status.textContent = pending > 0 ? "running…" : "";
   $("stop").disabled = pending === 0 && !loading;
+  $("reset").disabled = loading;
 }
 
 // ---- the protobuf schema: {name, files: [.proto names], data: base64}
@@ -284,6 +287,7 @@ function start(note) {
   if (worker) worker.terminate();
   closeEditor();
   pending = 0;
+  resetting = false;
   echoes = [];
   promptEl.textContent = ">>> ";
   if (note) write(note, "note");
@@ -371,6 +375,10 @@ function start(note) {
           saveScreenSoon();
         }
         echoes = []; // the next line starts another input
+      }
+      if (resetting) {
+        resetting = false;
+        clearScreen();
       }
       if (pending === 0) {
         promptEl.textContent = m.more ? "... " : ">>> ";
@@ -468,11 +476,23 @@ $("tab").addEventListener("click", () => {
     input.focus();
   }
 });
-// Clear: as Ctrl-L (the screen; the session is kept), without taking the
-// focus from the input (on a phone, the keyboard stays up)
-$("clear").addEventListener("pointerdown", (e) => e.preventDefault());
-$("clear").addEventListener("click", () => {
-  clearScreen();
+// Reset: .reset and Ctrl-L in one, without taking the focus from the input
+// (on a phone, the keyboard stays up). While an input runs, or a block is
+// being typed, .reset can't be entered: the worker is started again, as by
+// Stop, with an empty session.
+$("reset").addEventListener("pointerdown", (e) => e.preventDefault());
+$("reset").addEventListener("click", () => {
+  if (resetting) return;
+  if (pending === 0 && promptEl.textContent === ">>> ") {
+    resetting = true; // (the screen is cleared once it has run)
+    send(".reset");
+  } else {
+    startOver();
+    github.changed({ history: [] });
+    if (input.value.trim() === "") input.value = ""; // (a block's indent)
+    clearScreen();
+    start();
+  }
   input.focus();
 });
 

@@ -181,14 +181,14 @@ async function testBob() {
   assert.match(await screen(bob), /load\("\.\.\/lib\/util\.ray", "twice"\)[^]*return twice\(x\)[^]*print\(f\(21\)\)\n42\n/);
   assert.match(await bob.textContent("#github-status"), /changes go in a new pull request/);
   assert.equal(hub.pulls.some((p) => p.user === "bob"), false);
-  await enter(bob, "price: 10", "qty: 3", "total: price * qty", "total", "qty: 5");
+  await enter(bob, "take price: 10", "take qty: 3", "total: price * qty", "total", "qty: 5");
   await save(bob);
   await shot(bob, "pull-request");
   const [p] = hub.pulls.filter((p) => p.user === "bob");
   assert.equal(p.head.repo, "bob/raisin");
   assert.notEqual(p.head.ref, "repl/bob/merged");
   assert.equal(hub.text("bob/raisin", p.head.ref, `${p.head.ref.replace("/bob", "")}.ray`),
-    hub.text(repo, "main", "repl/merged.ray") + "price: 10\nqty: 3\ntotal: price * qty\nprint(total)\n#>>> qty: 5\n");
+    hub.text(repo, "main", "repl/merged.ray") + "take price: 10\ntake qty: 3\ntotal: price * qty\nprint(total)\n#>>> qty: 5\n");
   step("someone else's file, changed in a pull request from a fork");
 }
 
@@ -339,7 +339,45 @@ async function testFollow() {
   step("... and read by the session");
 }
 
-await Promise.all([testAnn(), testBob(), testLink(), testFollow()]);
+// ---- the reset button: .reset and a clear screen, also in a block and
+// while an input runs; .reset leaves the screen
+async function testReset() {
+  const eve = await visitor();
+  const reset = async () => {
+    await eve.click("#reset");
+    await eve.waitForFunction(() => document.getElementById("out").textContent === "");
+    await ready(eve);
+    assert.equal(await eve.textContent("#prompt"), ">>> ");
+    assert.equal(await eve.inputValue("#input"), "");
+    await enter(eve, "a");
+    assert.match(await screen(eve), /^>>> a\n[^]*undefined/);
+  };
+  await enter(eve, "a = 5", ".reset");
+  assert.match(await screen(eve), />>> a = 5\n>>> \.reset\nsession cleared\n$/);
+  await enter(eve, "a = 5");
+  await reset();
+  await enter(eve, "a = 5", "def f():");
+  assert.equal(await eve.textContent("#prompt"), "... ");
+  await reset();
+  await enter(eve, "a = 5");
+  await eve.fill("#input", "[x for x in range(1000000000) if x < 0]");
+  await eve.press("#input", "Enter");
+  await eve.waitForFunction(() => document.getElementById("status").textContent === "running…");
+  await reset();
+  await enter(eve, ".reset");
+  await eve.click("#reset");
+  await eve.waitForFunction(() => document.getElementById("out").textContent === "");
+  await eve.reload();
+  await ready(eve);
+  assert.doesNotMatch(await screen(eve), /restored/);
+  await shot(eve, "reset");
+  await eve.click("text=reactive variables");
+  await eve.waitForFunction(() => /total = 35\n$/.test(document.getElementById("out").textContent));
+  assert.equal(await eve.$$eval("#out .err", (es) => es.length), 0);
+  step("the reset button");
+}
+
+await Promise.all([testAnn(), testBob(), testLink(), testFollow(), testReset()]);
 await browser.close();
 server.close();
 hub.stop();

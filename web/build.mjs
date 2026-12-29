@@ -89,13 +89,13 @@ try {
   }
   files.set("files.json", JSON.stringify(hashes) + "\n");
 } catch { /* not a git checkout */ }
-// By "raisin" at the top of the pages, "<!--build-->" becomes the last digit
-// of the GitHub Pages build's number (Actions' GITHUB_RUN_NUMBER), so a page
+// By "raisin" at the top of the pages, "<!--build-->" becomes the
+// number of the GitHub Pages build (Actions' GITHUB_RUN_NUMBER), so a page
 // shows whether it is the newest; elsewhere it stays a comment.
 const BUILD_MARK = "<!--build-->", run = process.env.GITHUB_RUN_NUMBER;
 for (const f of ["index.html", "404.html"]) {
   if (files.get(f).split(BUILD_MARK).length !== 2) throw new Error(`web/build.mjs: ${f} should contain ${BUILD_MARK} once`);
-  if (/^\d+$/.test(run ?? "")) files.set(f, files.get(f).replace(BUILD_MARK, `<span class="build" title="GitHub Pages build ${run}${sha && `, commit ${sha}`}">${Number(run) % 10}</span>`));
+  if (/^\d+$/.test(run ?? "")) files.set(f, files.get(f).replace(BUILD_MARK, `<span class="build" title="GitHub Pages build ${run}${sha && `, commit ${sha}`}">${run}</span>`));
 }
 files.set("compiler.wasm", defaultCompiler());
 // the type checker (.type, .types, .check), fetched when first used
