@@ -24,7 +24,7 @@ load("../compiler/ext/ask.ray", "is_asked", "why_not")
 load("../compiler/ext/files.ray", "files_written", "grpc_given")
 load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
-load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show")
+load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
 
@@ -103,14 +103,14 @@ def _check_file(st, lone, typ, name, at):
     it holds the value of a lone variable (lone; its type typ), which is
     text or bytes."""
     if not lone:
-        report(st, at, "give " + name + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not a relation")
+        report(st, at, "give " + source_name(name) + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not a relation")
         return
     t = resolve(typ)
     if t["kind"] == "tcon" and t["name"] == "opt":
         t = resolve(t["args"][0])
     shown = show(t)  # (a number not yet defaulted to int is a variable here, which shows as int)
     if not (is_con(t, "str") or is_con(t, "bytes") or (t["kind"] == "tvar" and shown not in ("int", "float", "bool"))):
-        report(st, at, "give " + name + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not " + show(typ))
+        report(st, at, "give " + source_name(name) + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not " + show(typ))
 
 def _misspelt(st, name, reads, defined):
     """Is name, which nothing outside reads, so near to what a page reads or

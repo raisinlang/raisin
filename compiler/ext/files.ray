@@ -13,6 +13,7 @@
 
 load("../descriptors.ray", "GRPC_OUT", "grpc_role")
 load("../resolve.ray", "free_names", "plain_name")
+load("take.ray", "written")
 
 def _text(x):
     """x, a name the parser gave: a str."""
@@ -74,10 +75,10 @@ def file_errors(stmts, written):
     for name, at in files.items():
         why = name_problem(name)
         if why != "":
-            errors.append((at, "give " + repr(name) + ", a file: " + why))
+            errors.append((at, "give " + written(name) + ", a file: " + why))
         low = name.lower()
         if low in folded and folded[low] != name:
-            errors.append((at, "give " + repr(name) + " and " + repr(folded[low]) + ": files whose names differ only in case, which are one file on macOS and Windows"))
+            errors.append((at, "give " + written(name) + " and " + written(folded[low]) + ": files whose names differ only in case, which are one file on macOS and Windows"))
         folded[low] = name
     for s in stmts:
         if s["kind"] != "reactive":
@@ -88,5 +89,5 @@ def file_errors(stmts, written):
         for u in uses:
             n = plain_name(_text(u["id"]))
             if n in files and n != _text(s["name"]):
-                errors.append((u["pos"], _text(s["name"]) + " reads " + n + ", a file that the program writes (`give`, and nothing outside reads it): what it holds is the program's to write, not to read; read what it is made from"))
+                errors.append((u["pos"], written(_text(s["name"])) + " reads " + written(n) + ", a file that the program writes (`give`, and nothing outside reads it): what it holds is the program's to write, not to read; read what it is made from"))
     return errors

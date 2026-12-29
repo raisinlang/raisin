@@ -1,6 +1,5 @@
 # Files that the program writes: what they hold, and their names.
-take n
-n : 1
+take n : 1
 give count : n * 2                  # an int: no file holds that
 give @"/etc/x" : str(n)             # outside the directory
 give @"a/../b" : str(n)
