@@ -8428,14 +8428,14 @@ def _r_taken_as(state, name):
     """How the program would take name: `take qty`, `take an order`
     (ext/take.ray, taken_as)."""
     if name not in state["relations"]:
-        return "take " + name
+        return "take " + _r_name(name)
     low = name.lower().lstrip("_")
     a = "an" if low[:1] in ("a", "e", "i", "o", "u") else "a"
     if [w for w in ("hour", "honest", "honor", "heir") if low.startswith(w)]:
         a = "an"
     if [w for w in ("uni", "use", "usu", "uti", "ure", "eu", "one", "once", "ewe") if low.startswith(w)]:
         a = "a"
-    return "take " + a + " " + name
+    return "take " + a + " " + _r_name(name)
 
 def _r_line_fast(p, values, nodes, state):
     """Reads an ordinary line (_line_values: lib/prelude.ray), and says
