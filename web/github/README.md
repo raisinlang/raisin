@@ -89,7 +89,7 @@ top level a program may not have it as a statement). New values of reactive
 variables, which a program gets as input, are comments that only the REPL
 reads:
 
-    qty: 3
+    take qty: 3
     total: 10 * qty
     #>>> qty: 5
 

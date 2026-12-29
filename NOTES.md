@@ -453,6 +453,8 @@ its path, sharing the REPL's worker, text field and GitHub code
   The output is the same: tests/repl/browser_mode.mjs runs
   tests/repl/session.in this way (test.sh, and the Pages workflow before
   deploying).
+- By "raisin" at the top is the number of the workflow's run that built the
+  site (web/build.mjs), so that a page shows whether it is the newest.
 - The session is saved in localStorage (web/repl.js): a journal of the
   inputs accepted (Session.journal(): as compiled, so restoring needs no
   re-classifying), the files in memory (load() is compiled before the
@@ -461,7 +463,8 @@ its path, sharing the REPL's worker, text field and GitHub code
   a journal that no longer runs (say, after a compiler change) is dropped,
   with its error. .reset clears it but not the screen, where the inputs
   before it stay as text that can't be edited (the new session gives out
-  their numbers again); tabs share it (the last save wins).
+  their numbers again); tabs share it (the last save wins). The
+  reset button clears both.
   tests/repl/browser_mode.mjs checks that a restored session.in is the same.
   After .snapshot, the journal holds the snapshot in place of the updates
   it replaced.

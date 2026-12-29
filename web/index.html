@@ -93,7 +93,7 @@
   #schema-clear { padding: 0 6px; }
   footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
   /* on touch screens the on-screen keyboard leaves little room while typing:
-     keep only the title and the Tab and Clear buttons then, so the session gets the space */
+     keep only the title and the Tab and Reset buttons then, so the session gets the space */
   @media (pointer: coarse) {
     body:has(#input:focus) :is(footer, .more) { display: none; }
   }
@@ -116,14 +116,14 @@
     </span>
     <button id="stop" class="more" title="Stop the running input (the rest of the session is kept)">Stop</button>
     <button id="tab" title="Complete the name, field or method being typed (the Tab key)">tab ⇥</button>
-    <button id="clear" title="Clear the screen (Ctrl-L); the session is kept">clear</button>
+    <button id="reset" disabled title="Start the session over (.reset) and clear the screen (Ctrl-L)">reset</button>
     <span id="status" class="more"></span>
   </div>
   <div id="github" class="opts more"></div>
   <div class="opts more">
     try:
     <button data-example="def fib(n):&#10;    a, b = 0, 1&#10;    for _ in range(n):&#10;        a, b = b, a + b&#10;    return a&#10;&#10;[fib(i) for i in range(12)]">a function</button>
-    <button data-example="price: 10&#10;qty: 3&#10;total: price * qty&#10;total&#10;qty: 5&#10;price: 7">reactive variables</button>
+    <button data-example="take price: 10&#10;take qty: 3&#10;total: price * qty&#10;total&#10;qty: 5&#10;price: 7">reactive variables</button>
     <button id="site" data-example=".serve spa">a web site</button>
     <button data-example=".help">help</button>
   </div>
@@ -137,11 +137,11 @@
 </div>
 <footer>
   Pasting from a REPL session (lines with the <code>&gt;&gt;&gt;</code> prompt) enters what was typed there, not what was printed.
-  ↑/↓ history, Ctrl-L (or Clear) clears the screen, Tab completes names, and after a <code>.</code> the fields or methods of the value's type.
+  ↑/↓ history, Ctrl-L clears the screen, Tab completes names, and after a <code>.</code> the fields or methods of the value's type.
   Type errors in what you type are marked in red; point at one for the type checker's message.
   Click an earlier input (or type <code>.edit N</code>) to change it.
   Control-click a name (on a Mac, also ⌘-click) to see its definition: a builtin's opens from GitHub, and can be changed there.
-  The session is saved in this browser and restored when you come back; <code>.reset</code> clears it (not the screen).
+  The session is saved in this browser and restored when you come back; <code>.reset</code> clears it (not the screen); the reset button clears both.
   Signed in to GitHub, it is also saved in a pull request, as a new file, and so are the files changed.
   The repository's files have pages like this too, where code can be changed and run, and tests say whether they pass:
   <a href="README.md">README</a>, <a href="ON.md">ON</a>, <a href="tests">tests</a>, <a href="404.html">all files</a>.
