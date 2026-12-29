@@ -1,5 +1,6 @@
 # A variable called give, with an `on`, as before; and one called on.
 # option:changes
+# option:forms=tests/extensions/give_pages
 # option:unchecked
 
 take n : 1

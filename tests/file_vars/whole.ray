@@ -1,0 +1,9 @@
+# A file that the program writes whole (EXTENSIONS.md, "Files"): a `give` that
+# nothing outside reads. tests/file_vars.mjs runs it.
+take an order_in
+an order from(order_in):
+    id order_in_id: order_in.id
+    fee: order_in.qty * 2
+
+give @"report.txt": "".join(["%d %d\n" % (o.order_in_id, o.fee) for o in order])
+give @"out/count": bytes(str(len(order)))

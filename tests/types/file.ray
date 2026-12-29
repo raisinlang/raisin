@@ -1,0 +1,6 @@
+# A give that nothing outside reads is a file that the program writes
+# (EXTENSIONS.md, "Files"): text or bytes, which no definition reads.
+take n : 1
+give @"report.txt" : "n is %d\n" % n
+give @"data/n.bin" : bytes(str(n))
+twice : n * 2

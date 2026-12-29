@@ -1,0 +1,8 @@
+# A file that the program writes a line at a time (EXTENSIONS.md, "Files"): a
+# `give` with a trigger that nothing outside reads. tests/file_vars.mjs runs it.
+take an order_in
+an order from(order_in):
+    id order_in_id: order_in.id
+    qty: order_in.qty
+
+give @"orders.log" from(order_in): "%d %d" % (order_in.id, order_in.qty) if order_in.qty > 0 else None

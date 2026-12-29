@@ -64,7 +64,7 @@ load("proto.ray", "REPEATED", "TYPE", "schema", pb_all_fields = "all_fields", pb
 load("unify.ray", "method_type", "new_state")
 # (after infer.ray: a template's tokens and the syntax tree both have kinds
 # "for" and "if", and the checker of this file must see the tree first)
-load("../template/template.ray", "form_types")
+load("../template/template.ray", "form_types", "page_reads")
 load("gives.ray", "give_names")
 load("takes.ray", "take_names")
 load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams", "source_name")
@@ -342,6 +342,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         for f, src in files:
             st["sources"][f] = src
         st["templates"] = files
+        st["pages"] = {r["path"][0]: True for r in page_reads(files)}
         st["forms"], errors = form_types(files)
         for file, pos, msg in errors:
             st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": [], "warning": False})
@@ -457,6 +458,9 @@ def main():
     if st["effects"]:
         # (the gRPC methods served: EXTENSIONS.md, "Side effects and retries")
         notes += ["# gRPC " + l for l in st["effects"]]
+    # (so that a page or a gRPC message that was meant to read one, and
+    # doesn't, is seen: EXTENSIONS.md, "Files")
+    notes += ["# writes the file " + source_name(n) + ": nothing outside reads it" for n in st["files"]]
     text = render_types(mod, notes)
     if printing:
         print(text[:-1])

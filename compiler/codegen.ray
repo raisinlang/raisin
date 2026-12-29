@@ -2693,7 +2693,7 @@ def add_prelude(mc):
     return mod
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    starlarkcompat = False, hints = ""):
+                    starlarkcompat = False, hints = "", pages = {}):
     mc = {
         # the "contagious None" extension (ext/none.ray): on, but with
         # --starlarkcompat
@@ -2736,6 +2736,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         # "" (no --hints: the code made is as it was without them)
         "hinting": hints != "",
         "hints": _all_hints(hints) if hints != "" else {},
+        "pages": pages,  # {name: True}: what the templates that it is served with read, which is no file (ext/files.ray)
         "hint_file": filename,  # the file whose positions the code being compiled has
         "hint_files": {},  # a prelude def's name -> the file it is from, if not lib/prelude.ray
         "ics": 0,  # the inline caches of struct fields so far (typed_field)
@@ -2824,7 +2825,7 @@ def debug_section(mc):
     return list(text.elem_ords())
 
 def compile(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-            starlarkcompat = False, hints = ""):
+            starlarkcompat = False, hints = "", pages = {}):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to Wasm bytes (a list of ints). test: make the test-only
     builtins (TEST_BUILTINS) visible. descriptor_set: the contents of a
@@ -2840,5 +2841,7 @@ def compile(src, filename, test = False, descriptor_set = None, globalreassign =
     expression statements with no effect allowed (check_effects).
     hints: the checker's hints for the program (typecheck/hints.ray), as
     its --hints=FILE writes them, for faster code, with the prelude's
-    (lib/hints.ray); "": none, and code as without them."""
-    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, starlarkcompat, hints))
+    (lib/hints.ray); "": none, and code as without them. pages: {name:
+    True} of what the HTML templates that it is served with read (their
+    `$name`s: a give that none reads is a file, ext/files.ray)."""
+    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, starlarkcompat, hints, pages))

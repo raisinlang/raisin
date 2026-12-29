@@ -5939,7 +5939,9 @@ they don't correspond:
   `--templates`), by reading `$name`; and the
   services of `--descriptor_set=FILE`, whose method M has `M_response`,
   `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
-  the message's: "gRPC"). If none does, or neither option is given, that is an
+  the message's: "gRPC"). If none does, or neither option is given, a lone
+  variable is a file that the program writes ("Files"); for a relation, or a
+  name that ends with `_response` or `_call` without the services, that is an
   error. If several do, it has to fit them all.
 - A message (`M_response`, `M_call`), beside its fields' types, which are
   checked without `give` too:
@@ -6047,6 +6049,75 @@ nothing else can be given one:
   (session/complete.ray, typecheck/main.ray's `--takes`). Tests:
   tests/types/take.ray, err_take.ray, tests/extensions/take*.ray,
   tests/repl/proto_complete.mjs.
+
+## Files
+
+A definition with `give` that nothing outside reads, no page and no gRPC
+method, is a file that the program writes. Its name is the file's, written
+`@"…"` when it has a dot in it ("Names written as strings"), and the file
+holds its value:
+
+    take an order_in
+    an order from(order_in):
+        id order_in_id: order_in.id
+        fee: order_in.qty * 2
+
+    # The whole file. It is made again when the value changes.
+    give @"report.txt": "".join(["%d %d\n" % (o.order_in_id, o.fee) for o in order])
+
+    # A line at the end for each order that comes.
+    give @"orders.log" from(order_in): "%d %d" % (order_in.id, order_in.qty)
+
+- **Which are files:** a `give` that no page of the templates reads
+  (`--forms=DIR`, which bin/raisinserve gives) and that is no gRPC method's
+  `M_response` or `M_call` (`--descriptor_set=FILE`). Without the templates
+  and the services, every `give` is one, but for a name that ends with
+  `_response` or `_call`, which needs the services. The compiler is given
+  the same templates as the type checker (compiler/main.ray's `--form=FILE`,
+  run.mjs's `--forms=DIR`), so the program knows its files itself. The type
+  checker says in the `.ray_it` file's header which names it writes as files
+  (`# writes the file @"report.txt": nothing outside reads it`), so that a
+  page that was meant to read one, and doesn't, is seen.
+- **The value** is a `str` or `bytes` (a type error otherwise: "give
+  open_count: nothing outside reads it, so it is a file, which holds text or
+  bytes, a str or bytes, not int"). A None writes nothing.
+- **A line at a time:** a definition with a trigger (`from(...)`) adds its
+  value and a line end to the file each time that it is computed. Two equal
+  values in a row are two lines, as a definition that a trigger computes
+  counts as changed even if its value is the same; None adds nothing.
+- **When:** at startup, and after each update that changes it, with the
+  update's other files (`write_file`'s, "Files that can't be written"): all
+  of them, or none, before the update's answer is given. A file that can't be
+  written fails startup; after an update, the update stands, standard error
+  says so, and `write_failed` is given it, as for `write_file`.
+- **Restarts:** a journal's replay writes them again as its events come,
+  and a restore from a snapshot or a saved state makes each again from the
+  state, so a file that was changed or removed while the program was stopped
+  is as the state says. (The state keeps the value itself, as of any
+  variable: #287 has it keep only a hash and the size.) The state keeps how
+  long a file written a line at a time is: a restore cuts it back to that,
+  as what came after is added again by the events after the state, and a
+  replay from the journal's start begins it anew, before its first line.
+  One that is shorter than the state says was cut or replaced: the program
+  ends (exit status 1), "restore failed: files not written: ... it has 4
+  bytes, fewer than the 16 that it had". So a program without a journal
+  begins such a file anew too, once a line comes.
+- **Names** are relative to the directory that the program runs in. A name
+  that begins with `/`, or has `..`, `.` or an empty part between its `/`s,
+  is an error, and so are two that differ only in case (they are one file on
+  macOS and Windows). Nothing outside has to exist for a name: a file that
+  isn't there is made, in a directory that has to be there.
+- **No definition reads a file** that the program writes: what it holds is
+  the program's to write, so the definition reads what it is made from.
+- Not yet (#287): a relation of files, a file for each member, and files
+  that the program reads. In a REPL session nothing is a file.
+- Code: compiler/ext/files.ray (`files_written`, `file_errors`, shared by
+  the compiler and the type checker), `_r_write_files`, `_r_lines_of`,
+  `_r_cut_files` and `_r_remake_files` in compiler/ext/reactive.ray (the
+  sizes: `values[name + "~size"]`), `fileEdit` in host/wasmhost.mjs (what is
+  added or cut, in `writeFiles`'s all or none), `_check_file` in
+  typecheck/gives.ray. Tests:
+  tests/file_vars.mjs, tests/file_vars/, tests/types/file*.ray.
 
 ## Several copies
 

@@ -93,6 +93,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "pb": pool,
         "forms": None,
         "templates": None,  # [(name, text)] (gives.ray)
+        "pages": {},  # {name: True} of what the templates read (main.ray; compiler/ext/files.ray)
         "widen": dict(widen),
         "repl": repl,
         "contagious": contagious,
@@ -100,6 +101,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "errors": [],
         "warnings": [],
         "effects": [],  # (what ext/effects.ray found of the gRPC methods served: infer.ray, _grpc_effects)
+        "files": [],  # (the files that the program writes: gives.ray, compiler/ext/files.ray)
         "later": [],
         "seen": {},
         "pending": [],

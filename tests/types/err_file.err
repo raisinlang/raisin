@@ -1,0 +1,16 @@
+tests/types/err_file.ray:3:6: error: give count: nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not int
+    3 | give count : n * 2                  # an int: no file holds that
+      |      ^
+tests/types/err_file.ray:4:6: error: give @"/etc/x", a file: it begins with /, and a file's name is relative to the directory that the program runs in
+    4 | give @"/etc/x" : str(n)             # outside the directory
+      |      ^
+tests/types/err_file.ray:5:6: error: give @"a/../b", a file: it has .. in it, which would reach outside the directory that the program runs in
+    5 | give @"a/../b" : str(n)
+      |      ^
+tests/types/err_file.ray:7:6: error: give @"a.txt" and @"A.txt": files whose names differ only in case, which are one file on macOS and Windows
+    7 | give @"a.txt" : str(n)              # the same file on macOS and Windows
+      |      ^
+tests/types/err_file.ray:9:9: error: y reads @"x.txt", a file that the program writes (`give`, and nothing outside reads it): what it holds is the program's to write, not to read; read what it is made from
+    9 | y : len(@"x.txt")                   # read, though the program writes it
+      |         ^
+5 type errors in tests/types/err_file.ray

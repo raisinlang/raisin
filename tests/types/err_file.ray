@@ -1,0 +1,9 @@
+# Files that the program writes: what they hold, and their names.
+take n : 1
+give count : n * 2                  # an int: no file holds that
+give @"/etc/x" : str(n)             # outside the directory
+give @"a/../b" : str(n)
+give @"A.txt" : str(n)
+give @"a.txt" : str(n)              # the same file on macOS and Windows
+give @"x.txt" : str(n)
+y : len(@"x.txt")                   # read, though the program writes it

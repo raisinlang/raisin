@@ -860,6 +860,17 @@ each at most once, in either order, separated by a comma. Each may end in
 `for s`, a number of seconds. Only a held relation may have a block
 ([Defaults](#defaults)).
 
+#### Files
+
+A lone variable with `give` that nothing outside reads (no page, no gRPC
+method: [EXTENSIONS.md](EXTENSIONS.md), "Files") is a file that the program
+writes, by the variable's name, relative to the directory that the program
+runs in: `give @"report.txt": text`. It holds the value, a `str` or `bytes`,
+and is written at startup and by each update that changes it, with the
+update's other files, all or none. With a trigger (`give @"orders.log"
+from(order): text`), each time that it is computed adds its value and a line
+end to the file instead. No definition reads it.
+
 #### Kept events
 
 An input that isn't held has its newest member only once an update is over:

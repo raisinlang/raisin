@@ -163,7 +163,7 @@ export function runProgram(env, src, flags, { input = "", feed = false, unchecke
   if (!bytes) ({ bytes, error } = compile(env, src, flags));
   if (error !== null) return { status: 1, stdout: "", stderr: error };
   if (!unchecked) {
-    const r = check(env, src, ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat")]);
+    const r = check(env, src, ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f.startsWith("--form=") || f === "--starlarkcompat")]);
     if (r.status !== 0) return { status: r.status, stdout: "", stderr: `${r.text}run.mjs: ${r.status === 1 ? "not run: it has type errors" : "the type checker failed"}\n` };
     warnings = warningsIn(r.out);
   }
@@ -228,7 +228,10 @@ function output(r, want, wantErr, beside) {
 }
 
 function extensions({ env, src, source, text, beside, detail }) {
-  const flags = [...optionsOf(source, [...DIALECT, "starlarkcompat"]), ...[...source.matchAll(/^# option:(descriptor_set=.*)/gm)].map((m) => `--${m[1]}`)];
+  // (# option:forms=DIR: the templates that it is served with, each a --form=FILE, as run.mjs compiles it)
+  const forms = /^# option:forms=(.*)/m.exec(source)?.[1];
+  const flags = [...optionsOf(source, [...DIALECT, "starlarkcompat"]), ...[...source.matchAll(/^# option:(descriptor_set=.*)/gm)].map((m) => `--${m[1]}`),
+    ...(forms ? env.list(forms).filter((n) => n.endsWith(".html")).sort().map((n) => `--form=${forms}/${n}`) : [])];
   const want = wantedError(source);
   const { bytes, error } = compile(env, src, flags);
   if (want !== null) return { ...(wrongError(want, error) ?? pass("the error expected")), cases: compileErrorCases(src, want, error) };

@@ -666,6 +666,19 @@ const cannotWrite = (path, e) => `cannot write ${path}: ${String(e?.message ?? e
 // leaves the first files new and the others old (each file is whole), and
 // so another process may see them; and a pipe or a device is written as it
 // is, last, and can't be undone.
+// A file to be added to or cut, rather than written: the path that the
+// program gives write_file for it is "\0a\0" + path (data is added at its
+// end) or "\0c" + size + "\0" + path (it is cut back to size bytes):
+// files that the program writes a line at a time (compiler/ext/reactive.ray,
+// _r_write_files). {path, op: "a" or "c", size}, or null for a plain one.
+export function fileEdit(p) {
+  if (!p.startsWith("\0")) return null;
+  const j = p.indexOf("\0", 1);
+  const op = p.slice(1, j);
+  return { path: p.slice(j + 1), op: op[0], size: op[0] === "c" ? Number(op.slice(1)) : 0 };
+}
+const plainPath = (p) => fileEdit(p)?.path ?? p;
+
 export function writeFiles(files) {
   const fs = nodeFs;
   const { basename, dirname, join } = globalThis.process.getBuiltinModule("node:path");
@@ -678,10 +691,19 @@ export function writeFiles(files) {
   const stat = (path) => fs.statSync(path, { throwIfNoEntry: false });
   const steps = new Map(); // target -> {path, data, st, inPlace}: the last write of a file is the one that counts
   const streams = []; // {path, data}
+  const edits = []; // {path, op, size, data}: added to, or cut back (fileEdit), in order
   const done = [];
   let path;
   try {
     for (const [p, data] of files) {
+      const edit = fileEdit(p);
+      if (edit) {
+        path = edit.path;
+        const st = stat(edit.path);
+        if (st?.isDirectory()) throw new Error("EISDIR: illegal operation on a directory");
+        edits.push({ ...edit, data });
+        continue;
+      }
       path = p;
       const st = stat(p);
       if (st?.isDirectory()) throw new Error("EISDIR: illegal operation on a directory");
@@ -726,6 +748,29 @@ export function writeFiles(files) {
         s.backup = backup;
       }
     }
+    // what is added to files, or cut off, first: it may still fail for want
+    // of space, and is undone by cutting back, or adding back
+    for (const e of edits) {
+      path = e.path;
+      const st = stat(e.path);
+      const size = st?.size ?? null;
+      if (e.op === "c") {
+        if ((size ?? 0) < e.size) throw new Error(`it has ${size ?? 0} bytes, fewer than the ${e.size} that it had (it was cut short, or replaced)`);
+        if (size === null || size === e.size) continue;
+        const fd = fs.openSync(e.path, "r");
+        const tail = Buffer.alloc(size - e.size);
+        try {
+          fs.readSync(fd, tail, 0, tail.length, e.size);
+        } finally {
+          fs.closeSync(fd);
+        }
+        done.push({ path: e.path, undo: () => fs.appendFileSync(e.path, tail) });
+        fs.truncateSync(e.path, e.size);
+      } else {
+        done.push({ path: e.path, undo: () => (size === null ? fs.unlinkSync(e.path) : fs.truncateSync(e.path, size)) });
+        fs.appendFileSync(e.path, e.data);
+      }
+    }
     // those that may still fail for want of space first
     for (const s of [...steps.values()].sort((a, b) => !!b.inPlace - !!a.inPlace)) {
       path = s.path;
@@ -744,7 +789,8 @@ export function writeFiles(files) {
     const kept = [];
     for (const s of done.reverse()) {
       try {
-        if (s.old) fs.writeFileSync(s.target, s.old);
+        if (s.undo) s.undo();
+        else if (s.old) fs.writeFileSync(s.target, s.old);
         else if (s.backup) fs.renameSync(s.backup, s.target);
         else if (!s.st) fs.unlinkSync(s.target);
         else throw e;
@@ -902,12 +948,22 @@ export function runModule(module, opts = {}) {
   const keptErrors = new Map(); // "file:line:col: message" -> its traceback, when called (caught, report_error)
   let held = null; // files written during a transaction (txn), [path, bytes]
   const commit = (files) => {
-    if (opts.beforeWrite?.(files.map(([path]) => path), true) === false) return null;
+    if (opts.beforeWrite?.([...new Set(files.map(([path]) => plainPath(path)))], true) === false) return null;
     if (!opts.writeFile && nodeFs) return writeFiles(files);
     const written = [];
-    for (const [path, data] of files) {
+    for (const [p, data] of files) {
+      const edit = fileEdit(p);
+      const path = edit?.path ?? p;
       try {
-        writeFile(path, data);
+        if (edit) {
+          // (one by one, as the host's own writeFile has it)
+          let old = new Uint8Array(0);
+          try {
+            old = readFile(path);
+          } catch {}
+          if (edit.op === "c" && old.length < edit.size) throw new Error(`it has ${old.length} bytes, fewer than the ${edit.size} that it had`);
+          writeFile(path, edit.op === "c" ? old.subarray(0, edit.size) : concatBytes([old, data]));
+        } else writeFile(path, data);
         written.push(path);
       } catch (e) {
         return cannotWrite(path, e) + (written.length ? ` (already written: ${written.join(", ")})` : "");
@@ -988,7 +1044,7 @@ export function runModule(module, opts = {}) {
           held = null;
           const why = op === 1 && files.length > 0 ? commit(files) : null;
           if (why !== null) {
-            loaded = encode([why, ...new Set(files.map(([path]) => path))].join("\0"));
+            loaded = encode([why, ...new Set(files.map(([path]) => plainPath(path)))].join("\0"));
             return loaded.length;
           }
         }

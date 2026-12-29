@@ -63,6 +63,7 @@ load("pack.ray", "add_pack", PACK_INTRINSICS = "INTRINSICS")
 load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "is_lookup", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
 load("take.ray", "OF_RAISIN", "take_errors", "takes")
+load("files.ray", "file_errors", "files_written", "grpc_given")
 load("ask.ray", "asked_inside", "def_reads", "is_asked", "settle", "why_not")
 load("reads.ray", "mark_reads", "operands")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
@@ -1264,6 +1265,10 @@ def transform(cg, mc):
     # else can be given one on standard input (_r_line)
     for at, msg in take_errors(stmts, {n: reactive[n]["pos"] for n in implicit}, mc["repl"]):
         _err(main, at, msg)
+    # `give @"report.txt"`, which nothing outside reads: a file that the program
+    # writes (ext/files.ray)
+    for at, msg in file_errors(stmts, {n: True for n in _written(mc, stmts)}):
+        _err(main, at, msg)
     gone = forgotten(stmts, implicit)
     own_txn = TRANSACTION in reactive or TRANSACTION in bound or cg["is_builtin"](mc, TRANSACTION)
     settle(stmts, gone, not own_txn, lambda n: n in reactive or n in bound or (n.endswith("_error") and n[:-6] in reactive) or cg["is_builtin"](mc, n))
@@ -1329,7 +1334,7 @@ def transform(cg, mc):
     out = [
         _assign(_name(VALUES, first), {"kind": "dict", "entries": [], "colons": [], "pos": first}, first),
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
-        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"], mc["ext"]["schema"], takes(stmts)), first),
+        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"], mc["ext"]["schema"], takes(stmts), _files(mc, stmts)), first),
         # startup is a transaction: every error becomes a None, and files
         # written are held till it is over (_r_start, _r_startup)
         {"kind": "expr", "pos": first, "x": _prelude_call("_r_start", [_name(STATE, first)], first)},
@@ -2717,7 +2722,24 @@ def _literal_nones(x, out):
         if not _is(k, "pos"):
             _literal_nones(v, out)
 
-def _state_dict(reactive, relations, whens, need, reads, posn, path, schema, taken):
+def _written(mc, stmts):
+    """files.ray's files_written, of the program as compiled."""
+    schema = mc["ext"]["schema"]
+    services = type(schema) != "NoneType"
+    return files_written(stmts, mc["pages"], grpc_given(stmts, schema) if services else {}, services, mc["repl"])
+
+def _files(mc, stmts):
+    """{name: "whole" or "lines"}: the files that the program writes
+    (ext/files.ray: `give`, and nothing outside reads it; EXTENSIONS.md,
+    "Files"), in the order of their definitions; a definition with triggers
+    adds a line to its file each time."""
+    out = {}
+    for name, s in _written(mc, stmts).items():
+        on = s.get("on")
+        out[name] = "lines" if type(on) == "list" and len(on) > 0 else "whole"
+    return out
+
+def _state_dict(reactive, relations, whens, need, reads, posn, path, schema, taken, files = {}):
     """{"lineno": 0, "relations": {name: shape, ...}, "whens": {name: True,
     ...}, "tid": None, "wself": None, "trigger": None, "changed": {}}: the
     runtime's state
@@ -2737,7 +2759,8 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema, tak
     gRPC reply or failure gives back of its call has the call's; schema: the
     descriptor set's, for the oneofs of the messages, descriptors.ray.)
     "taken": the names that standard input may give values (takes:
-    ext/take.ray; _r_line)."""
+    ext/take.ray; _r_line). "files": the files that the program writes
+    (_files; _r_write_files)."""
     def table(names, what):
         es = []
         for i, n in enumerate(sorted(names)):
@@ -2830,6 +2853,7 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema, tak
         (_str("line_time", posn), _none(posn)),
         (_str("ctors", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("taken", posn), {"kind": "dict", "entries": [(_str(n, posn), _name("True", posn)) for n in sorted(taken)], "colons": [posn for _ in taken], "pos": posn}),
+        (_str("files", posn), {"kind": "dict", "entries": [(_str(n, posn), _str(m, posn)) for n, m in files.items()], "colons": [posn for _ in files], "pos": posn}),
         (_str("need", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in need],
                               "entries": [(_str(n, posn), {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in fs]}) for n, fs in sorted(need.items())]}),
         (_str("reads", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in reads],
@@ -3128,7 +3152,7 @@ def _reactive_input(values, nodes, state, before):
     reactive variable gets its value back."""
     if before == 0:
         if not state["started"]:
-            _r_startup(nodes, state)   # (startup is over: it fails, or is done)
+            _r_startup(values, nodes, state)   # (startup is over: it fails, or is done)
         if _keep(lambda: _r_lines(values, nodes, state, 0)):
             return
     _r_lines(values, nodes, state, before)
@@ -3609,6 +3633,7 @@ def _r_restore(values, state, text):
     _r_reindex(state)
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
+    _r_remake_files(values, state)
     if _R_PLACE not in vs and _R_PLACE in values:
         _r_came_old(values, state, vs)
     if state.get("feed", False):
@@ -3660,7 +3685,7 @@ def _r_upgrade(values, nodes, state, text):
     _r_lists(values, state)
     starts = {op[1]: values[op[1]] for op in plan["ops"] if op[0] == "more"}
     for k, v in vs.items():
-        if k == _R_PLACE or _r_entry_of(k) in take and (k in values or k.endswith("~since[]") or k.endswith("~top[]")):
+        if k == _R_PLACE or _r_entry_of(k) in take and (k in values or k.endswith("~since[]") or k.endswith("~top[]")) or (k.endswith(_R_SIZE) and k in values):
             values[k] = v
     _r_reindex(state)
     if _R_PLACE not in vs:
@@ -3696,6 +3721,8 @@ def _r_upgrade(values, nodes, state, text):
     if not ok:
         _txn(2)
         _exit(1)
+    _r_write_files(values, state, state["files"])
+    _r_cut_files(values, state)
     unwritten = _txn(1)
     if unwritten != None:
         _eprint("not upgraded: files not written: " + unwritten.split("\x00")[0])
@@ -4217,6 +4244,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     (if the files can't be written, the updates stand: _r_unwritten)."""
     sent = state.get("sent")
     done = []   # the updates that stood, each as it is undone or told
+    lines = []  # (file, line): what they add to the files that the program writes a line at a time
     todo = [(assigns, 0)]  # (the next one last; how deep in what made it)
     state["line"] = False
     state["trim"] = dict(state["trim"], **{k: True for k in state["undo"]})
@@ -4266,6 +4294,8 @@ def _r_transact(values, nodes, state, assigns, depth):
             if state["left"]:
                 state["sent"] = dict(state["sent"], **state["left"])
             feed = _r_feed(state, saved, values, changed) if state.get("feed", False) else []
+            if state["files"]:
+                lines += _r_lines_of(values, state, changed)
             for name, items in splits[::-1]:
                 for x in items[::-1]:
                     todo.append(([(name, x)], deep + 1))
@@ -4300,6 +4330,12 @@ def _r_transact(values, nodes, state, assigns, depth):
                 for name, mid, trigger, f, x in aborted
             ], depth + 1)
         return False
+    if state["files"]:
+        _r_write_files(values, state, {n: True for d in done for n in d[5] if n in state["files"]})
+        if lines and not state.get("cut", False):
+            _r_cut_files(values, state, lines)
+        for name, data in lines:
+            write_file("\x00a\x00" + name, data)
     unwritten = _txn(1)
     _report_error(None)
     for _, undo, _, told, feed, changed, touched in done:
@@ -4388,7 +4424,7 @@ def _r_same(a, b):
 def _r_names(values):
     """The reactive variables (not the runtime's entries: x[], x~for), in the
     order they were defined in."""
-    return [k for k in values if not k.endswith("[]") and not k.endswith("~for")]
+    return [k for k in values if not k.endswith("[]") and not k.endswith("~for") and not k.endswith(_R_SIZE)]
 
 def _r_feeds(state, k):
     """Is variable k one that the host asked about ("\\x00changes a,b")?"""
@@ -5262,7 +5298,7 @@ def _r_start(state):
     _catch_all(1)
     _txn(0)
 
-def _r_startup(nodes, state):
+def _r_startup(values, nodes, state):
     """Startup is over: if it left an unhandled None (in a reactive
     variable: _r_init; in a global: _r_globals; given to write_file:
     _r_write_file), report each, the error it came from with its
@@ -5301,6 +5337,10 @@ def _r_startup(nodes, state):
     if failed:
         _txn(2)
         _exit(1)
+    _r_write_files(values, state, state["files"])
+    for name, how in state["files"].items():
+        if how == "lines":
+            values[name + _R_SIZE] = 0  # (until a restore says more: _r_cut_files)
     unwritten = _txn(1)
     if unwritten != None:
         _eprint(state["file"] + ": startup failed: files not written: " + unwritten.split("\x00")[0])
@@ -5396,6 +5436,78 @@ def _r_global_none(state, v, lits, depth):
         if r != _unset:
             return r
     return _unset
+
+_R_SIZE = "~size"  # (values[name + _R_SIZE]: how long the file that name adds a line to is, by the state)
+
+def _r_write_files(values, state, names):
+    """The files that the program writes whole (`give`: state["files"]), of
+    the variables names, which startup or an update computed: each is
+    written with the transaction's other files, all or none. Each holds the
+    value, a str or bytes; a None writes nothing. (Those that are written a
+    line at a time: _r_lines_of.)"""
+    for name, how in state["files"].items():
+        if name not in names or how != "whole":
+            continue
+        data = _r_file_data(state, name, values.get(name), "")
+        if data != None:
+            write_file(name, data)
+
+def _r_file_data(state, name, v, end):
+    """What a file that the program writes gets of value v, and then end: a
+    str, or bytes as a list of ints (write_file's); None for none."""
+    if _n_none(v) or _is_id(v):
+        return None
+    if type(v) != "string" and type(v) != "bytes":
+        _eprint("<stdin>:" + str(state["lineno"]) + ": " + _r_name(name) + " not written: a file holds a str or bytes, not a " + type(v))
+        return None
+    return list(v.elems()) + list(bytes(end).elems()) if type(v) == "bytes" else v + end
+
+def _r_lines_of(values, state, changed):
+    """The lines that an update adds to the files that the program writes a
+    line at a time (a definition with triggers): [(file, line)], the
+    value and a line end, each time it is computed (two equal values are
+    two lines). The state counts what each has had (values[name +
+    _R_SIZE]), which the update undoes if it fails."""
+    out = []
+    for name, how in state["files"].items():
+        if how != "lines" or not changed.get(name, False):
+            continue
+        data = _r_file_data(state, name, values.get(name), "\n")
+        if data != None:
+            out.append((name, data))
+            values[name + _R_SIZE] = values.get(name + _R_SIZE, 0) + len(data)
+    return out
+
+def _r_cut_files(values, state, lines = []):
+    """The files that the program writes a line at a time are cut back to
+    what the state says they had, with the transaction's other files: once a
+    state is restored (what came after it is added again as its events
+    come), or else before the first line is added (a journal's replay from
+    its start adds them all again). One that is shorter is an error: it was
+    cut, or replaced. lines: what the transaction adds after that, which
+    the state counts already."""
+    state["cut"] = True
+    for name, how in state["files"].items():
+        if how == "lines":
+            values[name + _R_SIZE] = values.get(name + _R_SIZE, 0)
+            size = values[name + _R_SIZE] - sum([len(data) for n, data in lines if n == name])
+            write_file("\x00c" + str(size) + "\x00" + name, "")
+
+def _r_remake_files(values, state):
+    """After a restore: the files that the program writes whole are made
+    again from the state, in case they were changed or lost meanwhile, and
+    those that it writes a line at a time are cut back to what the state
+    says they had (_r_cut_files). If that can't be done, the program ends
+    (exit status 1): it would go on with files that its state doesn't say."""
+    if not state["files"]:
+        return
+    _txn(0)
+    _r_write_files(values, state, state["files"])
+    _r_cut_files(values, state)
+    unwritten = _txn(1)
+    if unwritten != None:
+        _eprint(state["file"] + ": restore failed: files not written: " + unwritten.split("\x00")[0])
+        _exit(1)
 
 def _r_write_file(state, path, data):
     """write_file(path, data) in a reactive program: a None given to it

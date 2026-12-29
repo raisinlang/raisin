@@ -21,9 +21,10 @@
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("../compiler/descriptors.ray", "GRPC_OUT", "GRPC_ROLES", "grpc_role")
 load("../compiler/ext/ask.ray", "is_asked", "why_not")
+load("../compiler/ext/files.ray", "files_written", "grpc_given")
 load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
-load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show")
+load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
 
@@ -68,6 +69,8 @@ def check_gives(st, scope, stmts, gives, comps, path):
     templates = st["templates"]
     reads = page_reads(templates) if type(templates) != "NoneType" else []
     defined = [_str(s["name"]) for s in stmts if s["kind"] == "reactive"]
+    files = files_written(stmts, st["pages"], grpc_given(stmts, st["pb"]), type(st["pb"]) != "NoneType", st["repl"])
+    st["files"] = list(files)
     _unmarked(st, stmts, gives, comps, reads, path)
     for name, d in comps.items():
         if "give" in d:
@@ -81,6 +84,9 @@ def check_gives(st, scope, stmts, gives, comps, path):
             continue
         at = {"file": path, "pos": s["pos"], "role": ""}
         mine = [r for r in reads if r["path"][0] == name and type(r["call"]) == "NoneType"]
+        if name in files and not _misspelt(st, name, reads, defined):
+            _check_file(st, b["kind"] == "var", b["type"], name, at)
+            continue
         role = grpc_role(st["pb"], name)
         if type(role) == "NoneType" and not mine:
             _unknown(st, name, at, reads, defined)
@@ -88,6 +94,32 @@ def check_gives(st, scope, stmts, gives, comps, path):
             _check_message(st, b, s, role, at, mine)
         for r in mine:
             _check_read(st, b, name, r, at)
+
+# ---- files
+
+def _check_file(st, lone, typ, name, at):
+    """A definition with `give` that nothing outside reads is a file that the
+    program writes (compiler/ext/files.ray, which says what else is wrong):
+    it holds the value of a lone variable (lone; its type typ), which is
+    text or bytes."""
+    if not lone:
+        report(st, at, "give " + source_name(name) + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not a relation")
+        return
+    t = resolve(typ)
+    if t["kind"] == "tcon" and t["name"] == "opt":
+        t = resolve(t["args"][0])
+    shown = show(t)  # (a number not yet defaulted to int is a variable here, which shows as int)
+    if not (is_con(t, "str") or is_con(t, "bytes") or (t["kind"] == "tvar" and shown not in ("int", "float", "bool"))):
+        report(st, at, "give " + source_name(name) + ": nothing outside reads it, so it is a file, which holds text or bytes, a str or bytes, not " + show(typ))
+
+def _misspelt(st, name, reads, defined):
+    """Is name, which nothing outside reads, so near to what a page reads or
+    a gRPC method's message that it is more likely a misspelling of that
+    than a file? (Then it is reported as one: _unknown.)"""
+    names = [r["path"][0] for r in reads if type(r["call"]) == "NoneType"]
+    if type(st["pb"]) != "NoneType":
+        names += _grpc_names(st["pb"])
+    return hint(name, [n for n in names if n not in defined and n not in _OF_THE_SERVER]) != ""
 
 # ---- names
 
