@@ -1,7 +1,7 @@
 # Compiler driver.
 #
 #   bin/raisinhost compiler/main.ray [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
-#                                   [--descriptor_set=FILE] [--hints=FILE] input.ray output.wasm
+#                                   [--descriptor_set=FILE] [--hints=FILE] [--form=FILE...] input.ray output.wasm
 #   node host/run.mjs output.wasm        # runs the module's top level
 #   node host/run.mjs [options] input.ray   # both: compiles only when needed (host/wasmcache.mjs)
 #
@@ -32,6 +32,10 @@
 # `protoc --include_imports --descriptor_set_out`) whose files the proto
 # module finds; it is compiled into programs that use proto.
 #
+# --form=FILE (any number of times): an HTML template that the program is
+# served with (bin/raisinserve's): a variable with `give` that no page reads
+# (and that is no gRPC method's message) is a file that the program writes
+# (EXTENSIONS.md, "Files").
 # --hints=FILE: the type checker's hints for the program (its --hints=FILE
 # writes them: typecheck/hints.ray), for faster code where they say what
 # type a value is (codegen.ray, "Hints"), and the prelude's hints with them
@@ -39,6 +43,9 @@
 # the code is as without hints: less of it, sooner.
 
 load("codegen.ray", "compile")
+# (after the compiler: a template's tokens and the syntax tree both have kinds "for"
+# and "if", and the type checker of this file must see the tree first)
+load("../template/template.ray", "page_reads")
 
 def main():
     test = False
@@ -48,6 +55,7 @@ def main():
     starlarkcompat = False
     fds = None
     hints = ""
+    forms = []
     args = []
     for a in argv:
         if a == "--test":
@@ -66,11 +74,17 @@ def main():
             fds = read_file(a[len("--descriptor_set="):])
         elif a.startswith("--hints="):
             hints = read_file(a[len("--hints="):])
+        elif a.startswith("--form="):
+            page = read_file(a[len("--form="):])
+            if type(page) != "string":
+                fail("--form: not a template: " + a)
+            forms.append((a[len("--form="):], page))
         else:
             args.append(a)
     if len(args) != 2:
-        fail("usage: raisinhost compiler/main.ray [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] [--hints=FILE] <input.ray> <output.wasm>")
-    wasm = compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, starlarkcompat, hints)
+        fail("usage: raisinhost compiler/main.ray [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] [--hints=FILE] [--form=FILE...] <input.ray> <output.wasm>")
+    pages = {r["path"][0]: True for r in page_reads(forms)} if forms else {}
+    wasm = compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, starlarkcompat, hints, pages)
     if type(wasm) == "NoneType":
         # (with contagious None, a compile that failed gives None; Starlark,
         # which runs the compiler, stops at the failure itself)

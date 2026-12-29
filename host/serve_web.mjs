@@ -411,13 +411,15 @@ export class WebServer {
     const id = (bytes) => hex(sha256(bytes)).slice(0, 16);
     const kept = this.store.get("wasm");
     const fresh = (deps) => deps.every(([p, h]) => this.files.has(p) && id(this.files.get(p)) === h);
-    if (kept && kept.file === file && JSON.stringify(kept.flags) === JSON.stringify(flags) && fresh(kept.deps)) return kept.bytes;
+    const compiled = [...flags, ...formFiles.map((f) => `--form=${f}`)];
+    if (kept && kept.file === file && JSON.stringify(kept.flags) === JSON.stringify(compiled) && fresh(kept.deps)) return kept.bytes;
     // compiled by the compiler's Wasm, as host/wasmcache.mjs does
     const deps = new Map();
     let out = null;
     let err = "";
     const status = runModule(this.compiler, {
-      progArgs: [...flags, file, "<output>"],
+      // (with its pages, which say what is no file that it writes: compiler/ext/files.ray)
+      progArgs: [...compiled, file, "<output>"],
       readFile: (p) => {
         const data = this.readFile(p);
         deps.set(p, id(data));
@@ -454,7 +456,7 @@ export class WebServer {
       }
     }
     for (const f of formFiles) deps.set(f, id(this.files.get(f)));
-    this.store.set("wasm", { file, flags, deps: [...deps], bytes: out });
+    this.store.set("wasm", { file, flags: compiled, deps: [...deps], bytes: out });
     return out;
   }
 

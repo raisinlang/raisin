@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hintsPath } from "../host/check.mjs";
+import { formOptions, hintsPath } from "../host/check.mjs";
 import { cachePath, compileFrom } from "../host/wasmcache.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -71,7 +71,9 @@ for (const [src, flags, forms] of [["tests/hints/typed.ray", FLAGS, []], ["examp
   for (const more of [[], ["--optimize"]]) {
     const r = run(["node", "host/run.mjs", ...flags, ...forms, ...more, "--compile", src]);
     if (r.status !== 0) fail(`run.mjs ${more.join(" ")} --compile ${src}: exit status ${r.status}: ${r.err.trim()}`);
-    const wasm = cachePath(src, more.length ? [...flags, `--hints=${hintsPath(src, flags)}`] : flags);
+    // (compiled with its pages too, each a --form=FILE: compiler/ext/files.ray)
+    const compiled = [...flags, ...forms.flatMap((f) => formOptions(f.slice("--forms=".length)))];
+    const wasm = cachePath(src, more.length ? [...compiled, `--hints=${hintsPath(src, flags)}`] : compiled);
     sizes.push(readFileSync(wasm).length);
   }
   if (!(sizes[1] > sizes[0])) fail(`run.mjs --optimize --compile ${src}: no more code than without (${sizes.join(" vs ")} bytes)`);

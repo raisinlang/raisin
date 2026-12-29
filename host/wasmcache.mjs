@@ -146,7 +146,7 @@ function store(path, bytes) {
 
 /** The cache file for src compiled with flags (paths in flags left out). */
 export function cachePath(src, flags = []) {
-  const tag = flags.map((f) => f.replace(/^--/, "").replace(/=.*/, "")).sort().join("-");
+  const tag = [...new Set(flags.map((f) => f.replace(/^--/, "").replace(/=.*/, "")))].sort().join("-");
   return join(dirname(resolve(src)), CACHE_DIR, basename(src, ".ray") + (tag ? `.${tag}` : "") + ".wasm");
 }
 

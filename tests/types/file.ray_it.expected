@@ -1,0 +1,13 @@
+# Types inferred from file.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in file.ray_t instead.
+# writes the file @"report.txt": nothing outside reads it
+# writes the file @"data/n.bin": nothing outside reads it
+
+n: int
+@"report.txt": str
+@"data/n.bin": bytes
+twice: int
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+@"report.txt_error": list[struct[id: int, "report.txt_id": int | None, trigger: str, field: str, value: None]]
+@"data/n.bin_error": list[struct[id: int, "data/n.bin_id": int | None, trigger: str, field: str, value: None]]
+twice_error: list[struct[id: int, twice_id: int | None, trigger: str, field: str, value: None]]

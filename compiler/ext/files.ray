@@ -1,0 +1,92 @@
+# ext/files.ray — `give @"report.txt": text`, where nothing outside reads it:
+# a file that the program writes, whose name is the variable's (EXTENSIONS.md,
+# "Files").
+#
+# What the compiler (ext/reactive.ray) and the type checker share: which
+# definitions are files, and what is wrong with their names. A definition
+# with `give` that no page reads (of the templates that the program is served
+# with: --form=FILE, which compiler/main.ray reads) and that is no gRPC method's
+# message (--descriptor_set) is
+# a file. What it writes is reactive.ray's to do at run time (_r_write_files);
+# that its value is a str or bytes is the type checker's to say
+# (typecheck/gives.ray).
+
+load("../descriptors.ray", "GRPC_OUT", "grpc_role")
+load("../resolve.ray", "free_names", "plain_name")
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("give: not a name: " + repr(x))
+
+def files_written(stmts, read, grpc, services, repl = False):
+    """{name: its definition}, of the definitions among stmts that are files
+    that the program writes, in their order: those with `give` that no page
+    reads (read: {name: True}, of what the templates read) and that are no gRPC method's message (grpc:
+    {name: True} of those; services: whether the descriptor set is given, as
+    without it a name that ends with _response or _call is taken for a gRPC
+    method's). In a REPL session there are none."""
+    out = {}
+    if repl:
+        return out
+    for s in stmts:
+        if s["kind"] != "reactive":
+            continue
+        if type(s.get("give")) == "NoneType" or s.get("relation", False):
+            continue  # (a relation of files, a file for each member: not yet, #287)
+        name = _text(s["name"])
+        if name in read or name in grpc:
+            continue
+        if not services and (name.endswith(GRPC_OUT[0]) or name.endswith(GRPC_OUT[1])):
+            continue
+        out[name] = s
+    return out
+
+def grpc_given(stmts, pool):
+    """{name: True} of the definitions among stmts that are a gRPC method's
+    message (pool: the descriptor set's, or None), for files_written."""
+    return {_text(s["name"]): True for s in stmts if s["kind"] == "reactive" and type(grpc_role(pool, _text(s["name"]))) != "NoneType"}
+
+def name_problem(name):
+    """Why name can't be a file's, or "": it is relative to the directory
+    that the program runs in, and stays there."""
+    if name.startswith("/"):
+        return "it begins with /, and a file's name is relative to the directory that the program runs in"
+    parts = name.split("/")
+    if ".." in parts:
+        return "it has .. in it, which would reach outside the directory that the program runs in"
+    if "" in parts or "." in parts:
+        return "it has an empty part, or a part ., between its /s"
+    if "\0" in name:
+        return "it has a NUL in it"
+    return ""
+
+def file_errors(stmts, written):
+    """What is wrong with the files that the program stmts writes (written:
+    their names, files_written's): [(position, message)]."""
+    errors = []
+    files = {}
+    for s in stmts:
+        if s["kind"] == "reactive" and _text(s["name"]) in written:
+            files[_text(s["name"])] = s["pos"]
+    folded = {}
+    for name, at in files.items():
+        why = name_problem(name)
+        if why != "":
+            errors.append((at, "give " + repr(name) + ", a file: " + why))
+        low = name.lower()
+        if low in folded and folded[low] != name:
+            errors.append((at, "give " + repr(name) + " and " + repr(folded[low]) + ": files whose names differ only in case, which are one file on macOS and Windows"))
+        folded[low] = name
+    for s in stmts:
+        if s["kind"] != "reactive":
+            continue
+        uses = []
+        for part in [s["value"], s.get("on_expr")]:
+            free_names(part, {}, uses)
+        for u in uses:
+            n = plain_name(_text(u["id"]))
+            if n in files and n != _text(s["name"]):
+                errors.append((u["pos"], _text(s["name"]) + " reads " + n + ", a file that the program writes (`give`, and nothing outside reads it): what it holds is the program's to write, not to read; read what it is made from"))
+    return errors

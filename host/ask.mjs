@@ -76,7 +76,7 @@ function answer(job) {
   };
   const checked = runChecker(path, [...flags.filter((f) => f.startsWith("--descriptor_set=")), ...formOptions(templates)], readFile, { writeFile: () => {} });
   if (checked.status !== 0) throw new Refused(checked.text);
-  const module = loadModule(compileFrom(path, flags, readFile));
+  const module = loadModule(compileFrom(path, [...flags, ...formOptions(templates)], readFile)); // (as run.mjs compiles it: its pages say what is no file)
 
   parentPort.postMessage({ now: "copy" });
   const lines = stateLines(journal, rel);

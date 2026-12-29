@@ -54,6 +54,8 @@ upgrade_state        together  node tests/upgrade_state.mjs
 safe                 together  node tests/safe.mjs
 files                together  node tests/files.mjs
 journal_files        together  node tests/journal_files.mjs
+# Files as reactive variables (#287): what programs write, also after a restart.
+file_vars            together  node tests/file_vars.mjs
 # Backups, made beside a program and a server, and what is restored.
 backup               together  tests/backup.sh
 # The scenarios of "Functional Reactive Programming" as reactive programs:

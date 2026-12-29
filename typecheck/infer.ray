@@ -40,6 +40,7 @@ load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "kee
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/ext/effects.ray", "describe", "effects", "mismatch")
 load("../compiler/ext/take.ray", "take_errors", "takes")
+load("../compiler/ext/files.ray", "file_errors", "files_written", "grpc_given")
 load("../compiler/ext/ask.ray", "asked_inside", "is_asked", "settle", "to_check", "why_not")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
@@ -551,6 +552,11 @@ def _grpc_effects(st, fc, stmts):
         else:
             warn(st, _ctx(fc, e["pos"]), bad[1])
 
+def _files(st, stmts):
+    """The files that the program stmts writes (compiler/ext/files.ray): its
+    definitions with `give` that nothing outside reads."""
+    return files_written(stmts, st["pages"], grpc_given(stmts, st["pb"]), type(st["pb"]) != "NoneType", st["repl"])
+
 def _implicit_relations(stmts, scope, bound, order):
     """Implicit relations (EXTENSIONS.md): a name that a relation's
     definition (or that of a lone variable a relation reads) reads and that
@@ -689,7 +695,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         inputs = [n for n in order if _kind_is(bound[n]["implicit"], "members")]
-        for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]) + take_errors(stmts, {n: bound[n]["pos"] for n in inputs}, st["repl"]):
+        for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]) + take_errors(stmts, {n: bound[n]["pos"] for n in inputs}, st["repl"]) + file_errors(stmts, {n: True for n in _files(st, stmts)}):
             report(st, _ctx(fc, at), msg)
         if type(st["pb"]) != "NoneType":
             _grpc_effects(st, fc, stmts)

@@ -3,6 +3,7 @@
 # an ordinary name.
 # option:unchecked
 # option:changes
+# option:forms=tests/extensions/give_pages
 
 give take n : 1
 give double from(n): n * 2

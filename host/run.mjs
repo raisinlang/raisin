@@ -165,7 +165,7 @@ import { resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
-import { checkOptions, checkProgram, hintsPath } from "./check.mjs";
+import { checkOptions, checkProgram, formOptions, hintsPath } from "./check.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { journalLines, readFrom, readSnapshot, readState, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
@@ -836,6 +836,9 @@ export function main(cli, called = null) {
     if (recording && mode !== "play" && !current && flags.includes("--recursion")) throw new Error(RECURSIVE);
     if (resuming && !current) throw new Error(`${journal}.releases has no release to run`);
     const compilerBytes = compiler && readFileSync(compiler);
+    // (and with its pages, which say what is no file that it writes:
+    // compiler/ext/files.ray)
+    const compiled = star && forms != null ? [...flags, ...formOptions(forms)] : flags;
     // checked before it is compiled, so that it is compiled once: with
     // --optimize, with the checker's hints, into code as fast as its types
     // allow (NOTES.md, "Hints")
@@ -845,7 +848,7 @@ export function main(cli, called = null) {
       statSync(file); // (a missing file: ENOENT, as compileStar has it)
       const res = checkProgram(file, flags, forms, (text) => (warnings += text), optimize);
       if (res && !compileOnly) {
-        compileStar(file, flags, compilerBytes); // (a compile error is told first)
+        compileStar(file, compiled, compilerBytes); // (a compile error is told first)
         write(2, warnings + res.text);
         write(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
@@ -854,7 +857,7 @@ export function main(cli, called = null) {
       if (res) warnings = "";
     }
     const hints = checked && optimize ? hintsPath(file, flags) : null;
-    bytes = resuming ? null : star ? compileStar(file, hints && existsSync(hints) ? [...flags, `--hints=${hints}`] : flags, compilerBytes) : readFileSync(file);
+    bytes = resuming ? null : star ? compileStar(file, hints && existsSync(hints) ? [...compiled, `--hints=${hints}`] : compiled, compilerBytes) : readFileSync(file);
     if (warnings) write(2, warnings); // (once it compiles, as before)
     if (compileOnly) return 0;
     if (star) {
