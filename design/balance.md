@@ -369,7 +369,7 @@ group for each core, and get more when it needs them.
 ## Decisions I guessed
 
 2. Only you can give up the full backups, with `--backups=journal`, as it makes failures last longer.
-3. It is on by default for split programs, and changes one thing a night without asking.
+3. It is on for any cluster, whether or split or not, and changes one thing a night without asking.
 4. It goes by the busiest 1% of the minutes and not by the whole week's average, and a burst that came on one day only moves nothing.
 5. Latency and throughput have one goal, a less busy busiest group, and not a setting for
    which matters more.
