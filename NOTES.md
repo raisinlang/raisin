@@ -253,7 +253,7 @@ So the self-compiled compiler can replace raisinhost entirely:
 
 or, in one step, with the Wasm cached as Python caches bytecode:
 
-    node host/run.mjs [--globalreassign] [--globalredefine] [--recursion] prog.ray [-- args...]
+    node host/run.mjs [--globalreassign] [--recursion] prog.ray [-- args...]
 
 host/wasmcache.mjs keeps prog.ray's module in __wasmcache__/prog[.<options>].wasm
 next to it, with a header (a custom section, "raisin.cache") recording
@@ -323,22 +323,16 @@ What it took beyond milestone 3.5:
     function". With it: rebinding allowed, top-level uses resolve in source
     order (a use before the first binding is the builtin, or "undefined").
     Code: bind_top, check_control and e["preload"] in resolve.ray.
-  - `--globalredefine`: `--globalreassign`, and top-level functions may
-    be bound again too. starlark-go has no such option: there a def is an
-    assignment, and AllowGlobalReassign covers it. Here a top-level
-    function is called statically by name, so `--globalreassign` alone
-    keeps functions fixed: "function f defined twice", "cannot reassign
-    function f". With `--globalredefine`, a function whose name is bound
-    more than once at top level (another def, an assignment, a for target,
-    a load) is a module variable instead: each def makes a closure where it
-    runs and assigns it, as a nested def does, and calls go through the
-    value (rt_call). Functions bound once are compiled exactly as before,
-    so the option costs them nothing. Code: redefined_funcs and s["redef"]
-    in declare_module (codegen.ray). The recursion check doesn't follow
-    calls of such a function (they are not statically known). bin/raisinhost
-    takes the flag as --globalreassign. tests/compile/redefine.ray.
-    (With either option, a def inside a top-level if or loop is such a
-    variable too.)
+    Functions too: a top-level function is called statically by name, but
+    one whose name is bound more than once at top level (another def, an
+    assignment, a for target, a load) is a module variable instead: each
+    def makes a closure where it runs and assigns it, as a nested def does,
+    and calls go through the value (rt_call). Functions bound once are
+    compiled exactly as without the option, so it costs them nothing. Code:
+    redefined_funcs and s["redef"] in declare_module (codegen.ray). The
+    recursion check doesn't follow calls of such a function (they are not
+    statically known). tests/compile/redefine.ray. (A def inside a
+    top-level if or loop is such a variable too.)
   - `--recursion` (starlark-go's Recursion). Without it, recursion is
     rejected at compile time, so compiled code pays nothing at run time
     (starlark-go checks at run time): a cycle of statically known calls
@@ -348,7 +342,7 @@ What it took beyond milestone 3.5:
     error even if never taken (compiler/recursion.ray).
   The compiler and the tools are recursive: they run as `bin/raisinhost
   --recursion ...`, and the compiler is compiled with `--recursion`. Test
-  programs that need an option say so with a line `# option:globalreassign`, `# option:globalredefine`
+  programs that need an option say so with a line `# option:globalreassign`
   or `# option:recursion` (tests/compile_one.sh, compile_errors.sh and
   extensions.sh pass the flag to both sides, as tests/upstream does for
   starlark-go's own chunks). The prelude is always compiled with all
@@ -519,8 +513,7 @@ its path, sharing the REPL's worker, text field and GitHub code
   input, line by line. (Completions come from the whole session.)
 - Stop terminates the worker (a long computation) and restores the session
   without that input; Stop during a restore drops the saved session. A
-  change of dialect (--globalreassign with --globalredefine, one toggle;
-  --starlarkcompat) starts over. Then too, as after .reset, the inputs on
+  change of dialect (--globalreassign, --starlarkcompat) starts over. Then too, as after .reset, the inputs on
   the screen can't be edited any more.
 
 - Signed in to GitHub (with a token), the session is a file of its own in a

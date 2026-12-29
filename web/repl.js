@@ -953,14 +953,12 @@ github.onFollow(term, async (e) => {
 const saved = load("journal");
 let dropped = [];
 if (saved && Array.isArray(saved.flags)) {
-  // (a session saved when the globalreassign toggle was that option alone
-  // runs as well with --globalredefine, which the toggle now adds)
   for (const c of document.querySelectorAll("input[data-flag]")) c.checked = c.dataset.flag.split(" ").some((f) => saved.flags.includes(f));
   // (a session saved with an option no toggle offers any more, such as
   // --recursion, may not run without it: it starts over)
-  // (--contagiousnone, once a toggle of its own and then the default the
-  // REPL passed, is gone: a session saved with it runs as well without)
-  const offered = new Set([...document.querySelectorAll("input[data-flag]")].flatMap((c) => c.dataset.flag.split(" ")).concat("--contagiousnone"));
+  // (--contagiousnone and --globalredefine, which toggles once added, are
+  // gone: a session saved with them runs as well without)
+  const offered = new Set([...document.querySelectorAll("input[data-flag]")].flatMap((c) => c.dataset.flag.split(" ")).concat("--contagiousnone", "--globalredefine"));
   dropped = saved.flags.filter((f) => !offered.has(f));
   if (dropped.length) save("journal", null);
   else if (JSON.stringify(saved.flags) !== JSON.stringify(flags())) save("journal", { ...saved, flags: flags() });

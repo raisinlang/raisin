@@ -26,7 +26,7 @@ def method_calls(stmts):
     _top_names(stmts, bound)
     # What `.name(...)` calls in a function: the last top-level binding of
     # name, if that is a def of two parameters. So too in top-level code,
-    # but after an earlier binding (--globalredefine) it calls that one.
+    # but after an earlier binding (--globalreassign) it calls that one.
     last = {}
     some = {}
     _definitions(stmts, last, some)

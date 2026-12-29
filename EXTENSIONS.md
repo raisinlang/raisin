@@ -193,7 +193,7 @@ top level with exactly two parameters:
 - Only calls: `x.f` without one, and `getattr(x, "f")`, are x's own.
   `math.f(y)`, `time.f(y)` and `proto.f(y)` are the library's, unless
   the module binds that name.
-- With `--globalredefine`, code at the top level calls the def before it,
+- With `--globalreassign`, code at the top level calls the def before it,
   and functions the last one.
 - A None receiver is an argument like any other: f is called with it.
 - Off with `--starlarkcompat`.

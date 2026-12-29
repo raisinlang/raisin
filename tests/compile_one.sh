@@ -9,9 +9,9 @@ case "$src" in tests/errors/*) name="errors_$name" ;; esac
 res="out/c_$name.result"
 # the proto module's descriptor pool (tests/proto/README.md), for both
 ds=--descriptor_set=tests/proto/test.binpb
-# a program with a line "# option:globalreassign", "# option:globalredefine" or "# option:recursion"
+# a program with a line "# option:globalreassign" or "# option:recursion"
 # runs with that dialect option, in both (as starlark-go's own test files)
-ds="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion') $ds"
+ds="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:recursion' "$src" && printf ' --recursion') $ds"
 # and every one is compiled with --starlarkcompat: they are starlark-go's
 # programs (no contagious None, expression statements with no effect
 # allowed; starlark-go has no option for it)

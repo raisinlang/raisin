@@ -1,5 +1,5 @@
-# option:globalredefine
-# Top-level functions bound again (--globalredefine; starlark-go's
+# option:globalreassign
+# Top-level functions bound again (--globalreassign; starlark-go's
 # AllowGlobalReassign allows it): a function bound more than once is a
 # module variable, set by each def as it runs.
 
