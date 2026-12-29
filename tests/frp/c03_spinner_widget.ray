@@ -12,12 +12,18 @@
 # text; a trigger that didn't fire reads as None. Like any definition
 # with triggers, an instance is None until one fires (`s1.value ?? 1`).
 def parse_int(t):
-    return int(t) if t.lstrip("-").isdigit() else 0
+    return (int(t) ?? 0) if t.lstrip("-").isdigit() else 0
 
 def spinner(typed, plus, minus, init = "0"):
     return:
         text: typed.text if typed is not None else str(parse_int(text ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0))
         value: parse_int(text)
+
+take minus2
+take plus1
+take plus2
+take typed1
+take typed2
 
 typed1:
     text: "1"

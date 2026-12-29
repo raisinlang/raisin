@@ -13,6 +13,11 @@
 # (counters, so that two fills are two events). No fill is fuel 0, not
 # None: with contagious None, None is what went wrong, and `x == None`
 # doesn't compile, so Sodium's Optional<Fuel> has no direct counterpart.
+
+take nozzle1
+take nozzle2
+take nozzle3
+
 nozzle1:
     fuel: 1
     up: False

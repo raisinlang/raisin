@@ -1,0 +1,5 @@
+qty : 3
+price : 5
+fill : struct(qty = 2)
+qty : 4; price : 1
+time : 10; fill : struct(qty = 1)

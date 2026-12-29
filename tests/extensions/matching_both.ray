@@ -1,6 +1,9 @@
 # One event by two ways: both checks come in one update, `on` is asked once
 # of the order, with both, and the order is updated once.
 # option:changes
+
+take an order_request
+
 price_check:
     clordid: order_request.clordid
     ok: order_request.price < 10

@@ -8,7 +8,10 @@ def small(q):
         fail("%d is too big" % q)
     return q
 
-limit : 3
+take an order
+take limit
+
+give limit : 3
 checked : small(limit)
 
 an order:

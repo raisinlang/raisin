@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const program = (eq) => `
+take a customer_in
+take an order_in
+
 def few(n):
     if n > 5:
         fail("too many")

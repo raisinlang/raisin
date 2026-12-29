@@ -30,6 +30,11 @@ def size(xs):
 
 table = {"a": 1}
 lists = {"a": [1, 2]}
+
+take items
+take key
+take n
+
 n : 4
 key : "a"
 items : [1, 2, 3]
@@ -65,3 +70,5 @@ shown11 : errors("pair", [e for e in pair_error]) if pair_error else None
 shown12 : errors("count", [e for e in count_error]) if count_error else None
 shown13 : errors("n", [e for e in n_error]) if n_error else None
 shown14 : errors("items", [e for e in items_error]) if items_error else None
+# option:unchecked (the type checker rejects the Nones that this program
+# makes on purpose: this tests what the run time does with them)

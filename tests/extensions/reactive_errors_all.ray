@@ -10,6 +10,12 @@ def shown(x):
     print("computed", x)
     return x
 
+take a put
+take a req
+take a scale
+take m
+take n
+
 n : 1
 a : T[n]
 b : T[n] + 1

@@ -77,7 +77,8 @@ await session.feed("");
 // (a session with reactive variables is type checked as a whole: without
 // bad's type error)
 await session.feed(".reset");
-for (const l of ["a replace on new(replace, replace_request) or matching(replace, execution_report):", "\tid clordid: replace_request.clordid",
+for (const l of ["take a replace_request", "take an execution_report", "take a new", "take an execution",
+  "a replace on new(replace, replace_request) or matching(replace, execution_report):", "\tid clordid: replace_request.clordid",
   "\tquantity: replace_request.quantity", "\tacked: execution_report is not None", "",
   "an order on new(order, new) or matching(order, execution):", "\tid clordid: new.clordid", "\tquantity: new.quantity",
   "\tfilled_quantity: order.filled_quantity + (execution.quantity ?? 0)", ""]) await session.feed(l);
@@ -91,7 +92,7 @@ assert.deepEqual(await marks(""), []);
 await session.feed("");
 // nothing was run or added to the session (but, after the reset, the
 // relations and the update)
-assert.equal(session.history.length, 3);
+assert.equal(session.history.length, 7);
 // what may not have come for a member, read without a test, is marked
 for (const l of ["a seen on from(seen, replace_request) or matching(seen, execution_report):", "\tid clordid: (replace_request ?? execution_report ?? seen).clordid"]) await session.feed(l);
 assert.deepEqual((await marks("\tn: replace_request.quantity if execution_report is not None else 0")).map((m) => m.slice(0, 2)), [[2, "replace_request"]]);

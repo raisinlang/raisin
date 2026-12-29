@@ -102,6 +102,8 @@
 //	                   (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
+//	--optimize         compile the program with the type checker's hints:
+//	                   faster, but bigger, and slower to compile (host/run.mjs)
 package main
 
 import (
@@ -263,7 +265,7 @@ func main() {
 		case a == "--release":
 			release = true
 			run = append(run, a)
-		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
+		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat", a == "--optimize":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--readers="):
 			n, err := strconv.Atoi(strings.TrimPrefix(a, "--readers="))
@@ -528,6 +530,7 @@ func main() {
 		}
 		// (a server whose program has ended can answer nothing)
 		sv.gone = g.health.Shutdown
+		sv.early = g.answerEarly
 	}
 	if nReaders > 0 && addr != "none" {
 		if pages, err = newReaders(root, nReaders, sv, &mu, answers(nowFn, sig)); err != nil {
@@ -1048,7 +1051,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			all[m.path] = m
 			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming, "client_streaming": m.clientStreaming})
 		}
-		plan, err := g.call("plan", program, ms, g.targets)
+		plan, err := g.call("plan", program, ms, g.targets, templates)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1070,6 +1073,8 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 				g.byName[all[ps].name] = all[ps]
 				if role == "served" {
 					g.served[ps] = all[ps]
+					all[ps].level, _ = md["effects"].(string)
+					all[ps].now, _ = md["now"].(bool)
 				}
 			}
 		}

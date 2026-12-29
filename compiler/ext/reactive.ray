@@ -62,6 +62,7 @@ load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep
 load("pack.ray", "add_pack", PACK_INTRINSICS = "INTRINSICS")
 load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "is_lookup", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
+load("take.ray", "OF_RAISIN", "take_errors", "takes")
 load("ask.ray", "asked_inside", "def_reads", "is_asked", "settle", "why_not")
 load("reads.ray", "mark_reads", "operands")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
@@ -1175,12 +1176,13 @@ def transform(cg, mc):
             _err(mod, s["pos"], NESTED_KEEP)
         for s in mod["stmts"]:
             k = _text(s["kind"])
-            if k in ("once", "keep") and mod["id"] != 0:
+            if k in ("once", "keep", "take") and mod["id"] != 0:
                 _err(mod, s["pos"], k + " can only be said in the main file, not in a loaded module")
-            if k in ("once", "keep") and not reactive:
+            if k in ("once", "keep", "take") and not reactive and not (k == "take" and mc["repl"]):
                 _err(mod, s["pos"], k + " is for an input of a reactive program, and this one has no reactive variables")
     if not reactive:
-        main["stmts"] = [s for s in stmts if not is_asked(s)]
+        # (in a session, `take r` may come before r's definition)
+        main["stmts"] = [s for s in stmts if not is_asked(s) and s["kind"] != "take"]
         return
     if mc["contagious_none"] == False:
         first_r = [s for s in stmts if s["kind"] == "reactive"][0]
@@ -1258,6 +1260,10 @@ def transform(cg, mc):
     # used (_r_upsert, _r_forget)
     for at, msg in keep_errors(stmts, implicit, mc["repl"]):
         _err(main, at, msg)
+    # `take order_request`: what something outside gives values; nothing
+    # else can be given one on standard input (_r_line)
+    for at, msg in take_errors(stmts, {n: reactive[n]["pos"] for n in implicit}, mc["repl"]):
+        _err(main, at, msg)
     gone = forgotten(stmts, implicit)
     own_txn = TRANSACTION in reactive or TRANSACTION in bound or cg["is_builtin"](mc, TRANSACTION)
     settle(stmts, gone, not own_txn, lambda n: n in reactive or n in bound or (n.endswith("_error") and n[:-6] in reactive) or cg["is_builtin"](mc, n))
@@ -1323,7 +1329,7 @@ def transform(cg, mc):
     out = [
         _assign(_name(VALUES, first), {"kind": "dict", "entries": [], "colons": [], "pos": first}, first),
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
-        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"], mc["ext"]["schema"]), first),
+        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"], mc["ext"]["schema"], takes(stmts)), first),
         # startup is a transaction: every error becomes a None, and files
         # written are held till it is over (_r_start, _r_startup)
         {"kind": "expr", "pos": first, "x": _prelude_call("_r_start", [_name(STATE, first)], first)},
@@ -1606,6 +1612,8 @@ def transform(cg, mc):
             if type(secs) != "NoneType":
                 args = [_name(STATE, p), _str("keep " + _text(s["name"]), p), _str(_text(s["name"]), p), secs]
                 out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_for_def", args, p)})
+        elif k == "take":
+            pass  # (the state says what is taken: _state_dict)
         elif is_asked(s):
             out += _ask_def(cx, s)
         elif k == "expr" and cx["repl"]:
@@ -1943,7 +1951,7 @@ def _member_fn(out, fname, e, posn):
     return _name(fname, posn)
 
 def _loop_def(cx, main, defined, s, nthunks, out):
-    """Compile s, the relation x~for of the rows of `a x for v in list:`
+    """Compile s, the relation x~for of the rows of `an x for v in list:`
     (ext/loop.ray): as _rel_def does; what it reads is what its list reads."""
     name = _text(s["name"])
     of = _text(s["of"])
@@ -2036,6 +2044,8 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         sdeps = a["%sdeps"]
         meta = _row_meta(v, name, f, shared, oi, cx)
         meta["adds"] = adds.get(f, False)
+        if meta["adds"]:
+            v = _exactly(v, name, f)
         meta["quick"] = adds.get("%quick", False)
         fdeps, fself = _top_uses(cx, defined, v, name, reader = name, shared = shared)
         if fself:
@@ -2141,7 +2151,7 @@ def _row_meta(v, name, f, shared, oi, cx):
                 used[n] = _self_fields(v, n)
             elif n not in oi["reads"] and not _flag(u, "iter") and n not in [o[0] for o in other]:
                 other.append((n, n in shared))
-    return {"own": type(own) == "list" and f in own, "was": was, "other": other, "looks": looks, "used": used}
+    return {"own": f in (own if type(own) == "list" else []), "was": was, "other": other, "looks": looks, "used": used}
 
 def _rows_meta(name, oi, metas, posn):
     """_r_rows_def's arguments: ASTs."""
@@ -2217,6 +2227,23 @@ def _adds(e, name, f):
     if e["op"] == "+" and _adds(y, name, f):
         return _reads_none(x, name)
     return (e["op"] == "+" or e["op"] == "-") and _adds(x, name, f) and _reads_none(y, name)
+
+def _exactly(e, name, f):
+    """e, field f of relation name that only adds to what it was (_adds), as
+    _r_adds of what the row adds (e with its read of name.f made 0), which
+    adds it to the field's earlier value: of floats, the total is kept
+    exactly (#246)."""
+    p = e["pos"]
+    return _prelude_call("_r_adds", [_name(VALUES, p), _name(STATE, p), _str(name, p), _str(f, p), _adds_part(e, name, f)], p)
+
+def _adds_part(e, name, f):
+    """e, an _adds expression, with its read of name.f made 0."""
+    if _own_field(e, name) == f or e["kind"] != "binop":
+        return {"kind": "int", "val": 0, "pos": e["pos"]}
+    x, y = _sub(e["x"]), _sub(e["y"])
+    if e["op"] == "+" and _adds(y, name, f) and _reads_none(x, name):
+        return dict(e, y = _adds_part(y, name, f))
+    return dict(e, x = _adds_part(x, name, f))
 
 def _reads_none(e, name):
     uses = []
@@ -2643,7 +2670,7 @@ def _inputs_read(stmts, reactive, implicit):
             _reads_in(s["value"], fields, whole, False)
             _reads_in(s.get("on_expr"), fields, whole, True)
             _reads_in(s.get("cond"), fields, whole, True)
-        elif s["kind"] not in ("once", "keep"):
+        elif s["kind"] not in ("once", "keep", "take"):
             _reads_in(s, fields, whole, False)
     return {n: ["*"] if n in whole else sorted(fs) for n, fs in fields.items()}
 
@@ -2680,7 +2707,7 @@ def _literal_nones(x, out):
         if not _is(k, "pos"):
             _literal_nones(v, out)
 
-def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
+def _state_dict(reactive, relations, whens, need, reads, posn, path, schema, taken):
     """{"lineno": 0, "relations": {name: shape, ...}, "whens": {name: True,
     ...}, "tid": None, "wself": None, "trigger": None, "changed": {}}: the
     runtime's state
@@ -2698,7 +2725,9 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
     definition writes a None somewhere in its value, _none_inside, which a
     value from standard input may then hold anywhere: _r_input_bad. What a
     gRPC reply or failure gives back of its call has the call's; schema: the
-    descriptor set's, for the oneofs of the messages, descriptors.ray.)"""
+    descriptor set's, for the oneofs of the messages, descriptors.ray.)
+    "taken": the names that standard input may give values (takes:
+    ext/take.ray; _r_line)."""
     def table(names, what):
         es = []
         for i, n in enumerate(sorted(names)):
@@ -2789,6 +2818,7 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("secs", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("line_time", posn), _none(posn)),
         (_str("ctors", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("taken", posn), {"kind": "dict", "entries": [(_str(n, posn), _name("True", posn)) for n in sorted(taken)], "colons": [posn for _ in taken], "pos": posn}),
         (_str("need", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in need],
                               "entries": [(_str(n, posn), {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in fs]}) for n, fs in sorted(need.items())]}),
         (_str("reads", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in reads],
@@ -4489,7 +4519,7 @@ def _r_no_list(x):
     o = _n_origin(x)
     return bool(o) and (o[0] == "literal" or o[0] == "absent" or o[0] == "unfired")
 
-# The rows of `a x for v in list:` whose list is that of a stored member of
+# The rows of `an x for v in list:` whose list is that of a stored member of
 # relation src: relation x~for (name) has one for each element, with what
 # the element has (ext/loop.ray), and
 #   of   the key of the member of src
@@ -6599,6 +6629,8 @@ def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, 
                            "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads, "looks": looks}
     if name + "~rows[]" not in values:
         values[name + "~rows[]"] = {}
+    if adds and name + _R_EXACT not in values:
+        values[name + _R_EXACT] = {}
 
 def _r_stored(state, t):
     return t in state["relations"] and not _r_only_new(state, t)
@@ -7045,6 +7077,53 @@ def _r_rows_at(steps, at):
             hi = mid
     return lo
 
+def _r_adds(values, state, name, f, part):
+    """The earlier value of field f of relation name, which only adds to what
+    it was (_adding: `total: c.total + o.price`), plus part, what the row
+    adds (as `c.total` reads it: _r_rel_self; the identity the first time).
+    Of floats, exactly: the exact total of the member's field is kept beside
+    it (_r_exact), and the field is that, rounded once (#246); so it doesn't
+    depend on the order of the rows, and a correction can take a row's part
+    off again (_r_rows_quick). An inf or a nan is added as `+` adds it."""
+    old = _r_sub(_r_rel_self(values, state, name), f)
+    k = state["tid"]
+    if _is_id(old):
+        # (the first row: what an earlier member of the key, or the member
+        # before its rows were gone through again, had is no longer of use)
+        if k != None and name + _R_EXACT in values and (k, f) in values[name + _R_EXACT]:
+            _r_rows_set(state, values[name + _R_EXACT], (k, f), None)
+        return part
+    to = type(old)
+    tp = type(part)
+    if to != "float" and tp != "float" or to != "int" and to != "float" or tp != "int" and tp != "float":
+        return old + part
+    parts = _r_exact(values, name, k, f, old)
+    if parts == None or not _fsum_number(parts, part):
+        return old + part
+    if k != None and name + _R_EXACT in values:
+        _r_rows_set(state, values[name + _R_EXACT], (k, f), parts)
+    return _fsum_round(parts)
+
+# values[name + _R_EXACT], of a relation with fields that only add (_adding):
+# (member's key, field) -> the exact total of a float field, as floats that
+# don't overlap (the prelude's _fsum_add); the field is that rounded. One
+# that is missing, or doesn't round to the field (a saved state from before,
+# an upgrade), starts again from the field's value.
+_R_EXACT = "~exact[]"
+
+def _r_exact(values, name, k, f, v):
+    """A new list of the exact total of field f of member k of relation
+    name, whose value is v (a number), or None if v is an inf or a nan."""
+    if type(v) == "float" and v - v != 0.0:
+        return None
+    have = values.get(name + _R_EXACT, {}).get((k, f)) if k != None else None
+    if have != None and _fsum_round(have) == v:
+        return list(have)
+    parts = []
+    if not _fsum_number(parts, v):
+        return None
+    return parts
+
 def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, stored, loose):
     """Member k (old) put right after a correction without its other rows
     being gone through (_r_rows_run): what a corrected row added before is
@@ -7055,7 +7134,8 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
     has of each relation), or "no" if that can't be done (nothing has been
     changed then).
 
-    Only for ints: a sum of floats depends on the order of its terms."""
+    A sum of floats is taken off and added exactly (_r_adds), but not one
+    with an inf or a nan."""
     meta = state["rows"][name]
     log = values[name + "~rows[]"][k]
     of = _r_rowsof(values, state, name)
@@ -7083,11 +7163,17 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             todo.append((s[0], t, rk, None))
     if not todo or many and [1 for x in todo if x[0] <= log[first][0]]:
         return "no"
-    if [1 for f, _, _, _ in fields if not hasattr(old, f)] or [1 for f in meta["adds"] if type(getattr(old, f)) != "int"]:
+    if [1 for f, _, _, _ in fields if not hasattr(old, f)] or [1 for f in meta["adds"] if type(getattr(old, f)) != "int" and type(getattr(old, f)) != "float"]:
         return "no"
     zero = {f: 0 if f in meta["adds"] else getattr(old, f) for f, _, _, _ in fields}
     adding = [e for e in fields if e[0] in meta["adds"]]
     sums = {f: getattr(old, f) for f in meta["adds"]}
+    exact = {}  # field -> its exact total, once a float is in it (_r_exact)
+    for f in meta["adds"]:
+        if type(sums[f]) == "float":
+            exact[f] = _r_exact(values, name, k, f, sums[f])
+            if exact[f] == None:
+                return "no"
     lasts = _r_rows_last(values, state, name, k, stored)  # (rows; the keys are in state["rowlast"])
     news = []
     edits = []
@@ -7097,9 +7183,8 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             cur = dict(zero)
             _r_rows_step(values, state, name, adding, k, cur, {t: was[t].get(rk)}, {t: True}, dict(lasts, **{t: was[t].get(rk)}), s[3] or {}, {}, {t: True}, False)
             for f in meta["adds"]:
-                if type(cur[f]) != "int":
+                if not _r_quick_add(sums, exact, f, cur[f], -1):
                     return "no"
-                sums[f] -= cur[f]
         have = _r_ix(values, state, t)["have"]
         if rk not in have:
             edits.append((at, None))
@@ -7123,13 +7208,14 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
             _r_rows_step(values, state, name, fields, k, cur, env, hit, dict(lasts, **env), reads, {}, {t: True}, False)
             reads = _r_rows_noted(reads, state["notes"])
             for f in meta["adds"]:
-                if type(cur[f]) != "int":
+                if not _r_quick_add(sums, exact, f, cur[f], 1):
                     return "no"
-                sums[f] += cur[f]
         step = (at, stay, (), reads, ok, 1)
         news.append(step)
         edits.append((at, step))
     edits = sorted(edits, key = lambda e: e[0])
+    for f, parts in exact.items():
+        sums[f] = _fsum_round(parts)
     # the last row of each relation, and the fields that are made from those
     cur = {f: sums[f] if f in sums else getattr(old, f, None) for f, _, _, _ in fields}
     redone = {f: True for f in sums if sums[f] != getattr(old, f)}
@@ -7171,7 +7257,25 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
     for f in _r_idfields(state, name):
         if f in cur and (_n_none(cur[f]) or cur[f] != getattr(old, f)):
             return "no"
+    for f, parts in exact.items():
+        _r_rows_set(state, values[name + _R_EXACT], (k, f), parts)
     return cur, news, edits, lost, {t: end[1][t] for t, end in ends.items()}
+
+def _r_quick_add(sums, exact, f, x, sign):
+    """sums[f] + sign * x (sign: 1 or -1), for _r_rows_quick: of ints as they
+    are, and once a float is in it, exactly (exact[f]). False if that can't
+    be: x is no number, or an inf or a nan."""
+    t = type(x)
+    if t != "int" and t != "float":
+        return False
+    if f not in exact:
+        if t == "int" and type(sums[f]) == "int":
+            sums[f] += sign * x
+            return True
+        exact[f] = []
+        if not _fsum_number(exact[f], sums[f]):
+            return False
+    return _fsum_number(exact[f], -x if sign < 0 else x)
 
 def _r_rows_edit(values, state, name, k, edits, ends):
     """Change member k's steps as _r_rows_quick says."""
@@ -8258,6 +8362,24 @@ def _r_derived(nodes, name):
             return [d for d in deps if d != name]
     return []
 
+def _r_taken(state, name):
+    """May a line give name a value: does the program take it (`take
+    name`), or is it one that raisin gives values (time, write_failed)?"""
+    return name in state["taken"] or name == "time" or name == "write_failed"
+
+def _r_taken_as(state, name):
+    """How the program would take name: `take qty`, `take an order`
+    (ext/take.ray, taken_as)."""
+    if name not in state["relations"]:
+        return "take " + name
+    low = name.lower().lstrip("_")
+    a = "an" if low[:1] in ("a", "e", "i", "o", "u") else "a"
+    if [w for w in ("hour", "honest", "honor", "heir") if low.startswith(w)]:
+        a = "an"
+    if [w for w in ("uni", "use", "usu", "uti", "ure", "eu", "one", "once", "ewe") if low.startswith(w)]:
+        a = "a"
+    return "take " + a + " " + name
+
 def _r_line_fast(p, values, nodes, state):
     """Reads an ordinary line (_line_values: lib/prelude.ray), and says
     whether it did: one that is wrong, or has something rare in it, is left
@@ -8269,7 +8391,7 @@ def _r_line_fast(p, values, nodes, state):
     out = []
     ats = []
     for name, start, v in got:
-        if name not in values or (name == "transaction" and state["txn"]) or _r_derived(nodes, name) or name in [n for n, _ in out]:
+        if name not in values or (name == "transaction" and state["txn"]) or _r_derived(nodes, name) or name in [n for n, _ in out] or not _r_taken(state, name):
             return False
         ctor = state["ctors"].get(name)
         if ctor != None:
@@ -8322,6 +8444,9 @@ def _r_line(p, values, nodes, state):
         if ds:
             return _r_fail(p, t["v"] + " is computed from other reactive variables (" + ", ".join(ds) +
                               "): it can't be given a new value", t["pos"])
+        if not _r_taken(state, t["v"]):
+            return _r_fail(p, t["v"] + " isn't taken: only what the program takes can be given " + ("members" if t["v"] in state["relations"] else "a value") +
+                              " from outside (`" + _r_taken_as(state, t["v"]) + "`)", t["pos"])
         if _r_is(p, "="):
             return _r_fail(p, "want : after " + t["v"] + " (a new value is given as " + t["v"] + " : value)", _r_tok(p)["pos"])
         if given.get(t["v"], False):

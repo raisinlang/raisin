@@ -7,7 +7,10 @@
 # method is called. Where a def does any of this to one of its parameters, the parameter's
 # type gets the bound NotNone, and a call that may give it a None is an
 # error too. An Any that may be None (one nothing is known about) is no
-# better. Give a value that isn't None: x ?? default.
+# better. Give a value that isn't None: x ?? default. (Inside an
+# expression, these lift instead: the error is then where the value
+# leaves, the global here, and a parameter that a def's return value uses
+# so gets the bound PassesNone: leaving.ray.)
 d = {"a": [1]}
 flags = {"on": True}
 names = {1: " "}

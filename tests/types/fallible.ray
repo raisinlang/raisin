@@ -3,10 +3,10 @@
 # type is T | None, as is a def's that returns one or loops over or
 # unpacks one. ?? gives back a T.
 def ratio(d, k):
-    return d[k] / 2                  # a key d may not have
+    return (d[k] / 2) ?? None  # a key d may not have
 
 def scaled(d, k):
-    return ratio(d, k) * 10          # an operation on T | None: T | None
+    return (ratio(d, k) * 10) ?? None  # an operation on T | None: T | None
 
 def safe(d, k):
     return ratio(d, k) ?? 0.0
@@ -27,10 +27,10 @@ def counter():
     return inc
 
 def first(xs):
-    return xs[0]
+    return (xs[0]) ?? None
 
 def parse(s):
-    return int(s)
+    return int(s) ?? None
 
 def names(rows):
     out = []
@@ -39,6 +39,6 @@ def names(rows):
     return out
 
 def depth(t):
-    return 1 + depth(t[1:]) if t else 0   # recursive: a call may go too deep
+    return (1 + depth(t[1:]) if t else 0) ?? None  # recursive: a call may go too deep
 
 tick : 1

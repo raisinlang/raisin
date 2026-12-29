@@ -108,15 +108,16 @@ same("splitting a journal that is whole", await new Server(dir, "whole", base, "
 
 // ---- pages over the groups
 mkdirSync(`${dir}/shop`);
-writeFileSync(`${dir}/shop/shop.ray`, `keep order.id
+writeFileSync(`${dir}/shop/shop.ray`, `take an order
+keep order.id
 
-count : len(order)
+give count : len(order)
 
-a position:
+give a position:
     id symbol: order.symbol
     qty: (position.qty ?? 0) + order.qty
 
-def of(symbol = ""):
+give def of(symbol = ""):
     return:
         orders: [o for o in order if o.symbol == symbol]
 `);
@@ -192,7 +193,8 @@ const check = (journal, ...args) => {
 const [exchangeSame, exchangeSaid] = check("whole.journal", "--descriptor_set=examples/exchange/fix.binpb", "examples/exchange/exchange.ray");
 if (exchangeSame !== 0 || !/^152 events with 11 values of symbol, in 3 of 3 groups/.test(exchangeSaid) || exchangeSaid.includes("DIFFERENT") || !exchangeSaid.includes("no page can show it: ") || !exchangeSaid.includes("\n- Reports_response.exec_id: ")) bad(`the exchange's check: ${exchangeSame} ${exchangeSaid}`);
 // (a program that adds up over all symbols, which its groups can't)
-writeFileSync(`${dir}/shop/shop.ray`, `keep order.id
+writeFileSync(`${dir}/shop/shop.ray`, `take an order
+keep order.id
 
 a sale:
     id order_id: order.id

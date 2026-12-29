@@ -771,8 +771,12 @@ def show_pred(p, nm):
     if k == "setattr":
         return "SetAttr[" + repr(p["op"]) + ", " + a[0] + "]"
     if k == "contagious":
-        return "Contagious"
+        return "PassesNone" if _shallow_mark(p) else "Contagious"
     return "?" + k
+
+def _shallow_mark(p):
+    """Is mark p PassesNone, not Contagious? (unify.ray, mark_contagious)"""
+    return str(p["op"]) == "shallow"  # (str: an op may be None)
 
 def describe_pred(p):
     """What a constraint asks of a type, for error messages."""
@@ -810,7 +814,7 @@ def describe_pred(p):
     if k == "setattr":
         return "a proto message with a field ." + p["op"]
     if k == "contagious":
-        return "Contagious (a None in it makes the call None)"
+        return "PassesNone (a None for it makes the call None)" if _shallow_mark(p) else "Contagious (a None in it makes the call None)"
     return k
 
 def collect_generic(t, nm):

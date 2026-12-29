@@ -1,31 +1,40 @@
-tests/types/err_grpc.ray:3:3: error: Place_response (as a shop.OrderReply, for shop.Shop/Place): expected int for total_qty, got str
-    3 | a Place_response:
-      |   ^
-tests/types/err_grpc.ray:3:3: error: Place_response (as a shop.OrderReply, for shop.Shop/Place): expected a list for skus, got str
-    3 | a Place_response:
-      |   ^
-tests/types/err_grpc.ray:7:35: error: struct has no field 'nope'; it has 'sku', 'qty'
-    7 |     status: Place_request.items[0].nope
+tests/types/err_grpc.ray:7:8: error: Place_response (as a shop.OrderReply, for shop.Shop/Place): expected int for total_qty, got str
+    7 | give a Place_response:
+      |        ^
+tests/types/err_grpc.ray:7:8: error: Place_response (as a shop.OrderReply, for shop.Shop/Place): expected a list for skus, got str
+    7 | give a Place_response:
+      |        ^
+tests/types/err_grpc.ray:11:35: error: struct has no field 'nope'; it has 'sku', 'qty'
+   11 |     status: Place_request.items[0].nope
       |                                   ^
-tests/types/err_grpc.ray:9:3: error: Quote_call (as a shop.PriceRequest, for shop.Prices/Quote): expected str for sku, got int
-    9 | a Quote_call:
-      |   ^
-tests/types/err_grpc.ray:13:49: error: Quote_reply has no field 'weight': it has the reply's, and Quote_call's
-   13 |     cents: Quote_reply.price * 100 + Quote_reply.weight
+tests/types/err_grpc.ray:13:8: error: Quote_call (as a shop.PriceRequest, for shop.Prices/Quote): expected str for sku, got int
+   13 | give a Quote_call:
+      |        ^
+tests/types/err_grpc.ray:17:49: error: Quote_reply has no field 'weight': it has the reply's, and Quote_call's
+   17 |     cents: Quote_reply.price * 100 + Quote_reply.weight
       |                                                 ^
-tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected a value of shop.Side (.SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)) for side, got str
-   22 | a Place_call:
-      |   ^
-tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): email is a member of the oneof contact: give `contact`, the case .email(...)
-   22 | a Place_call:
-      |   ^
-tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected .email(...) or .phone(...) for contact, got int
-   22 | a Place_call:
-      |   ^
-tests/types/err_grpc.ray:28:34: error: argument 'side' of side_name(): no case for .SIDE_UNSPECIFIED: expected .BUY | .SELL, got .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)
-   28 |     side: side_name(Place_request.side)
+tests/types/err_grpc.ray:26:8: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected a value of shop.Side (.SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)) for side, got str
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:26:8: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): email is a member of the oneof contact: give `contact`, the case .email(...)
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:26:8: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected .email(...) or .phone(...) for contact, got int
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:26:8: error: Place_call leaves out customer, which shop.OrderRequest has: whoever reads it can't tell that from its default
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:26:8: error: Place_call leaves out items, which shop.OrderRequest has: whoever reads it can't tell that from an empty list
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:26:8: error: Place_call leaves out notes, which shop.OrderRequest has: whoever reads it can't tell that from an empty list
+   26 | give a Place_call:
+      |        ^
+tests/types/err_grpc.ray:32:34: error: argument 'side' of side_name(): no case for .SIDE_UNSPECIFIED: expected .BUY | .SELL, got .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)
+   32 |     side: side_name(Place_request.side)
       |                                  ^
-tests/types/err_grpc.ray:17:14: note: .BUY | .SELL is all that it may be here (a match's cases)
-   17 |         case .BUY:
+tests/types/err_grpc.ray:21:14: note: .BUY | .SELL is all that it may be here (a match's cases)
+   21 |         case .BUY:
       |              ^
-9 type errors in tests/types/err_grpc.ray
+12 type errors in tests/types/err_grpc.ray

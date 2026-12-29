@@ -25,6 +25,10 @@ COLS = 4
 ROWS = 3
 WIN_W = 150
 WIN_H = 100
+
+take a Tiles_reply
+take scroll
+
 scroll:                       # the scroll origin, from dragging
     x: 0
     y: 0

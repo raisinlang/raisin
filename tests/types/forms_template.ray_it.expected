@@ -2,7 +2,7 @@
 # Rewritten by every check: put annotations in forms_template.ray_t instead.
 
 paid: struct[id: int, payment_id: str | None, amount: float | None, time: str | None, account: str | None] | None
-payment: list[struct[id: str, amount: float, account: str]]
+payment: list[struct[id: str, amount: float, account: str, time: str, reference: str]]
 payment_error: list[struct[id: int, payment_id: int | None, trigger: str, field: str, value: None]]
 card: list[struct[id: int, amount: float, number: str, time: str]]
 card_error: list[struct[id: int, card_id: int | None, trigger: str, field: str, value: None]]

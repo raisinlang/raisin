@@ -7,16 +7,17 @@
 // "Static types"), and a program with type errors isn't run. A check that
 // passed is remembered in __wasmcache__/<prog>[.<options>].check.json,
 // next to the program's Wasm, with what it depended on: the checker's
-// Wasm (a hash), its options, and the files read (those the compiler read,
-// which the program's cached Wasm lists, and their .ray_t files), each
-// with its mtime and size. A program without reactive variables passes
-// (the checker's --reactive_only), and that is remembered too.
+// Wasm (a hash), its options, and the files it read (the program, the
+// modules it loads and their .ray_t files), each with its mtime and size.
+// A program without reactive variables passes (the checker's
+// --reactive_only), and that is remembered too. A check also writes the
+// hints for the compiler (hintsPath).
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
-import { cachePath, compileStar, readHeader, TOOL_FLAGS } from "./wasmcache.mjs";
+import { cachePath, compileStar, TOOL_FLAGS } from "./wasmcache.mjs";
 import { warningsIn } from "./warnings.mjs";
 
 export const CHECKER = fileURLToPath(new URL("../typecheck/main.ray", import.meta.url));
@@ -28,6 +29,18 @@ let checkerModule = null;
 export function checker() {
   checkerBytes ??= compileStar(CHECKER, TOOL_FLAGS);
   return (checkerModule ??= loadModule(checkerBytes));
+}
+
+/**
+ * Where checkProgram has the checker write the hints for the compiler
+ * (typecheck/hints.ray) of file compiled with flags: next to its Wasm, in
+ * the cache (__wasmcache__/<prog>[.<options>].hints). host/run.mjs compiles
+ * a program that passed the check with them (--hints=FILE), into code as
+ * fast as its types allow; the file isn't there for a program without
+ * reactive variables, which isn't checked.
+ */
+export function hintsPath(file, flags) {
+  return cachePath(file, flags).replace(/\.wasm$/, ".hints");
 }
 
 /**
@@ -103,52 +116,72 @@ function stamp(path) {
 }
 
 /**
- * run.mjs's check of program file, compiled with the compiler options
- * flags to bytes (its cached Wasm, whose header lists the files the
- * compiler read), and checked with the forms of the templates in
- * directory forms (if not null: as bin/raisinserve serves it): null if it
- * passes (or has no reactive variables), else {status, text} as
- * runChecker's. warn is given the text of its warnings, if it passes with
- * some (each time: they are kept with the cached result).
+ * run.mjs's check of program file, to be compiled with the compiler
+ * options flags, and checked with the forms of the templates in directory
+ * forms (if not null: as bin/raisinserve serves it): null if it passes (or
+ * has no reactive variables), else {status, text} as runChecker's. warn is
+ * given the text of its warnings, if it passes with some (each time: they
+ * are kept with the cached result). It is checked before it is compiled,
+ * so that it is compiled once: if optimize (run.mjs's --optimize), with
+ * the hints that the check writes (hintsPath). A program without reactive
+ * variables, which isn't checked, is then checked for its hints only, and
+ * passes whatever its type errors.
  */
-export function checkProgram(file, bytes, flags, forms = null, warn = () => {}) {
+export function checkProgram(file, flags, forms = null, warn = () => {}, optimize = false) {
+  const hints = hintsPath(file, flags);
   const options = ["--print", "--reactive_only", ...checkOptions(flags, forms)];
-  const header = readHeader(Buffer.from(bytes));
-  const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
-  const want = () => {
-    const read = [...(header?.deps ?? []).map(([p]) => p), ...options.filter((o) => o.startsWith("--form=")).map((o) => o.slice("--form=".length))];
-    const starts = read.filter((p) => p.endsWith(".ray")).map((p) => p.slice(0, -".ray".length) + ".ray_t");
-    return {
-      checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
-      name: file,
-      options,
-      deps: [...read, ...starts].map(stamp),
-    };
+  const path = cachePath(file, flags).replace(/\.wasm$/, optimize ? ".optimize.check.json" : ".check.json");
+  const want = {
+    checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
+    name: file,
+    options,
+    optimize,
   };
-  let w = header ? want() : null;
-  if (w) {
-    try {
-      const { warnings, ...was } = JSON.parse(readFileSync(path, "utf8"));
-      if (typeof warnings === "string" && JSON.stringify(was) === JSON.stringify(w)) {
-        if (warnings) warn(warnings);
-        return null;
-      }
-    } catch {}
-  }
-  const res = runChecker(file, options);
-  if (res.status !== 0) return res;
-  const warnings = warningsIn(res.out);
-  if (warnings) warn(warnings);
-  if (w) {
-    // (atomically; if the cache can't be written, the next run checks again)
-    const tmp = `${path}.${process.pid}.tmp`;
-    try {
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(tmp, JSON.stringify({ ...w, warnings }));
-      renameSync(tmp, path);
-    } catch {
-      try { unlinkSync(tmp); } catch {}
+  try {
+    const { warnings, deps, ...was } = JSON.parse(readFileSync(path, "utf8"));
+    if (typeof warnings === "string" && Array.isArray(deps) && JSON.stringify(was) === JSON.stringify(want) &&
+        deps.every((d) => JSON.stringify(stamp(d[0])) === JSON.stringify(d))) {
+      if (warnings) warn(warnings);
+      return null;
     }
+  } catch {}
+  mkdirSync(dirname(path), { recursive: true });
+  // the files the checker reads (the program, the modules it loads, their
+  // .ray_t files, which may not be there, the forms, the descriptor set):
+  // each stamped before it is read, so that a change meanwhile checks again
+  const deps = new Map();
+  const reading = (p) => {
+    const s = stamp(resolve(p));
+    deps.set(s[0], s);
+    return readFileSync(p);
+  };
+  // (the hints are written beside, then put in place at once: copies of a
+  // server, or groups, start the same program together, and may be
+  // compiling it with them)
+  const written = `${hints}.${process.pid}.tmp`;
+  let res = runChecker(file, optimize ? [...options, `--hints=${written}`] : options, reading);
+  let warnings = res.status === 0 ? warningsIn(res.out) : "";
+  if (optimize && res.status === 0 && !existsSync(written)) {
+    // (not checked: no reactive variables)
+    const only = runChecker(file, [...checkOptions(flags, forms), `--hints=${written}`], reading);
+    if (only.status === 3) res = only;
+  }
+  if (optimize) {
+    try {
+      // (left as they are if they are the same: a compile with them stays fresh)
+      if (res.status === 0 && existsSync(written) && !(existsSync(hints) && readFileSync(written).equals(readFileSync(hints)))) renameSync(written, hints);
+    } catch {}
+    try { unlinkSync(written); } catch {}
+  }
+  if (res.status !== 0) return res;
+  if (warnings) warn(warnings);
+  // (atomically; if the cache can't be written, the next run checks again)
+  const tmp = `${path}.${process.pid}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify({ ...want, deps: [...deps.values()], warnings }));
+    renameSync(tmp, path);
+  } catch {
+    try { unlinkSync(tmp); } catch {}
   }
   return null;
 }

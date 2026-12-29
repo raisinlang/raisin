@@ -69,6 +69,15 @@ type method struct {
 	input, output       protoreflect.MessageDescriptor
 	streaming           bool // the answer is a stream
 	clientStreaming     bool // the request is
+	// Of a method served: what the type checker finds of its requests
+	// (compiler/ext/effects.ray, by serve/grpc.ray's plan): "NO_SIDE_EFFECTS",
+	// "IDEMPOTENT" or "IDEMPOTENCY_UNKNOWN". That is what goes, not the
+	// .proto's idempotency_level, which isn't read (the checker refuses a
+	// program whose .proto says more than it finds).
+	level string
+	// now: its answer is made in the update that takes the request (not a
+	// stream, nor keyed by what comes later), as the checker finds too.
+	now bool
 }
 
 func methods(files *protoregistry.Files) []*method {
@@ -499,6 +508,8 @@ type grpcHost struct {
 	queue     []*arrived      // the requests that the program hasn't been given (under qmu)
 	turn      chan struct{}   // full while somebody gives it some
 	each      time.Duration   // about how long it takes for one
+	current   *arrived        // the request that is being given the program alone, or nil
+	began     time.Time       // ... when that began (for RAISINSERVE_TIMES)
 	health    *health.Server  // what load balancers ask (stop.go)
 	told      map[string]bool // the services that it knows
 	closing   chan struct{}   // closed when the server stops: the streams end
@@ -573,6 +584,13 @@ type arrived struct {
 	// elsewhere: this copy of the server doesn't take it (any more)
 	elsewhere bool
 	counted   bool // it is one of busy
+	// early: it was answered during the call that gave it to the program
+	// (answerEarly), which closed done
+	early bool
+	// with RAISINSERVE_TIMES (times.go): when it came, when the call that
+	// gives it the program began and ended, and node's times of that call
+	came, decoded, given, called, answered time.Time
+	node                                   []float64
 }
 
 // give has the program get r, after those that came before, and returns once it did.
@@ -585,15 +603,21 @@ func (g *grpcHost) give(r *arrived) {
 		return
 	case g.turn <- struct{}{}:
 	}
-	defer func() { <-g.turn }()
-	for {
-		select {
-		case <-r.done:
-			return
-		default:
-			g.giveNext()
+	// (in a goroutine of its own, which keeps the turn until r is done with:
+	// r may be answered before the call that gives it ends, answerEarly, and
+	// its handler then goes on)
+	go func() {
+		defer func() { <-g.turn }()
+		for {
+			select {
+			case <-r.done:
+				return
+			default:
+				g.giveNext()
+			}
 		}
-	}
+	}()
+	<-r.done
 }
 
 // giveNext gives the program the requests that came first. By whoever has the turn.
@@ -611,7 +635,9 @@ func (g *grpcHost) giveNext() {
 	g.qmu.Unlock()
 	defer func() {
 		for _, r := range next {
-			close(r.done)
+			if !r.early {
+				close(r.done)
+			}
 		}
 	}()
 	if g.copies != nil && !g.copies.takes() {
@@ -624,11 +650,13 @@ func (g *grpcHost) giveNext() {
 	var plain []*arrived
 	var texts [][2]string
 	giveMany := func() {
+		given := time.Now()
 		if len(plain) == 1 {
-			g.came(plain[0], g.request)
+			g.cameAlone(plain[0], given)
 		} else if len(plain) > 1 {
 			g.cameAll(plain, texts)
 		}
+		timed(plain, given, g.sv)
 		plain, texts = nil, nil
 	}
 	for _, r := range next {
@@ -645,10 +673,20 @@ func (g *grpcHost) giveNext() {
 			continue
 		}
 		giveMany()
-		g.came(r, g.request)
+		given := time.Now()
+		g.cameAlone(r, given)
+		timed([]*arrived{r}, given, g.sv)
 	}
 	giveMany()
 	g.each = (3*g.each + time.Since(began)/time.Duration(max(1, n))) / 4
+}
+
+// cameAlone is came, for r given the program in a call of its own, which
+// may answer it before it ends (answerEarly). given: when it began.
+func (g *grpcHost) cameAlone(r *arrived, given time.Time) {
+	g.current, g.began = r, given
+	defer func() { g.current = nil }()
+	g.came(r, g.request)
 }
 
 // came notes what came of r, which request gives the program. Under the lock.
@@ -656,14 +694,56 @@ func (g *grpcHost) came(r *arrived, request func(*method, [][2]string) (any, err
 	res, err := request(r.m, r.fields)
 	both := listOf(res)
 	if err != nil {
+		if r.early { // (answered: what else it did may be lost)
+			fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+			return
+		}
 		r.err = g.failed(err)
 		return
 	}
 	if len(both) < 2 {
 		return
 	}
-	g.wait(r, both[0])
+	if !r.early {
+		g.wait(r, both[0])
+	}
 	g.did(both)
+}
+
+// answerEarly gives the request being given the program (g.current) its
+// answer, which a call says before it ends (serve/host.ray's answer_early:
+// after() gives what did, {"ready": [(method, id, value, error)]}), and lets
+// it go: what else the call does goes out when it ends. times: node's
+// until then, with RAISINSERVE_TIMES. Under the lock.
+func (g *grpcHost) answerEarly(did any, times []float64) {
+	d, _ := did.(map[string]any)
+	for _, x := range listOf(d["ready"]) {
+		t := listOf(x) // (method, id, value, error)
+		name, _ := t[0].(string)
+		r := g.current
+		if r == nil || r.early || r.m.name != name || r.m.streaming {
+			fmt.Fprintf(os.Stderr, "raisinserve: grpc: an early answer for %s, which isn't the request given\n", name)
+			continue
+		}
+		var a answer
+		if e := listOf(t[3]); e != nil {
+			c, _ := e[0].(string)
+			msg, _ := e[1].(string)
+			a.err = status.Error(codeOf(c), msg)
+		} else {
+			a = g.encoded(r.m, t[2])
+		}
+		r.ch <- a
+		r.id, r.early = t[1], true
+		if r.counted { // (done with it here: its handler doesn't wait for the lock)
+			g.busy--
+			r.counted = false
+		}
+		if times != nil {
+			r.given, r.called, r.node = g.began, time.Now(), times
+		}
+		close(r.done)
+	}
 }
 
 // cameAll is came, for several that are given in one call.
@@ -671,7 +751,7 @@ func (g *grpcHost) cameAll(rs []*arrived, texts [][2]string) {
 	res, err := g.call("many", texts)
 	both := listOf(res)
 	ids := []any{}
-	if err == nil && len(both) == 3 {
+	if err == nil && len(both) == 2 {
 		ids = listOf(both[0])
 	}
 	if err == nil && len(ids) != len(rs) {
@@ -713,15 +793,6 @@ func (g *grpcHost) wait(r *arrived, id any) {
 // did delivers what requests did: res is what grpc.request, now or many gave.
 func (g *grpcHost) did(res []any) {
 	g.deliver(res[1])
-	if len(res) == 3 && res[2] == true { // (once they are answered)
-		g.busy++
-		go func() {
-			g.mu.Lock()
-			g.after()
-			g.mu.Unlock()
-			g.done()
-		}()
-	}
 }
 
 func notServed(path string) error {
@@ -1108,6 +1179,7 @@ func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
 // handle answers a request for any method: one the program serves, else
 // Unimplemented.
 func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
+	came := time.Now()
 	path, _ := grpc.MethodFromServerStream(stream)
 	g.methodsMu.RLock() // (a rollback may change what is served)
 	m := g.served[path]
@@ -1129,7 +1201,7 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
-	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{})}
+	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{}), came: came, decoded: time.Now()}
 	for {
 		if g.copies != nil {
 			here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
@@ -1160,11 +1232,15 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	if m.streaming {
 		return g.stream(stream, m, r.id, ch)
 	}
-	return g.await(stream, m, r.id, ch)
+	if times != nil {
+		defer timesOf(r)
+	}
+	return g.await(stream, m, r.id, ch, &r.answered)
 }
 
-// await sends the answer to request id of m, which comes on ch.
-func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer) error {
+// await sends the answer to request id of m, which comes on ch (when: set
+// to when it came).
+func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer, when *time.Time) error {
 	ctx := stream.Context()
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
@@ -1173,6 +1249,7 @@ func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan an
 	}
 	select {
 	case a := <-ch:
+		*when = time.Now()
 		if a.err != nil {
 			return a.err
 		}

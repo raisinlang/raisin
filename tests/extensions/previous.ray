@@ -4,6 +4,10 @@
 # too), so never on startup. x's own is what a self-reference reads, but
 # in a struct block, where x is the block so far, it is the block before.
 # option:changes
+
+take mode
+take n
+
 n: 1
 mode: "a"
 early on from(n): (n, previous(late), previous(label))

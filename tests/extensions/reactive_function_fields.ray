@@ -6,6 +6,11 @@
 # option:changes
 load("modules/reads_mod.ray", mod_lots = "lots")
 
+take a cancel
+take a fill
+take a newordersingle
+take fee
+
 qty from(fill): fill.qty
 
 def part(order, qty):

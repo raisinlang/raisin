@@ -12,7 +12,7 @@ def above[T: FloorDiv[U, T], U: (int, float)](a: T, n: U) -> T
 def loop(a: int, n: int) -> int:
     out: int
     i: int
-def mean[X: Sized & Iterable[int]](xs: X) -> int
+def mean[X: Sized & Iterable[int] & PassesNone](xs: X) -> int
 def sum_of[T: Iterable[int]](xs: T) -> int:
     t: int
     x: int

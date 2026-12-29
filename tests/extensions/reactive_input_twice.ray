@@ -1,6 +1,10 @@
 # An input line is one update: a lone variable is given at most one value
 # on it, and a relation at most one member.
 # option:changes
+
+take a fill
+take s
+
 s : 0
 a fill:
     qty: 0

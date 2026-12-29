@@ -3,6 +3,10 @@
 # the opening of one that there is, are for nobody, so the update fails
 # (rolled back; the relation's errors get a member).
 # option:changes
+
+take a deposit
+take an open
+
 an account on new(account, open) or matching(account, deposit):
     id number: open.number if open is not None else deposit.number
     balance: balance + (deposit.amount if deposit is not None else 0)

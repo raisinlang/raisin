@@ -17,6 +17,12 @@
 #     no other key in between. The runtime fires the alarm at exactly its
 #     time (here the input gives the times; bin/raisinserve sends real
 #     time).
+
+take a Details_reply
+take a Lookup_reply
+take key
+take picked
+
 key:                          # a key press, and the field's text after it
     code: 0                   # 9 Tab, 13 Enter, 27 Esc, else typing
     text: ""

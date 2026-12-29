@@ -2,6 +2,10 @@
 # None, and a block's own field with no previous value (the identity)
 # counts as None, as for ??.
 # option:changes
+
+take click
+take key
+
 click:
     n: 0
 key:
@@ -11,6 +15,6 @@ pressed on from(click) or from(key):
     which: "click" if key is None else "key " + key.k
     first: pressed.first is None
 
-log : [] if log is None else log + [pressed.which]
+log : [] if log is None else log + [pressed.which ?? None]
 
 shown1 : (pressed, log)

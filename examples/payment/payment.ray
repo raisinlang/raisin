@@ -21,7 +21,11 @@
 # bank.html when it is "bank" (template/README.md, "$if with
 # alternatives"). The buttons above it post to /method.
 
-ref method : "card"    # which form the page shows (one for everyone)
+take a bank
+take a card
+take method
+
+give method : "card"    # which form the page shows (one for everyone)
 
 paid from(card) or from(bank):
     key: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
@@ -29,7 +33,7 @@ paid from(card) or from(bank):
     account: card.number if card is not None else bank.iban
     reference: bank.reference if bank is not None else "-"
 
-ref a payment:
+give a payment:
     id id: paid.key
     amount: paid.amount
     time: paid.time

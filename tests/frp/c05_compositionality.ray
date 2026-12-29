@@ -13,6 +13,9 @@
 # sees both, and applies them in the order it chooses (selections first,
 # as the book's append). There's no flicker either (observers run once
 # per transaction).
+
+take click
+
 click : ""
 
 deselect from(click): previous(selected) if previous(selected) else None

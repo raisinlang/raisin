@@ -1,4 +1,7 @@
 # error: new can only be used in a reactive definition
+
+take a request
+
 an order on new(order, request):
     id clordid: request.clordid
 x = new(1, 2)

@@ -113,6 +113,13 @@ does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
 
 - The numbers are ints or floats; anything else is an error, but for a None,
   which is the result ("Contagious None"). A program's own `sum` hides it.
+- Floats are added exactly and the total is rounded once, as Python's
+  `math.fsum` does, so it doesn't depend on their order: `sum([0.1] * 10)` is
+  `1.0`, and `sum([1e16, 1.0, -1e16])` is `1.0` (with `+` in a loop, `0.0`).
+  With an inf or a nan, or a total too large for a float, the total is what
+  `+` makes of them. Ints are added as they are: they are exact anyway.
+  So is a running total in a relation, `total: c.total + o.price` ("Rows and
+  events").
 - To the type checker the numbers and start are of one type. `sum([])` is
   the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
 - Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
@@ -258,14 +265,17 @@ error, "this expression has no effect: use its value, or print it
 
     load("shapes.ray", "area")
 
+    take width                # what standard input may give values
+    take height
+
     width : 3                 # reactive variables: `name : expr`
     height : 4
     size : area(width, height)
 
 A variable defined at top level with `:` instead of `=` is *reactive*. A
 program that has any doesn't exit at the end of its top level: it reads
-standard input, where each line assigns new values to reactive
-variables, in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
+standard input, where each line assigns new values to the reactive
+variables that it takes ("Names that something outside gives values"), in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
 to change several at once), and then recomputes every reactive variable that depends on them,
 transitively. It stops at the end of standard input. What each line
 changes, a host gets from the change feed (`node host/run.mjs --changes`
@@ -274,8 +284,11 @@ diagnostics.
 
 - Rules, checked at compile time:
   - A definition whose name something outside the program refers to (a
-    page, a proto message) can say so with `ref` before it, and is then
+    page, a proto message) can say so with `give` before it, and is then
     checked against that: see "Names that something outside refers to".
+  - What something outside gives values (a form, a gRPC method, standard
+    input) is taken, `take width`, `take an order_request`: see "Names
+    that something outside gives values".
   - Reactive variables are defined only at the top level of the main file,
     once each, and nothing else (assignment, `for`, `def`, `load`) may bind
     the name.
@@ -801,8 +814,8 @@ diagnostics.
             product: request.name
             size: request.qty
 
-    is a whole program: `request` is a relation that is empty until
-    standard input assigns it members (`request : struct(id = 1,
+    is a whole program, with `take a request` before it: `request` is a
+    relation that is empty until standard input assigns it members (`request : struct(id = 1,
     name = "foo", qty = 2)`; without a field `id`, it gets the
     next free one),
     each of which updates
@@ -1126,26 +1139,36 @@ diagnostics.
   - Cost: a new row takes one step, as an event does. A correction or a
     deletion takes one for each row of the members concerned (about 0.01
     ms each), however large the relation is. If a member's fields only
-    add up ints, it takes a step for each corrected row instead: what
+    add up numbers, it takes a step for each corrected row instead: what
     the row added is taken off, and what it adds now is added. That is so
     where, for a member of 8 rows or more,
     - each field that reads its own value is that value plus or minus
       something (`total: customer.total + order.qty * order.price`) that is an
-      int, and reads at most one relation that `on` names. (A sum of
-      floats depends on the order of its terms.) The others read rows, looked up members and
+      int or a float, and reads at most one relation that `on` names. The others read rows, looked up members and
       other fields, not `previous(...)`, nor a relation iterated over; there
       is no `del`;
     - `on` is made of `from`s and tests of the row (`from(order) and
       order.qty > 0`), and doesn't read the member;
     - the correction doesn't change the member's ids, nor, where `on` names several relations, its first row,
-      nor takes its last row of a relation. The program remembers, for
+      nor takes its last row of a relation; and no total is an inf or a nan. The program remembers, for
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
-  - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
-    time `_r_rework`, `_r_rows_quick` for sums, and `_r_rows_*`, whose log is the value
+  - A field that adds floats up so (`total: customer.total + order.price`)
+    keeps its total exactly, and is that rounded once, as `sum()` is: 0.1, 0.2
+    and 0.3 make `0.6` in any order (with `+`, `0.6000000000000001` in this
+    one), and taking a row's part off again gives back the total there was.
+    What a row adds is worked out first, as written (`order.qty * rate`), and
+    then added exactly. The exact totals are kept beside the members
+    (`x~exact[]`), in snapshots and saved states too; where one is missing,
+    or no longer fits the field, it starts again from the field's value. A
+    total with an inf or a nan is added with `+`. (So a program's totals may
+    differ in their last digit from what an older raisin made of them, and
+    from what it sent then.)
+  - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`, `_exactly`; at run
+    time `_r_rework`, `_r_rows_quick` for sums, `_r_adds` for exact ones, and `_r_rows_*`, whose log is the value
     `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
-    changes against a run of the last rows alone). The rules, and why:
+    changes against a run of the last rows alone), rows_floats.ray. The rules, and why:
     design/database.md.
 - Repeated events: a system that isn't told that its event arrived sends
   it again, and what adds up events (`filled: order.filled + fill.qty`)
@@ -1444,7 +1467,10 @@ diagnostics.
   ignored. A line is one update, so it gives a lone variable at most one
   value (`x : 1; x : 2` is refused: "x is given a value twice on this
   line"), and a relation at most one member. Different variables on a line
-  are one update. Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
+  are one update. Test: tests/extensions/reactive_input_twice.ray. A
+  line gives values only to what the program takes (`take qty`, `take a
+  fill`), and to `time`: "qty isn't taken: only what the program takes
+  can be given a value from outside (`take qty`)". A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), `struct(name = value, ...)`, or a case `.name(value, ...)`
@@ -1627,7 +1653,7 @@ diagnostics.
     variables than x), and x isn't redefined; this needs contagious None (the default
     in a reactive program). Standard input can't assign x (it is
     computed), nor can bin/raisinserve's forms. `on` is a keyword
-    only in a definition's head: a relation named `on` (`a on:`)
+    only in a definition's head: a relation named `on` (`an on:`)
     is as before.
   - Code: parser.ray (`parse_on_def`; `_on_triggers` takes E apart into
     `on`, the triggers, and `cond`, the rest, with `y is not None` for
@@ -1644,7 +1670,7 @@ diagnostics.
 - Several from one: `x for v in list if cond: value` makes one x for each
   element of a list, with the clauses of a comprehension (several `for`s
   and `if`s, `for i, v in enumerate(list)`). It takes the place of the
-  `on`, for a relation (`a x for ...:`) and for a lone variable:
+  `on`, for a relation (`an x for ...:`) and for a lone variable:
 
       keep order_request.id
       an order_line for line in order_request.lines if line.qty != 0:
@@ -1719,7 +1745,7 @@ diagnostics.
     input.)
   - Errors, all when compiling: a list that reads no reactive variable, or
     x itself; an `on` as well; a list over a whole relation, `for o in
-    order` (that is `a x from(order):`); rows whose list reads several
+    order` (that is `an x from(order):`); rows whose list reads several
     relations (a member of another is read by its key, `product[line.sku]`).
   - Code: parser.ray (`_parse_loop`), compiler/ext/loop.ray
     (`expand_loops`: x becomes a hidden definition `x~for`, with the
@@ -1777,7 +1803,7 @@ diagnostics.
     (no `*args`).
   - An instance is a reactive definition whose value is a call of the
     component: lone (`x: f(args)`, `x on E:
-    f(args)`) or a relation (`a x: f(args)`, `a x on cond: f(args)`).
+    f(args)`) or a relation (`an x: f(args)`, `an x on cond: f(args)`).
     It is expanded where it stands, at compile time, into that
     definition with the component's struct block as its value, the
     arguments in place of the parameters: `s1 on plus1, minus1:` + the
@@ -1881,7 +1907,7 @@ diagnostics.
   ("Components", above) its arguments, and gets the struct of what its
   fields are for them now. Nothing keeps that answer up to date.
 
-      def orders_of(who, least = 0):
+      give def orders_of(who, least = 0):      # (`give`: a page asks it)
           """The orders of customer who, of at least that many."""
           return:
               rows: [struct(id = o.id, qty = o.qty, name = customer[o.customer_id].name ?? "?")
@@ -2417,16 +2443,30 @@ diagnostics.
     - a kept field that has another type now (one more case is
       fine, one less isn't): give it another name, or keep the old one for a
       release and work the new one out from it;
-    - another key of a relation that has kept fields, or another field after
-      `keep`: a new relation, worked out from the old one;
+    - another key of a relation that has kept fields, or whose members
+      events made, or another field after `keep`: a new relation, worked out
+      from the old one;
+    - other id fields of rows that were made from events: a new relation too;
     - an `on` that has to be asked again about the old rows, and reads a kept
       field of its own relation, or takes two rows that came in the same event;
     - a new field that adds up what events set;
     - a kept total of something in events and of something that is worked out
       again (`(account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)`,
       with other fees now): add up each in a field of its own, and a third from the two;
-    - a relation that is a single value now, or the other way round;
-    - a program that reads the clock when it starts, and `--recursion`.
+    - a relation that is a single value now, or the other way round, and an
+      input that is defined now;
+    - a kept value that has a block of fields now and had none, or the other
+      way round;
+    - a program that reads the clock when it starts.
+  - No release is made of a program that is compiled with `--recursion`,
+    the first one included: a function that calls itself may never end, and
+    an upgrade works out values of the state. A server that starts so is
+    refused at once, before there is any data (`--mode=play` runs it). One
+    that runs a release made before this rule goes on with it, but can't
+    upgrade.
+  - A definition or input that is gone takes what it held with it. That is no
+    error, as it may be meant: the upgrade says so, and the check warns
+    (`warning: total is gone, with what it held, which the next upgrade drops`).
   - Where the type of a value isn't known when compiling, as for the fields of an
     input that only the program's use of them describes, the values that are
     there are looked at in the upgrade itself, which is refused if one doesn't fit.
@@ -3822,7 +3862,10 @@ types (but see None below) and no classes; types are structural.
   is likely to have.)
   Operations on a `T | None` are then allowed and give `T | None` too
   (None is contagious): so do comparisons, and only `x ?? y` gives back a
-  `T`. But some values may not be None (*NotNone*), as a type
+  `T`. (Inside a def or at the top level, most of the positions listed
+  next now lift instead: there, a value that may be None makes the
+  expression's result `T | None`, and None is checked where the value
+  leaves: "What leaves", below.) But some values may not be None (*NotNone*), as a type
   error ("the condition of if may be None (it is bool | None): give a
   value that isn't None (x ?? default)"): what is tested for its truth
   (None is never taken for False): the condition of `if`, `while`, a
@@ -3966,6 +4009,47 @@ types (but see None below) and no classes; types are structural.
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
   `maybe_any`), typecheck/types.ray (`ANY_SOME`), typecheck/main.ray
   (`check`).
+- **What leaves** (with contagious None, as "Fallible operations"): None
+  is checked where a value leaves, not at each operation inside an
+  expression. A value leaves as a def's return value, a lambda's value, a
+  global's value (not in the REPL, which shows it at once), an element of a list or dict literal or comprehension,
+  a key or value of a dict, the value of an item assignment, a field of
+  `struct()`, and what `.append`, `.insert`, `.setdefault` and `.add`
+  store. There it must not be an *unhandled* None: one that comes from an
+  operation on a value that may be None, or from a fallible operation
+  (above). A None the program asks for is fine: `None` itself, `x ?? y`
+  where `y` is, `d.get(k)`, an optional field or element, a parameter,
+  and a call of a def whose own result is optional. So `return (x +
+  d.get(k) + z) ?? 0` and `return d.get(k)` are fine, and `return x +
+  d.get(k) + z` and `return a.get(k)[0].b.c` are errors ("the return value
+  of f() may be None (it is int | None) from an operation on a value that
+  may be None, or one that may fail: give a default (x ?? default), or end
+  it with ?? None to let it be None"); `return (a.get(k)[0].b.c) ?? None`
+  says the None is wanted. A local variable carries it to where it
+  leaves (`n = len(d.get(k))`, then `return n ?? 0`). Inside an
+  expression, a value that may be None where one is wanted that isn't
+  (a truth test in `and`, `or`, `not` or a conditional expression, a
+  comprehension's iterable and condition, a builtin's argument, a
+  method's receiver) makes the result `T | None` (lifted) instead of
+  being an error. A parameter of a type not known yet, used so in the
+  def's return value, gets the bound `PassesNone` (a shallow
+  `Contagious`: a call that gives it a None is `T | None`, but a None
+  inside it doesn't matter): `def nand[T: PassesNone, U: PassesNone](a:
+  T, b: U) -> bool` for `return not (a and b)`, so `nand(x, d.get(k)) ??
+  True` is fine. In the left operand of `??` such a parameter gets no
+  bound at all. Elsewhere (a parameter passed to another def, or assigned
+  to a local) it gets `NotNone`, as before. Statements keep their rule
+  (`if`, `while`, `for` and unpacking fail on None), and so do a
+  reactive definition's value, the receiver of a method that changes it
+  (`MUTATORS`: `xs.append(x)` with `xs` None stores nothing) and
+  `write_file`'s arguments (`ACTS`). An `Any` isn't checked. Not yet
+  covered: narrowing through a field (`if r.x != None:`), and a tuple
+  unpacked from a literal (`a, b = xs[0], xs[1]` makes `a` and `b`
+  optional, but not unhandled). (Code: "What leaves" in
+  typecheck/infer.ray: `_leaves`, `_lift`, `_unhandled`,
+  `check_leaving`; `mark_contagious` with shallow, `passes_none` in
+  typecheck/unify.ray; tests: tests/types/leaving.ray,
+  err_leaving.ray.)
 - **Nonzero divisors** (with contagious None, as "Fallible operations"):
   arithmetic doesn't fail on data, as a None in the type would say, but
   is checked or follows IEEE 754. `/` gives `+inf`, `-inf` or `nan` for
@@ -4581,8 +4665,11 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
-- `ref task` in the program has these names checked: "Names that something
-  outside refers to".
+- A name that a page reads needs `give` before its definition in the
+  program (`give task`), and a component that a page asks, before its def
+  (`give def orders_of`); they are checked: "Names that something outside
+  refers to". A name that a form posts to is taken (`take an
+  order_request`): "Names that something outside gives values".
 - Components on a page: the program's components ("Asking a component"
   under "Reactive variables") are asked by `$for` and `$if`, with what the
   page has as arguments:
@@ -5165,11 +5252,11 @@ reading these relations:
 
 | relation | what it is | who makes it |
 | --- | --- | --- |
-| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines) |
+| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines; the program takes it: `take an M_request`) |
 | `M_response` | the answer to it: the member that names the request (or a message of its stream: "Streams") | the program: defining it serves `M` |
 | `M_call` | a request to make: each new member is a call | the program: defining it calls `M` (with `--grpc_target`) |
-| `M_reply` | the reply to a call | raisinserve, if the program reads it |
-| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it |
+| `M_reply` | the reply to a call | raisinserve, if the program reads it (and takes it) |
+| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it (and takes it) |
 
     # prices.ray: a server
     a Quote_response:
@@ -5207,7 +5294,7 @@ reading these relations:
   `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:
   Quote_reply.Quote_call_id`.
-- `ref a M_response:` and `ref a M_call:` say that the name and the fields are a
+- `give an M_response:` and `give an M_call:` say that the name and the fields are a
   message's, so that a misspelled one is an error: "Names that something
   outside refers to".
 - Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
@@ -5360,6 +5447,49 @@ reading these relations:
   the messages' fields (`Place_response (as a shop.OrderReply, for
   shop.Shop/Place): expected int for total_qty, got str`), and that a
   field read of a reply is the reply's or the call's.
+- Side effects and retries: the type checker also finds, of each method that
+  the program serves, whether its requests have side effects and whether it is
+  idempotent, and says so in the types it writes (`# gRPC Quote: no side
+  effects`). A request has no side effects when its answer is the only thing
+  that depends on it: no reactive variable but `M_response` reads `M_request`,
+  directly or through others (a helper on the way to the answer counts too, as
+  it keeps a value of its own); no component (`give def`) and no page reads
+  either; and `M_response` reads only the request it answers (`M_request.f`),
+  not `M_request` as a whole (`len(M_request)`), nor its own earlier answers.
+  A method is idempotent when it has no side effects, or when the program says
+  `once M_request.f` ("Repeated events"): a retry with the same `f` (the
+  message's `id`, say) changes nothing, and is answered as the first was.
+  (Without `once`, a retry is a new request; that it still comes to the same
+  state could be told from the shape of what depends on it, which isn't done
+  yet: such a method is taken to be not idempotent.)
+
+      take a Quote_request
+      take a Place_request
+
+      give a Quote_response:                      # no side effects
+          id Quote_request_id: Quote_request.id
+          price: PRICES.get(Quote_request.sku, 1.0)
+
+      once Place_request.id                      # side effects, but idempotent
+      a placed:
+          id customer: Place_request.customer
+
+  The `.proto` can say the same with `option idempotency_level = ...;` in the
+  `rpc`'s block. If it says more than the program shows (`NO_SIDE_EFFECTS` for
+  a method that has side effects, `IDEMPOTENT` for one without `once`), that is
+  an error, at the variable that depends on the request; if it says less, a
+  warning. bin/raisinserve goes by what the checker finds, the same code in
+  serve/grpc.ray's `plan`, not by the `.proto`.
+  The checker also says whether a method's answer is made in the update that
+  takes its request (`answered in the request's own update`), or later: a
+  stream, or an answer keyed by what comes after (`id id:
+  Quote_reply.Quote_call_id`, an `on` that doesn't name the request). That is
+  apart from side effects, as a stream that only reads is still free of them,
+  and it is what answering a request without an event (#226) needs too.
+  Code: compiler/ext/effects.ray,
+  typecheck/infer.ray (`_grpc_effects`), compiler/descriptors.ray (the
+  level). Tests: tests/types/grpc_effects.ray, err_grpc_effects.ray (with
+  tests/proto/effects.proto).
 - Not covered: methods that take a stream of requests; TLS and authentication (calls and the
   server are plaintext); metadata and deadlines set by the program; a
   program choosing a status code for its answer; several services with a
@@ -5473,7 +5603,57 @@ event to the group of its FIELD:
 - A request for a stream without the field goes to every group, and the client
   gets what they all send, as one stream. The messages for one key come in
   order, those for keys of different groups in any order.
-- Any other request without the field is refused, with `UNIMPLEMENTED`.
+- Any other request without the field is refused, with `UNIMPLEMENTED`, but
+  for one with the field of `--affinity` (below).
+- Two keys: `--affinity=FIELD2` gives an event that has no FIELD, but FIELD2,
+  to every group. Only the events of one order of an order management system
+  (examples/oms) have to be taken one after another; a price only names its
+  symbol, and every group can have it:
+
+      raisinserve --split=order_id --affinity=symbol --groups=4 \
+        --descriptor_set=examples/oms/oms.binpb --grpc=:50081 examples/oms/oms.ray
+
+  So a busy symbol's orders are taken on several cores, which `--split=symbol`
+  can't do, and each group keeps every symbol's prices, which is the work that
+  is done again. FIELD is the partition key, which says where an event has to
+  be, and FIELD2 the affinity key, which says only what is worth keeping
+  together (as Kafka's partition key, and Apache Ignite's affinity key).
+  - A gRPC request with FIELD2 and without FIELD (of a method whose message has
+    no FIELD) is taken by each group,
+    which journals it for itself, and answered once all have, with the first
+    group's answer, or with the first error that one of them gave. Those that
+    took it have it then: one sent again is taken twice by them, unless the
+    program says `once` ("Repeated events").
+  - A call that the program makes because of such an event is made by each
+    group: right for one about an order, not for one about the symbol.
+  - What looks at several orders of a symbol at once (an exchange's book, an
+    account's limits, positions) can't be split so: each group sees only its
+    own orders.
+  - A form or a `POST` that names FIELD2 and not FIELD (in its address, its
+    form or its JSON) goes to every group too, and is answered with the first
+    group's answer, or the first that failed: the OMS's form that halts a
+    symbol.
+  - A page shows a relation that every group has a copy of once, the first
+    group's: one made only of such events (read through the program's
+    variables), as the OMS's `price` and `halted`. A relation made of no
+    event, or also of others, has the rows of all groups.
+  - A component is asked of the group of FIELD, and refused without it, as
+    before: one asked by FIELD2 alone would see only one group's orders.
+  - `--spread=S` gives each symbol's data to S groups only, from the one that
+    the symbol hashes to: an order goes to one of its symbol's S groups,
+    chosen by its order_id, and a price to those S. `--spread=1,ACME=4` gives
+    the busy ACME 4 groups and each other symbol 1, so that a quiet symbol's
+    data isn't kept again for nothing. Then every request with FIELD needs
+    FIELD2 too (a fill names its order's symbol, as FIX's do), or it is
+    refused; so does a form, and a component asked of a group. A page shows
+    a copied relation from all groups, each member once, by its key: one
+    whose keys each group makes itself (no `id` field, or an event's own id,
+    as `Price_response`'s) can't be shown once, and is refused. The number
+    of groups of a symbol is fixed at the start, as `--groups` is: it is kept
+    in `--split`'s value (`order_id,affinity=symbol,spread=1,spread=ACME=4`).
+  - `--split=check:FIELD --affinity=FIELD2` gives such an event to every group
+    too (with `--spread`, to its symbol's). The two are kept as one value, `--split=order_id,affinity=symbol`, which
+    can't be changed afterwards either. Test: tests/groups_affinity.mjs.
 - A page shows what it would without `--split`, or is refused (400, with the
   reason). `/api` is the same:
   - A relation has the rows of all groups, in the order of their ids (without
@@ -5682,32 +5862,40 @@ machine with Go, Node and ssh:
 
 A page reads a reactive variable by its name, and a gRPC method finds its
 answer by `M_response`. A name or a field that is misspelled on either side is
-otherwise mostly not noticed until the program runs. `ref` before a definition
+otherwise mostly not noticed until the program runs. `give` before a definition
 says that something outside the program refers to it, and makes it an error if
 they don't correspond:
 
-    ref a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
+    give a Place_response:              # shop.proto: rpc Place(...) returns (OrderReply)
         id Place_request_id: Place_request.id
         status: "ok"
         totl_qty: 4
 
-    ref open_count : len([t for t in task if not t.done])      # index.html: $open_count
+    give open_count : len([t for t in task if not t.done])      # index.html: $open_count
 
     shop.ray:4:5: error: Place_response.totl_qty isn't sent: shop.OrderReply has no such
     field (did you mean 'total_qty'?), and nothing reads it
 
-- It goes before any reactive definition (`ref x : ...`, `ref x from(y):`, `ref a
-  x:`, `ref x for v in list:`), and changes nothing when the program runs, nor
-  whether it can be released. `ref` stays an ordinary name elsewhere. A
-  definition without `ref` works as before, with no warning.
+- It goes before any reactive definition (`give x : ...`, `give x from(y):`, `give a
+  x:`, `give x for v in list:`), or before the def of a component that a page asks
+  (`give def orders_of(who, least = 0):`), and changes nothing when the program
+  runs, nor whether it can be released. `give` stays an ordinary name elsewhere.
+- The converse: a definition that something outside refers to must have `give`.
+  That is one that a page reads (`$open_count`, `$for="order"`), or that is
+  a gRPC method's `M_response` or `M_call`; and a component
+  that a page asks (`$for="orders_of(query.who).rows"`). Otherwise it is an
+  error, at the definition: "open_count needs `give` before its definition (`give
+  open_count`), since a page reads $open_count". What the server gives every
+  page (`me`, `query`, `error`, `messages`, `transaction`) needs none, and a
+  REPL session is not checked so, as it has no pages.
 - What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
-  `--templates`), by reading `$name` or by a form that posts to `/name`; and the
+  `--templates`), by reading `$name`; and the
   services of `--descriptor_set=FILE`, whose method M has `M_response`,
   `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
   the message's: "gRPC"). If none does, or neither option is given, that is an
   error. If several do, it has to fit them all.
 - A message (`M_response`, `M_call`), beside its fields' types, which are
-  checked without `ref` too:
+  checked without `give` too:
   - A field that the message doesn't have isn't sent, which is an error unless it
     is the key or another id field, `M_request_id`, `del`, one that a field
     template copies (`*f: report.f`), or one that something in the program
@@ -5724,19 +5912,87 @@ they don't correspond:
   and `$x` alone text, a number or a bool; `$order.symbol` outside a `$for`
   is of the member that the query names (`?order=3`). Fields that no page
   shows are fine. The error is at the place in the template.
-- A form: a field that the definition doesn't have is an error, as it would be
-  dropped. A lone variable needs a field of its own name.
-- Not checked: what a component gives a page (`$book.selling.price`), the
-  fields that a query selects by (`?slots.day=Monday`), names that only the
-  server reads (`message`, `admins`), and names in a page that the program
-  doesn't define.
+- A component (`give def`): some page asks it, and it can be asked (see "Asking
+  a component"; with `give` it is checked as asked even if the program also
+  instantiates it); each call gives arguments that it takes (no more than its
+  parameters, none by a name it hasn't, none twice, and every one that has no
+  default);
+  and what the page reads of its answer is there, as for a variable
+  (`$book.selling.price`, in `$for="book(query.symbol).selling"`). A component
+  that has a variable's name is never asked, so `give def` is an error there.
+- Not checked: the fields that a query selects by (`?slots.day=Monday`), names
+  that only the server reads (`message`, `admins`), what `/api` asks, and
+  names in a page that the program doesn't define.
 - In the REPL, a name that ends in `_response` or `_call` is checked if
   the session has a descriptor set; others are taken as they are, as there are
-  no pages. Tab after `ref ` or `ref a ` completes the names that the services have,
+  no pages. Tab after `give ` or `give a ` completes the names that the services have,
   and in the block the message's fields.
-- Code: typecheck/refs.ray, template.ray's `page_reads`,
-  compiler/parser.ray's `_parse_ref`. Tests: tests/types/ref.ray, err_ref.ray,
-  tests/extensions/ref*.ray, tests/repl/proto_complete.mjs.
+- Code: typecheck/gives.ray, template.ray's `page_reads`,
+  compiler/parser.ray's `_parse_give`. Tests: tests/types/give.ray, err_give.ray,
+  err_ungiven.ray, tests/extensions/give*.ray, tests/repl/proto_complete.mjs.
+
+## Names that something outside gives values
+
+A form posts to a source by its name, a gRPC method gives the program its
+requests as `M_request`, and a line of standard input gives `qty` a value.
+`take` says which names something outside the program gives values, and
+nothing else can be given one:
+
+    take an order_request           # new.html and edit.html post to /order_request
+    take a Quote_request            # shop.proto: rpc Quote(PriceRequest) returns (PriceReply)
+    take qty                        # standard input: `qty : 3`
+
+    qty : 1                         # (its value until then)
+
+    shop.ray:2:8: error: take a Quote_requst: it is no gRPC method's M_request,
+    M_reply or M_failure (did you mean 'Quote_request'?)
+
+- It is a statement of its own: `take NAME` for a lone variable, `take a
+  NAME` or `take an NAME` for a relation's members (either article: the
+  checker's messages, and raisin's own programs, say "an" where English
+  would, `take an order`, `take a user`). Nothing else goes on its line;
+  a lone variable that is taken has its definition on a line of its own,
+  its value until something gives it one, and that definition reads no
+  other reactive variable (it is a source). A relation that the program
+  doesn't define, an implicit relation ("Relations"), has no definition.
+  `take` stays an ordinary name elsewhere (`take : 3`).
+- It must be used for whatever something outside gives values: a form
+  that posts to a name, a gRPC method's `M_request`, `M_reply` and
+  `M_failure`, and a line of standard input (and the REPL's `x : value`
+  for a source, which is one). An implicit relation must be taken, at
+  compile time ("order_request needs `take an order_request`: the
+  program doesn't define it, so its members come from outside"); a line
+  that gives a value to anything else is refused when it comes ("qty
+  isn't taken: ..."), and so is a post or a gRPC request, which
+  bin/raisinserve gives the program as such a line. With the forms
+  (`--forms=DIR`), a source that the program defines and that a form
+  posts to without `take` is an error at its definition too. What raisin
+  gives values itself, `time` and `write_failed`, is never taken, and
+  `transaction` can't be given one.
+- The converse: with the forms or the services (`--descriptor_set=FILE`),
+  a taken name that the program doesn't define and that looks like a
+  misspelling of what a form posts to or of a gRPC method's `M_request`,
+  `M_reply` or `M_failure` is an error, with the hint, and so is one for a
+  method that can't give it (one that takes a stream, or one of several
+  services' methods of that name). `take a Quote_response` is an error,
+  as the program gives that (`give a Quote_response:`). Any other name may
+  be given values by standard input, `/api` or the admin's pages, so
+  nothing more is said of it.
+- The fields: what the program reads of an implicit relation that forms
+  post to has the forms' fields, and of one that a gRPC method gives, the
+  message's ("Serving reactive programs", "gRPC"), so a field that they
+  don't send is a type error: "struct has no field 'skuu' (did you mean
+  'sku'?); it has 'id', 'sku'". A form field that a source the program
+  defines doesn't have is an error, as it would be dropped, and a lone
+  variable needs a field of its own name.
+- Not checked: what `/api` and the admin's pages post, and what standard
+  input gives (a value that doesn't fit is refused when it comes).
+  In the REPL, nothing is checked against forms or services, and a name
+  may be taken before the input that defines it.
+- Code: compiler/ext/take.ray (`take_errors`, shared by the compiler and
+  the type checker), typecheck/takes.ray, compiler/parser.ray's
+  `_parse_take`, compiler/ext/reactive.ray's `_r_taken`. Tests:
+  tests/types/take.ray, err_take.ray, tests/extensions/take*.ray.
 
 ## Several copies
 

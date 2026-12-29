@@ -53,6 +53,9 @@ def fine(n):  # Nones from no error, and what allows or prints one
     print(check(n))
     return n + len(xs)
 
+take a request
+take qty
+
 qty : 5
 why : [str(e[:3]) for e in provenance(price(qty)) if e[0] == "error"]
 deep : price_deep(qty) ?? -1

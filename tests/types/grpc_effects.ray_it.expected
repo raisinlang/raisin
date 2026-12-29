@@ -1,0 +1,56 @@
+# Types inferred from grpc_effects.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in grpc_effects.ray_t instead.
+# tests/types/grpc_effects.ray:45:8: warning: effects.Store/Peek has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+#    45 | give a Peek_response:
+#       |        ^
+# tests/types/grpc_effects.ray:56:8: warning: effects.Store/Set is idempotent (once Set_request.id), which its .proto can say: option idempotency_level = IDEMPOTENT;
+#    56 | give a Set_response:
+#       |        ^
+# tests/types/grpc_effects.ray:63:8: warning: effects.Store/Watch has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+#    63 | give a Watch_response:
+#       |        ^
+# tests/types/grpc_effects.ray:73:8: warning: effects.Store/Later has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+#    73 | give a Later_response:
+#       |        ^
+# gRPC Add: side effects (added depends on Add_request), not known to be idempotent (no once Add_request.id); answered in the request's own update
+# gRPC Later: no side effects; answered later (Later_response.Later_request_id comes from release, not from Later_request)
+# gRPC Look: no side effects; answered in the request's own update
+# gRPC Peek: no side effects; answered in the request's own update
+# gRPC Put: side effects (stock depends on Put_request), idempotent (once Put_request.id); answered in the request's own update
+# gRPC Set: side effects (setting depends on Set_request), idempotent (once Set_request.id); answered in the request's own update
+# gRPC Watch: no side effects; answered later (its answers are a stream)
+
+Look_response: list[struct[id: int, Look_request_id: int, key: str, n: int]]
+Look_response_error: list[struct[id: int, Look_response_id: int | None, trigger: str, field: str, value: None]]
+stock: list[struct[id: int, key: str, n: int]]
+stock_error: list[struct[id: int, stock_id: int | None, trigger: str, field: str, value: None]]
+Put_response: list[struct[id: int, Put_request_id: int, key: str, n: int]]
+Put_response_error: list[struct[id: int, Put_response_id: int | None, trigger: str, field: str, value: None]]
+added: int
+Add_response: list[struct[id: int, Add_request_id: int, key: str, n: int]]
+Add_response_error: list[struct[id: int, Add_response_id: int | None, trigger: str, field: str, value: None]]
+Peek_response: list[struct[id: int, Peek_request_id: int, key: str, n: int]]
+Peek_response_error: list[struct[id: int, Peek_response_id: int | None, trigger: str, field: str, value: None]]
+setting: list[struct[id: int, key: str, n: int]]
+setting_error: list[struct[id: int, setting_id: int | None, trigger: str, field: str, value: None]]
+Set_response: list[struct[id: int, Set_request_id: int, key: str, n: int]]
+Set_response_error: list[struct[id: int, Set_response_id: int | None, trigger: str, field: str, value: None]]
+Watch_response: list[struct[id: int, Watch_request_id: int, key: str, n: int]]
+Watch_response_error: list[struct[id: int, Watch_response_id: int | None, trigger: str, field: str, value: None]]
+release: list[struct[id: int, later: int]]
+release_error: list[struct[id: int, release_id: int | None, trigger: str, field: str, value: None]]
+Later_response: list[struct[id: int, Later_request_id: int, key: str, n: int]]
+Later_response_error: list[struct[id: int, Later_response_id: int | None, trigger: str, field: str, value: None]]
+Look_request: list[struct[id: int, key: str, n: int]]
+Look_request_error: list[struct[id: int, Look_request_id: int | None, trigger: str, field: str, value: None]]
+Put_request: list[struct[id: int, key: str, n: int]]
+Put_request_error: list[struct[id: int, Put_request_id: int | None, trigger: str, field: str, value: None]]
+Add_request: list[struct[id: int, key: str, n: int]]
+Add_request_error: list[struct[id: int, Add_request_id: int | None, trigger: str, field: str, value: None]]
+Peek_request: list[struct[id: int, key: str, n: int]]
+Peek_request_error: list[struct[id: int, Peek_request_id: int | None, trigger: str, field: str, value: None]]
+Set_request: list[struct[id: int, key: str, n: int]]
+Set_request_error: list[struct[id: int, Set_request_id: int | None, trigger: str, field: str, value: None]]
+Watch_request: list[struct[id: int, key: str, n: int]]
+Watch_request_error: list[struct[id: int, Watch_request_id: int | None, trigger: str, field: str, value: None]]
+added_error: list[struct[id: int, added_id: int | None, trigger: str, field: str, value: None]]

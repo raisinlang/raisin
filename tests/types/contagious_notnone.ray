@@ -30,7 +30,7 @@ def loop(xs):
     return len(xs)
 
 def popped(x):
-    return x.pop()                   # a method: NotNone
+    return (x.pop()) ?? None  # a method: NotNone
 
 def keep(x):
     print(x)                         # (print takes a None)

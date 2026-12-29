@@ -1,0 +1,76 @@
+# descriptor_set: tests/proto/effects.binpb
+# Of each gRPC method that the program serves, whether its requests have
+# side effects and whether it is idempotent (EXTENSIONS.md, "Side effects
+# and retries"), found from the program and compared with the
+# idempotency_level of effects.proto: here none says more than is found.
+
+take a Look_request
+take a Put_request
+take an Add_request
+take a Peek_request
+take a Set_request
+take a Watch_request
+
+# no side effects: nothing but the answer reads the request (NO_SIDE_EFFECTS)
+give a Look_response:
+    id Look_request_id: Look_request.id
+    key: Look_request.key
+    n: len(Look_request.key)
+
+# side effects, as stock reads the request, but idempotent: a retry has
+# the same id, and is answered as the first (IDEMPOTENT)
+once Put_request.id
+
+a stock:
+    id key: Put_request.key
+    n: Put_request.n
+
+give a Put_response:
+    id Put_request_id: Put_request.id
+    key: Put_request.key
+    n: Put_request.n
+
+# side effects, and not known to be idempotent: a retry is counted again
+# (effects.proto says nothing)
+keep Add_request.id
+
+added : len(Add_request)
+
+give an Add_response:
+    id Add_request_id: Add_request.id
+    key: Add_request.key
+    n: Add_request.n
+
+# effects.proto says nothing, and could say more: warnings
+give a Peek_response:
+    id Peek_request_id: Peek_request.id
+    key: Peek_request.key
+    n: 0
+
+once Set_request.id
+
+a setting:
+    id key: Set_request.key
+    n: Set_request.n
+
+give a Set_response:
+    id Set_request_id: Set_request.id
+    key: Set_request.key
+    n: Set_request.n
+
+# no side effects, but the answer isn't made in the request's own update:
+# a stream, whose messages later updates send
+give a Watch_response:
+    Watch_request_id: Watch_request.id
+    key: Watch_request.key
+    n: 0
+
+# ... and one that a later release names
+a release:
+    id id: 0
+    later: 0
+
+give a Later_response:
+    id Later_request_id: release.later
+    key: "released"
+    n: 0

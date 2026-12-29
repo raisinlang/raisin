@@ -1,0 +1,91 @@
+# hints.ray — what the checker tells the compiler of the values that
+# expressions have: a hint, for code that is faster for values of a type
+# (compiler/codegen.ray, "Hints").
+#
+#   node host/typecheck.mjs --hints=FILE prog.ray
+#
+# writes to FILE, for each file, a line "@file", and then for each expression of it
+# whose type is known well enough, a line
+#
+#   line:col kind hint
+#
+# (kind: the expression's, as the parser's nodes have it; hint: int,
+# float, str, dict, list or struct, the types that the compiler has faster
+# code for; hint_of knows more). A hint isn't a
+# proof: the compiler tests that a value is of its hint's type before it
+# takes the faster way, and goes the usual way if it isn't, so a wrong
+# hint costs time, never a wrong result. That is why hints can come from a
+# program that doesn't check (the runtime's, lib/hints.ray), and why the
+# compiled program doesn't depend on how sound the checker is.
+#
+# A def's type is generalized: in its body, a parameter's type may be a
+# quantified variable, which each call gives its own copy of (instantiate,
+# in unify.ray, which notes each copy in st["instances"] when hinting). The
+# hint of a quantified variable is the one that all of its copies agree on:
+# a def called only with lists of ints has a hint for its parameter, one
+# called with ints and strings none.
+
+load("types.ray", "GENERIC", "resolve")
+
+# the types that a hint can name, by the name of their con
+_HINTED = {"int": "int", "float": "float", "str": "str", "bool": "bool", "list": "list", "dict": "dict", "tuple": "tuple", "vtuple": "tuple", "set": "set"}
+
+def hint_of(st, t, depth = 0):
+    """The hint for a value of type t, or "" if there is none."""
+    r = resolve(t)
+    k = r["kind"]
+    if k == "trec":
+        return "struct"
+    if k == "tcon":
+        return _HINTED.get(r["name"], "")
+    if k != "tvar" or r["sort"] != "type":
+        return ""
+    if r["level"] == GENERIC:
+        copies = st["instances"].get(r["id"], [])
+        if not copies or depth > 8:
+            return ""
+        h = hint_of(st, copies[0], depth + 1)
+        for c in copies[1:]:
+            if h == "":
+                break
+            if hint_of(st, c, depth + 1) != h:
+                h = ""
+        return h
+    if r["num"]:
+        return "int"  # (an int literal's type, which nothing made a float)
+    if type(r["lit"]) != "NoneType":
+        return "str"  # (a string literal's)
+    return ""
+
+# what the compiler has faster code for (codegen.ray, "Hints"), and the
+# kinds of expression it knows the type of without a hint (literals)
+_USED = {"int": True, "float": True, "str": True, "dict": True, "list": True, "struct": True}
+_LITERALS = {"int": True, "float": True, "string": True}
+
+def hint_lines(st):
+    """The lines of --hints=FILE: for each file, a line "@file", then a line
+    "line:col kind hint" for each expression of it with a hint that the
+    compiler uses, in order, unless the expression was inferred more than
+    once, to different hints."""
+    seen = {}
+    for file, kind, pos, t in st["inferred"]:
+        if kind in _LITERALS:
+            continue
+        key = (file, pos[0], pos[1], kind)
+        h = hint_of(st, t)
+        was = seen.get(key)
+        if type(was) == "NoneType":
+            seen[key] = h
+        elif was != h:
+            seen[key] = ""
+    out = []
+    last = ""
+    for key in sorted(seen):
+        h = seen[key]
+        if h in _USED:
+            file, line, col, kind = key
+            if file != last:
+                out.append("@" + file)
+                last = file
+            out.append(str(line) + ":" + str(col) + " " + kind + " " + h)
+    return out

@@ -11,6 +11,9 @@
 # though order has a field item; `size.w` is the nested block.
 # option:changes
 
+take an item
+take an other
+
 scale : 3
 
 a foo on new(foo, other) or matching(foo, other):

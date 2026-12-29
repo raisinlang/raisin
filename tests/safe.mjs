@@ -5,7 +5,7 @@
 // new one, but for its new fields. node tests/safe.mjs [orders|slots|exchange]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { definitionsOf } from "../host/check.mjs";
+import { definitionsOf, formOptions } from "../host/check.mjs";
 import { unsafe } from "../host/compare.mjs";
 import { compileStar } from "../host/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
@@ -35,6 +35,10 @@ def clean(e):
 def view(least = 0):
     return:
         big: [o for o in order if o.qty >= int(least)]
+
+take a cancel
+take a note
+take a place
 
 RATE = 3
 
@@ -84,7 +88,7 @@ const ORDERS_EDITS = {
     cust3: [["    n: customer.n + 1", "    n: customer.n + 1\n    vip: customer.vip ?? place.vip ?? False"], ["customer.total + order.left", "customer.total + (order.left * 2 if (customer.vip ?? False) else order.left)"]],
     newrel: [["RATE = 3\n", "RATE = 3\n\na sale from(place):\n    id place_id: place.id\n    q: place.qty\n"]],
     newview: [["last on from", "a spot from(order):\n    id text: order.text\n    q: (spot.q ?? 0) + order.qty\n\nlast on from"]],
-    newin: [["RATE = 3\n", "RATE = 3\n\nboosts on from(boost): (boosts ?? 0) + boost.n\n"], ["order.left\n\nlast", "order.left + (boosts ?? 0)\n\nlast"]],
+    newin: [["RATE = 3\n", "RATE = 3\n\ntake a boost\nboosts on from(boost): (boosts ?? 0) + boost.n\n"], ["order.left\n\nlast", "order.left + (boosts ?? 0)\n\nlast"]],
     sortk: [["key = lambda o: (-o.qty, o.order_id)", "key = lambda x: (-x.qty, x.order_id)"]],
     sorth: [["if o.left > 0]", "if o.left > 0 and not o.hidden]"], ["    touched: (", "    hidden: order.hidden ?? place.hidden ?? False\n    touched: ("]],
     filt: [["seen on from(order):", "seen on from(order) and not order.hid:"], ["    touched: (", "    hid: order.hid ?? place.hid ?? False\n    touched: ("]],
@@ -108,7 +112,7 @@ const ORDERS_EDITS = {
     newrelTrap2: [["RATE = 3\n", "RATE = 3\n\na sale on new(place):\n    id who: place.who\n    q: place.qty\n"]],
     newlone: [["last on from", "worst: min([o.qty for o in order])\nlast on from"]],
     newlone2: [["last on from", "worst: min([o.qty for o in order]) if len(order) > 0 else 0\nlast on from"]],
-    newinTrap: [["RATE = 3\n", "RATE = 3\n\nboosts: (boost.n ?? 0) + 1\n"], ["order.left\n\nlast", "order.left + (boosts ?? 0)\n\nlast"]],
+    newinTrap: [["RATE = 3\n", "RATE = 3\n\ntake a boost\nboosts: (boost.n ?? 0) + 1\n"], ["order.left\n\nlast", "order.left + (boosts ?? 0)\n\nlast"]],
     rate: [["RATE = 3", "RATE = 4 - 1"]],
     rate4: [["RATE = 3", "RATE = 4"]],
     sorthTrap: [["if o.left > 0]", "if o.left > 0 and not o.hidden]"], ["    touched: (", "    hidden: order.hidden ?? place.hidden ?? (order.qty == 3)\n    touched: ("]],
@@ -129,7 +133,7 @@ const SLOTS = `def kind_of(e):
 def label(k):
     match k:
         case .BIG(n):
-            return "big %d" % n
+            return ("big %d" % n) ?? None
         case .SMALL:
             return "small"
 
@@ -149,6 +153,9 @@ def best(rows):
         if r.free > top:
             top = r.free
     return top
+
+take an open
+take a place
 
 take for t in split(place, previous(free_slots)): t
 
@@ -182,11 +189,11 @@ const SLOTS_EDITS = {
     brk: [["    top = 0\n    for r in rows:\n", "    top = 0\n    for r in rows:\n        if r.stop:\n            break\n"], ["    takes: (", "    stop: slot.stop ?? open.stop ?? False\n    takes: ("]],
     huge2: [["def kind_of(e):\n    return .BIG(e.qty) if e.qty > 4 else .SMALL", "def kind_of(e, vip = False):\n    if vip:\n        return .VIP(e.qty)\n    return .BIG(e.qty) if e.qty > 4 else .SMALL"], ["        case .SMALL:", "        case .VIP(n):\n            return \"vip\"\n        case .SMALL:"], ["kind_of(place)", "kind_of(place, vip = place.vip ?? False)"]],
     lastf: [["who = place.who)", "who = place.who, tag = place.tag ?? \"\")"]],
-    lastT: [["who = place.who)", "who = place.who, tag = close.tag ?? \"\")"]],
+    lastT: [["take a place\n", "take a close\ntake a place\n"], ["who = place.who)", "who = place.who, tag = close.tag ?? \"\")"]],
     lastU: [["q = place.qty,", "q = place.qty + (place.add ?? 0),"]],
     app2: [["            left -= take\n", "            left -= take\n    if also > 0:\n        out.append(struct(slot_id = 1, n = 1))\n"], ["def split(e, rows):", "def split(e, rows, also = 0):"], ["split(place, previous(free_slots))", "split(place, previous(free_slots), also = place.also ?? 0)"]],
-    close: [["or matching(take):", "or matching(take) or matching(close):"], ["(take.n ?? 0)\n", "(take.n ?? 0) + (close.n ?? 0)\n"]],
-    closeT: [["or matching(take):", "or matching(take) or matching(close):"], ["(0 if take is None else 1)", "(0 if take is None and close is None else 1)"]],
+    close: [["take a place\n", "take a close\ntake a place\n"], ["or matching(take):", "or matching(take) or matching(close):"], ["(take.n ?? 0)\n", "(take.n ?? 0) + (close.n ?? 0)\n"]],
+    closeT: [["take a place\n", "take a close\ntake a place\n"], ["or matching(take):", "or matching(take) or matching(close):"], ["(0 if take is None else 1)", "(0 if take is None and close is None else 1)"]],
     rel: [["last: struct", "a row for s in free_slots:\n    id slot_id: s.slot_id\n    f: s.free\n\nlast: struct"]],
   },
   not: {
@@ -198,7 +205,7 @@ const SLOTS_EDITS = {
     huge3: [["def kind_of(e):\n    return .BIG(e.qty) if e.qty > 4 else .SMALL", "def kind_of(e, vip = False):\n    if vip or e.qty == 3:\n        return .VIP(e.qty)\n    return .BIG(e.qty) if e.qty > 4 else .SMALL"], ["        case .SMALL:", "        case .VIP(n):\n            return \"vip\"\n        case .SMALL:"], ["kind_of(place)", "kind_of(place, vip = place.vip ?? False)"]],
     app: [["            left -= take\n", "            left -= take\n    if e.also is not None:\n        out.append(struct(slot_id = 1, n = 1))\n"], ["split(place,", "split(struct(qty = place.qty, also = place.also ?? None),"]],
     app3: [["            left -= take\n", "            left -= take\n    if len(out) == 0 and also > 0 or left > 5:\n        out.append(struct(slot_id = 1, n = 1))\n"], ["def split(e, rows):", "def split(e, rows, also = 0):"], ["split(place, previous(free_slots))", "split(place, previous(free_slots), also = place.also ?? 0)"]],
-    closeU: [["or matching(take):", "or matching(take) or matching(close):"], ["(0 if take is None else 1)", "(1 if close is None else 0)"]],
+    closeU: [["take a place\n", "take a close\ntake a place\n"], ["or matching(take):", "or matching(take) or matching(close):"], ["(0 if take is None else 1)", "(1 if close is None else 0)"]],
     prev: [["(previous(slot).free ?? 0)", "(previous(slot).free ?? slot.zero)"], ["    takes: (", "    zero: slot.zero ?? open.zero ?? 0\n    takes: ("]],
     prevT: [["(previous(slot).free ?? 0)", "(previous(slot).zero ?? 0)"], ["    takes: (", "    zero: slot.zero ?? open.zero ?? 0\n    takes: ("]],
     sortT: [["key = lambda s: s.slot_id)", "key = lambda s: (s.rank, s.slot_id))"], ["    takes: (", "    rank: slot.rank ?? open.rank ?? 0\n    takes: ("]],
@@ -240,15 +247,16 @@ const ICEBERG = [
   ["cum_qty, leaves_qty, ord_status: order.f", "cum_qty, ord_status: order.f\n    leaves_qty: order.shown if order.kind == .ORD_TYPE_ICEBERG else order.leaves_qty"],
 ];
 const AMEND = [
+  ["take a Cancel_request\n", "take an Amend_request\ntake a Cancel_request\n"],
   ["or matching(cancel):\n    id id", "or matching(cancel) or matching(amend):\n    id id"],
   ["cancel: struct(id", "amend: struct(id = Amend_request.id, cl_ord_id = Amend_request.orig_cl_ord_id, qty = Amend_request.order_qty)\n\ncancel: struct(id"],
   ["    *f in symbol, order_qty, price: order.f ?? Enter_request.f", "    *f in symbol, price: order.f ?? Enter_request.f\n    order_qty: amend.qty ?? order.order_qty ?? Enter_request.order_qty\n    amended: (order.amended ?? 0) + (1 if amend is not None else 0)"],
-  ["a Cancel_response:", "a Amend_response:\n    id Amend_request_id: Amend_request.id\n\na Cancel_response:"],
+  ["give a Cancel_response:", "give an Amend_response:\n    id Amend_request_id: Amend_request.id\n\ngive a Cancel_response:"],
 ];
 const EXCHANGE_EDITS = {
   safe: {
     same: [],
-    unref: [["ref a Enter_response", "a Enter_response"], ["\nbids : ", "\n\nbids : "]],
+    blank: [["\nbids : ", "\n\nbids : "]],
     iceberg: ICEBERG,
     amend: AMEND,
     both: [...ICEBERG, ...AMEND],
@@ -280,16 +288,18 @@ const exchangeEvents = (fresh) => {
 const SENT = new Set(["Reports_response", "Enter_response", "Cancel_response", "Amend_response"]);
 const FIX = [`--descriptor_set=${repo}examples/exchange/fix.binpb`];
 const FIX2 = [`--descriptor_set=${repo}tests/safe/fix.binpb`];
+// (the exchange's pages: what has `give` is checked against them)
+const PAGES = { exchange: formOptions(`${repo}examples/exchange`) };
 const GROUPS = {
   orders: [[ORDERS, ORDERS_EDITS, orderEvents, [], []]],
   slots: [[SLOTS, SLOTS_EDITS, slotEvents, [], []]],
   exchange: [[EXCHANGE, EXCHANGE_EDITS, exchangeEvents, FIX, FIX2], [LAX, LAX_EDITS, exchangeEvents, FIX, FIX2]],
 };
 
-function program(name, source, flags) {
+function program(name, source, flags, group) {
   const file = `${dir}${name}.ray`;
   writeFileSync(file, source);
-  return { file, flags, defs: definitionsOf(file, flags) };
+  return { file, flags, defs: definitionsOf(file, [...flags, ...(PAGES[group] ?? [])]) };
 }
 
 // The values of all variables after each event, as text.
@@ -321,7 +331,7 @@ for (const [group, sets] of Object.entries(GROUPS)) {
   let told = 0;
   let values = 0;
   for (const [base, edits, events, flags, flags2] of sets) {
-    const old = program(`${group}_old`, base, flags);
+    const old = program(`${group}_old`, base, flags, group);
     const names = new Set([...old.defs.defs.keys(), ...old.defs.inputs.keys()]);
     for (const [want, cases] of Object.entries(edits)) for (const [name, changes] of Object.entries(cases)) {
       let source = base;
@@ -329,7 +339,7 @@ for (const [group, sets] of Object.entries(GROUPS)) {
         if (source.search(typeof from === "string" ? from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : from) < 0) throw new Error(`${name}: no ${from}`);
         source = source.replace(from, () => to);
       }
-      const next = program(`${group}_${name}`, source, flags2);
+      const next = program(`${group}_${name}`, source, flags2, group);
       const why = unsafe(old.defs, next.defs, SENT);
       if ((why.length === 0) !== (want === "safe")) {
         bad++;

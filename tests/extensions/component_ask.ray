@@ -1,6 +1,10 @@
 # Components that a host asks between updates (EXTENSIONS.md, "Asking a
 # component").
 
+take a click
+take a customer_in
+take an order_in
+
 a customer:
     name: customer_in.name
 
@@ -155,3 +159,5 @@ first : customer_of("1")
 def names():
     return:
         all: [customer_of(str(o.cust)).name for o in order]
+# option:unchecked (the type checker rejects the Nones that this program
+# makes on purpose: this tests what the run time does with them)

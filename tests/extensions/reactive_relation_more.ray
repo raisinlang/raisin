@@ -1,5 +1,10 @@
 # More relations (`a name:` / `an name:` + a struct block).
 # option:changes
+
+take deposit
+take a note
+take tick
+
 deposit:
     account_id: 0
     account: "none"

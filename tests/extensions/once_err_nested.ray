@@ -1,5 +1,8 @@
 # error: once must be at top level
 if True:
     once fill.id
-a s:
+
+take a fill
+
+an s:
     id fill_id: fill.id

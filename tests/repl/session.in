@@ -39,8 +39,9 @@ z += 1
 z
 "%s-%d" % ("a", z)
 .reset
+take r
 def half(n):
-    return {2: 5, 5: 2, 10: 1}[n]
+    return {2: 5, 5: 2, 10: 1}[n] ?? None
 
 r : 2
 h : half(r)
@@ -55,6 +56,7 @@ print("g", h * 2)
 r : 10
 .history
 .reset
+take a
 a:1
 b:a+10
 b
@@ -71,6 +73,7 @@ def sq(n):
 a : sq(3) + 1
 a : b
 .reset
+take request
 request:
     name: "foo"
     qty: 1
@@ -109,6 +112,7 @@ big_order
 dir()
 dir(order)
 .reset
+take a purchase
 an invoice:
     id id: purchase.id
     total: purchase.price * purchase.qty
@@ -120,6 +124,7 @@ invoice
 purchase
 .type purchase
 .reset
+take a request
 an order:
 	id request_id: request.id
 	qty: request.qty
@@ -128,6 +133,7 @@ request : struct(id=1, qty=100)
 request : struct(id=2, qty=5)
 order
 .reset
+take a request
 an order:
 	id request_id: request.id
 	qty: request.qty
@@ -148,6 +154,7 @@ request:
 order
 request
 .reset
+take replace
 replace:
 	clordid: ""
 	quantity: 0
@@ -168,6 +175,9 @@ replace:
 	acked: True if replace.clordid == clordid
 
 .reset
+take an execution
+take new
+take r
 execution_report:
 	clordid: ""
 
@@ -208,6 +218,7 @@ def f(x, y):
 print("foo".f("bar"))
 "foo".f(3)
 .reset
+take n
 xs = []
 xs.append(1)
 n : 1
@@ -221,6 +232,9 @@ nothing()
 n : 2
 n
 .reset
+take a trade
+take an order
+take mouse
 def track(kind, x):
 	return:
 		at: x
@@ -245,6 +259,7 @@ trade : struct(order_id = 7, left = 2)
 trade : struct(order_id = 8, left = 2)
 stop
 .reset
+take n
 n: 1
 late: n * 10
 seen from(n): (n, previous(late), late)
@@ -253,6 +268,7 @@ seen
 previous(late)
 diff: n - previous(n)
 .reset
+take a fill
 an order:
 	id fill_id: fill.id
 	n: (order.n ?? 0) + (fill.qty ?? 0)
@@ -265,6 +281,7 @@ fill : struct(id = 1, qty = 6)
 order
 once fil.id
 .reset
+take a fill
 an order:
 	id fill_id: fill.id
 	n: fill.qty
@@ -276,6 +293,8 @@ keep fill.id
 fill
 keep fil.id
 .reset
+take a customer
+take an order
 a customer:
 	id id: ""
 	name: ""
@@ -298,6 +317,8 @@ order : struct(id = 2, cust = "b")
 order[1].cust
 line[1].name
 .reset
+take an order
+take packet
 a line for l in order.lines:
 	id place: (order.id, l.sku)
 	qty: l.qty
@@ -311,6 +332,7 @@ total for n in packet: total + n
 packet : [5, 6]
 total
 .reset
+take an order_in
 an order:
     qty: order_in.qty
 

@@ -1,14 +1,17 @@
-# tests/copies.mjs's server of shop.Shop/Place, run in three copies: numbers
-# the orders, one a customer. An order sent again gets its first answer.
+# descriptor_set: examples/grpc/shop.binpb
+# tests/copies.mjs's server of shop.Shop/Place, run in three copies: numbers the orders, one a customer. An order sent again gets its first answer.
+
+take a Place_request
+
 once Place_request.customer
 
-count from(Place_request): (count ?? 0) + 1
+give count from(Place_request): (count ?? 0) + 1
 
-def next_number(from_ = 1):
+give def next_number(from_ = 1):
     return:
         n: (count ?? 0) + from_
 
-a Place_response:
+give a Place_response:
     id Place_request_id: Place_request.id
     status: "%s is %d" % (Place_request.customer, count)
     total_qty: count

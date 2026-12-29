@@ -123,7 +123,9 @@ def analyze(src, filename, forms = {}):
         if v.delete and v.delete[0].source == key_of:  # (not a rule of another relation's member than the one with its key)
             delete = [(v.delete[0].source, v.delete[0].field, v.delete[0].text)]
         out[name] = _reactive(
-            relation = v.relation, source = not reads and not v.triggers, has_fields = v.block, fields = fields,
+            # (a source: what something outside gives values, which the
+            # program takes; and the time, which raisin gives it)
+            relation = v.relation, source = not reads and not v.triggers and (name in prog.taken or name == "time"), has_fields = v.block, fields = fields,
             type = _kind(v.literal) if v.literal or name not in form else form[name][0], form = form,
             checks = forms.get(name, {}).get("checks", {}),
             reads = reads + [t for t in v.triggers if t in known and t not in reads],
@@ -305,7 +307,9 @@ def start(config):
     gives the keys k, k + n, k + 2n...;
     config["split"] (optional): the server is in front of groups, split by
     this field (host/serve/groups.go): it runs no program, and its pages
-    show what the groups have (_from_groups);
+    show what the groups have (_from_groups); config["affinity"] (optional),
+    its --affinity field, and config["broadcast"], the gRPC requests that
+    go to every group, as they name only that field (_copies);
     config["options"] (optional): the options that the program is run with,
     of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
@@ -328,6 +332,7 @@ def start(config):
     called = False
     if split == "":
         called = spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
+    prog = program(src, path)
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
@@ -345,7 +350,7 @@ def start(config):
         "templates": config["templates"],
         "data": config.get("data", "") or config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
-        "components": {c.name: c for c in program(src, path).components},
+        "components": {c.name: c for c in prog.components},
         "answer": {"text": None, "said": []},  # the last component's asked (_ask)
         "refusal": [],  # why a component that the page being made asks gave no answer (_page)
         "query_names": _query_names(config["templates"]),
@@ -373,6 +378,10 @@ def start(config):
         # on one that they did (follow)
         "agrees": called and config.get("follows", False),
         "given": {},  # relation -> its members, of all groups, for the page being made
+        # in front of groups with --affinity: the relations that each group
+        # has a copy of, of which a page shows the first group's (_from_groups)
+        "copied": _copies(prog, forms, split, config.get("affinity", "") ?? "", config.get("broadcast", []) ?? [], config.get("extra", []) ?? [], config.get("spread", False) == True),
+        "affinity": config.get("affinity", "") ?? "",
         "seq": 0,
         "events": 0,  # how often the program was given lines that may change something (part)
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
@@ -678,7 +687,8 @@ def _ask(server, me, name, given):
         key = _text(given.get(server["split"]))
         if key == "":
             return None, "%s can be asked for one %s only, since this server is split by it: its %s is empty" % (name, server["split"], server["split"]), 400
-        ask_group(key)
+        affinity = _affinity(server)
+        ask_group(key, [_text(given[affinity])] if affinity != "" and type(given.get(affinity)) != "NoneType" else [])
     # (with users, only the members that are this one's: as _members_seen)
     whose = ""
     if server["users"] and not _admin_allowed(server, me):
@@ -840,15 +850,81 @@ def _from_groups(server, name):
     if name not in server["reactives"] or not (server["reactives"][name].relation ?? False):
         server["refusal"].append((_no_one_value(server, name), 400))
         return None
+    copied, by = _copied(server).get(name, ("", ""))
+    if copied == "own":
+        server["refusal"].append(("%s is copied in the groups of each %s, with ids of their own (--spread), so that no page can show each member once" % (name, _affinity(server)), 400))
+        return None
     out = []
-    for text in members_of(name):
+    # (each group has the same copy: the first one's is shown; with --spread,
+    # those of a value of the --affinity field, each member once)
+    seen = {}
+    for text in members_of(name, copied == "first"):
         x = read(text)
         if x and type(x[0]) == "list":
-            out.extend(x[0])
+            for m in x[0]:
+                if copied == "each":
+                    k = _key(m.get(by) if type(m) == "dict" else None)
+                    if k in seen:
+                        continue
+                    seen[k] = True
+                out.append(m)
     numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
     if len(numbered) == len(out):
         out = sorted(numbered, key = lambda m: m["id"])
     server["given"][name] = out
+    return out
+
+def _copies(prog, forms, split, affinity, broadcast, extra, spread):
+    """The relations that each group has a copy of, when the server is split by
+    split, with --affinity=affinity: {name: (how a page shows it, its id
+    field)}, "first": the first group's; with --spread (each group has the
+    data of only some values of the field), "each": of all groups, each
+    member once, by its id field; or "own": not at all, as its keys are made
+    by each group (no id field, or one of an event's own id). Such a relation is made of
+    events that go to every group and of nothing else, read through the
+    program's variables: gRPC requests that name only the affinity field
+    (broadcast), and forms that have that field but not split's (host/serve/
+    groups.go's page). The events: what forms post to, and extra, the gRPC
+    relations (serve/grpc.ray's plan). A relation that is made of no event
+    isn't one."""
+    if affinity == "":
+        return {}
+    every = {}
+    events = {}
+    for name in broadcast:
+        if type(name) == "string":
+            every[name] = True
+    for name in extra:
+        if type(name) == "string":
+            events[name] = True
+    for name, t in forms.items():
+        events[_text(name)] = True
+        posted = [_text(f) for f, _, _ in t["fields"]]
+        if affinity in posted and split not in posted:
+            every[_text(name)] = True
+    defs = {v.name: v for v in prog.vars}
+    out = {}
+    for v in prog.vars:
+        if not v.relation:
+            continue
+        seen = {v.name: True}
+        todo = [v.name]
+        made_of = []
+        for _ in range(1 << 30):
+            if not todo:
+                break
+            at = todo.pop()
+            if at in events:
+                made_of.append(at)
+            reads = defs[at].names + defs[at].triggers if at in defs else []
+            for r in reads:
+                if r not in seen and (r in defs or r in events):
+                    seen[r] = True
+                    todo.append(r)
+        if made_of and not [e for e in made_of if e not in every]:
+            keys = [f for f in v.fields if f.key]
+            by = keys[0].name if keys else ""
+            out[v.name] = ("first", by) if not spread else ("each", by) if keys and keys[0].ref == "" else ("own", by)
     return out
 
 def _no_one_value(server, name):
@@ -956,6 +1032,16 @@ def _refusal(of, e, why):
     error of another kind}."""
     field = (e.get("field") ?? "") if type(e) == "dict" else ""
     return {"of": of, "field": field, "said": why["said"], "other": why["other"]}
+
+def _copied(server):
+    """server["copied"], of its type (serve.ray_t): what start's _copies
+    found."""
+    return server["copied"]
+
+def _affinity(server):
+    """server["affinity"], of its type (serve.ray_t): the --affinity field of
+    the groups that this server is in front of, or ""."""
+    return server["affinity"]
 
 def _reactives(server):
     """server["reactives"], of its type (serve.ray_t): what start's analyze
@@ -1913,11 +1999,20 @@ def _deps(server, name):
         out.append("  </dl>")
     return out
 
+def _not_posted(name, r):
+    """Why a form can't post to reactive variable name (r: its _reactive):
+    what it is."""
+    if r.errors_of != "":
+        return "holds the errors of " + r.errors_of
+    if len(r.reads) == 0:
+        return "isn't taken: only what the program takes (`take %s`) is given values from outside" % name
+    return "is computed from other reactive variables"
+
 def _kind_of(server, name):
     r = server["reactives"][name]
     if r.errors_of != "":
         return "errors"
-    return ("source" if r.source else "computed") + (" relation" if r.relation else "")
+    return ("source" if r.source else "constant" if len(r.reads) == 0 else "computed") + (" relation" if r.relation else "")
 
 def _doc(server, name):
     d = server["reactives"][name].doc
@@ -1976,7 +2071,7 @@ def _admin_index(server, me, messages):
             link = ('<a class="changelink" href="/admin/%s">Change</a>' % n) if _settable(server, n) else ('<a class="viewlink" href="/admin/%s">View</a>' % n)
             shown = ("%d items" % len(v)) if type(v) == "list" and v and type(v[0]) == "dict" else cell(v, 40)
             body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a></th><td class="value">%s</td><td class="kind">%s</td><td>%s</td></tr>' % (
-                n, n, shown, "source" if rs[n].source else "computed", link))
+                n, n, shown, "source" if rs[n].source else "constant" if len(rs[n].reads) == 0 else "computed", link))
         body += ["      </tbody>", "    </table>", "  </section>"]
     body.append("  </div>")
     recent = list(reversed(server["history"]))[:RECENT]
@@ -2476,13 +2571,13 @@ def _value_page(server, me, name, query, now, messages, error):
     r = server["reactives"][name]
     v = _value(server, name)
     if type(v) == "list" and v and len([m for m in v if type(m) == "dict"]) == len(v):
-        return _changelist(server, me, name, v, query, now, messages, error)
+        return _changelist(server, me, name, v, query, now, messages, error) ?? None
     base = "/admin/" + quote(name)
     body = ['  <div class="title-row">', "    <h1>%s <code class=\"varname\">%s</code></h1>" % (esc(humanize(name)), esc(name)),
             '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r.source else "", "  </div>"]
     body += _doc(server, name) + _deps(server, name)
     if not _settable(server, name):
-        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % ("computed" if not r.source else "the server's"),
+        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % (("constant" if len(r.reads) == 0 else "computed") if not r.source else "the server's"),
                  '    <pre class="value">%s</pre>' % esc(_source(v)), "  </section>"]
         return _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
     if r.has_fields:  # a lone struct block: its fields' form, posted as the site's
@@ -2548,7 +2643,7 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
             return _status(404, "%s is a lone variable: it has no members" % name)
         return _value_page(server, me, name, query, now, messages, error)
     if len(parts) == 1:
-        return _changelist(server, me, name, _members(server, name), query, now, messages, error)
+        return _changelist(server, me, name, _members(server, name), query, now, messages, error) ?? None
     id = parts[1]
     fields = _admin_fields(server, name)
     if len(parts) == 2:
@@ -2853,7 +2948,7 @@ def _api(server, req, me):
         return _json(404, {"error": "no reactive variable " + name})
     if req["method"] == "POST":
         if not r.source or r.errors_of != "":
-            return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
+            return _json(405, {"error": "%s %s: it can't be posted to" % (name, _not_posted(name, r))})
         body = json_decode(req["json"] or "{}", default = None)
         if type(body) != "dict":
             return _json(400, {"error": "want a JSON object (Content-Type: application/json)"})
@@ -2973,7 +3068,7 @@ def _handle(server, req):
                            ", ".join(["/" + n for n, x in sorted(reactives.items()) if x.source and x.errors_of == ""]))
         if not r.source or r.errors_of != "":
             allow = "GET, HEAD" if _template(server, path) is not None else ""
-            why = "holds the errors of " + r.errors_of if r.errors_of != "" else "is computed from other reactive variables"
+            why = _not_posted(name, r)
             if r.transaction:
                 why = "is given its value by raisin, after each event"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})

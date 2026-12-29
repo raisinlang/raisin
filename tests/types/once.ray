@@ -1,5 +1,8 @@
 # `once fill.exec_id`: each fill must have the field, which is a read of it
 # as any other (its type: what the program does with it).
+
+take a fill
+
 once fill.exec_id
 once trade.id
 

@@ -3,6 +3,12 @@
 # at once, in lib/literal.ray; else by _r_line in compiler/ext/reactive.ray).
 def foo(x):
     return .foo(x)
+
+take a
+take c
+take l
+take s
+
 a : 0
 s : struct(x = 1, y = "q")
 l : 1

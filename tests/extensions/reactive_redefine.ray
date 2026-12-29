@@ -3,6 +3,11 @@
 # With --globalreassign a reactive variable may be defined again: the
 # last definition replaces the earlier one everywhere (y, defined between
 # the two, follows the new x), and its value counts as a change of x.
+
+take a request
+take a
+take b
+
 a : 1
 x : a + 1
 y : x * 10

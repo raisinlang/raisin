@@ -1,0 +1,19 @@
+tests/types/err_grpc_effects.ray:16:1: error: effects.Store/Count has side effects, though its idempotency_level is NO_SIDE_EFFECTS: counted depends on Count_request
+   16 | counted : len(Count_request)
+      | ^
+tests/types/err_grpc_effects.ray:24:3: error: effects.Store/Bump isn't known to be idempotent, though its idempotency_level is IDEMPOTENT: bumped depends on Bump_request, and nothing says `once Bump_request.id` (a field that tells a retry)
+   24 | a bumped:
+      |   ^
+tests/types/err_grpc_effects.ray:36:3: error: effects.Store/Keep has side effects, though its idempotency_level is NO_SIDE_EFFECTS: kept depends on Keep_request (it is idempotent, by once Keep_request.id: IDEMPOTENT would fit)
+   36 | a kept:
+      |   ^
+tests/types/err_grpc_effects.ray:48:9: error: effects.Store/Echo has side effects, though its idempotency_level is NO_SIDE_EFFECTS: Echo_response reads other requests than the one it answers (Echo_request as a whole)
+   48 | give an Echo_response:
+      |         ^
+tests/types/err_grpc_effects.ray:61:6: error: effects.Store/Seen has side effects, though its idempotency_level is NO_SIDE_EFFECTS: component seen depends on Seen_request
+   61 | give def seen(key):
+      |      ^
+tests/types/err_grpc_effects.ray:66:8: error: effects.Store/Shown has side effects, though its idempotency_level is NO_SIDE_EFFECTS: a page reads $Shown_response
+   66 | give a Shown_response:
+      |        ^
+6 type errors in tests/types/err_grpc_effects.ray

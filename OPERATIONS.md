@@ -8,17 +8,7 @@ what happens when you run the command.
 The commands run `order.ray`, the example in [examples/order](examples/order).
 For your own program, put its name in place of `order`.
 
-**One server or a cluster?** A cluster goes on when one of its machines fails. If the program can be
-split by a field, its servers also share the work.
-
-| | One server | Cluster | Cluster, split by a field |
-| --- | --- | --- | --- |
-| Good for | most programs | programs that must go on when a machine fails | also those that get more events than one machine can handle |
-| Your program | any | any | each value of the field, such as `symbol`, can be handled on its own ([is mine?](OPERATIONS_DETAILS.md#choosing-the-field-to-split-by)) |
-| When a machine fails | down until it is back | with three or more servers, another takes over within about a second | the same |
-
-One server can become a cluster later, and a cluster one server again. But decide whether to split before you have
-data that matters: events that came without a split can't be split later.
+**One server or a cluster?** A cluster goes on when one of its machines fails. A cluster can share the load, so it can perform better than a single server.
 
 ## 1. The first time
 
@@ -77,20 +67,14 @@ The server makes a file `raisin-cluster` beside the program. Go on once it has p
     scp 10.0.0.1:order/raisin-cluster .
     raisinserve order.ray
 
-It joins, and takes its share of the work. Without `--split`, one server handles all events, a second one
-follows it to take over, and a third keeps the events too. From now on, the first server is
-started with `raisinserve order.ray` too.
+From now on, the first server is started with `raisinserve order.ray` too.
 
 **See who is there**, from any of them:
 
     raisinserve --servers order.ray
 
-- Use three servers if the cluster must survive losing one. With two, there is no second copy. More than three only
-  help with `--split`.
+- Use at least three servers if the cluster must survive losing one.
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
-- Let the servers reach each other at port 7000, and nobody else.
-- In this example, the Cancel button is refused with `--split=symbol`, since its form
-  doesn't send `symbol`.
 - To make a server that you have the first of a cluster, stop it, and start it with `--join=10.0.0.1:7000` added.
 
 [Details: starting a cluster](OPERATIONS_DETAILS.md#starting-a-cluster)
@@ -202,15 +186,14 @@ To only find out, use `--upgrade=check`.
 To go back to the version before the last upgrade, while the server runs. You don't put the
 old files back first: Raisin kept the old version when you upgraded, and runs that.
 
-1. Leave the program's files as they are.
-2. On any one server, in the program's directory:
+1. On any one server, in the program's directory:
 
        raisinserve --rollback order.ray
 
    The old version takes over, and is given the events that came since the upgrade. If it
    can't take one of them, the command says so and changes nothing. To only find out, use
    `--rollback=check`.
-3. Then put the old version's files back, pages included, on every server, for example with
+2. Then put the old version's files back, pages included, on every server, for example with
    `git checkout` of the commit you had. Until you do, a restart still runs the old version,
    and says so. To fix the new version instead, leave its files, change them and give
    `--upgrade`.

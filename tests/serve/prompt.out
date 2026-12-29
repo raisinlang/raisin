@@ -48,11 +48,11 @@ HTTP/1.1 200 OK
     <li><a href="/admin/order_in">order_in</a> <a class="addlink" href="/admin/order_in/new" title="Add order in"><span class="visually-hidden">Add order in</span></a></li>
     <li><a href="/admin/product_in">product_in</a> <a class="addlink" href="/admin/product_in/new" title="Add product in"><span class="visually-hidden">Add product in</span></a></li>
     <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
-    <li><a href="/admin/visit">visit</a> <a class="addlink" href="/admin/visit/new" title="Add visit"><span class="visually-hidden">Add visit</span></a></li>
   </ul></section>
   <section class="module"><h2>Computed</h2><ul>
     <li><a href="/admin/order">order</a></li>
     <li><a href="/admin/product">product</a></li>
+    <li><a href="/admin/visit">visit</a></li>
   </ul></section>
   <section class="module"><h2>Values</h2><ul>
     <li><a href="/admin/admins">admins</a></li>
@@ -74,7 +74,7 @@ HTTP/1.1 200 OK
 </body>
 </html>
 
-== [struct(name = product[o.product_id].name, qty = o.qty, by = o.owner) for o in order if o.qty > 5]
+== [struct(name = product[o.product_id].name ?? "?", qty = o.qty, by = o.owner) for o in order if o.qty > 5]
   <div class="results"><table id="result_list">
     <thead><tr><th scope="col">name</th><th scope="col">qty</th><th scope="col">by</th></tr></thead>
     <tbody>
@@ -97,7 +97,7 @@ least = 6
   <pre class="errornote" role="alert">question:2:20: error: undefined: least (did you mean cast?)
     2 |     return o.qty &gt; least
       |                    ^
-question:4:22: error: the condition of a comprehension may be None (it is bool | None): give a value that isn&#39;t None (x ?? default)
+question:4:22: error: field &#39;answer&#39; of struct() may be None (it is list[struct[id: int, owner: str, product_id: int, qty: int]] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
     4 | [o for o in order if big(o)]
       |                      ^</pre>
 == def big(o, least):
@@ -145,7 +145,7 @@ least = 8</textarea>
 == orders(least = 6).total
   <pre class="answer">16</pre>
   <p class="paginator">N ms</p>
-== [one(str(o.id)).order_.qty for o in order]
+== [one(str(o.id)).order_.qty ?? 0 for o in order]
   <div class="results"><table id="result_list">
     <thead><tr><th scope="col">value</th></tr></thead>
     <tbody>
@@ -182,8 +182,8 @@ least = 8</textarea>
   <pre class="errornote" role="alert">question:2:4: error: struct has no field &#39;qtty&#39; (did you mean &#39;qty&#39;?); it has &#39;id&#39;, &#39;owner&#39;, &#39;product_id&#39;, &#39;qty&#39;
     2 |   o.qtty for o in order
       |    ^
-shop.ray:13:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
-   13 | an order:
+shop.ray:19:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
+   19 | an order:
       |    ^</pre>
 == [o for o in order
   <pre class="errornote" role="alert">question:1:18: got end of file, want &#39;]&#39;, for, or if</pre>
@@ -201,9 +201,9 @@ shop.ray:13:4: note: the struct is struct[id: int, owner: str, product_id: int, 
 == write_file("out/serve_prompt.txt", "x")
   <pre class="errornote" role="alert">the question can&#39;t be asked: it writes files</pre>
 == read_file("tests/serve/ask/shop.ray")
-  <pre class="errornote" role="alert">Traceback (most recent call last):
-  question:1:10: in question
-Error in read_file: read_file: cannot read tests/serve/ask/shop.ray</pre>
+  <pre class="errornote" role="alert">question:1:1: error: field &#39;answer&#39; of struct() may be None (it is str | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+    1 | read_file(&quot;tests/serve/ask/shop.ray&quot;)
+      | ^</pre>
 == order[9]
   <pre class="errornote" role="alert">its answer has a None: no order[9] at question:1:1
   (write `?? None`, or another value, where there may be none)</pre>

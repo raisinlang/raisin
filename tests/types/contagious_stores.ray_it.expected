@@ -2,7 +2,7 @@
 # Rewritten by every check: put annotations in contagious_stores.ray_t instead.
 
 def shifted(k: int) -> int
-def code[T: NotNone](s: T) -> int | None
+def code[T](s: T) -> int | None
 def parts(s: str, sep: str | None) -> list[str] | None
 def steps(n: int, k: int) -> range | None
 def rounded(x: float) -> int

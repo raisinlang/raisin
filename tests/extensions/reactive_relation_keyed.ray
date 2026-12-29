@@ -7,6 +7,10 @@
 # that reads no reactive variable (fill) only declares it: it starts
 # empty.
 # option:changes
+
+take a request
+take a fill
+
 a fill:
     order_id: 0
     shipment_id: 0

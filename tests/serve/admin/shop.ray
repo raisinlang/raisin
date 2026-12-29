@@ -1,6 +1,10 @@
 # Things for sale: the admin's test (tests/serve.sh), a program with a
 # relation the forms post to, one made from it, and lone variables.
 
+take an item
+take page_size
+take subscribers
+
 # How many products a page shows.
 page_size : 20
 
@@ -8,7 +12,7 @@ page_size : 20
 subscribers : ["ann@example.com"]
 
 # What is for sale: a product for each item index.html posts.
-a product:
+give a product:
     id id: item.id                # a product's key is its item's
     id item_id: item.id           # (a change of an item is one of its product)
     name: item.name               # what the shop calls it

@@ -3,6 +3,14 @@
 # define has only its newest event once an update is over. `keep request.id`
 # keeps them all, `keep quote.id for 2 * HOUR` for a time, by `time`.
 HOUR = 3600
+
+take a fill
+take an invoice
+take a payment
+take a quote
+take a request
+take factor
+
 time : 0
 
 # (request is looked up when a fill comes: it is kept)

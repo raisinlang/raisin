@@ -16,7 +16,7 @@ type Message = struct[at: At, text: str]
 type Type = Any | None
 type Plan = dict[take: list[str], mixed: dict[str, list[str]], since: list[str], defaults: list[list[str]], types: list[list[Any]], ops: list[list[Any]]]
 type Change = dict[fields: dict[str, bool] | None, members: bool]
-type Both = struct[old: Program, next: Program, sent: dict[str, bool], errors: list[Message], notes: list[Message], changed: dict[str, Change], plan: Plan]
+type Both = struct[old: Program, next: Program, sent: dict[str, bool], errors: list[Message], notes: list[Message], lost: list[Message], changed: dict[str, Change], plan: Plan]
 
 def _strip(t: Type) -> Type
 def _field_type(t: Type, f: str) -> Type
@@ -31,9 +31,10 @@ def _nothing(p: Program, x: Node, absent: (Ref) -> str) -> str
 def _default_of(e: Node) -> str | None
 def _clocks(p: Program) -> list[At]
 def _kind_of(p: Program, n: str) -> str
-def compare(old: Program, next: Program, sent: dict[str, bool], recursion: bool = ..., safe: bool = ...) -> struct[plan: Plan, errors: list[Message], notes: list[Message]]
+def compare(old: Program, next: Program, sent: dict[str, bool], safe: bool = ...) -> struct[plan: Plan, errors: list[Message], notes: list[Message], lost: list[Message]]
 def _bad(c: Both, at: At, text: str) -> None
 def _note(c: Both, at: At, text: str) -> None
+def _lose(c: Both, at: At, text: str) -> None
 def _op(c: Both, what: str, name: str, *more: Any) -> None
 def _change(c: Both, name: str, fields: dict[str, bool] | None = ..., members: bool = ...) -> None
 def _take(c: Both, n: str) -> None

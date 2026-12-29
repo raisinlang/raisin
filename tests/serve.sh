@@ -423,7 +423,6 @@ root="-b out/serve_ask_root.jar"
   req $ann "$u/?least=x"
   req $ann "$u/?least=-1"
   req $ann $u/bad
-  req $ann $u/counted
   req $ann $u/api/counted
   req $ann $u/api/newest
 } > out/serve_ask.got
@@ -441,7 +440,7 @@ prompt() {  # prompt QUESTION [KEPT [FORMAT]]
   fi
 }
 prompts() {
-  prompt '[struct(name = product[o.product_id].name, qty = o.qty, by = o.owner) for o in order if o.qty > 5]'
+  prompt '[struct(name = product[o.product_id].name ?? "?", qty = o.qty, by = o.owner) for o in order if o.qty > 5]'
   prompt '[(o.id, o.qty) for o in order]' '' csv
   prompt '[(o.id, o.qty) for o in order]' '' json
   prompt 'def big(o):
@@ -458,7 +457,7 @@ least = 6
 least = 6'
   prompt 'least = 8'
   prompt 'orders(least = 6).total'
-  prompt '[one(str(o.id)).order_.qty for o in order]'
+  prompt '[one(str(o.id)).order_.qty ?? 0 for o in order]'
   prompt 'user'
   prompt '[u.password for u in user] + [str(user)]'
   prompt '[

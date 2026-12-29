@@ -18,6 +18,9 @@
 # the widget tree. (raisin's own GUI is HTML: bin/raisinserve renders
 # templates from the reactive variables and posts forms back as inputs.)
 # Layout: widgets stacked, each 20 high; a click focuses what it hits.
+
+take event
+
 event:
     kind: "none"              # "click" (at y) or "key" (a character)
     y: 0

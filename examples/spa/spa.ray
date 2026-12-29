@@ -38,9 +38,13 @@ PAYMENT_LINK = "https://square.link/u/nope"
 PHONE = "212-555-1212"
 SHOWN = 3                            # times on a page
 
+take an appointment_request
+take a user
+take a day_config
+
 # ---- the users: attendants, whom an admin adds at /admin/user (no one
 # signs up; the first user may, on /signup)
-ref a user:
+a user:
     name: ""
     password: ""
 
@@ -199,8 +203,8 @@ an appointment:
     notes: wanted.request.notes
     created: wanted.request.time
 
-ref slots : all_slots(time, [a for a in appointment], [c for c in day_config])
-ref days : upcoming_days(time)
+give slots : all_slots(time, [a for a in appointment], [c for c in day_config])
+give days : upcoming_days(time)
 alarm : (next_wakeup(int(time) ?? 0, [c for c in day_config]) * 1.0) if time > 0 else None
 
 def agenda_of(now, appointments):
@@ -212,7 +216,7 @@ def agenda_of(now, appointments):
                    appointments = [struct(arrival = a.arrival, prep = a.prep, contact = a.contact, payment = a.payment, notes = a.notes) for a in xs])
             for d, xs in sorted(by.items())]
 
-ref agenda : agenda_of(time, [a for a in appointment])
+give agenda : agenda_of(time, [a for a in appointment])
 
 # What the program says to a booking (`message`): shown on the page after it.
 message from(appointment_request): "Terrific! You are scheduled for " + appointment.arrival + " PM on " + appointment.day + "!"

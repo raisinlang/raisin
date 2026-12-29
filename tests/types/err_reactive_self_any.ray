@@ -3,6 +3,8 @@
 def double(x):
     return x * 2
 
+take a request
+
 a replace:
     clordid: request.clordid
     c: double

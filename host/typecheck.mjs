@@ -2,7 +2,7 @@
 // "Static types").
 //
 //   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR]
-//                           [--mode=releasable|safe] [--write_release] <file.ray>...
+//                           [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.ray_t if that file exists, and writes the
@@ -14,6 +14,8 @@
 // errors, 1 type errors (or a syntax error), 2 usage, 3 internal error.
 // --types-too: with type errors, the types inferred are written too,
 // after the errors (to standard error).
+// --hints=FILE: also write to FILE what the compiler is to know of the types
+// of the program's expressions (typecheck/hints.ray), whatever the errors.
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
 // --host=serve: the programs are serve/main.ray's (bin/raisinserve's,
@@ -29,6 +31,7 @@
 // --mode=releasable, --mode=safe: also, can the program be released after the
 // one that FILE.release beside it holds (EXTENSIONS.md, "Checking a release")?
 // If not, that is a type error (exit status 1). One without that file can.
+// A definition that is gone, with what it held, is a warning.
 // --write_release: write FILE.release: the program as it is now is released.
 //
 // The checker itself is a Starlark program, typecheck/main.ray: this
@@ -57,7 +60,7 @@ function write(fd, data) {
   }
 }
 
-const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--mode=releasable|safe] [--write_release] <file.ray>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...\n";
 
 function main() {
   const args = process.argv.slice(2);
@@ -65,7 +68,7 @@ function main() {
   const releasing = args.includes("--write_release");
   let options = args.filter((a) => a.startsWith("--") && a !== "--write_release" && a !== `--mode=${mode}`);
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && !a.startsWith("--hints=") && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }
@@ -98,11 +101,14 @@ function main() {
     if (res.status !== 0 || !(mode || releasing)) continue;
     const own = options.filter((a) => /^--(starlarkcompat|form=.*|descriptor_set=.*)$/s.test(a));
     try {
-      const why = mode ? checkRelease(file, own, mode) : null;
-      if (why) {
-        write(2, why);
+      const { errors, warnings } = mode ? checkRelease(file, own, mode) : { errors: null, warnings: "" };
+      if (errors) {
+        write(2, warnings + errors);
         status = Math.max(status, 1);
-      } else if (releasing) writeReleaseFileOf(file, own);
+      } else {
+        write(1, warnings);
+        if (releasing) writeReleaseFileOf(file, own);
+      }
     } catch (e) {
       write(2, `typecheck.mjs: ${releaseFile(file)}: ${e.message}\n`);
       status = 3;

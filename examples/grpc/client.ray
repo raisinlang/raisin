@@ -11,25 +11,29 @@
 
 shop = proto.file("shop.proto")
 
-ref an order:        # what the form posts
+take a Place_failure
+take a Place_reply
+take an order
+
+an order:        # what the form posts
     customer: "ann"
     sku: "apple"
     qty: 1
 
-ref a Place_call:    # each new order makes a call
+give a Place_call:    # each new order makes a call
     customer: order.customer
     side: shop.Side.BUY
     contact: shop.OrderRequest.contact.email(order.customer + "@example.com")
     items: [struct(sku = order.sku, qty = order.qty), struct(sku = "plum", qty = 1)]
     notes: [struct(key = "via", value = "web")]
 
-ref a placed:
+give a placed:
     call: Place_reply.Place_call_id
     order_id: Place_reply.id
     status: Place_reply.status
     skus: ", ".join(Place_reply.skus)
 
-ref a failed:
+give a failed:
     call: Place_failure.Place_call_id
     code: Place_failure.code
     message: Place_failure.message

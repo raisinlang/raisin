@@ -190,7 +190,7 @@ HTTP/1.1 401 Unauthorized
 == -b out/serve_ask_ann.jar http://localhost:18473/api
 HTTP/1.1 200 OK
 
-{"admins":{"relation":false,"source":true},"anonymous_posts":{"relation":false,"source":true},"busy":{"component":true,"parameters":[]},"first":{"component":true,"parameters":[]},"newest":{"component":true,"parameters":[]},"one":{"component":true,"parameters":["id"]},"order":{"relation":true,"source":false},"order_in":{"relation":true,"source":true},"orders":{"component":true,"parameters":["least"]},"people":{"component":true,"parameters":[]},"prices":{"component":true,"parameters":["over","sorted_by"]},"product":{"relation":true,"source":false},"product_in":{"relation":true,"source":true},"totals":{"component":true,"parameters":[]},"user":{"relation":true,"source":true},"visit":{"relation":true,"source":true}}
+{"admins":{"relation":false,"source":false},"anonymous_posts":{"relation":false,"source":false},"busy":{"component":true,"parameters":[]},"first":{"component":true,"parameters":[]},"newest":{"component":true,"parameters":[]},"one":{"component":true,"parameters":["id"]},"order":{"relation":true,"source":false},"order_in":{"relation":true,"source":true},"orders":{"component":true,"parameters":["least"]},"people":{"component":true,"parameters":[]},"prices":{"component":true,"parameters":["over","sorted_by"]},"product":{"relation":true,"source":false},"product_in":{"relation":true,"source":true},"totals":{"component":true,"parameters":[]},"user":{"relation":true,"source":true},"visit":{"relation":true,"source":false}}
 
 == -b out/serve_ask_ann.jar http://localhost:18473/api/prices?sorted_by=price
 HTTP/1.1 200 OK
@@ -256,11 +256,6 @@ least must not be negative
 HTTP/1.1 500 Internal Server Error
 
 one failed (the server's log says why)
-
-== -b out/serve_ask_ann.jar http://localhost:18473/counted
-HTTP/1.1 400 Bad Request
-
-counted can't be asked: it keeps a value from one event to the next (n reads n)
 
 == -b out/serve_ask_ann.jar http://localhost:18473/api/counted
 HTTP/1.1 400 Bad Request

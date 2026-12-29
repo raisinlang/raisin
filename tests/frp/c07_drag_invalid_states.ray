@@ -15,6 +15,9 @@
 # document takes what the
 # drag made of it just before the release (`previous(dr)`, as
 # Sodium's hold of the dragged document).
+
+take mouse
+
 mouse:                        # kind: "down", "move" or "up"
     kind: "move"
     x: 0

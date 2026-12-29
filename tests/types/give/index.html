@@ -1,0 +1,13 @@
+$include header.html
+<p>$open_count open, $done.</p>
+<form method="post" action="/shown"><input name="shown" value="$shown"></form>
+<form method="post" action="/note"><input name="text"><button>Say</button></form>
+<ul>
+  <li $for="order">$order.sku
+    <ul><li $for="order.items"><div $include="item.html"/></li></ul>
+  </li>
+</ul>
+<p $if="page.next" $else="more.html">the end</p>
+<tr $for="of(page.first)"><td>$of.x</td></tr>
+<ul $for="orders_of(page.next).rows"><li>$orders_of.rows.sku</li></ul>
+<p $for="orders_of('pear', least = 1)">$orders_of.total</p>

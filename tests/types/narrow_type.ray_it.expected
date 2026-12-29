@@ -16,5 +16,5 @@ cells: dict[a: None, b: int]
 found: bool
 def first[T: GetItem[int, U], U](xs: T) -> U
 def code(n: int) -> str
-def depth[T: NotNone & Sliceable[T]](t: T) -> int
+def depth[T: PassesNone & Sliceable[T]](t: T) -> int
 head: int

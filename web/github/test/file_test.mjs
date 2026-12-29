@@ -88,6 +88,8 @@ xs
 def total(p, q):
     return p * q
 
+take price
+take qty
 price: 10
 qty: 3
 total_: total(price, qty)
@@ -95,7 +97,7 @@ print(total_)
 qty: 5
 price: 7
 print(xs, total_)`);
-  assert.equal(s.history.length, 12, printed());
+  assert.equal(s.history.length, 14, printed());
   const text = joinFile(s.history);
   assert.equal(text, `xs = [1]
 _1 = xs.append(2) ?? 0
@@ -105,6 +107,8 @@ print(xs)
 def total(p, q):
     return p * q
 
+take price
+take qty
 price: 10
 qty: 3
 total_: total(price, qty)
@@ -141,7 +145,7 @@ print(xs, total_)
 // ---- a snapshot
 {
   const { s } = session();
-  await type(s, "n: 1\nm: n + 1\nn: 2\nn: 3");
+  await type(s, "take n\nn: 1\nm: n + 1\nn: 2\nn: 3");
   await s.snapshot();
   const text = joinFile(s.history);
   assert.match(text, /^#>>> \.snapshot \{/m);

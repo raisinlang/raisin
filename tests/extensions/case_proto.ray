@@ -13,7 +13,7 @@ def show(color):
         case .GREEN | .BLUE | .COLOR_UNSPECIFIED:
             return "not red"
         case .UNRECOGNIZED(n):
-            return "number %d" % n
+            return ("number %d" % n) ?? None
 
 # an enum: named through the schema, as often as wanted
 s = p3.Scalars(color = C.RED)
@@ -38,11 +38,11 @@ def told(choice):
         return "nothing"
     match choice:
         case .num(n):
-            return "number %d" % n
+            return ("number %d" % n) ?? None
         case .text(t):
             return "text " + t
         case .sub(inner):
-            return "x is %d" % inner.x
+            return ("x is %d" % inner.x) ?? None
 
 n = p3.Node(name = "n", choice = Choice.num(5))
 print(n, n.choice, told(n.choice), n.num)
@@ -66,6 +66,8 @@ def shade(c):
             return x
 
 print(shade(green(3)), green(3) == C.GREEN)
+
+take paint
 
 # in reactive variables, and on standard input
 paint:

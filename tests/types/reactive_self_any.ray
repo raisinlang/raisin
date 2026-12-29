@@ -4,6 +4,10 @@
 # its values are data is told by a walk through what the Any is made from,
 # which must end (typecheck/unify.ray, _data), and soon, with many such
 # fields, each of which holds all the others.
+
+take a report
+take a request
+
 a replace:
     id id: request.id
     clordid: request.clordid

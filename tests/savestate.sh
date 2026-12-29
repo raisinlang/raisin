@@ -12,7 +12,9 @@ rm -rf $d; mkdir -p $d
 fail=0
 bad() { echo "savestate: $*"; fail=1; }
 cat > $d/p.ray <<'P'
-RATE = int((read_file("out/savestate/rate") ?? "0").strip())
+RATE = int((read_file("out/savestate/rate") ?? "0").strip()) ?? 0
+take a fill
+take a request
 an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id
     filled: (order.filled ?? 0) + (fill.qty ?? 0) * RATE
@@ -83,6 +85,8 @@ rm -f $d/j $d/j.*
 # the files that the program wrote stay as it left them: startup's values
 # aren't those of the state restored
 cat > $d/files.ray <<'P'
+take a fill
+
 def put(n):
     write_file("out/savestate/total", str(n))
     return n

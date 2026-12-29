@@ -3,6 +3,11 @@
 # from(y) is True if y came. Without a from, it is asked on startup too.
 # What only the block reads doesn't make it asked.
 # option:changes
+
+take click
+take enabled
+take price
+
 click : 0
 price : 10
 enabled : False

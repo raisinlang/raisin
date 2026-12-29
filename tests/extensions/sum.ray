@@ -1,6 +1,14 @@
 # option:changes
 # sum(x, start = 0): the numbers of x, added up (EXTENSIONS.md, "sum").
 print(sum([1, 2, 3]), sum([]), sum([1.5, 2.0]), sum(range(5)), sum((1, 2), 10), sum([], 0.0))
+# floats: added exactly, rounded once (#246), so the order doesn't matter
+print(sum([0.1] * 10), sum([0.1, 0.2, -0.2]), sum([1e16, 1.0, -1e16]), sum([0.1, 0.2, 0.3]), sum([0.3, 0.2, 0.1]))
+print(sum([1, 0.5], 1), sum([0.5], 0.25), sum([-0.0]), sum([-0.0], -0.0), sum([100000000000000000001, 0.5]))
+# with an inf or a nan, or too large: as `+` adds them
+print(sum([float("inf"), 1.0]), sum([float("inf"), float("-inf")]), sum([1e308, 1e308, -1e308]))
+
+take a customer
+take an order
 
 # of a relation's members, those that an index finds
 an order:

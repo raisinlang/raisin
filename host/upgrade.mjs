@@ -42,20 +42,22 @@ const text = (n) => n.toLocaleString("en-US");
 /** Why an upgrade is refused: message has a line for each reason. */
 export class Refused extends Error {}
 
+/** Why no release is made with --recursion (run.mjs, at the first; Upgrade, at the others). */
+export const RECURSIVE = "no release is made of a program that is compiled with --recursion: a function that calls itself may never end, and an upgrade works out values of the state (--mode=play runs it)";
+
 const PLAY = "(--mode=play tries it on a copy of the journal, and --replay works out again what would have happened if it had always run)";
 
 /**
  * What release cur defines, and the program to come ({sources: readSources()'s,
- * publishes: --publishes's, mode, recursion}), compared: {plan, notes}, or
- * throws Refused.
+ * publishes: --publishes's, mode}), compared: {plan, notes}, or throws Refused.
  */
-function planned(cur, { sources, publishes, recursion, mode }) {
+function planned(cur, { sources, publishes, mode }) {
   if (cur.shards) throw new Refused(`Release ${cur.number} ran with --shards, which there is no more, and no program can go on from its state ${PLAY}`);
   const names = (list) => (list ?? []).map((p) => p.split(":")[0]);
   const at = (o) => o.replace(/^(--(?:form|descriptor_set)=)(.*)$/s, (_, k, p) => k + resolve(cur.cwd ?? ".", p));
   const old = definitionsOf(resolve(cur.cwd ?? ".", cur.sources.file), cur.sources.options.map(at), sourceReader(cur));
   const next = definitionsOf(sources.file, sources.options);
-  const { plan, errors, notes } = compare(old, next, new Set([...names(cur.publishes), ...names(publishes)]), { recursion, safe: mode === "safe" });
+  const { plan, errors, notes } = compare(old, next, new Set([...names(cur.publishes), ...names(publishes)]), { safe: mode === "safe" });
   if (errors.length > 0) throw new Refused([...errors.map((e) => located(sources.file, e)), `The program can't take the place of release ${cur.number} ${PLAY}`].join("\n"));
   return { plan, notes: notes.map((n) => located(sources.file, n)) };
 }
@@ -121,6 +123,7 @@ class Upgrade {
     this.given = this.recording.given();
     this.segment = Math.max(snapshotThrough(path), ...segments(path));
     this.unchanged = isProgram(this.cur, this.given.program);
+    if (!this.unchanged && run.recursion && run.mode !== "play") throw new Refused(`The program isn't released: ${RECURSIVE}`);
     this.old = { size: 0, state: null }; // the old release's
     this.plan = null;
     this.next = null; // a Candidate, or carried's
@@ -132,7 +135,7 @@ class Upgrade {
       this.said.push(`Release ${this.cur.number} was recorded without its source, so the new version works out all events again.`);
       this.next = candidate(true);
     } else {
-      const { plan, notes } = planned(this.cur, { ...releases, recursion: run.recursion, mode: run.mode });
+      const { plan, notes } = planned(this.cur, { ...releases, mode: run.mode });
       this.plan = plan;
       this.said.push(...notes);
       this.program = { module: loadModule(bytes), args: progArgs };

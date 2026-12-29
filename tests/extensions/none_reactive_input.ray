@@ -16,6 +16,10 @@ def double(v):
     print("double got", v)
     return v * 2
 
+take a req
+take q
+take qs
+
 qs : [1, 2]
 shown1 : show_errors("qs errors", [e for e in qs_error])
 

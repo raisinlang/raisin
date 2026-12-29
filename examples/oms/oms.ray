@@ -1,0 +1,107 @@
+# An order management system (OMS) over gRPC: a firm's orders, checked
+# against the market's prices before they go out, and filled by its broker
+# (oms.proto).
+#
+#   bin/raisinserve --descriptor_set=examples/oms/oms.binpb \
+#       --grpc=localhost:50081 examples/oms/oms.ray
+#
+# The market sends each symbol's latest price (Price); the firm's traders
+# send orders (Place), each refused if its limit is too far from its
+# symbol's price; the broker sends their fills (Fill), which add up. The
+# desk can halt a symbol, on http://localhost:8080/, which shows the orders
+# and the prices.
+#
+# Only the events of one order have to be taken one after another. What an
+# order needs of its symbol, the price, every group can have a copy of. So
+# the OMS can be split by the order, with a symbol's prices given to every
+# group (EXTENSIONS.md, "Groups"):
+#
+#   bin/raisinserve --split=order_id --affinity=symbol --groups=4 ...
+#
+# Then a busy symbol's orders are taken on several cores, and each group
+# keeps every symbol's prices and halts: that is the work that is done
+# again. A page shows each price and halt once. With --spread=1,ACME=4 as
+# well, only the busy ACME's data is kept in 4 groups, and each other
+# symbol's in 1; a fill then has to name its order's symbol. What
+# looks at several orders at once couldn't be split so, as each group sees
+# only its own: an exchange's book (examples/exchange), an account's
+# limits, positions.
+
+oms = proto.file("oms.proto")
+
+# ------------------------------------------------------------- the market
+
+take a Price_request
+take a Place_request
+take a Fill_request
+take a halt
+
+# the latest price of each symbol
+give a price:
+    id symbol: Price_request.symbol
+    bid: Price_request.bid
+    ask: Price_request.ask
+
+give a Price_response:
+    id Price_request_id: Price_request.id
+
+# a symbol that the desk halted, or let trade again (the form on /): what
+# names only the symbol goes to every group
+a halt:
+    symbol: ""
+    halted: True
+
+give a halted:
+    id symbol: halt.symbol
+    halted: halt.halted
+
+# --------------------------------------------------------------- the orders
+
+BAND = 0.05  # how far a limit may be from the market: 5%
+
+def checked(new, prices, halts):
+    """The new order, if it may go out at its symbol's price (prices, halts:
+    those of its symbol, the one there is, or none yet)."""
+    if new.side not in [.SIDE_BUY, .SIDE_SELL]:
+        fail("side must be SIDE_BUY or SIDE_SELL")
+    if new.qty <= 0 or new.limit <= 0:
+        fail("qty and limit must be more than 0")
+    if halts and (halts[0].halted ?? False):
+        fail(new.symbol + " is halted")
+    if not prices:
+        fail("no price for " + new.symbol + " yet")
+    ask = prices[0].ask ?? 0.0
+    bid = prices[0].bid ?? 0.0
+    if new.side == .SIDE_BUY and new.limit > ask * (1 + BAND):
+        fail("the limit is more than 5%% above the ask, %s" % ask)
+    if new.side == .SIDE_SELL and new.limit < bid * (1 - BAND):
+        fail("the limit is more than 5%% below the bid, %s" % bid)
+    return new
+
+def status(order):
+    if order.filled >= order.qty:
+        return "filled"
+    if order.filled > 0:
+        return "partly filled"
+    return "new"
+
+give an order on new(Place_request) or matching(Fill_request):
+    id order_id: order.order_id ?? checked(Place_request, [p for p in price if p.symbol == Place_request.symbol], [h for h in halted if h.symbol == Place_request.symbol]).order_id
+    *f in symbol, side, qty, limit, account: order.f ?? Place_request.f
+    filled: order.filled + (Fill_request.qty if Fill_request is not None else 0)
+    cost: order.cost + (Fill_request.qty * Fill_request.px if Fill_request is not None else 0.0)
+    status: status(order)
+
+# ------------------------------------------------------------- the answers
+
+give a Place_response:
+    id Place_request_id: Place_request.id
+    order_id: order.order_id
+    status: order.status
+
+give a Fill_response:
+    id Fill_request_id: Fill_request.id
+    order_id: order.order_id
+    filled: order.filled
+    avg_px: order.cost / order.filled
+    status: order.status

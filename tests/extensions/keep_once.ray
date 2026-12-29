@@ -2,6 +2,10 @@
 # `once` of inputs whose events are forgotten: their ids aren't, unless
 # `for` says for how long (EXTENSIONS.md, "Which events are kept"). The key
 # that an event has besides, and its `time`, aren't its content.
+
+take a fill
+take a report
+
 time : 0
 once fill.id
 once report.exec_id for 1000

@@ -219,7 +219,7 @@ def resolve_fields(stmts, is_builtin):
     def, a load, a reactive variable or its x_error: `item: item` copies
     reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
     nor `del`. (A component's name is no such name: the program can't read
-    it.) So too in a relation's `on` (`a x on matching(x, t) and f >
+    it.) So too in a relation's `on` (`an x on matching(x, t) and f >
     t.f:`), with the fields of its block. And for `f.attr` in a relation's
     block, where f could be an implicit relation (one standard input
     fills), only a nested block f; an f that its `from`s say is one, never.
@@ -247,7 +247,7 @@ def resolve_fields(stmts, is_builtin):
             for n in given:
                 means[n] = "a reactive variable (given to from)"
             _fields_block(s["value"], [s["name"]], [], means, is_builtin, s.get("relation", False), errors)
-            # (and in a relation's `on`, `a x on t.f == f:`, a name that is
+            # (and in a relation's `on`, `an x on t.f == f:`, a name that is
             # a field of its block is x.f, the member's)
             on = s.get("on_expr")
             if type(on) == "NoneType" and s.get("relation", False) == False:

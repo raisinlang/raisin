@@ -6,7 +6,9 @@
 # a None anywhere in what the type parameter stands for makes the call
 # T | None.) A def that tests their truth, loops over them, calls their
 # methods or gives them to a builtin can't take a None at all: the bound
-# NotNone (err_contagious_notnone.ray).
+# NotNone (err_contagious_notnone.ray); unless it does so only in its
+# return value, which then is None too: the bound PassesNone (count,
+# leaving.ray).
 def n_ones(xs):
     n = 0
     for x in xs:

@@ -16,6 +16,12 @@ PRICES = {"apple": 3}
 def nothing():
     return None
 
+take click
+take closed
+take ended
+take a fill
+take item
+
 closed : True
 view : None if closed else "open"
 item : "kiwi"

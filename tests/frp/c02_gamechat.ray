@@ -4,6 +4,10 @@
 # fires on either button (every click, even of the same button again),
 # and when both fire in one transaction it sees both: here, as orElse,
 # the left one wins.
+
+take onegai
+take thanks
+
 onegai:
     clicked: True
 thanks:

@@ -12,6 +12,8 @@ bad() { echo "backup: $*"; fail=1; }
 is() { [ "$2" = "$3" ] || bad "$1: got \"$2\", want \"$3\""; }
 has() { grep -qF -- "$2" out.txt || { bad "$1: no \"$2\""; sed 's/^/    /' out.txt; }; }
 cat > p1.ray <<'P'
+take an ask
+
 an order:
     id id: ask.id
     qty: ask.qty

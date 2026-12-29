@@ -23,7 +23,7 @@ has() { grep -qF -- "$1" $d/out.txt || { bad "$2: no \"$1\""; sed 's/^/    /' $d
 cp tests/grpc_refire/server/index.html $d/server/
 cp examples/grpc/prices.ray $d/server/p.ray
 cp tests/grpc_refire/refire.ray $d/client/p.ray
-printf 'a seen:\n    id id: visit.id\n    page: visit.page\n' >> $d/client/p.ray
+printf 'take a visit\na seen:\n    id id: visit.id\n    page: visit.page\n' >> $d/client/p.ray
 echo '<h1>old</h1><p $for="quote">$quote.text</p><form action="/ask"><input name="sku"></form><form action="/note"><input name="note"></form><form method="post" action="/visit"><input name="page"></form>' > $d/client/index.html
 echo data > $d/client/data.txt
 server=; client=
@@ -141,11 +141,14 @@ has "ran with --shards, which there is no more" "a release with --shards"
 # it from the old release
 rm -rf $d/server.j $d/server.j.*  # (another program: a journal of its own)
 cat > $d/server/p.ray <<'P'
-an asked:
+take a go
+take a Quote_request
+
+give an asked:
     id id: Quote_request.id
     sku: Quote_request.sku
 
-a Quote_response:
+give a Quote_response:
     id Quote_request_id: go.request
     sku: "waited"
     price: 1.0

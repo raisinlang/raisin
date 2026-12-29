@@ -32,6 +32,9 @@ runtime              together  tests/parts.sh runtime
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
 compile_errors       together  tests/compile_errors.sh
+# The type checker's hints make compiled code faster, never different, even
+# when they are wrong; and the prelude's (lib/hints.ray) are up to date.
+hints                together  node tests/hints.mjs
 # Extensions starlark-go lacks: compared against expected output files,
 # with GlobalReassign off (the default) and on.
 extensions           together  tests/extensions.sh
@@ -87,6 +90,8 @@ grpc_once            together  tests/grpc_once.sh
 grpc_stop            together  tests/grpc_stop.sh
 grpc_cut             together  tests/grpc_cut.sh
 exchange             together  tests/exchange.sh
+# Where an order's time goes over gRPC (tools/exchange_times.mjs), with few orders: that it runs.
+exchange_times       together  node tools/exchange_times.mjs --book=20 --orders=20
 pages                together  node tests/pages.mjs
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
@@ -125,6 +130,8 @@ groups_file          alone     node tests/groups_file.mjs
 serve_go             alone     cd host && go test ./serve
 groups_servers       alone     node tests/groups_servers.mjs
 groups_upgrade       alone     node tests/groups_upgrade.mjs
+# ... split by two keys: an order's events to its group, a price to every group
+groups_affinity      alone     node tests/groups_affinity.mjs
 # Servers of one program started together from one directory.
 serve_together       alone     node tests/serve_together.mjs
 

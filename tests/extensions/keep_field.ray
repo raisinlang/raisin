@@ -4,6 +4,11 @@
 # brings no id. One without an exec_id, or with another id than that report
 # has, fails.
 HOUR = 3600
+
+take a quote
+take a report
+take a trade
+
 time : 0
 keep report.exec_id
 keep quote.symbol for 2 * HOUR

@@ -8,6 +8,9 @@
 # in `on`, it reads as it is, and what it does is for each drag there is
 # (without one, nothing happens).
 # option:changes
+
+take mouse
+
 mouse:
     kind: "none"
     x: 0

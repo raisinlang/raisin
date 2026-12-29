@@ -13,6 +13,9 @@ import { join } from "node:path";
 const program = (kept) => {
   const v = (x) => (kept ? x : `same(${x})`);
   return `
+take a least_in
+take an order_in
+
 def same(x):
     return x
 
@@ -26,7 +29,7 @@ def odd(n):
         fail("refused")
     return n
 
-a order from(order_in):
+an order from(order_in):
     id id: order_in.id
     id order_in_id: order_in.id
     side: order_in.side

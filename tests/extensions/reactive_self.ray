@@ -2,6 +2,10 @@
 # was last computed, or the first time, the identity element of the context
 # (0 for +, 1 for *, "" for strings, [] for lists, ...).
 # option:changes
+
+take b
+take n
+
 b : "foo"
 a : struct(x = (a.x + 1) + (a.x * 10), y = str(a.y + b))
 

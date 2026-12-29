@@ -14,6 +14,8 @@ has() { grep -qF -- "$2" $d/out.txt || bad "$1: no \"$2\""; }
 hasnt() { grep -qF -- "$2" $d/out.txt && bad "$1: \"$2\""; }
 in_() { echo "order_in : struct(id=$1, qty=$2${3:+, $3})"; }
 cat > $d/shop.ray <<'P'
+take an order_in
+
 an order from(order_in):
     id order_in_id: order_in.id
     qty: order_in.qty
@@ -34,15 +36,15 @@ grep -q "$PWD\|/$d/" $d/shop.release && bad "shop.release says where the program
 # ---- a change that can't be released: with its place, whatever the journal
 sed -i 's/^    qty: .*/&\n    note: order_in.note\n    dear: order.qty > 2/' $d/shop.ray
 real < /dev/null && bad "released, with a field that old rows can't have"
-has "not to be released" "shop.ray:4:5: order.note is new, and has no value for the members that are there"
+has "not to be released" "shop.ray:6:5: order.note is new, and has no value for the members that are there"
 has "not to be released" "--mode=play"
 real --mode=safe < /dev/null && bad "released as safe"
 run $d/shop.ray < /dev/null && bad "run without a journal, though shop.release says otherwise"
-has "without a journal" "shop.ray:4:5: order.note is new"
+has "without a journal" "shop.ray:6:5: order.note is new"
 run --mode=play $d/shop.ray < /dev/null || bad "not run in play mode"
 node host/typecheck.mjs $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, without a mode"
 node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 && bad "typecheck.mjs --mode=releasable"
-has "typecheck.mjs" "shop.ray:4:5: order.note is new"
+has "typecheck.mjs" "shop.ray:6:5: order.note is new"
 cmp -s $d/first $d/shop.release || bad "shop.release changed without a release (2)"
 
 # ---- it can be played with, on a copy
@@ -76,6 +78,26 @@ has "the second release" "%total = 5"
 has "the second release" "dear = True, id = 2"
 cmp -s $d/first $d/shop.release && bad "shop.release is still the first one"
 node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs after the release"
+# ---- no release is made with --recursion: not the first, nor one after it
+cp $d/shop1 $d/rec.ray
+rec() { run --journal=$d/r --releases "$@" $d/rec.ray < /dev/null; }
+rec --recursion && bad "a first release with --recursion"
+has "a first release with --recursion" "no release is made of a program that is compiled with --recursion"
+[ -e $d/r.releases ] && bad "a first release with --recursion began"
+rec --recursion --mode=play || bad "--recursion in play mode"
+run --recursion $d/rec.ray < /dev/null || bad "--recursion without a journal"
+rm -rf $d/r $d/r.*
+rec || bad "a release without --recursion"
+rec --recursion || bad "the same program with --recursion goes on"
+echo 'twice: total * 2' >> $d/rec.ray
+rec --recursion && bad "a second release with --recursion"
+has "a second release with --recursion" "The program isn't released: no release is made of a program that is compiled with --recursion"
+rec || bad "the second release without --recursion"
+# ... and a definition that is gone, with what it held, is a warning
+grep -v '^total:' $d/shop.ray > $d/gone.ray
+cp $d/shop.release $d/gone.release
+node host/typecheck.mjs --mode=releasable $d/gone.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, with a definition gone"
+has "a definition gone" "gone.ray: warning: total is gone, with what it held, which the next upgrade drops"
 # ... and playing on it has all that ever came, before that release too
 play --fresh < /dev/null || bad "play after an upgrade"
 has "play after an upgrade" "%total = 5"
@@ -134,6 +156,7 @@ rm $d/shop.release
 mkdir $d/at
 echo '<form method="post" action="/request"><input name="at"></form>' > $d/at/index.html
 cat > $d/at/at.ray <<'P'
+take a request
 a booked from(request):
     id request_id: request.id
     what: request
@@ -147,7 +170,7 @@ node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.tx
 if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   port=${PLAY_PORT:-18530} # (ports of their own: tests/parts.txt runs the scripts side by side)
   u=http://localhost:$port
-  mkdir $d/site; cp $d/shop1 $d/site/shop.ray
+  mkdir $d/site; sed "s/^an order from/give &/" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   echo '<p $for="order">$order.qty;</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/site/index.html
   serve() {
     bin/raisinserve --addr=localhost:$port --journal=$d/s "$@" $d/site/shop.ray > $d/out.txt 2>&1 &
@@ -169,7 +192,7 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   post 5
   [ "$(rows)" = "1 1 1 " ] || bad "a server that plays shows \"$(rows)\""
   stop
-  cp $d/shop1 $d/site/shop.ray
+  sed "s/^an order from/give &/" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   serve || bad "the server after playing"
   [ "$(rows)" = "4 7 " ] || bad "the server after playing shows \"$(rows)\""
   stop

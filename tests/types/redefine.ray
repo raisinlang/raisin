@@ -1,5 +1,8 @@
 # A reactive variable defined again (the compiler's --globalreassign): its
 # type is its last definition's, which replaces the earlier one.
+
+take a request
+
 an order:
     qty: request.qty
 

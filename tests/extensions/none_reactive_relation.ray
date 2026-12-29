@@ -4,6 +4,11 @@
 # says why. (The errors are on stderr.)
 # option:changes
 prices = {"apple": 3, "pear": 2}
+
+take rate
+take request
+take a sale
+
 request:
     order_id: 1
     parcel_id: 1

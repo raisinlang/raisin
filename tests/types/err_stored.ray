@@ -29,7 +29,7 @@ def keep(name, f):
 def keep_reader(f):
     keep("a", f)
     return f
-_c = keep_reader(lambda: read_file("a.txt"))
+_c = keep_reader(lambda: read_file("a.txt") ?? None)
 
 own = []                          # one that the function names itself
 def setup():

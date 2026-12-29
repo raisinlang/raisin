@@ -1,0 +1,65 @@
+# descriptor_set: examples/grpc/shop.binpb
+# forms: tests/types/give
+# `give` (EXTENSIONS.md, "Names that something outside refers to"): each of
+# these fits the pages, the forms or the message that refer to it.
+
+shop = proto.file("shop.proto")
+
+take a Place_request
+take a Quote_reply
+take a note
+take shown
+
+give open_count : len([o for o in order])
+give done : None if open_count > 3 else "not done"
+give shown : "all"
+give page:
+    title: "Orders"
+    first: 1
+    next: "more"
+    unused: 1          # a page need not show all there is
+
+a note:            # only a form names it
+    text: ""
+
+give an order:
+    id id: Place_request.id
+    sku: Place_request.items[0].sku
+    items: [struct(sku = i.sku, qty = i.qty) for i in Place_request.items]
+
+# What isn't sent: the call's key and what its reply gives back.
+give a Quote_call:
+    id id: Place_request.id
+    sku: Place_request.items[0].sku
+    customer: Place_request.customer
+
+answer from(Quote_reply):
+    status: "%s for %s" % (Quote_reply.price, Quote_reply.customer)
+    total_qty: 1
+    more: "copied, not sent"
+
+give a Place_response:
+    id Place_request_id: Quote_reply.Quote_call_id
+    skus: [Quote_reply.sku]
+    *f: answer.f
+
+# The message's oneof, `contact`, is left out; the rest can't be.
+give a Place_call:
+    customer: note.text
+    side: shop.Side.BUY
+    items: [struct(sku = "pear", qty = 1)]
+    notes: {"via": "web"}
+
+# `give` is still a name.
+def f(give):
+    return give
+
+give : f(1)
+b : give + 1
+
+# A component that a page asks (`$for="orders_of(page.next).rows"`): the
+# arguments are its parameters, and what the page reads of it is there.
+give def orders_of(sku, least = 0):
+    return:
+        rows: [struct(id = o.id, sku = o.sku) for o in order if o.sku == sku and o.id >= least]
+        total: len(rows)

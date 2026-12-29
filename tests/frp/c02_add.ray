@@ -2,10 +2,14 @@
 # add (listing 2.8): two text fields, parsed as integers (0 if not a
 # number), and their sum: a.lift(b, (a_, b_) -> a_ + b_). A definition
 # reading two variables is a lift of any arity.
+
+take txt_a
+take txt_b
+
 txt_a : "5"
 txt_b : "10"
 
 def parse_int(t):
-    return int(t) if t.isdigit() else 0
+    return (int(t) ?? 0) if t.isdigit() else 0
 
 total : parse_int(txt_a) + parse_int(txt_b)

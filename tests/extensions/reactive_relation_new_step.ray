@@ -6,6 +6,11 @@
 # name it by their id field counter_id (a cascade: mark's `on`, here
 # implied, is True for them).
 # option:changes
+
+take limit
+take start
+take tick
+
 start:
     n: 0
 started on from(start):

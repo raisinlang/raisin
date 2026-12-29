@@ -11,14 +11,16 @@ rm -rf $d; mkdir -p $d
 fail=0
 bad() { echo "releases: $*"; fail=1; }
 cat > $d/p1.ray <<'P'
-RATE = int((read_file("out/releases/rate") ?? "0").strip())
+RATE = int((read_file("out/releases/rate") ?? "0").strip()) ?? 0
+take a fill
+take a request
 an order on new(order, request) or matching(order, fill):
     id order_id: (request ?? order).order_id
     filled: (order.filled ?? 0) + (fill.qty ?? 0) * RATE
 P
 sed 's/fill.qty ?? 0/fill.qty ?? 100/' $d/p1.ray > $d/p2.ray
 sed 's/fill.qty ?? 0/fill.qty ?? 200/' $d/p1.ray > $d/p3.ray
-sed 's/^RATE.*/RATE = int(time.now().unix ?? 0)/' $d/p1.ray > $d/clock.ray
+sed 's/^RATE.*/RATE = int(time.now().unix ?? 0) ?? 0/' $d/p1.ray > $d/clock.ray
 sed '1a fail("broken")' $d/p1.ray > $d/broken.ray
 echo 1 > $d/rate
 R=$d/j.releases

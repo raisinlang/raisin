@@ -67,7 +67,11 @@ const orderEvents = () => {
 const PAIRS = {
   // facts are kept, what is derived from them isn't
   facts: {
-    old: `${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * 5)
+    old: `take a cancel
+take a fill
+take an order_in
+
+${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * 5)
     leaves: order.qty - order.cum
     note: order.note ?? "x"
 a total from(order):
@@ -75,12 +79,20 @@ a total from(order):
     qty: (total.qty ?? 0) + order.qty
     fee: (total.fee ?? 0) + order.fee
 `,
-    next: `${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * 10)
+    next: `take a cancel
+take a fill
+take an order_in
+
+${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * 10)
     leaves: max(order.qty - order.cum, 0)
     value: order.leaves * order.price
     channel: order.channel ?? order_in.channel ?? "web"
 ${VIEWS}`,
-    replay: `${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * (5 if order_in.old else 10))
+    replay: `take a cancel
+take a fill
+take an order_in
+
+${ORDER}${FILLS}    fee: order.fee ?? (order_in.qty * (5 if order_in.old else 10))
     leaves: max(order.qty - order.cum, 0)
     value: order.leaves * order.price
     channel: order.channel ?? order_in.channel ?? "web"
@@ -89,7 +101,9 @@ ${VIEWS}`,
   },
   // rows that are corrected, deleted and made again; elements; lookups; floats
   views: {
-    old: `keep item_in.item_id
+    old: `take an item_in
+
+keep item_in.item_id
 an item from(item_in):
     id: item_in.item_id
     shop: item_in.shop
@@ -104,7 +118,9 @@ a tag for t in item.tags:
     id tag: t
     n: (tag.n ?? 0) + 1
 `,
-    next: `keep item_in.item_id
+    next: `take an item_in
+
+keep item_in.item_id
 an item from(item_in):
     id: item_in.item_id
     shop: item_in.shop
@@ -134,7 +150,9 @@ twice: most * 2
   },
   // another key, all fields derived, and a relation that is gone
   keys: {
-    old: `keep sale.sold_id
+    old: `take a sale
+
+keep sale.sold_id
 a sold from(sale):
     id: sale.sold_id
     who: sale.who
@@ -147,7 +165,9 @@ a sum from(week):
     id n: week.n
     days: (sum.days ?? 0) + 1
 `,
-    next: `keep sale.sold_id
+    next: `take a sale
+
+keep sale.sold_id
 a sold from(sale):
     id: sale.sold_id
     who: sale.who
@@ -166,7 +186,10 @@ a week from(sold):
 const CASES = [
   {
     what: "a total of an event's and of what is worked out again",
-    old: `an order from(order_in):
+    old: `take a payment
+take an order_in
+
+an order from(order_in):
     id order_id: order_in.order_id
     who: order_in.who
     qty: order_in.qty
@@ -175,7 +198,10 @@ an account on from(order) or from(payment):
     id who: order.who ?? payment.who ?? account.who
     balance: (account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)
 `,
-    next: `an order from(order_in):
+    next: `take a payment
+take an order_in
+
+an order from(order_in):
     id order_id: order_in.order_id
     who: order_in.who
     qty: order_in.qty
@@ -188,7 +214,10 @@ an account on from(order) or from(payment):
   },
   {
     what: "... each in a field of its own",
-    old: `an order from(order_in):
+    old: `take a payment
+take an order_in
+
+an order from(order_in):
     id order_id: order_in.order_id
     who: order_in.who
     qty: order_in.qty
@@ -199,7 +228,10 @@ an account on from(order) or from(payment):
     paid: (account.paid ?? 0) + (payment.amount ?? 0)
     balance: account.charged - account.paid
 `,
-    next: `an order from(order_in):
+    next: `take a payment
+take an order_in
+
+an order from(order_in):
     id order_id: order_in.order_id
     who: order_in.who
     qty: order_in.qty
@@ -215,14 +247,20 @@ an account on from(order) or from(payment):
   },
   {
     what: "a changed rate counts from the next event on; a new field is filled in",
-    old: `rate: 5
+    old: `take an order_in
+take rate
+
+rate: 5
 an order from(order_in):
     qty: order_in.qty
     fee: order_in.qty * rate
 double: rate * 2
 sumfee: sum([o.fee for o in order])
 `,
-    next: `rate: 7
+    next: `take an order_in
+take rate
+
+rate: 7
 an order from(order_in):
     qty: order_in.qty
     fee: order_in.qty * rate * 10
@@ -244,10 +282,14 @@ sumfee: sum([o.fee + 1 for o in order])
   },
   {
     what: "the last event isn't that of the rows that are there",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty
     twice: (order_in.qty * 2) ?? 0
 `,
@@ -258,7 +300,10 @@ sumfee: sum([o.fee + 1 for o in order])
   },
   {
     what: "what was looked up when a row came stays, with the fields that it has now",
-    old: `keep order_in.order_id
+    old: `take a customer_in
+take an order_in
+
+keep order_in.order_id
 a customer from(customer_in):
     id: customer_in.customer_id
     rate: customer_in.rate
@@ -270,7 +315,10 @@ a line from(order):
     id order_id: order.id
     rate: customer[order.who].rate ?? 0
 `,
-    next: `keep order_in.order_id
+    next: `take a customer_in
+take an order_in
+
+keep order_in.order_id
 a customer from(customer_in):
     id: customer_in.customer_id
     rate: customer_in.rate
@@ -290,12 +338,16 @@ a line from(order):
   },
   {
     what: "events that aren't kept any more: what they did stays",
-    old: `keep pay.id
+    old: `take a pay
+
+keep pay.id
 an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
 `,
-    next: `an account from(pay):
+    next: `take a pay
+
+an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
     rich: account.sum > 5
@@ -307,11 +359,15 @@ an account from(pay):
   },
   {
     what: "events that are kept from now on",
-    old: `an account from(pay):
+    old: `take a pay
+
+an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
 `,
-    next: `keep pay.id
+    next: `take a pay
+
+keep pay.id
 an account from(pay):
     id who: pay.who
     sum: (account.sum ?? 0) + pay.n
@@ -326,13 +382,17 @@ a day from(pay):
   },
   {
     what: "what is sent stays whole; a new relation that is sent starts empty, also for what is corrected later",
-    old: `keep pay.id
+    old: `take a pay
+
+keep pay.id
 a report from(pay):
     id pay_id: pay.id
     n: pay.n
     double: report.n * 2
 `,
-    next: `keep pay.id
+    next: `take a pay
+
+keep pay.id
 a report from(pay) and pay.n > 3:
     id pay_id: pay.id
     n: pay.n
@@ -350,11 +410,15 @@ a notice from(pay):
   },
   {
     what: "a lone block gets its new fields, and keeps the others",
-    old: `click: struct(x=0)
+    old: `take click
+
+click: struct(x=0)
 last from(click):
     x: click.x
 `,
-    next: `click: struct(x=0, y=7)
+    next: `take click
+
+click: struct(x=0, y=7)
 last from(click):
     x: click.x + 1
     y: click.y ?? 0
@@ -366,10 +430,14 @@ last from(click):
   },
   {
     what: "nothing for a new field",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty
     fee: order_in.qty * 2
 `,
@@ -377,21 +445,29 @@ last from(click):
   },
   {
     what: "another type for old values",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty + 0
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     qty: str(order_in.qty)
 `,
     errors: [/order\.qty keeps its old values, which are int, but it is str now/],
   },
   {
     what: "what may fail",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     qty: order_in.qty + 0
     n: order_in.n + 0
 `,
-    next: `def check(q):
+    next: `take an order_in
+
+def check(q):
     if q > 5:
         fail("too many")
     return q
@@ -406,12 +482,16 @@ an order from(order_in):
   },
   {
     what: "another key for old values",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     id place: order_in.place
     who: order_in.who
     n: (order.n ?? 0) + order_in.n
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     id who: order_in.who
     n: (order.n ?? 0) + order_in.n
 `,
@@ -419,10 +499,14 @@ an order from(order_in):
   },
   {
     what: "a total of what isn't known step by step",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     n: (order.n ?? 0) + order_in.n
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     n: (order.n ?? 0) + order_in.n
     area: (order.area ?? 0) + order.n
 `,
@@ -431,17 +515,23 @@ an order from(order_in):
   {
     what: "a relation where there was a value",
     old: "x: 1\n",
-    next: `an x from(y):
+    next: `take a y
+
+an x from(y):
     n: y.n
 `,
     errors: [/x was a single value, and is a relation now/],
   },
   {
     what: "old values that aren't of the type the new release takes them for",
-    old: `an order from(order_in):
+    old: `take an order_in
+
+an order from(order_in):
     sku: order_in.sku
 `,
-    next: `an order from(order_in):
+    next: `take an order_in
+
+an order from(order_in):
     sku: order_in.sku
     text: order.sku.upper()
 `,

@@ -209,18 +209,17 @@ def _kind_of(p, n):
         return "rows" if d["relation"] else "events"
     return "relation" if d["relation"] else "value"
 
-def compare(old, next, sent, recursion = False, safe = False):
+def compare(old, next, sent, safe = False):
     """How next (a program) goes on from the state of old: struct(plan,
-    errors, notes): the plan for "\\0upgrade" (compiler/ext/reactive.ray,
-    _r_upgrade), why there can't be one that is sure to work, and what to
-    know, as struct(at, text)s. sent: the names of the relations and variables
+    errors, notes, lost): the plan for "\\0upgrade" (compiler/ext/reactive.ray,
+    _r_upgrade), why there can't be one that is sure to work, what to
+    know, and those of the notes that say what of the state is dropped, as
+    struct(at, text)s. sent: the names of the relations and variables
     that are sent to other systems (a dict). safe: must it do just what old
     did (safe.ray)?"""
-    c = struct(old = old, next = next, sent = sent, errors = [], notes = [],
+    c = struct(old = old, next = next, sent = sent, errors = [], notes = [], lost = [],
                changed = {},  # variable -> {"fields": its names, or None (all), "members": did any come or go}
                plan = {"take": [], "mixed": {}, "since": [], "defaults": [], "types": [], "ops": []})
-    if recursion:
-        _bad(c, None, "it is compiled with --recursion, and a function that calls itself may never end")
     for at in _clocks(next):
         _bad(c, at, "the program reads the clock when it starts, and so comes to other values at each start: give it a source `time`")
     for name, i in next["inputs"].items():
@@ -229,17 +228,24 @@ def compare(old, next, sent, recursion = False, safe = False):
         _definition(c, name, d)
     for name in old["defs"]:
         if name not in next["defs"] and name not in next["inputs"] and not name.endswith("~for"):
-            _note(c, None, name + " is gone, with what it held")
+            _lose(c, None, name + " is gone, with what it held")
     for name, i in old["inputs"].items():
         if name not in next["inputs"] and name not in next["defs"] and not i["gone"]:
-            _note(c, None, name + " is gone, with the events that it kept")
-    return struct(plan = c.plan, errors = c.errors + (unsafe(old, next, sent) if safe else []), notes = c.notes)
+            _lose(c, None, name + " is gone, with the events that it kept")
+    return struct(plan = c.plan, errors = c.errors + (unsafe(old, next, sent) if safe else []), notes = c.notes, lost = c.lost)
 
 def _bad(c, at, text):
     c.errors.append(struct(at = at, text = text))
 
 def _note(c, at, text):
     c.notes.append(struct(at = at, text = text))
+
+def _lose(c, at, text):
+    """A note that what the state holds is dropped (a check without the
+    state says it as a warning: host/releasefile.mjs)."""
+    m = struct(at = at, text = text)
+    c.notes.append(m)
+    c.lost.append(m)
 
 def _op(c, what, name, *more):
     c.plan["ops"].append([what, name] + list(more))
@@ -519,7 +525,7 @@ def _relation(c, name, d, before):
         if is_sent and f in had:
             return "keep"
         if of_rows[f]:
-            return "calc" if differs(f) or any([r.field in mine if r.name == name else r.name in events and not r.keyed and _hits(c, r) for r in refs_of[f]]) else "keep"
+            return "calc" if differs(f) or any([(r.field in mine if r.name == name else r.name in events and not r.keyed and _hits(c, r)) ?? False for r in refs_of[f]]) else "keep"
         return "fill" if f not in had and f != "del" else "keep"
 
     for _ in range(3 * len(fields) + 2):
@@ -536,7 +542,7 @@ def _relation(c, name, d, before):
 
     # the ones that add up, over the steps, what isn't known step by step
     def adds(f):
-        return any([r.name == name and r.field is not None and r.field == f for r in refs_of[f]])
+        return any([(r.name == name and r.field is not None and r.field == f) ?? False for r in refs_of[f]])
 
     unknown = {f: True for f in fields if not of_rows[f]}
 
@@ -563,7 +569,7 @@ def _relation(c, name, d, before):
     on_moved = print_of(old, before) != print_of(next, d)
     came = any([_moved(c, t) for t in events])
     deletes = (does.get("del") ?? "") == "calc"
-    moved = any([(r.field is not None or r.iter or r.name not in events) and (_hits(c, r) or r.iter and _moved(c, r.name)) for r in others]) or any([r.field in mine for r in own])
+    moved = any([((r.field is not None or r.iter or r.name not in events) and (_hits(c, r) or r.iter and _moved(c, r.name))) ?? False for r in others]) or any([(r.field in mine) ?? False for r in own])
     again = False
     if not is_sent and (ids_moved or on_moved or came or moved or deletes and (differs("del") or "del" in mine) or "del" in had and "del" not in fields):
         if ids_moved and copied:

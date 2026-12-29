@@ -5,6 +5,9 @@
 # shows 101, 202. raisin recomputes definitions in source order, a
 # topological order, once each per update, and runs observers after: no
 # glitch.
+
+take ones
+
 ones : 1
 hundreds : ones * 100
 total : ones + hundreds

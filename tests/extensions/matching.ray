@@ -3,6 +3,10 @@
 # order that there is already, and a report for none, are for nobody:
 # errors, which leave everything as it was.
 # option:changes
+
+take an executionreport
+take a newordersingle
+
 an order on new(order, newordersingle) or matching(order, executionreport):
     id clordid: (newordersingle ?? order).clordid
     qty: (newordersingle ?? order).qty

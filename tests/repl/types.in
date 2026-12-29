@@ -1,3 +1,4 @@
+take total
 def area(shape):
     return shape.width * shape.height
 
@@ -41,8 +42,8 @@ def fine(x):
 
 fine("a")
 fine(3)
-ref total : 3
-ref a line on line is None and total > 0:
+give total : 3
+give a line on line is None and total > 0:
     n: total
 
 .type total

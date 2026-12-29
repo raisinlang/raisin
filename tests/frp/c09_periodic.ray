@@ -10,6 +10,9 @@
 # moves time past it, so the output is the book's. (Here the host is the
 # test's input: each main event comes with its time; bin/raisinserve sends
 # real time.)
+
+take main
+
 time : 0
 main:
     n: 0

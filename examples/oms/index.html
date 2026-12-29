@@ -1,0 +1,22 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orders</title>
+<h1>Orders</h1>
+<form method="post" action="/halt">
+  <label>Symbol <input name="symbol" required></label>
+  <button name="halted" value="true">Halt</button>
+  <button name="halted" value="false">Let it trade</button>
+</form>
+<table>
+  <tr><th>Order</th><th>Symbol</th><th>Side</th><th>Quantity</th><th>Limit</th><th>Filled</th><th>Status</th></tr>
+  <tr $for="order"><td>$order.order_id</td><td>$order.symbol</td><td>$order.side</td><td>$order.qty</td><td>$order.limit</td><td>$order.filled</td><td>$order.status</td></tr>
+</table>
+<h2>Prices</h2>
+<table>
+  <tr><th>Symbol</th><th>Bid</th><th>Ask</th></tr>
+  <tr $for="price"><td>$price.symbol</td><td>$price.bid</td><td>$price.ask</td></tr>
+</table>
+<h2>Halted</h2>
+<ul>
+  <li $for="halted">$halted.symbol: $halted.halted</li>
+</ul>

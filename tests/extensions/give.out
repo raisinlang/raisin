@@ -1,0 +1,28 @@
+%n_error = []
+%n = 1
+%double_error = []
+%double = None
+%big_error = []
+%big = None
+%pair_error = []
+%pair = struct(a = 1, b = 2, id = 1)
+%row = []
+%row_error = []
+%other = []
+%other_error = []
+%part = []
+%part_error = []
+%give_error = []
+%give = 2
+%twice_error = []
+%twice = 4
+%n = 2
+%double = 4
+%big = 2
+%pair = struct(a = 2, b = 3, id = 2)
+%row + struct(id = 1, k = 2, v = 4)
+%other + struct(id = 1, v = 2)
+%give = 3
+%twice = 6
+%part + struct(i = 0, id = 1)
+%part + struct(i = 1, id = 2)

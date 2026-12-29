@@ -1,4 +1,7 @@
 # error: undefined: total
 # a name that is called is not an implicit relation
+
+take a request
+
 an order:
     size: total([q for q in request.qtys])

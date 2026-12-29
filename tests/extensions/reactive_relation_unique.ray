@@ -5,6 +5,9 @@
 # as a whole, as it belongs to both (it is rolled back, and the
 # relation's errors get a member); one for a free slot moves it.
 # option:changes
+
+take a request
+
 asked:
     booking_id: request.booking_id ?? None
     who: request.who

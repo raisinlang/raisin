@@ -1,0 +1,23 @@
+# `give` before each form of a reactive definition changes nothing when it
+# runs (what it must fit is checked: tests/types/give.ray); and it is still
+# an ordinary name.
+# option:unchecked
+# option:changes
+
+take n
+
+give n : 1
+give double from(n): n * 2
+give big on n > 1: n
+give pair:
+    a: n
+    b: n + 1
+give a row:
+    id k: n
+    v: double
+give an other on other is None and n > 0:
+    v: n
+give a part for i in range(n):
+    i: i
+give : n + 1
+twice : give * 2

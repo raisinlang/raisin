@@ -1,0 +1,55 @@
+// The services of tests/types/grpc_effects.ray and err_grpc_effects.ray:
+// whether a method's requests have side effects, and whether it is
+// idempotent, as the program shows, against what its idempotency_level
+// says (EXTENSIONS.md, "Side effects and retries").
+syntax = "proto3";
+
+package effects;
+
+message Ask {
+  int64 id = 1;
+  string key = 2;
+  int64 n = 3;
+}
+
+message Answer {
+  string key = 1;
+  int64 n = 2;
+}
+
+service Store {
+  // as the program shows (grpc_effects.ray)
+  rpc Look(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Put(Ask) returns (Answer) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc Add(Ask) returns (Answer);
+  // less than the program shows: warnings
+  rpc Peek(Ask) returns (Answer);
+  rpc Set(Ask) returns (Answer);
+  // answered later than in the request's own update: a stream, and one
+  // whose answer something else names
+  rpc Watch(Ask) returns (stream Answer);
+  rpc Later(Ask) returns (Answer);
+  // more than the program shows: errors (err_grpc_effects.ray)
+  rpc Count(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Bump(Ask) returns (Answer) {
+    option idempotency_level = IDEMPOTENT;
+  }
+  rpc Keep(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Echo(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Seen(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc Shown(Ask) returns (Answer) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+}

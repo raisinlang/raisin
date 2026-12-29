@@ -1,0 +1,20 @@
+# Types inferred from leaving.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in leaving.ray_t instead.
+
+def add[T: Add[U, V], U, V](x: T, y: U) -> V
+def add_first_or[T: Add[U, V], U, V: Add[W, int], W](x: T, y: dict[str, U], z: W) -> int
+def inc[T: (int, float)](n: T) -> T
+def add_inc[T: Add[U, V], U: (int, float), V: Add[W, int], W](x: T, y: dict[str, U], z: W) -> int
+def nand[T: PassesNone, U: PassesNone](a: T, b: U) -> bool
+def nanded[T: PassesNone, U](x: T, y: dict[str, U]) -> bool
+def chained[**R, **R2](a: dict[str, struct[b: struct[c: int, **R], **R2]]) -> int
+def maybe[T: GetItem[int, U], U](a: dict[str, T]) -> U | None
+def asked[T, U](d: dict[T, U], k: T) -> U | None
+def local[T, U: Sized](d: dict[T, U], k: T) -> int:
+    n: int | None
+def stored[T](d: dict[T, int], k: T) -> dict[str, int]:
+    xs: list[int]
+total: int
+first: int | None
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,25 @@
+tests/types/err_ungiven.ray:11:1: error: open_count needs `give` before its definition (`give open_count`), since a page reads $open_count
+   11 | open_count : 3                  # the page reads $open_count
+      | ^
+tests/types/err_ungiven/index.html:1:4: note: it is read here
+    1 | <p>$open_count</p>
+      |    ^
+tests/types/err_ungiven.ray:13:4: error: order needs `give` before its definition (`give an order`), since a page reads $order
+   13 | an order:                       # $for="order"
+      |    ^
+tests/types/err_ungiven/index.html:2:9: note: it is read here
+    2 | <ul><li $for="order">$order.sku</li></ul>
+      |         ^
+tests/types/err_ungiven.ray:16:3: error: Place_response needs `give` before its definition (`give a Place_response`), since it is what gRPC method shop.Shop/Place answers with
+   16 | a Place_response:               # what gRPC method Place answers with
+      |   ^
+tests/types/err_ungiven.ray:16:3: warning: shop.Shop/Place has no side effects, which its .proto can say: option idempotency_level = NO_SIDE_EFFECTS;
+   16 | a Place_response:               # what gRPC method Place answers with
+      |   ^
+tests/types/err_ungiven.ray:24:5: error: component orders_of needs `give` before its def (`give def orders_of(...)`), since a page asks it
+   24 | def orders_of(sku):             # a page asks it
+      |     ^
+tests/types/err_ungiven/index.html:3:4: note: it is asked here
+    3 | <b $for="orders_of('pear')">$orders_of.n</b>
+      |    ^
+4 type errors in tests/types/err_ungiven.ray

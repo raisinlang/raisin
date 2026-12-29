@@ -1,5 +1,8 @@
 # A component that nothing instantiates, or whose defaults say what its
 # parameters are, is checked as a page asks it: its other parameters are text.
+
+take an order_in
+
 an order:
     cust: order_in.cust
     qty: order_in.qty

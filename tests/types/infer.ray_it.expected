@@ -27,7 +27,7 @@ def swap[T, U](p: tuple[T, U]) -> tuple[U, T]:
     a: T
     b: U
 def compose[T, U, V](f: (T) -> U, g: (V) -> T) -> (x: V) -> U
-def apply_all[T: Iterable[(U) -> V], U, V](fs: T, x: U) -> list[V]
+def apply_all[T: PassesNone & Iterable[(U) -> V], U, V](fs: T, x: U) -> list[V]
 def describe[T, U](*args: T, sep: str = ..., **kwargs: U) -> str
 def nothing_much() -> None
 i: int

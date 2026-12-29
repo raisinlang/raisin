@@ -1,7 +1,0 @@
-# A variable called ref, with an `on`, as before; and one called on.
-# option:changes
-# option:unchecked
-n : 1
-ref on n > 1: n
-ref on : 3
-m : on + 1

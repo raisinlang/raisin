@@ -14,7 +14,7 @@ def check_eq(what, got, want):
 SRC = """\
 # The things for sale
 # ----
-a item:
+an item:
     id: 0
     name: "pen"  # what it is called
     price: 1.5
@@ -38,7 +38,7 @@ check_eq("path", p.path, "t.ray")
 check_eq("var names", [v.name for v in p.vars], ["item", "total", "order"])
 item, total, order = p.vars
 check_eq("item relation", item.relation, True)
-check_eq("item pos", item.pos, (3, 3))
+check_eq("item pos", item.pos, (3, 4))
 check_eq("item doc", item.doc, "The things for sale")
 check_eq("item block", item.block, True)
 check_eq("item fields", [f.name for f in item.fields], ["id", "name", "price", "del"])
@@ -68,8 +68,8 @@ check_eq("no delete", order.delete, [])
 check_eq("program names", "transaction" in p.names and "form" in p.names, True)
 
 # a checkbox's rule; a rule a form can't send
-check_eq("checkbox", [(d.source, d.field, d.text) for d in program("a x:\n    del: f.gone ?? False\n", "t").vars[0].delete], [("f", "gone", "on")])
-check_eq("not a rule", program("a x:\n    del: len(y) > 1\n", "t").vars[0].delete, [])
+check_eq("checkbox", [(d.source, d.field, d.text) for d in program("an x:\n    del: f.gone ?? False\n", "t").vars[0].delete], [("f", "gone", "on")])
+check_eq("not a rule", program("an x:\n    del: len(y) > 1\n", "t").vars[0].delete, [])
 
 # struct(...) is a block too; a lone literal
 check_eq("struct call", [f.name for f in program("x : struct(a = 1, b = [2, (3,)])\n", "t").vars[0].fields], ["a", "b"])
@@ -94,7 +94,7 @@ check_eq("once", program("once fill.ref\na s:\n    id fill_id: fill.id\n", "t").
 check_eq("keep", program("time : 0\nkeep fill.id\nkeep quote.id for 5\na s:\n    id fill_id: fill.id\n    q: quote.q\n", "t").keep, {"fill": True, "quote": False})
 
 Q = """\
-a s:
+an s:
     n: fill.n
 
 # Those of one name.

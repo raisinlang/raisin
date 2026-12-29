@@ -11,6 +11,10 @@
 # that fixes: a computed variable counts as changed only if its value
 # differs, so mapping each click to "" was no event at all (naive never
 # clears).
+
+take clear
+take typed
+
 typed : "Hello"               # the user's typing (each edit an event)
 clear:                        # the Clear button
     clicked: True

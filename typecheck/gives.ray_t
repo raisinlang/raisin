@@ -1,0 +1,13 @@
+# Type annotations for gives.ray, for the type checker checking itself: plain data
+# that it reads from the checker's state, a dict it can't see into. (A parameter
+# with no type is a node, a type term or that state.)
+
+# the schema's, as proto.ray_t has them
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str, presence: bool]
+type Msg = dict[full: str, name: str, fields: list[Field], by_name: dict[str, Field], members: dict[str, tuple[str, str]],
+                exts: list[Field], map_entry: bool, required: bool, oneofs: list[str], oneof_fields: dict[str, Field]]
+
+def _message(st, full: str) -> Msg | None
+# (x: any part of a syntax tree. Declared, as its kinds would else mix with the nodes' that main.ray reads)
+def _fields_read(x: Any | None, out: dict[str, bool]) -> None
+def _check_case(st, t, f: Field, what: str, at) -> None

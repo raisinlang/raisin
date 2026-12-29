@@ -5,6 +5,13 @@
 # (constants, counters reading only the variable's own previous value) are
 # always recomputed; nested blocks' fields each on their own.
 # option:changes
+
+take a fill
+take a price
+take a request
+take a_name
+take a_size
+
 an order:
     id id: request.order_id
     qty: request.qty ?? order.qty

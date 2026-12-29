@@ -1,0 +1,104 @@
+# ext/take.ray — `take order_request`, `take a fill`, `take an order`: a source
+# that something outside the program gives values (EXTENSIONS.md, "Names that
+# something outside gives values").
+#
+# What the compiler (ext/reactive.ray), the type checker and reflect.ray
+# share: which names the program's `take` statements name, and what is
+# wrong with them. The statement (compiler/parser.ray) is {"kind": "take",
+# "name": "fill", "relation": True, "namepos": ..., ...}. At run time, a line of
+# standard input (which is also how bin/raisinserve gives a program what a
+# form posts and what a gRPC method sends) may give a value only to a name
+# that is taken (reactive.ray, `_r_line`); what a form or a gRPC method
+# gives it, by its name and fields, is the type checker's to check
+# (typecheck/takes.ray).
+
+load("once.ray", "nested_once")
+load("../resolve.ray", "free_names", "plain_name")
+load("../spell.ray", "article")
+
+NESTED_TAKE = "take must be at top level"
+
+# (what raisin itself gives values: the host's clock, the files it couldn't
+# write; the runtime's transaction can't be given one)
+OF_RAISIN = ("time", "write_failed")
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("take: not a name: " + repr(x))
+
+def takes(stmts):
+    """{name: its `take` statement}, of the `take` statements among stmts (the
+    first, for a name that several take)."""
+    out = {}
+    for s in stmts:
+        if s["kind"] == "take":
+            n = _text(s["name"])
+            if n not in out:
+                out[n] = s
+    return out
+
+def taken_as(name, relation):
+    """How a program takes name: `take qty`, `take an order`."""
+    return "take " + (article(name) + " " if relation else "") + name
+
+def take_errors(stmts, implicit, repl = False):
+    """What is wrong with the `take` statements of the program stmts, whose
+    implicit relations are implicit ({name: where it is first read}), and
+    the implicit relations that none takes: [(position, message)]. repl: in
+    a session, where what is taken may be defined, or read, by a later
+    input."""
+    errors = [(s["pos"], NESTED_TAKE) for s in nested_once(stmts, "take")]
+    defs = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            defs[_text(s["name"])] = s  # (the last, of several in a session)
+    known = {n: True for n in implicit}
+    for n in defs:
+        known[n] = True
+    seen = {}
+    for s in stmts:
+        if s["kind"] != "take":
+            continue
+        n = _text(s["name"])
+        pos = s["namepos"]
+        relation = s["relation"]
+        if n in seen:
+            errors.append((s["pos"], n + " is taken twice"))
+            continue
+        seen[n] = True
+        if n in OF_RAISIN:
+            errors.append((pos, n + " is given its values by raisin, not taken: it needs no `take`"))
+            continue
+        if n not in defs:
+            if n not in implicit and not repl:
+                if relation:
+                    errors.append((pos, "take " + s["article"] + " " + n + ": nothing in the program reads " + n + "'s members (a relation reads its fields: `x from(" + n + "): " + n + ".qty`)"))
+                else:
+                    errors.append((pos, "take " + n + ": the program doesn't define " + n + ", and a lone variable that something outside gives values has a definition too, its value until then (`" + n + " : 0`); members of a relation that the program doesn't define are taken as `" + taken_as(n, True) + "`"))
+                continue
+            if n in implicit and not relation:
+                errors.append((pos, n + " is a relation (the program reads fields of its members, and doesn't define it): `" + taken_as(n, True) + "`"))
+            continue
+        d = defs[n]
+        if repl and relation and not d.get("relation", False):
+            continue  # (`fill : value` after `take a fill`: a member, from standard input, session/session.ray)
+        if d.get("relation", False) != relation:
+            errors.append((pos, n + " is " + ("a relation: `" + taken_as(n, True) + "`" if d.get("relation", False) else "a lone variable: `take " + n + "`")))
+            continue
+        uses = []
+        for part in [d["value"], d.get("on_expr")]:
+            free_names(part, {}, uses)
+        names = [plain_name(_text(u["id"])) for u in uses]  # (x, for previous(x))
+        reads = sorted({m: True for m in names if m != n and m in known})
+        on = d.get("on")
+        triggers = len(on) if type(on) == "list" else 0
+        if len(reads) > 0 or triggers > 0:
+            why = " (" + ", ".join(reads) + ")" if len(reads) > 0 else ""
+            errors.append((pos, taken_as(n, relation) + ": " + n + " is computed from other reactive variables" + why + ", so nothing outside can give it a value"))
+    taken = takes(stmts)
+    for n in implicit:
+        if n not in taken and n not in OF_RAISIN and n not in ("None", "True", "False"):  # (from(x, None): the type checker's)
+            errors.append((implicit[n], n + " needs `" + taken_as(n, True) + "`: the program doesn't define it, so its members come from outside (a form, a gRPC method or standard input)"))
+    return errors

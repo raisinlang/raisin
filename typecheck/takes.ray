@@ -1,0 +1,144 @@
+# typecheck/takes.ray — `take` before a name: something outside the program
+# gives it values, by its name, and it is an error if nothing does, or if what
+# it sends doesn't fit (EXTENSIONS.md, "Names that something outside gives
+# values").
+#
+#   take an order_request        what the forms that post to /order_request
+#                                send (--forms)
+#   take a Quote_request         what bin/raisinserve gives for each request
+#                                of method Quote (--descriptor_set)
+#   take qty                     a line of standard input, `qty : 3`
+#   qty : 1                      (its value until then)
+#
+# And the converse: what a form posts to must be taken. (An implicit
+# relation, which the program doesn't define, needs `take` whatever gives it
+# members: compiler/ext/take.ray's take_errors, which the compiler checks
+# too; and at run time a line may give a value only to what is taken.)
+#
+# The names: a taken relation that the program doesn't define, and whose
+# name is close to one that a form posts to or that a gRPC method gives, is
+# a misspelling (others may be given members by standard input, /api or the
+# admin's pages). The fields: what a program reads of such a relation are typed
+# from the forms or the message (infer.ray, _form_inputs and _grpc_inputs),
+# so a field that they don't send is a type error; and each field that a
+# form posts to a source that the program defines is one that it has
+# (_check_form).
+
+load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../compiler/descriptors.ray", "GRPC_OUT", "GRPC_ROLES", "grpc_role")
+load("../compiler/ext/take.ray", "taken_as", "takes")
+load("../compiler/spell.ray", "article")
+load("types.ray", "CASE", "con_args", "flatten", "is_con", "label_name")
+load("unify.ray", "head", "hint", "note_at", "report")
+
+def _str(x):
+    """x, a name that the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("take: not a name: " + repr(x))
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+# (what a program is given, of a gRPC method's: the others it gives)
+_GRPC_IN = [suffix for suffix in GRPC_ROLES if suffix not in GRPC_OUT]
+
+def check_takes(st, scope, stmts, path):
+    """Reports where the names that the program stmts takes aren't what a form
+    posts to or a gRPC method gives, as far as the forms and the services
+    that are given tell; where what forms post to a source that it defines
+    doesn't fit it; and the sources that forms post to that it doesn't take.
+    (Not in a session: its lines are tried out.) path: the program's."""
+    if st["repl"]:
+        return
+    forms = st["forms"] if type(st["forms"]) != "NoneType" else {}
+    pages = type(st["forms"]) != "NoneType" or type(st["templates"]) != "NoneType"
+    pool = st["pb"]
+    defs = {_str(s["name"]): s for s in stmts if s["kind"] == "reactive"}
+    taken = takes(stmts)
+    for n, t in taken.items():
+        name = _str(n)
+        relation = _flag(t, "relation")
+        at = {"file": path, "pos": t["namepos"], "role": ""}
+        role = grpc_role(pool, name) if type(pool) != "NoneType" else None
+        if type(role) != "NoneType" and role[1] in GRPC_OUT and name not in defs:
+            report(st, at, taken_as(name, relation) + ": " + name + " is what the program gives gRPC method " + role[0]["service"] + "/" + role[0]["name"] +
+                           ", not what it is given: `give " + article(name) + " " + name + ":`")
+            continue
+        if name in forms:
+            b = scope["vars"].get(name)
+            if name in defs and type(b) != "NoneType" and b["kind"] in ("relation", "var") and b["pos"] == defs[name]["pos"]:
+                _check_form(st, b, name, forms[name], {"file": path, "pos": defs[name]["pos"], "role": ""})
+            continue
+        if type(role) != "NoneType" or name in defs:
+            continue
+        _unknown(st, name, relation, at, forms, pages)
+    for name, s in defs.items():
+        if name in forms and name not in taken:
+            file, posn = forms[name]["forms"][0]
+            how = taken_as(_str(name), _flag(s, "relation"))
+            report(st, {"file": path, "pos": s["pos"], "role": ""}, _str(name) + " needs `" + how + "`, since a form posts to /" + _str(name),
+                   [note_at({"file": file, "pos": posn}, "it is posted to here")])
+
+def _unknown(st, name, relation, at, forms, pages):
+    """Reports that taken name (a relation?), which the program doesn't
+    define, isn't what a form posts to or a gRPC method gives, where it looks
+    like a misspelling of one of those, or names a method that can't give
+    it. (Else standard input, /api or the admin's pages may give it.)"""
+    pool = st["pb"]
+    why = []
+    names = {}
+    if pages:
+        why.append("no form posts to /" + name)
+        names.update({n: True for n in forms})
+    special = ""
+    if type(pool) != "NoneType":
+        why.append("it is no gRPC method's M_request, M_reply or M_failure")
+        names.update({n: True for n in _grpc_inputs(pool)})
+        for suffix in _GRPC_IN:
+            ms = pool["methods"].get(name.removesuffix(suffix))
+            if name.endswith(suffix) and type(ms) != "NoneType":
+                m = ms[0]
+                special = (m["service"] + "/" + m["name"] + " takes a stream of requests, which a program can't serve or call" if len(ms) == 1 else
+                           "several services have a method " + m["name"] + ": " + ", ".join([x["service"] for x in ms]))
+    near = hint(name, [n for n in names if n != name])
+    if special != "":
+        report(st, at, taken_as(name, relation) + ": " + special)
+    elif near != "":
+        report(st, at, taken_as(name, relation) + ": " + ", and ".join(why) + near)
+
+def _grpc_inputs(pool):
+    """The names of what bin/raisinserve gives a program."""
+    return [m + suffix for m in pool["methods"] for suffix in _GRPC_IN if type(grpc_role(pool, m + suffix)) != "NoneType"]
+
+def _plain(st, t):
+    """Type t, without its None."""
+    t = head(st, t)
+    return head(st, con_args(t)[0]) if is_con(t, "opt") else t
+
+def _unsure(t):
+    """Is type t one of which nothing can be said here?"""
+    return t["kind"] == "tvar" and type(t["lit"]) == "NoneType" or is_con(t, "Any") or is_con(t, CASE)
+
+def _check_form(st, b, name, form, at):
+    """What the forms that post to /name send (template.ray's form_types)
+    are fields that it has: others are dropped."""
+    notes = [note_at(at, name + " is defined here")]
+    t = _plain(st, b["type"])
+    if t["kind"] != "trec":
+        if not _unsure(t) and name not in form["at"]:
+            file, posn = form["forms"][0]
+            report(st, {"file": file, "pos": posn, "role": ""}, "the form that posts to /" + name + " has no field '" + name + "', which would be its value", notes)
+        return
+    items = flatten(t["row"])
+    if len([it for it in items if it["kind"] != "tf"]) > 0:
+        return
+    have = [label_name(it["label"]) for it in items if it["kind"] == "tf"]
+    for f, _, _ in form["fields"]:
+        if f not in have:
+            file, posn = form["at"][f]
+            report(st, {"file": file, "pos": posn, "role": ""}, "form field " + f + " isn't sent: " + name + " has no field '" + f + "'" + hint(f, have), notes)

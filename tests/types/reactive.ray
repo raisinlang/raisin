@@ -3,6 +3,8 @@
 # and a relation is a table: a list of structs.
 load("modules/shapes.ray", "area")
 
+take a shipment
+
 width : 3
 height : 4
 size : area(struct(width = width, height = height))
@@ -53,4 +55,4 @@ an offer:
     detail:
         price: stock[request.name] * 2
 def entry(d, k):
-    return struct(n = d[k])
+    return struct(n = d[k] ?? None)

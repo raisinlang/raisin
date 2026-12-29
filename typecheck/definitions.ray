@@ -29,7 +29,7 @@ load("../compiler/resolve.ray", "free_names", "plain_name")
 load("types.ray", "case_items", "con_args", "flatten", "label_name", "resolve", "resolve_label")
 
 _HEX = "0123456789abcdef"
-_LEFT_OUT = {t: True for t in ("pos", "lparen", "colon", "colons", "eqpos", "namepos", "localpos", "fieldpos", "varpos", "ifpos", "gen", "%sdeps", "ref", "copied")}
+_LEFT_OUT = {t: True for t in ("pos", "lparen", "colon", "colons", "eqpos", "namepos", "localpos", "fieldpos", "varpos", "ifpos", "gen", "%sdeps", "give", "copied")}
 
 def _str(x):
     """x, a name that the parser gave: a str."""

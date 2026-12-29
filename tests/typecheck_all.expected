@@ -4,6 +4,7 @@ examples/grpc/client.ray: ok
 examples/grpc/prices.ray: ok
 examples/grpc/shop.ray: ok
 examples/hello.ray: ok
+examples/oms/oms.ray: ok
 examples/order/order.ray: ok
 examples/payment/payment.ray: ok
 examples/spa/calendar.ray: ok
@@ -879,7 +880,7 @@ tests/extensions/cast.ray: ok
 tests/extensions/cast_err.ray: ok
 tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
-tests/extensions/component_ask.ray: ok
+tests/extensions/component_ask.ray: 2 type errors
 tests/extensions/component_ask_err_def.ray: 1 type error
 tests/extensions/component_ask_err_inside.ray: 1 type error
 tests/extensions/dir_reactive.ray: ok
@@ -897,6 +898,10 @@ tests/extensions/for_err_whole.ray: 1 type error
 tests/extensions/for_events.ray: ok
 tests/extensions/for_previous.ray: ok
 tests/extensions/for_rows.ray: ok
+tests/extensions/give.ray: 7 type errors
+tests/extensions/give_err_assign.ray: tests/extensions/give_err_assign.ray:2:6: `give` goes before a reactive definition, `give x : value` or `give an x:`, or a component's, `give def c(...): return:`
+tests/extensions/give_err_def.ray: tests/extensions/give_err_def.ray:3:6: `give def` is for a component, a def whose body is `return:` + a struct block, which a page asks; a function is no name that something outside refers to
+tests/extensions/give_name.ray: 1 type error
 tests/extensions/index.ray: ok
 tests/extensions/index_on.ray: ok
 tests/extensions/input_lines.ray: ok
@@ -949,11 +954,12 @@ tests/extensions/modules/none_mod.ray: ok
 tests/extensions/modules/reactive_bad_mod.ray: ok
 tests/extensions/modules/reactive_mod.ray: ok
 tests/extensions/modules/reads_mod.ray: ok
+tests/extensions/modules/take_inside.ray: 1 type error
 tests/extensions/noeffect_err.ray: ok
 tests/extensions/noeffect_err_top.ray: ok
 tests/extensions/noeffect_ok.ray: ok
 tests/extensions/noeffect_starlarkcompat.ray: 1 type error
-tests/extensions/none_basic.ray: 129 type errors
+tests/extensions/none_basic.ray: 104 type errors
 tests/extensions/none_err_is_chain.ray: tests/extensions/none_err_is_chain.ray:3:19: is does not associate with == (use parens)
 tests/extensions/none_err_is_expr.ray: tests/extensions/none_err_is_expr.ray:3:12: is must be followed by None or not None: x is None, x is not None
 tests/extensions/none_err_is_not_value.ray: tests/extensions/none_err_is_not_value.ray:3:16: is must be followed by None or not None: x is None, x is not None
@@ -989,10 +995,10 @@ tests/extensions/none_err_provenance.ray: ok
 tests/extensions/none_fail_message.ray: ok
 tests/extensions/none_is.ray: 4 type errors
 tests/extensions/none_is_plain.ray: ok
-tests/extensions/none_nested.ray: 26 type errors
-tests/extensions/none_provenance.ray: 12 type errors
+tests/extensions/none_nested.ray: 22 type errors
+tests/extensions/none_provenance.ray: 7 type errors
 tests/extensions/none_reactive.ray: ok
-tests/extensions/none_reactive_errors.ray: ok
+tests/extensions/none_reactive_errors.ray: 1 type error
 tests/extensions/none_reactive_input.ray: ok
 tests/extensions/none_reactive_relation.ray: ok
 tests/extensions/none_reactive_str.ray: ok
@@ -1039,7 +1045,7 @@ tests/extensions/reactive_err_default.ray: ok
 tests/extensions/reactive_err_field_on_nested.ray: ok
 tests/extensions/reactive_err_function.ray: ok
 tests/extensions/reactive_err_in_function.ray: ok
-tests/extensions/reactive_err_lambda.ray: ok
+tests/extensions/reactive_err_lambda.ray: 1 type error
 tests/extensions/reactive_err_loaded.ray: ok
 tests/extensions/reactive_err_loop.ray: ok
 tests/extensions/reactive_err_nested.ray: ok
@@ -1100,7 +1106,7 @@ tests/extensions/reactive_relation_err_errors.ray: ok
 tests/extensions/reactive_relation_err_field_on.ray: 1 type error
 tests/extensions/reactive_relation_err_idfield_lone.ray: tests/extensions/reactive_relation_err_idfield_lone.ray:4:7: only a relation's block has id fields (id f: value): each member's value of f differs from the others'
 tests/extensions/reactive_relation_err_idfield_nested.ray: tests/extensions/reactive_relation_err_idfield_nested.ray:4:12: an id field (id size: value) can't be a nested block
-tests/extensions/reactive_relation_err_if.ray: tests/extensions/reactive_relation_err_if.ray:4:11: a relation has no condition (if): say which members an event is for with `on` (`a x on matching(x, y):`), and filter the events in a variable of their own (`z: y if cond else None`)
+tests/extensions/reactive_relation_err_if.ray: tests/extensions/reactive_relation_err_if.ray:4:11: a relation has no condition (if): say which members an event is for with `on` (`an x on matching(x, y):`), and filter the events in a variable of their own (`z: y if cond else None`)
 tests/extensions/reactive_relation_err_implicit.ray: ok
 tests/extensions/reactive_relation_err_implicit_bare.ray: 1 type error
 tests/extensions/reactive_relation_err_implicit_call.ray: 1 type error
@@ -1125,11 +1131,11 @@ tests/extensions/reactive_relation_on_relation.ray: ok
 tests/extensions/reactive_relation_ref.ray: ok
 tests/extensions/reactive_relation_unique.ray: ok
 tests/extensions/reactive_self.ray: ok
-tests/extensions/reactive_snapshot_shared.ray: 7 type errors
+tests/extensions/reactive_snapshot_shared.ray: 6 type errors
 tests/extensions/reactive_startup_fail.ray: 5 type errors
 tests/extensions/reactive_state_values.ray: 1 type error
 tests/extensions/reactive_statement_fails.ray: ok
-tests/extensions/reactive_statement_startup.ray: 2 type errors
+tests/extensions/reactive_statement_startup.ray: 1 type error
 tests/extensions/reactive_struct.ray: ok
 tests/extensions/reactive_struct_err_eq.ray: tests/extensions/reactive_struct_err_eq.ray:3:6: got '=', want ':'
 tests/extensions/reactive_struct_err_field.ray: tests/extensions/reactive_struct_err_field.ray:4:4: got int literal, want field name
@@ -1149,20 +1155,29 @@ tests/extensions/reactive_template_err_unknown.ray: 1 type error
 tests/extensions/reactive_template_implicit.ray: ok
 tests/extensions/reactive_time.ray: ok
 tests/extensions/reactive_transaction.ray: ok
-tests/extensions/reactive_transaction_write.ray: 2 type errors
+tests/extensions/reactive_transaction_write.ray: 4 type errors
 tests/extensions/reactive_undo.ray: ok
-tests/extensions/ref.ray: 7 type errors
-tests/extensions/ref_err_assign.ray: tests/extensions/ref_err_assign.ray:2:5: `ref` goes before a reactive definition: `ref x : value`, or `ref a x:`
-tests/extensions/ref_err_def.ray: tests/extensions/ref_err_def.ray:3:5: `ref` goes before a reactive definition: `ref x : value`, or `ref a x:`
-tests/extensions/ref_name.ray: 1 type error
 tests/extensions/rows.ray: ok
 tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
+tests/extensions/rows_floats.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
 tests/extensions/self_so_far.ray: ok
 tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
+tests/extensions/take.ray: ok
+tests/extensions/take_err_article.ray: 1 type error
+tests/extensions/take_err_computed.ray: 1 type error
+tests/extensions/take_err_lone.ray: 1 type error
+tests/extensions/take_err_module.ray: 1 type error
+tests/extensions/take_err_nested.ray: 1 type error
+tests/extensions/take_err_time.ray: 1 type error
+tests/extensions/take_err_twice.ray: 1 type error
+tests/extensions/take_err_undefined.ray: 1 type error
+tests/extensions/take_err_unread.ray: 1 type error
+tests/extensions/take_err_untaken.ray: 1 type error
+tests/extensions/take_err_value.ray: tests/extensions/take_err_value.ray:2:10: take is followed by a name alone, `take qty`, or a relation's, `take a fill`, `take an order`; a value that it has until something outside gives one is defined on a line of its own (`qty : 1`)
 tests/extensions/unrepr.ray: 12 type errors
 tests/extensions/unrepr_err.ray: 1 type error
 tests/files/main.ray: ok
@@ -1233,6 +1248,10 @@ tests/grpc/quotes.ray: ok
 tests/grpc/refused.ray: ok
 tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
+tests/hints/err_field.ray: 1 type error
+tests/hints/err_index.ray: ok
+tests/hints/err_key.ray: ok
+tests/hints/typed.ray: ok
 tests/lexer_test.ray: ok
 tests/many/orders.ray: ok
 tests/parser_test.ray: ok
@@ -1277,7 +1296,7 @@ tests/types/contagious_told_apart.ray: ok
 tests/types/contagious_unknown.ray: ok
 tests/types/entries_kept.ray: ok
 tests/types/err_annotated.ray: 9 type errors
-tests/types/err_ask.ray: 6 type errors
+tests/types/err_ask.ray: 7 type errors
 tests/types/err_call.ray: 12 type errors
 tests/types/err_call_shapes.ray: 5 type errors
 tests/types/err_cases.ray: 7 type errors
@@ -1295,7 +1314,7 @@ tests/types/err_contagious_defs.ray: 2 type errors
 tests/types/err_contagious_hashable.ray: 4 type errors
 tests/types/err_contagious_literals.ray: 14 type errors
 tests/types/err_contagious_nonzero.ray: 7 type errors
-tests/types/err_contagious_notnone.ray: 20 type errors
+tests/types/err_contagious_notnone.ray: 19 type errors
 tests/types/err_data_annotation.ray: 3 type errors
 tests/types/err_families.ray: 4 type errors
 tests/types/err_family_copy.ray: 1 type error
@@ -1309,9 +1328,12 @@ tests/types/err_for.ray: 4 type errors
 tests/types/err_forgotten_loaded.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
-tests/types/err_grpc.ray: 9 type errors
+tests/types/err_give.ray: 25 type errors
+tests/types/err_grpc.ray: 12 type errors
+tests/types/err_grpc_effects.ray: 6 type errors
 tests/types/err_keep.ray: 4 type errors
 tests/types/err_lambda.ray: 3 type errors
+tests/types/err_leaving.ray: 10 type errors
 tests/types/err_literal_nodes.ray: 1 type error
 tests/types/err_load.ray: 3 type errors
 tests/types/err_lone_on.ray: 3 type errors
@@ -1336,23 +1358,26 @@ tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_reads.ray: 18 type errors
-tests/types/err_ref.ray: 19 type errors
 tests/types/err_some_fields.ray: 9 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
 tests/types/err_struct.ray: 12 type errors
 tests/types/err_sum.ray: 2 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
+tests/types/err_take.ray: 7 type errors
 tests/types/err_two_families.ray: 2 type errors
 tests/types/err_type_hints.ray: 3 type errors
 tests/types/err_unfired_read.ray: 4 type errors
+tests/types/err_ungiven.ray: 4 type errors
 tests/types/fallible.ray: ok
 tests/types/fn_int_float.ray: ok
 tests/types/for.ray: ok
 tests/types/forms.ray: ok
 tests/types/forms_template.ray: ok
 tests/types/generic.ray: ok
+tests/types/give.ray: ok
 tests/types/grpc.ray: ok
+tests/types/grpc_effects.ray: ok
 tests/types/infer.ray: ok
 tests/types/is_none.ray: ok
 tests/types/keep.ray: ok
@@ -1360,6 +1385,7 @@ tests/types/lambdas.ray: ok
 tests/types/language.ray: ok
 tests/types/later_kind.ray: 1 type error
 tests/types/later_none.ray: ok
+tests/types/leaving.ray: ok
 tests/types/loads.ray: ok
 tests/types/method_calls.ray: ok
 tests/types/modules/blocks.ray: 1 type error
@@ -1406,13 +1432,13 @@ tests/types/records.ray: ok
 tests/types/records_any.ray: ok
 tests/types/recursion.ray: ok
 tests/types/redefine.ray: ok
-tests/types/ref.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
 tests/types/some_fields.ray: ok
 tests/types/stalled_field.ray: ok
 tests/types/star_none.ray: ok
 tests/types/stored.ray: ok
+tests/types/take.ray: ok
 tests/types/walk_any.ray: ok
 tests/types_test.ray: ok
 tests/upstream/assert.star: 13 type errors

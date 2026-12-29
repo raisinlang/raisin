@@ -7,9 +7,9 @@
 "n.kids." @7: append: (x: sw.p3.Node) -> None
 "proto." @6: file: (name: str) -> proto.FileDescriptor | get_field: (msg: Any | None, field: Any | None) -> Any | None | has: (msg: Any | None, field: Any | None) -> bool | marshal: (msg: Any | None) -> bytes | marshal_text: (msg: Any | None) -> str | set_field: (msg: Any | None, field: Any | None, value: Any | None) -> None | unmarshal: (desc: Any | None, data: bytes) -> Any | None | unmarshal_text: (desc: Any | None, data: str) -> Any | None
 "p3.Scalars(i32 = 1, " @20: d = : float | f = : float | i64 = : int | u32 = : int | u64 = : int | s32 = : int | s64 = : int | fx32 = : int | fx64 = : int | sfx32 = : int | sfx64 = : int | b = : bool | s = : str | by = : bytes | color = : .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int) | opt_i32 = : int | opt_s = : str
-"ref " @4: Place_call | Place_response | Quote_call | Quote_response
-"ref a Pl" @6: Place_call | Place_response
-"x = re" @4: ref | repr | return | reversed
+"give " @5: Place_call | Place_response | Quote_call | Quote_response
+"give a Pl" @7: Place_call | Place_response
+"x = re" @4: repr | return | reversed
 "    s" @4: skus: : list[str] | set | sorted | status | str | struct | sum
-"    t" @4: total_qty: : int | time | tuple | type
-"    skus: t" @10: time | tuple | type
+"    t" @4: total_qty: : int | take | time | tuple | type
+"    skus: t" @10: take | time | tuple | type

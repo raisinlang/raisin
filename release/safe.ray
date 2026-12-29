@@ -371,7 +371,7 @@ def _quiet(p, d, f, e, v):
     member's others do, or never once it is there?"""
     if kind(e) == "binop" and said(e, "op") == "??" and kind(sub(e, "x")) == "dot" and is_name(sub(sub(e, "x"), "x"), d["name"]) and said(sub(e, "x"), "name") == f and not maybe_none(v):
         return True
-    return all([r.name == d["name"] and not r.before and not r.iter and r.field is not None and r.field != f for r in refs(p, e)])
+    return all([(r.name == d["name"] and not r.before and not r.iter and r.field is not None and r.field != f) ?? False for r in refs(p, e)])
 
 def _counts(p, name, seen):
     """What counts how often relation name changes, or keeps what it once was:
@@ -384,7 +384,7 @@ def _counts(p, name, seen):
             continue
         seen[n] = True
         if rows:
-            pure = all([not r.before and not r.iter and (r.field is not None and r.field != a.name if r.name == n else is_relation(p, r.name)) for a in d["fields"].values() for r in refs(p, a.value)])
+            pure = all([(not r.before and not r.iter and (r.field is not None and r.field != a.name if r.name == n else is_relation(p, r.name))) ?? False for a in d["fields"].values() for r in refs(p, a.value)])
         else:
             pure = derived(p, n)
         if not pure:

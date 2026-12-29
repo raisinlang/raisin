@@ -10,7 +10,9 @@
 
 PRICES = {"apple": 0.5, "pear": 0.75, "plum": 1.25}
 
-ref a Quote_response:
+take a Quote_request
+
+give a Quote_response:
     id Quote_request_id: Quote_request.id   # the request it answers
     sku: Quote_request.sku
     price: PRICES.get(Quote_request.sku, 1.0)

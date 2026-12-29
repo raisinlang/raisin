@@ -5,6 +5,9 @@
 # member computed again (a task for it) comes back if del is False again. del isn't one of the member's
 # fields; it must be a bool (reactive_relation_del_bool.ray).
 # option:changes
+
+take a task
+
 a task:                       # from standard input
     todo_id: 0
     name: ""

@@ -233,8 +233,8 @@ def looks_like_statement(s):
     first = _word(s, toks, 0)
     if first in _STATEMENT:
         return True
-    if first in ("once", "keep") and _word(s, toks, 1) not in ("", "in", "not", "is", "and", "or", "if"):
-        return True  # `once fill.id`, `keep fill.id`
+    if first in ("once", "keep", "take") and _word(s, toks, 1) not in ("", "in", "not", "is", "and", "or", "if"):
+        return True  # `once fill.id`, `keep fill.id`, `take qty`
     return opens_block(s, tokens(s)) or _assigns(s, toks)
 
 def is_effect(s):
@@ -315,7 +315,7 @@ def _on_header(s, toks, k):
 
 def _definition(s, toks):
     """The token of the name that a statement defines, a reactive variable, or -1."""
-    # (`a order:`, but also `a: 1`, and `a on from(click): a + 1`)
+    # (`an order:`, but also `a: 1`, and `a on from(click): a + 1`)
     article = _word(s, toks, 0) in ("a", "an")
     names = ([1] if article and _word(s, toks, 1) != "" else []) + ([0] if _word(s, toks, 0) != "" else [])
     for k in names:
@@ -331,7 +331,7 @@ def _definition(s, toks):
 def reactive_defs(s):
     """The reactive definitions in s, `name : ...` (or `a name :` / `an name
     :` / `a name on expr :`, a relation; or `name on expr :`), with or
-    without a `ref` before it, starting a
+    without a `give` before it, starting a
     statement at the top level (at column 0, outside brackets and strings):
     struct(name, rest, relation), rest being the definition's text after its
     name."""
@@ -346,8 +346,8 @@ def reactive_defs(s):
     for n, k in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(toks)
         stmt = toks[k:end]
-        if _word(s, stmt, 0) == "ref" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) == ":"):
-            stmt = stmt[1:]  # (`ref a order:`: compiler/parser.ray, `_starts_ref`)
+        if _word(s, stmt, 0) == "give" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) == ":"):
+            stmt = stmt[1:]  # (`give an order:`: compiler/parser.ray, `_starts_give`)
         d = _definition(s, stmt)
         if d < 0 or _word(s, stmt, d) in _NOT_NAMES:
             continue

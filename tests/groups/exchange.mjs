@@ -14,14 +14,14 @@ const varint = (n) => {
   for (; n > 127; n = Math.floor(n / 128)) out.push((n % 128) | 128);
   return [...out, n];
 };
-const encode = (fields) => Buffer.from(fields.flatMap(([f, v]) => {
+export const encode = (fields) => Buffer.from(fields.flatMap(([f, v]) => {
   if (typeof v === "string") return [...varint(f * 8 + 2), ...varint(Buffer.byteLength(v)), ...Buffer.from(v)];
   if (typeof v === "number") return [...varint(f * 8), ...varint(v)];
   const b = Buffer.alloc(8);
   b.writeDoubleLE(v.double);
   return [...varint(f * 8 + 1), ...b];
 }));
-const decode = (b) => {
+export const decode = (b) => {
   const out = {};
   let i = 0;
   const next = () => {
@@ -48,10 +48,13 @@ export const enter = (client, name, symbol, side, qty, price) =>
 export const cancel = (client, name, of, symbol, side) =>
   ["Cancel", [[49, client], [41, of], [11, name], [55, symbol], [54, side], [60, "20261224-12:00:00"]]];
 
+// (another program: {program, descriptor, service} before the options)
 export class Server {
   constructor(dir, name, at, ...args) {
-    Object.assign(this, { name, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
-    this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, "--descriptor_set=examples/exchange/fix.binpb", `--journal=${this.journal}`, ...args, "examples/exchange/exchange.ray"];
+    const of = typeof args[0] === "object" ? args.shift() : {};
+    const { program = "examples/exchange/exchange.ray", descriptor = "examples/exchange/fix.binpb", service = "fix.Exchange" } = of;
+    Object.assign(this, { name, service, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
+    this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, `--descriptor_set=${descriptor}`, `--journal=${this.journal}`, ...args, program];
   }
   // starts it: false if it ends instead
   async start(...more) {
@@ -81,7 +84,7 @@ export class Server {
       head.writeUInt32BE(body.length, 1);
       let r;
       try {
-        r = this.session.request({ ":method": "POST", ":path": `/fix.Exchange/${method}`, "content-type": "application/grpc", te: "trailers" });
+        r = this.session.request({ ":method": "POST", ":path": `/${this.service}/${method}`, "content-type": "application/grpc", te: "trailers" });
       } catch {
         return done({ code: 14, text: "" });
       }

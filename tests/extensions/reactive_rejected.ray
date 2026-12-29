@@ -4,6 +4,11 @@
 # reactive_rejected.err.
 # option:changes
 
+take a bite
+take closed
+take level
+take a person
+
 # a field reading a relation with no member yet
 a person:
     human_id: 0

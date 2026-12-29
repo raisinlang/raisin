@@ -93,7 +93,7 @@ answered. The state is saved in the background after each ten seconds of the pro
 | `--replay` | | has a changed program work out all events again |
 | `--release` | | runs a program that was rolled back: [rolling back](#rolling-back) |
 | `--now=TEXT` | the clock | a fixed time, for tests |
-| `--globalreassign`, `--recursion`, `--starlarkcompat` | | the compiler's. Programs with `--recursion` can't be upgraded |
+| `--globalreassign`, `--recursion`, `--starlarkcompat` | | the compiler's. A program with `--recursion` isn't released: only `--mode=play` (or no journal) runs it |
 
 **One server at a time** can use a journal. A second one waits for ten seconds, in case the first is just
 ending, and then stops: `another server runs with this journal`. The lock is on `order.journal.lock`, and goes
@@ -190,6 +190,14 @@ the program must be able to handle each of its values without looking at any oth
 - A page can list a relation of all groups. One that shows a single variable, such as
   `$count`, is refused, as each group has its own.
 - A form or a gRPC request without the field is refused.
+- If only some events have to be taken one after another, such as each order's,
+  and others are data that every group can have, such as a symbol's prices,
+  split by the first and give the second to every group:
+  `--split=order_id --affinity=symbol`. Then one busy symbol's orders are taken on
+  several cores, and each group keeps all of the prices. A form or request that
+  names only the symbol goes to every group, and a page shows the prices once.
+  `--spread=1,ACME=4` keeps a symbol's data in fewer groups: 4 for the busy
+  ACME, 1 for each other symbol. Each request then has to name the symbol too.
 
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:
@@ -269,8 +277,8 @@ refused too.
     node ~/raisin/host/typecheck.mjs --forms=. --mode=releasable order.ray
 
 It compares with `order.release`, the description of the last release, which a start leaves beside the
-program. Commit that file, so that it is there. The journal's own last release counts for more, so an upgrade can still
-refuse what this passes.
+program. Commit that file, so that it is there. A definition that is gone, with what it held, is a warning: it may be meant. The
+journal's own last release counts for more, so an upgrade can still refuse what this passes.
 
 **To begin again without data,** stop the server, and delete `order.journal*` and `order.release`. If the second
 stays, a changed program is still compared with it.

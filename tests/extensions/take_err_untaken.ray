@@ -1,0 +1,4 @@
+# error: fill needs `take a fill`: the program doesn't define it, so its members come from outside
+a filled:
+    id id: fill.id
+    qty: fill.qty

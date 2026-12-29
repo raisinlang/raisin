@@ -2,6 +2,10 @@
 # Comparing a field for equality finds the members by an index (EXTENSIONS.md,
 # "Automatic indexes"): the results, their order and what fails are those of
 # reading every member. (tests/index.mjs does random changes.)
+
+take a customer
+take an order
+
 a customer:
     id id: 0
     region: ""
