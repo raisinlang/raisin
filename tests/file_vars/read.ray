@@ -1,0 +1,11 @@
+# Files that the program reads (EXTENSIONS.md, "Files"): any name that it takes,
+# whole, or a line at a time for a relation. tests/file_vars.mjs runs it.
+take @"rate.txt"
+@"rate.txt" : "2"
+rate : int(@"rate.txt".strip())
+
+take a @"requests.in"
+a handled from(@"requests.in"):
+    id @"requests.in_id": @"requests.in".id
+    text: @"requests.in".line
+count : len(handled)

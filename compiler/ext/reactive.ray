@@ -101,6 +101,9 @@ STR = ref("Str")
 #   _catch_all(on) every error becomes a None (on: 1) or not (0), as on
 #                  startup; returns the previous setting
 #   _exit(code)    end the program with that exit status
+#   _read(path)    what the file at path holds, a str, or None if it can't be
+#                  read (there is none): a file that the program takes
+#                  (_r_read_files)
 INTRINSICS = {
     "_read_line": ("rt_read_line", 1, 1),
     "_keep": ("rt_keep", 1, 1),
@@ -113,6 +116,7 @@ INTRINSICS = {
     "_txn": ("rt_txn", 1, 1),
     "_catch_all": ("rt_catch_all", 1, 1),
     "_exit": ("rt_r_exit", 1, 1),
+    "_read": ("rt_r_read", 1, 1),
 }
 INTRINSICS.update(PACK_INTRINSICS)  # (a state as text: _pack, _unpack)
 
@@ -3023,6 +3027,11 @@ def runtime(mc, m):
         gset("catch_all", op("i31.get_s", as_("i31", get("v")))),
         call("rt_int", op("i64.extend_i32_s", get("old"))),
     ))
+    add_func(m, "rt_r_read", [("path", V)], [V], locals = [("size", I32)], body = seq(
+        set("size", call("host_file_size", i32(0), call("rt_put_path", get("path")))),
+        if_(op("i32.lt_s", get("size"), i32(0)), ret(gget("None"))),
+        call("rt_loaded", get("size")),
+    ))
     add_func(m, "rt_r_exit", [("v", V)], [V], seq(
         call("host_exit", op("i31.get_s", as_("i31", get("v")))),
         gget("None"),
@@ -3172,6 +3181,8 @@ def _r_lines(values, nodes, state, before):
         if p["err"] != None:
             _eprint("<stdin>:" + str(state["lineno"]) + ":" + str(p["errpos"] + 1) + ": " + p["err"])
             continue
+        for k, v in p.get("reads", []):
+            values[k] = v  # (how far a file has been read: _r_read_files)
         if not assigns:
             continue
         _r_alarms(values, nodes, state, assigns)
@@ -3336,6 +3347,8 @@ def _r_command(values, nodes, state, cmd):
         _r_ask_component(values, state, cmd[len("ask "):])
     elif cmd == "settle":
         _r_settle(values, nodes, state)
+    elif cmd == "files":
+        _r_read_files(values, state)
     else:
         fail("unknown command from the host: " + repr(cmd))
 
@@ -4424,7 +4437,7 @@ def _r_same(a, b):
 def _r_names(values):
     """The reactive variables (not the runtime's entries: x[], x~for), in the
     order they were defined in."""
-    return [k for k in values if not k.endswith("[]") and not k.endswith("~for") and not k.endswith(_R_SIZE)]
+    return [k for k in values if not k.endswith("[]") and not k.endswith("~for") and not k.endswith(_R_SIZE) and not k.endswith(_R_READ)]
 
 def _r_feeds(state, k):
     """Is variable k one that the host asked about ("\\x00changes a,b")?"""
@@ -5341,6 +5354,8 @@ def _r_startup(values, nodes, state):
     for name, how in state["files"].items():
         if how == "lines":
             values[name + _R_SIZE] = 0  # (until a restore says more: _r_cut_files)
+    if _r_read_init(values, state):
+        _hprint("files")  # (the host says when the program is to read them: "\x00files")
     unwritten = _txn(1)
     if unwritten != None:
         _eprint(state["file"] + ": startup failed: files not written: " + unwritten.split("\x00")[0])
@@ -5492,6 +5507,49 @@ def _r_cut_files(values, state, lines = []):
             values[name + _R_SIZE] = values.get(name + _R_SIZE, 0)
             size = values[name + _R_SIZE] - sum([len(data) for n, data in lines if n == name])
             write_file("\x00c" + str(size) + "\x00" + name, "")
+
+_R_READ = "~read"  # (values[name + _R_READ]: what a file that the program takes held when it was read last, or how far, of one read a line at a time)
+_R_FILE = "~file"  # (a line `@"rate.txt~file" : text`: what the file held, given to the variable)
+
+def _r_read_init(values, state):
+    """Each name that the program takes may also be given values by its file
+    (EXTENSIONS.md, "Files"): values[name + _R_READ] says how far it has
+    been read, none yet (a restore says more). Whether there are any."""
+    names = [n for n in state["taken"] if n in values]
+    for n in names:
+        values[n + _R_READ] = 0 if n in state["relations"] else -1
+    return len(names) > 0
+
+def _r_read_files(values, state):
+    """The host says that the program is to read its files ("\x00files", once
+    it has replayed its journal): for each name that it takes, the file of
+    that name, if there is one. One that a lone variable takes gives it what
+    it holds, if that has changed since it was read last (whatever else gave
+    the variable a value since); one that a relation takes gives it a member
+    for each new line, struct(line = ...), without its line end (a last line
+    without one waits for it). The host is asked for them as lines of
+    standard input (`@"rate.txt~file" : "4\n"`: _r_line), which it journals,
+    so that a replay is given them again."""
+    for name in state["taken"]:
+        if name + _R_READ not in values:
+            continue
+        text = _read(name)
+        if text == None:
+            continue
+        was = values[name + _R_READ]
+        if name not in state["relations"]:
+            v = bytes(text) if type(values.get(name)) == "bytes" else text
+            if type(was) != "int" and was == v:
+                continue
+            _hprint("give " + _r_name(name + _R_FILE) + " : " + repr(v))
+            continue
+        if len(text) < was:
+            _eprint(_r_name(name) + ": its file has " + str(len(text)) + " bytes, fewer than the " + str(was) + " read already: it was cut short, or replaced, and isn't read")
+            continue
+        rest = text[was:]
+        lines = rest.split("\n")[:-1]  # (the last, without its end, waits)
+        for l in lines:
+            _hprint("give " + _r_name(name + _R_FILE) + " : " + repr(l))
 
 def _r_remake_files(values, state):
     """After a restore: the files that the program writes whole are made
@@ -8605,6 +8663,9 @@ def _r_line(p, values, nodes, state):
         t = _r_next(p)
         if t["k"] != "name":
             return _r_fail(p, "want a reactive variable name, then : and a value", t["pos"])
+        read = t["k"] == "name" and t["v"].endswith(_R_FILE) and t["v"][:-len(_R_FILE)] in values and _r_taken(state, t["v"][:-len(_R_FILE)])
+        if read:
+            t = dict(t, v = t["v"][:-len(_R_FILE)])  # (what its file holds: _r_read_files)
         if t["v"] not in values:
             return _r_fail(p, t["v"] + " is not a reactive variable", t["pos"])
         if t["v"] == "transaction" and state["txn"]:
@@ -8633,7 +8694,15 @@ def _r_line(p, values, nodes, state):
         if p["err"] != None:
             return None
         ctor = state["ctors"].get(t["v"])
-        if ctor != None:
+        if read:
+            if type(v) != "string" and type(v) != "bytes":
+                return _r_fail(p, "what a file holds is text, a str or bytes", start)
+            if t["v"] in state["relations"]:
+                p["reads"] = p.get("reads", []) + [(t["v"] + _R_READ, values.get(t["v"] + _R_READ, 0) + len(v) + 1)]
+                v = struct(line = v)
+            else:
+                p["reads"] = p.get("reads", []) + [(t["v"] + _R_READ, v)]
+        elif ctor != None:
             v = _r_construct(p, t["v"], ctor[0], ctor[1], v, start, True)
             if p["err"] != None:
                 return None

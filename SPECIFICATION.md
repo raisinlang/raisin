@@ -871,6 +871,12 @@ update's other files, all or none. With a trigger (`give @"orders.log"
 from(order): text`), each time that it is computed adds its value and a line
 end to the file instead. No definition reads it.
 
+A name that the program [takes](#what-outside-gives-take) is also given
+values by the file of that name, if there is one: a lone variable what the
+file holds, when it has changed since it was read last, and a relation a
+member `struct(line = ...)` for each new line. They come as lines of input,
+which a journal keeps.
+
 #### Kept events
 
 An input that isn't held has its newest member only once an update is over:

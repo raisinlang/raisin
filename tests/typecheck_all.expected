@@ -1191,6 +1191,7 @@ tests/extensions/take_held.ray: ok
 tests/extensions/unrepr.ray: 12 type errors
 tests/extensions/unrepr_err.ray: 1 type error
 tests/file_vars/lines.ray: ok
+tests/file_vars/read.ray: ok
 tests/file_vars/whole.ray: ok
 tests/files/main.ray: ok
 tests/files/rotate.ray: ok
