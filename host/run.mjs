@@ -930,10 +930,20 @@ export function main(cli, called = null) {
   const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save, releases: capture, resume }, called?.late) : unjournaled(input, stderr);
   const out = feed ? changes((bytes) => write(1, bytes)) : null;
   let asked = !feed;
+  // A program that takes names reads their files, if there are any, once its
+  // journal is replayed ("files" from it, "\0files" to it), and what it reads
+  // comes back as lines of input ("give ..."), journaled: compiler/ext/reactive.ray,
+  // _r_read_files. (Not by one of several copies, which would then have lines
+  // that the others haven't.)
+  let files = "no";
   const readLine = (before) => {
     if (!asked && before === 0 && !(feed === "changes=live" && reader.toReplay?.())) {
       asked = true;
       return Buffer.from(changesCommand(feedOf));
+    }
+    if (files === "wanted" && before === 0 && !reader.toReplay?.()) {
+      files = "asked";
+      return Buffer.from("\0files");
     }
     return reader(before);
   };
@@ -952,6 +962,10 @@ export function main(cli, called = null) {
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) {
         if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.replace(" ", " : ")));
+      } else if (line === "files") {
+        if (!copy && files === "no") files = "wanted";
+      } else if (line.startsWith("give ")) {
+        if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.slice("give ".length)));
       } else if (line.startsWith("answer ")) (out?.line ?? ((l) => write(1, Buffer.from(l + "\n"))))(`%${line.slice("answer ".length)}`);
       else out?.line(line);
     }),

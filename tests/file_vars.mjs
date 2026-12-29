@@ -86,5 +86,30 @@ assert.match(short.stderr, /restore failed: files not written: cannot write orde
 assert.equal(read("orders.log"), "1 3\n");
 n++;
 
+// read: a lone variable gets what its file holds, once it has changed; a
+// relation a member for each new line; both journaled, as standard input is
+for (const f of fs.readdirSync(dir)) if (f === "j" || f.startsWith("j.")) fs.rmSync(at(f), { recursive: true });
+const changes = (input, ...opts) => run("read.ray", input, "--changes=live", ...opts).stdout.split("\n").filter((l) => !l.includes("_error"));
+fs.writeFileSync(at("rate.txt"), "5\n");
+fs.writeFileSync(at("requests.in"), "one\ntwo\nthr");
+assert.deepEqual(changes("", "--journal=j").filter((l) => /^%(rate|count) /.test(l)), ["%rate = 2", "%count = 0", "%rate = 5", "%count = 1", "%count = 2"]);
+assert.equal(fs.readFileSync(at("j"), "utf8"), '@"rate.txt~file" : "5\\n"\n@"requests.in~file" : "one"\n@"requests.in~file" : "two"\n');
+n++;
+
+// at a restart: only what is new; a value that standard input gave since
+// stands, as the file hasn't changed
+fs.appendFileSync(at("requests.in"), "ur\nfive\n");
+assert.deepEqual(changes('@"rate.txt" : "9"\n', "--journal=j").filter((l) => /^%(rate|count) /.test(l)), ["%rate = 5", "%count = 2", "%count = 3", "%count = 4", "%rate = 9"]);
+assert.deepEqual(changes("", "--journal=j").filter((l) => /^%(rate|count) /.test(l)), ["%rate = 9", "%count = 4"]);
+fs.writeFileSync(at("rate.txt"), "7\n");
+assert.deepEqual(changes("", "--journal=j").filter((l) => /^%(rate|count) /.test(l)), ["%rate = 9", "%count = 4", "%rate = 7"]);
+n++;
+
+// a file read a line at a time that is shorter than what was read: said, and not read
+fs.writeFileSync(at("requests.in"), "x\n");
+const cut = run("read.ray", "", "--journal=j");
+assert.match(cut.stderr, /@"requests.in": its file has 2 bytes, fewer than the 19 read already/);
+n++;
+
 fs.rmSync(dir, { recursive: true });
 console.log(`file_vars: ok (${n} cases)`);

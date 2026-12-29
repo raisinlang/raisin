@@ -6008,6 +6008,8 @@ nothing else can be given one:
   else: `take qty` with `qty : 1` is an error that says to write `take qty
   : 1`. `give take qty : 1` says that something outside refers to it too.
   `take` stays an ordinary name elsewhere (`take : 3`).
+- A name that the program takes is also given values by its file, if there
+  is one ("Files").
 - It must be used for whatever something outside gives values: a form
   that posts to a name, a gRPC method's `M_request`, `M_reply` and
   `M_failure`, and a line of standard input (and the REPL's `x : value`
@@ -6109,14 +6111,45 @@ holds its value:
   isn't there is made, in a directory that has to be there.
 - **No definition reads a file** that the program writes: what it holds is
   the program's to write, so the definition reads what it is made from.
-- Not yet (#287): a relation of files, a file for each member, and files
-  that the program reads. In a REPL session nothing is a file.
+- **Reading:** any name that the program takes (`take`, "Names that
+  something outside gives values") is also given values by the file of that
+  name, if there is one, beside what standard input, a form or a gRPC method
+  gives it:
+
+      take @"rate.txt" : "2"                # its value while there is no file
+      rate : int(@"rate.txt".strip())
+
+      take a @"requests.in"            # a line at a time
+      handled from(@"requests.in"): handled + 1
+
+  A lone variable is given what its file holds, whole, a `str` (or `bytes`,
+  if its value is bytes). A relation is given a member for each line,
+  `struct(line = ...)`, without its line end; a last line without one waits
+  for it. A file that isn't there (or a directory) gives nothing, and the
+  starting value stands.
+- **When it is read:** once the journal is replayed (or at the start, without
+  one), and what it gives comes as lines of input, `@"rate.txt~file" :
+  "5\n"`, which the journal keeps as it does standard input's; a replay
+  gives them again. The state keeps what each file held when it was read
+  last (of a relation's, how far it was read), apart from the variable's
+  value. So at a restart a lone variable is given its file again only if the
+  file has changed since then: a value that standard input gave it since
+  stands. A relation is given the lines that were added since. One whose file
+  is shorter than what was read was cut or replaced: that is said on standard
+  error, and it isn't read.
+- Not yet (#287): files are read when the program starts, not followed while
+  it runs; a relation of files, a file for each member; and in a REPL session
+  nothing is a file. Only host/run.mjs reads them (bin/raisinserve runs a
+  program with it), and not one of several copies (`--copy`), whose
+  journals have to have the same lines.
 - Code: compiler/ext/files.ray (`files_written`, `file_errors`, shared by
   the compiler and the type checker), `_r_write_files`, `_r_lines_of`,
   `_r_cut_files` and `_r_remake_files` in compiler/ext/reactive.ray (the
   sizes: `values[name + "~size"]`), `fileEdit` in host/wasmhost.mjs (what is
   added or cut, in `writeFiles`'s all or none), `_check_file` in
-  typecheck/gives.ray. Tests:
+  typecheck/gives.ray; reading: `_r_read_files` and `_r_line`'s `~file` in
+  compiler/ext/reactive.ray, `_read` (rt_r_read), and host/run.mjs's
+  `"\0files"`. Tests:
   tests/file_vars.mjs, tests/file_vars/, tests/types/file*.ray.
 
 ## Several copies
