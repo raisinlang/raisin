@@ -5508,8 +5508,15 @@ def _r_cut_files(values, state, lines = []):
             size = values[name + _R_SIZE] - sum([len(data) for n, data in lines if n == name])
             write_file("\x00c" + str(size) + "\x00" + name, "")
 
-_R_READ = "~read"  # (values[name + _R_READ]: what a file that the program takes held when it was read last, or how far, of one read a line at a time)
+_R_READ = "~read"  # (values[name + _R_READ]: the size and hash of what a file that the program takes held when it was read last (_r_file_seen), or how far, of one read a line at a time)
 _R_FILE = "~file"  # (a line `@"rate.txt~file" : text`: what the file held, given to the variable)
+
+def _r_file_seen(v):
+    """What the state keeps of a file that a lone variable takes, as it was
+    read last: its size and hash, not its text, which the variable has (if
+    nothing else gave it a value since). Two texts of one size with one hash
+    are taken for one: 32 bits of hash, as for `unique`."""
+    return str(len(v)) + " " + str(hash(v))
 
 def _r_read_init(values, state):
     """Each name that the program takes may also be given values by its file
@@ -5539,7 +5546,7 @@ def _r_read_files(values, state):
         was = values[name + _R_READ]
         if name not in state["relations"]:
             v = bytes(text) if type(values.get(name)) == "bytes" else text
-            if type(was) != "int" and was == v:
+            if type(was) != "int" and was == _r_file_seen(v):
                 continue
             _hprint("give " + _r_name(name + _R_FILE) + " : " + repr(v))
             continue
@@ -8701,7 +8708,7 @@ def _r_line(p, values, nodes, state):
                 p["reads"] = p.get("reads", []) + [(t["v"] + _R_READ, values.get(t["v"] + _R_READ, 0) + len(v) + 1)]
                 v = struct(line = v)
             else:
-                p["reads"] = p.get("reads", []) + [(t["v"] + _R_READ, v)]
+                p["reads"] = p.get("reads", []) + [(t["v"] + _R_READ, _r_file_seen(v))]
         elif ctor != None:
             v = _r_construct(p, t["v"], ctor[0], ctor[1], v, start, True)
             if p["err"] != None:

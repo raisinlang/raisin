@@ -6152,11 +6152,12 @@ holds its value:
 - **When it is read:** once the journal is replayed (or at the start, without
   one), and what it gives comes as lines of input, `@"rate.txt~file" :
   "5\n"`, which the journal keeps as it does standard input's; a replay
-  gives them again. The state keeps what each file held when it was read
-  last (of a relation's, how far it was read), apart from the variable's
-  value. So at a restart a lone variable is given its file again only if the
-  file has changed since then: a value that standard input gave it since
-  stands. A relation is given the lines that were added since. One whose file
+  gives them again. The state keeps the size and hash of what each file held
+  when it was read last (of a relation's, how far it was read), apart from
+  the variable's value. So at a restart a lone variable is given its file
+  again only if the file has changed since then: a value that standard input
+  gave it since stands. (32 bits of hash, as for `unique`: of 4 billion
+  changes that keep a file's size, one is taken for no change.) A relation is given the lines that were added since. One whose file
   is shorter than what was read was cut or replaced: that is said on standard
   error, and it isn't read.
 - Not yet (#287): files are read when the program starts, not followed while
