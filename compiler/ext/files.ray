@@ -63,13 +63,13 @@ def name_problem(name):
         return "it has a NUL in it"
     return ""
 
-def file_errors(stmts, written):
-    """What is wrong with the files that the program stmts writes (written:
+def file_errors(stmts, names):
+    """What is wrong with the files that the program stmts writes (names:
     their names, files_written's): [(position, message)]."""
     errors = []
     files = {}
     for s in stmts:
-        if s["kind"] == "reactive" and _text(s["name"]) in written:
+        if s["kind"] == "reactive" and _text(s["name"]) in names:
             files[_text(s["name"])] = s["pos"]
     folded = {}
     for name, at in files.items():
