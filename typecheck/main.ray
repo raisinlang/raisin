@@ -67,7 +67,7 @@ load("unify.ray", "method_type", "new_state")
 load("../template/template.ray", "form_types")
 load("gives.ray", "give_names")
 load("takes.ray", "take_names")
-load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
+load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams", "source_name")
 
 MAX_SHOWN = 100  # diagnostics printed for one program
 
@@ -145,11 +145,11 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
             cn = _child_namer(nm)
             start = len(cn["order"])
             collect_generic(b["type"], cn)
-            out.append(indent + name + ": " + show_tparams(cn, start) + show(b["type"], cn))
+            out.append(indent + source_name(name) + ": " + show_tparams(cn, start) + show(b["type"], cn))
         elif k == "var":
-            out.append(indent + name + ": " + show(b["type"], nm))
+            out.append(indent + source_name(name) + ": " + show(b["type"], nm))
         elif k == "relation":
-            out.append(indent + name + ": list[" + show(b["type"], nm) + "]")
+            out.append(indent + source_name(name) + ": list[" + show(b["type"], nm) + "]")
         elif k == "fn":
             _render_def(b, indent, nm, out)
 
@@ -163,7 +163,7 @@ def _render_def(b, indent, parent, out):
     for p in t["params"]:
         case_tails(p["type"], nm["tails"], {})
     tparams = show_tparams(nm, start)
-    line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm, b["nz"]) + ") -> " + show(t["ret"], nm)
+    line = indent + "def " + source_name(b["name"]) + tparams + "(" + show_params(t["params"], nm, b["nz"]) + ") -> " + show(t["ret"], nm)
     nm["closed"] = True
     inner = []
     if type(b["locals"]) != "NoneType":
@@ -204,7 +204,7 @@ def render_one(mod, name):
         nm["all"] = True
         collect_generic(b["type"], nm)
         tparams = show_tparams(nm)
-        return name + ": " + tparams + show(b["type"], nm)
+        return source_name(name) + ": " + tparams + show(b["type"], nm)
     nm = new_namer(True, mod["contagious"])
     nm["closed"] = True
     out = []

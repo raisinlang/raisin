@@ -3371,6 +3371,35 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
   errors), coalesce.ray (`??` without contagious None);
   a test with a line `# option:starlarkcompat` is compiled with it.
 
+## Names written as strings
+
+    @"report.txt": "..."       # a reactive variable whose name has a dot
+    s = struct(@"a-b" = 1)      # a field with a dash
+    @"match" = 2                # a word that the grammar uses
+
+As in Zig, `@` and a string literal is a name: the string's value, with
+its escapes. So a name can have a dot, a dash, a space or any other
+character in it, or be a keyword. `@"order"` is the same name as `order`.
+
+- A name can't be empty (`@""` is an error).
+- What prints a name as source writes it as `@"…"` when it isn't letters,
+  digits and `_` (or, where the grammar reads it, is a keyword): the change
+  feed (`%@"rate.txt" = 2`, and its `_error` relation `%@"rate.txt_error"`),
+  a struct's repr (`struct(@"a-b" = 1)`), and the type checker's `.ray_it`
+  files. Standard input and `unrepr()` read it back. In a type, a field
+  that isn't a plain name is written as a string already (`struct["a-b":
+  int]`).
+- It is there in every program, as `??` is.
+- Not yet: field names in HTML templates (`$for="…"`), names given to
+  `load()`, and messages of the type checker that name a variable (they
+  write it as it is). A gRPC message's fields can only be plain names.
+- Code: `scan_string`'s `as_name` in compiler/lexer.ray (a token `"name"`);
+  `_r_tokens` and `_r_name` in compiler/ext/reactive.ray (standard input,
+  the change feed); `_ur_field` in lib/prelude.ray (`unrepr`);
+  `rt_plain_name` in lib/runtime.ray (a struct's repr); `source_name` in
+  typecheck/types.ray.
+- Tests: tests/extensions/string_names*.ray.
+
 ## The coalescing operator `??`
 
     x ?? y         # y if x is None, else x

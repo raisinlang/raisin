@@ -66,13 +66,32 @@ def read_events(feed, lines, events, split = False):
             feed["shown"].clear()
     return struct(out = "".join(out), values = values, state = "".join(states[-1:]))
 
+def _quoted_end(l):
+    """Where the name @"…" after l's "%" ends (EXTENSIONS.md, "Names written
+    as strings"), or -1."""
+    q = l[2:3]
+    if q != "\"" and q != "'":
+        return -1
+    i = 3
+    for _ in range(len(l)):
+        if i >= len(l):
+            return -1
+        if l[i] == "\\":
+            i += 2
+        elif l[i] == q:
+            return i + 1
+        else:
+            i += 1
+    return -1
+
 def _told(feed, l, out, values):
     """A line of the feed: "%name = value" (or "+": a new member, "-": one
     deleted, "~": an event that `once` ignores)."""
-    end = word_end(l, 1)
-    if l[:1] != "%" or not is_name(l[1:end]) or l[end:end + 1] != " " or l[end + 2:end + 3] != " " or l[end + 1] not in "=+~-":
+    end = _quoted_end(l) if l[1:2] == "@" else word_end(l, 1)
+    if l[:1] != "%" or end < 0 or (l[1:2] != "@" and not is_name(l[1:end])) or l[end:end + 1] != " " or l[end + 2:end + 3] != " " or l[end + 1] not in "=+~-":
         return
-    name, op, value = l[1:end], l[end + 1], l[end + 3:]
+    written, op, value = l[1:end], l[end + 1], l[end + 3:]
+    name = (cast(unrepr(written[1:]), str) ?? written) if written.startswith("@") else written
     if feed["asked"]:
         values.append(l[1:])
     if feed["baseline"]:
@@ -92,7 +111,7 @@ def _told(feed, l, out, values):
         return
     if name not in feed["echo"] or op == "-":
         return
-    out.append("%s = %s\n" % (name, value))
+    out.append("%s = %s\n" % (written, value))
     if name.endswith("_error"):
         base = name[:-len("_error")]
         if base in feed["why"]:

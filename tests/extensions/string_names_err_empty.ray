@@ -1,0 +1,2 @@
+# error: a name can't be empty
+@"" = 1

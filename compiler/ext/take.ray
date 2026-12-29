@@ -39,9 +39,22 @@ def takes(stmts):
                 out[n] = s
     return out
 
+_KEYWORDS = ("and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda", "load", "not", "or", "pass", "return", "while",
+             "as", "async", "await", "class", "del", "except", "finally", "from", "global", "import", "is", "nonlocal", "raise", "try", "with", "yield")
+
+def written(name):
+    """How a program writes name: as it is, or @"…" if it isn't letters,
+    digits and _ or is a keyword (EXTENSIONS.md, "Names written as
+    strings"; typecheck/types.ray's source_name)."""
+    plain = name != "" and not name[0].isdigit() and name not in _KEYWORDS
+    for c in name.elems():
+        if not (c.isalnum() or c == "_"):
+            plain = False
+    return name if plain else "@" + repr(name)
+
 def taken_as(name, relation):
     """How a program takes name: `take qty`, `take an order`."""
-    return "take " + (article(name) + " " if relation else "") + name
+    return "take " + (article(name) + " " if relation else "") + written(name)
 
 def take_errors(stmts, implicit, repl = False):
     """What is wrong with the `take` statements of the program stmts, whose
@@ -70,27 +83,27 @@ def take_errors(stmts, implicit, repl = False):
         if n in seen and repl:
             continue  # (in a session, a later take line says more of it: `take a fill on held id`)
         if n in seen:
-            errors.append((s["pos"], n + " is taken twice"))
+            errors.append((s["pos"], written(n) + " is taken twice"))
             continue
         seen[n] = True
         if n in OF_RAISIN:
-            errors.append((pos, n + " is given its values by raisin, not taken: it needs no `take`"))
+            errors.append((pos, written(n) + " is given its values by raisin, not taken: it needs no `take`"))
             continue
         if n not in defs:
             if n not in implicit and not repl:
                 if relation:
-                    errors.append((pos, "take " + s["article"] + " " + n + ": nothing in the program reads " + n + "'s members (a relation reads its fields: `x from(" + n + "): " + n + ".qty`)"))
+                    errors.append((pos, "take " + s["article"] + " " + written(n) + ": nothing in the program reads " + written(n) + "'s members (a relation reads its fields: `x from(" + written(n) + "): " + written(n) + ".qty`)"))
                 else:
-                    errors.append((pos, "take " + n + ": a lone variable that something outside gives values has a value until then, on its take line (`take " + n + " : 0`); members of a relation are taken as `" + taken_as(n, True) + "`"))
+                    errors.append((pos, "take " + written(n) + ": a lone variable that something outside gives values has a value until then, on its take line (`take " + written(n) + " : 0`); members of a relation are taken as `" + taken_as(n, True) + "`"))
                 continue
             if n in implicit and not relation:
-                errors.append((pos, n + " is a relation (the program reads fields of its members, and doesn't define it): `" + taken_as(n, True) + "`"))
+                errors.append((pos, written(n) + " is a relation (the program reads fields of its members, and doesn't define it): `" + taken_as(n, True) + "`"))
             continue
         d = defs[n]
         if repl and relation and not d.get("relation", False):
             continue  # (`fill : value` after `take a fill`: a member, from standard input, session/session.ray)
         if d.get("relation", False) != relation:
-            errors.append((pos, n + " is " + ("a relation: `" + taken_as(n, True) + "`" if d.get("relation", False) else "a lone variable: `take " + n + "`")))
+            errors.append((pos, written(n) + " is " + ("a relation: `" + taken_as(n, True) + "`" if d.get("relation", False) else "a lone variable: `take " + written(n) + "`")))
             continue
         uses = []
         for part in [d["value"], d.get("on_expr")]:
@@ -101,14 +114,14 @@ def take_errors(stmts, implicit, repl = False):
         triggers = len(on) if type(on) == "list" else 0
         if len(reads) > 0 or triggers > 0:
             why = " (" + ", ".join(reads) + ")" if len(reads) > 0 else ""
-            errors.append((pos, taken_as(n, relation) + ": " + n + " is computed from other reactive variables" + why + ", so nothing outside can give it a value"))
+            errors.append((pos, taken_as(n, relation) + ": " + written(n) + " is computed from other reactive variables" + why + ", so nothing outside can give it a value"))
         elif n not in from_take and not repl:
             if relation:
-                errors.append((d["pos"], n + " is both defined and taken: what something outside gives isn't computed, and the values of its fields that an event or a key leaves out go in a block under its take line (`" + taken_as(n, True) + " on held id:`)"))
+                errors.append((d["pos"], written(n) + " is both defined and taken: what something outside gives isn't computed, and the values of its fields that an event or a key leaves out go in a block under its take line (`" + taken_as(n, True) + " on held id:`)"))
             else:
-                errors.append((d["pos"], n + " is both defined and taken: its value until something outside gives one goes on its take line (`take " + n + " : value`)"))
+                errors.append((d["pos"], written(n) + " is both defined and taken: its value until something outside gives one goes on its take line (`take " + written(n) + " : value`)"))
     taken = takes(stmts)
     for n in implicit:
         if n not in taken and n not in OF_RAISIN and n not in ("None", "True", "False"):  # (from(x, None): the type checker's)
-            errors.append((implicit[n], n + " needs `" + taken_as(n, True) + "`: the program doesn't define it, so its members come from outside (a form, a gRPC method or standard input)"))
+            errors.append((implicit[n], written(n) + " needs `" + taken_as(n, True) + "`: the program doesn't define it, so its members come from outside (a form, a gRPC method or standard input)"))
     return errors

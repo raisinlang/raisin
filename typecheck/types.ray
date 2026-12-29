@@ -705,6 +705,14 @@ def _is_ident(s):
             return False
     return True
 
+_KEYWORDS = ["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda", "load", "not", "or", "pass", "return", "while",
+             "as", "async", "await", "class", "del", "except", "finally", "from", "global", "import", "is", "nonlocal", "raise", "try", "with", "yield"]
+
+def source_name(s):
+    """How a program writes the name s: as it is, or @"…" if it isn't
+    letters, digits and _, or is a keyword (EXTENSIONS.md)."""
+    return s if _is_ident(s) and s not in _KEYWORDS else "@" + repr(s)
+
 def show_params(params, nm, nonzero = None):
     """nonzero: the names of the parameters whose values may not be 0
     (NonZero[T])."""

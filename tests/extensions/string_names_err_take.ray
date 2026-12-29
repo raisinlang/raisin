@@ -1,0 +1,5 @@
+# error: @"a b" is both defined and taken: its value until something outside gives one goes on its take line (`take @"a b" : value`)
+# A message that says how to write a name writes it as the program would.
+take @"a b"
+@"a b": 1
+y : @"a b" + 1

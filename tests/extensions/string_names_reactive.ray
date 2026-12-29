@@ -1,0 +1,5 @@
+# option:changes
+# A reactive variable whose name is written as a string: the change feed and
+# standard input write it @"…" too.
+take @"rate.txt": 2
+@"twice rate": @"rate.txt" * 2

@@ -8,6 +8,7 @@
 # lookahead (the position most syntax errors are reported at). Columns
 # count Unicode code points from 1 (a tab counts 1). Kinds:
 #   "name" "int" "string"          val = identifier / int value / string value
+#                                   (a name may be written @"…": its value)
 #   "bytes"                         val = list of byte values (b"..." literals)
 #   "float"                         val = the literal's text ("1.5e3")
 #   "newline" "indent" "dedent" "eof"
@@ -242,9 +243,10 @@ def _piece(out, b, is_bytes, s):
     else:
         out.append(s)
 
-def scan_string(st, start, raw, is_bytes, line, col):
+def scan_string(st, start, raw, is_bytes, line, col, as_name = False):
     """A string literal whose opening quote is at the scanner (its prefix,
-    if any, began at byte start, line, col)."""
+    if any, began at byte start, line, col). as_name: it is a name written
+    as @"…" (a token "name" with the string's value)."""
     src = st["src"]
     n = st["n"]
     qline = st["line"]
@@ -295,7 +297,11 @@ def scan_string(st, start, raw, is_bytes, line, col):
     st["col"] = c0
     quoted = src[body:i - (3 if triple else 1)]
     text, b = unquote(st, quoted, raw, is_bytes, triple, qline, qcol)
-    if is_bytes:
+    if as_name:
+        if text == "":
+            lex_error(st, "a name can't be empty", line, col)
+        emit(st, "name", text, line, col)
+    elif is_bytes:
         emit(st, "bytes", b, line, col)
     else:
         emit(st, "string", text, line, col)
@@ -539,6 +545,11 @@ def next_token(st):
             return False
         if c == "\"" or c == "'":
             scan_string(st, i, False, False, line, col)
+            return False
+        if c == "@" and i + 1 < n and (src[i + 1] == "\"" or src[i + 1] == "'"):
+            # a name written as a string (an extension: EXTENSIONS.md)
+            skip_ascii(st, i + 1)
+            scan_string(st, i, False, False, line, col, True)
             return False
         if is_ascii_ident(c) and not is_digit(c) or c > "\x7f" and src[i:i + rune_len(st, i)].isalpha():
             nxt = src[i + 1] if i + 1 < n else ""

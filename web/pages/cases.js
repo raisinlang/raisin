@@ -175,6 +175,13 @@ export function checkCases(sites, printed) {
  * outermost first), or null for a line of the change feed ("%x = 1").
  * expected: the file with the output wanted, if there is one.
  */
+/** The value of a string literal as repr writes it (its escapes: \n, \t, \xNN, \uNNNN...). */
+function unquoted(q) {
+  const esc = { n: "\n", t: "\t", r: "\r", a: "\x07", b: "\b", f: "\f", v: "\v" };
+  return q.slice(1, -1).replace(/\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)/g, (_, e) =>
+    e.length > 1 ? String.fromCodePoint(parseInt(e.slice(1), 16)) : esc[e] ?? e);
+}
+
 export function outputCases(path, text, want, writes, expected) {
   const source = new Source(path, text);
   const cases = new Map(); // by what they are of
@@ -183,7 +190,9 @@ export function outputCases(path, text, want, writes, expected) {
     return cases.get(key);
   };
   const ofChange = (line) => {
-    let name = /^%(\w+)/.exec(line)[1];
+    // (a name may be written @"…": EXTENSIONS.md, "Names written as strings")
+    const m = /^%(?:@("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|(\w+))/.exec(line);
+    let name = m?.[2] ?? unquoted(m?.[1] ?? '""');
     const base = name.replace(/_error$/, "");
     if (source.definition(base) || !source.definition(name)) name = base;
     const at = source.definition(name);
@@ -217,7 +226,7 @@ export function outputCases(path, text, want, writes, expected) {
   const settle = () => {
     // a line that differs goes with the one printed in its place
     missing.forEach(([l, at], k) => {
-      const c = feed && /^%\w/.test(l) ? ofChange(l) : extra[k] ?? last ?? get("", "not printed", []);
+      const c = feed && /^%(\w|@["'])/.test(l) ? ofChange(l) : extra[k] ?? last ?? get("", "not printed", []);
       c.want.push(l);
       c.at.push(at);
       c.wrong = true;

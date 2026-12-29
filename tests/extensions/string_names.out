@@ -1,0 +1,6 @@
+3 4 2 4 4
+ab!!
+struct(@"a-b" = 1, c = 2) 1 2
+True
+struct(@"\n" = 1)
+struct(été = 1, @"☕" = 2)

@@ -2925,6 +2925,31 @@ def _printing(m):
         arr_set("Vals", non_null(gget("repr_path")), gget("repr_depth"), null("eq")),
     ))
 
+    # i32: is string s a name as it is (letters, digits and _, not a digit
+    # first; a letter beyond ASCII as the lexer reads one)? A field's name
+    # that isn't is written @"…" (EXTENSIONS.md)
+    add_func(m, "rt_plain_name", [("s", STR)], [I32], locals = [("a", U8A), ("n", I32), ("i", I32), ("k", I32), ("r", I32)], body = seq(
+        set("a", field("Str", "b", get("s"))),
+        set("n", arr_len(get("a"))),
+        if_(eqz(get("n")), ret(i32(0))),
+        set("r", arr_get_u("U8", get("a"), i32(0))),
+        if_(and_(op("i32.ge_u", get("r"), i32(48)), op("i32.le_u", get("r"), i32(57))), ret(i32(0))),
+        set("i", i32(0)),
+        while_(op("i32.lt_s", get("i"), get("n")), seq(
+            set("k", call("rt_utf8_seq", get("a"), get("i"), get("n"))),
+            if_(eqz(get("k")), ret(i32(0))),
+            set("r", call("rt_utf8_rune", get("a"), get("i"), get("k"))),
+            if_(op("i32.lt_u", get("r"), i32(0x80)),
+                if_(eqz(or_(or_(
+                    and_(op("i32.ge_u", op("i32.or", get("r"), i32(32)), i32(97)), op("i32.le_u", op("i32.or", get("r"), i32(32)), i32(122))),
+                    and_(op("i32.ge_u", get("r"), i32(48)), op("i32.le_u", get("r"), i32(57)))),
+                    op("i32.eq", get("r"), i32(95)))), ret(i32(0))),
+                if_(eqz(op("i32.and", call("rt_uni_flags", get("r")), i32(1))), ret(i32(0)))),
+            set("i", op("i32.add", get("i"), get("k"))),
+        ), label = "p"),
+        i32(1),
+    ))
+
     add_func(m, "rt_buf_value", [("b", BUF), ("v", V), ("quote", I32)], [], locals = [
         ("items", ref("Vals", True)),  # nullable: assigned inside if/else, used after
         ("n", I32),
@@ -3022,7 +3047,10 @@ def _printing(m):
                 set("k", arr_get("Vals", field("Dict", "keys", get("d")), get("i"))),
                 if_(eqz(is_null(get("k"))), seq(
                     if_(get("j"), str_(", ")),
-                    call("rt_buf_value", b, get("k"), i32(0)),
+                    if_(call("rt_plain_name", as_("Str", get("k"))), call("rt_buf_value", b, get("k"), i32(0)), seq(
+                        byte(64),  # @
+                        call("rt_buf_value", b, get("k"), i32(1)),
+                    )),
                     str_(" = "),
                     call("rt_buf_value", b, arr_get("Vals", field("Dict", "vals", get("d")), get("i")), i32(1)),
                     inc("j"),
