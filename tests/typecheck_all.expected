@@ -112,7 +112,6 @@ tests/compile_errors/modules/cyc.ray: 2 type errors
 tests/compile_errors/nested_def.ray: ok
 tests/compile_errors/reassign_aug.ray: ok
 tests/compile_errors/reassign_def.ray: 1 type error
-tests/compile_errors/reassign_func.ray: 1 type error
 tests/compile_errors/reassign_global.ray: ok
 tests/compile_errors/reassign_load.ray: ok
 tests/compile_errors/reassign_load_twice.ray: ok

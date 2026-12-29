@@ -52,7 +52,7 @@ Without the declaration, that call is a type error.
 
 ### 1.2 A name bound by several defs (update)
 
-A def redefined (`--globalredefine`, the REPL) has one function type for
+A def redefined (`--globalreassign`, the REPL) has one function type for
 all its definitions, compared exactly. Its defs don't get the marks that
 make a def's result optional (a read of an unassigned variable, recursion,
 an item assignment that may fail), since a fixed version (`-> int`) would

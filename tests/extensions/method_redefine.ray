@@ -1,4 +1,4 @@
-# option:globalredefine
+# option:globalreassign
 # top-level code calls the function as it is there, functions the last one
 def f(x, y):
     return "first", x, y

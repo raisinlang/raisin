@@ -1,7 +1,6 @@
-# error: 5:1: function f defined twice
+# error: 5:5: cannot reassign global f declared at tests/compile_errors/redefine_off.ray:2:5
 def f():
     pass
 
 def f():
     pass
-# option:globalreassign

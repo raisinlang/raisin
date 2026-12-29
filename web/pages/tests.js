@@ -59,7 +59,7 @@ export const ABOUT = {
 
 const hasOption = (text, name) => new RegExp(`^# option:${name}`, "m").test(text);
 const optionsOf = (text, names) => names.filter((n) => hasOption(text, n)).map((n) => `--${n}`);
-const DIALECT = ["globalreassign", "globalredefine", "recursion"];
+const DIALECT = ["globalreassign", "recursion"];
 
 /** The compiler's options that a file of the repository is compiled with. */
 export function flagsOf(path, text) {

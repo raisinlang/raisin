@@ -133,7 +133,7 @@ bootstrap() {
   for src in tests/compile/*.ray tests/compile_errors/*.ray tests/extensions/*.ray; do
     k=$((k+1))
     [ $(( (k - i) % each )) = 0 ] || continue
-    gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
+    gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
     case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
     s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" ${o}_interp.wasm 2> ${o}_interp.err || s1=1
     s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" ${o}_self.wasm 2> ${o}_self.err || s2=1
@@ -183,7 +183,7 @@ repl() {
   # Redefining reactive variables (--globalreassign), in a session of its own.
   same "repl redefine" tests/repl/redefine.out out/repl_redefine.out node host/repl.mjs out/stage2.wasm --globalreassign < tests/repl/redefine.in
   # Case values (EXTENSIONS.md, "Case values and match"), and defs redefined.
-  same "repl cases" tests/repl/cases.out out/repl_cases.out node host/repl.mjs out/stage2.wasm --globalredefine < tests/repl/cases.in
+  same "repl cases" tests/repl/cases.out out/repl_cases.out node host/repl.mjs out/stage2.wasm --globalreassign < tests/repl/cases.in
   # The same session as the browser REPL (web/) runs it: files in memory.
   same "repl (browser mode)" tests/repl/session.out out/repl_browser.out node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/session.in
   # The type checker in the REPL (.type, .types, .check), both ways.

@@ -1,4 +1,4 @@
-# option:globalredefine
+# option:globalreassign
 def f(a):
     return a
 

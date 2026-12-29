@@ -4,7 +4,7 @@
 # s, the session, is a dict:
 #   path, wasm     the file it is compiled from (load() paths are relative to
 #                  it), and the one that the compiler writes
-#   flags          the compiler's (--globalreassign, --globalredefine,
+#   flags          the compiler's (--globalreassign,
 #                  --recursion, --starlarkcompat)
 #   schema         [--descriptor_set=FILE], or []
 #   web            is it a web page's?

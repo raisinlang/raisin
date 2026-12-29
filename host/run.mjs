@@ -7,7 +7,7 @@
 // reuses __pycache__/*.pyc: see wasmcache.mjs (the Wasm is cached in
 // __wasmcache__/ next to the source). A compile error is printed as
 // "file:line:col: msg", with exit status 1. Options, before the file:
-//   --globalreassign, --globalredefine, --recursion, --test, --descriptor_set=FILE,
+//   --globalreassign, --recursion, --test, --descriptor_set=FILE,
 //   --starlarkcompat
 //                   the compiler's (compiler/main.ray)
 //   --compiler=FILE.wasm
@@ -646,7 +646,7 @@ function writeAll(fd, data) {
 }
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
-       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
+       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
        node host/run.mjs --journal=FILE --backup=DIR
@@ -707,7 +707,7 @@ export function main(cli, called = null) {
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
-    if (a === "--globalreassign" || a === "--globalredefine" || a === "--recursion" || a === "--test" || a === "--starlarkcompat" || a.startsWith("--descriptor_set=")) {
+    if (a === "--globalreassign" || a === "--recursion" || a === "--test" || a === "--starlarkcompat" || a.startsWith("--descriptor_set=")) {
       if (!flags.includes(a)) flags.push(a);
     }
     else if (a.startsWith("--compiler=")) compiler = a.slice("--compiler=".length);

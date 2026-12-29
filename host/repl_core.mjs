@@ -29,7 +29,7 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  * A REPL session.
  *   session       session/main.ray compiled (a WebAssembly.Module)
  *   compiler      the compiler (a WebAssembly.Module)
- *   dialectFlags  compiler options (--globalreassign, --globalredefine, --recursion, --starlarkcompat)
+ *   dialectFlags  compiler options (--globalreassign, --recursion, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
  *                 for the compiler and the type checker

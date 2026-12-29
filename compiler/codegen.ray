@@ -2106,7 +2106,7 @@ def gen_stmt(mc, fc, s):
             return gen_toplevel_def_stmt(mc, fc, s)
 
         # (at top level: a function whose name is a module variable, as it
-        # is bound again (--globalredefine), or defined inside an if or a
+        # is bound again (--globalreassign), or defined inside an if or a
         # loop: its value is made here, as a nested def's)
         target = {"kind": "name", "id": s["name"], "pos": s["pos"]}
         return gen_assign(mc, fc, target, gen_closure(mc, fc, s, s["name"], s["params"]), s["pos"])
@@ -2366,7 +2366,7 @@ def _bound_besides_defs(stmts, out, top):
 
 def redefined_funcs(stmts):
     """The functions of a module that are bound more than once at top
-    level (--globalredefine): name -> True for a name with a top-level def
+    level (--globalreassign): name -> True for a name with a top-level def
     and another def, an assignment or a load."""
     other = {}
     _bound_besides_defs(stmts, other, True)
@@ -2394,11 +2394,11 @@ def declare_module(mc, mod):
         if s["kind"] == "load":
             for local, _ in s["names"]:
                 nloads[local] = nloads.get(local, 0) + 1
-    # --globalredefine: a function bound again is a module variable, set
+    # --globalreassign: a function bound again is a module variable, set
     # by each def as it runs (and so called through its value, not
     # statically); other functions stay as they are.
     redef = {}
-    if mc["globalredefine"] and not mod.get("prelude", False):
+    if mc["globalreassign"] and not mod.get("prelude", False):
         redef = redefined_funcs(stmts)
     nredef = 0
     for s in stmts:
@@ -2693,7 +2693,7 @@ def add_prelude(mc):
     return mod
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    globalredefine = False, starlarkcompat = False, hints = ""):
+                    starlarkcompat = False, hints = ""):
     mc = {
         # the "contagious None" extension (ext/none.ray): on, but with
         # --starlarkcompat
@@ -2703,8 +2703,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         "starlarkcompat": starlarkcompat,
         "m": new_module(),  # the Wasm module (filled after parsing, below)
         "test": test,  # test-only builtins visible (TEST_BUILTINS)
-        "globalreassign": globalreassign or globalredefine,  # starlark-go's GlobalReassign option
-        "globalredefine": globalredefine,  # ... also of functions (see declare_module)
+        "globalreassign": globalreassign,  # starlark-go's GlobalReassign option
         "repl": repl,  # compiling a REPL session: `_` may be rebound
         "recursion": recursion,  # starlark-go's Recursion option (else checked statically: recursion.ray)
         "file": filename,
@@ -2825,24 +2824,21 @@ def debug_section(mc):
     return list(text.elem_ords())
 
 def compile(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-            globalredefine = False, starlarkcompat = False, hints = ""):
+            starlarkcompat = False, hints = ""):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to Wasm bytes (a list of ints). test: make the test-only
     builtins (TEST_BUILTINS) visible. descriptor_set: the contents of a
     binary FileDescriptorSet, the files proto.file() can find.
     globalreassign: starlark-go's AllowGlobalReassign (off by default, as
-    there): top-level names may be bound more than once, while loops, and
-    if/for/while at top level. repl: a REPL
+    there): top-level names, functions too, may be bound more than once,
+    while loops, and if/for/while at top level. repl: a REPL
     session (host/repl.mjs), whose `_` may be rebound regardless.
     recursion: starlark-go's Recursion option (off by default, as there):
     functions may call themselves, directly or not (recursion.ray).
     starlarkcompat: accept what starlark-go does that raisin otherwise
     doesn't: the "contagious None" extension (EXTENSIONS.md) off, and
-    expression statements with no effect allowed (check_effects). globalredefine:
-    globalreassign, and top-level functions may be bound again too (by
-    another def, an assignment or a load), as starlark-go's
-    AllowGlobalReassign lets them.
+    expression statements with no effect allowed (check_effects).
     hints: the checker's hints for the program (typecheck/hints.ray), as
     its --hints=FILE writes them, for faster code, with the prelude's
     (lib/hints.ray); "": none, and code as without them."""
-    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, globalredefine, starlarkcompat, hints))
+    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, starlarkcompat, hints))

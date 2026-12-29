@@ -2661,7 +2661,7 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
     return _status(404, "not found: " + path)
 
 ASKING = 0  # the status that asks the host to run a question (_prompt)
-COMPILER_OPTIONS = ("--globalreassign", "--globalredefine", "--recursion")
+COMPILER_OPTIONS = ("--globalreassign", "--recursion")
 
 def _prompt(server, req, me):
     """POST /admin/ask: a question about the program's values, typed by an

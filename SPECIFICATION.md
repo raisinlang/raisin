@@ -91,8 +91,7 @@ starlark-go has dialect options, and so does raisin.
 
 | option | effect |
 | --- | --- |
-| `--globalreassign` | starlark-go's `AllowGlobalReassign`: rebinding globals, `while`, top-level control flow. A reactive variable may then be redefined (see [Redefinition](#redefinition)). |
-| `--globalredefine` | `--globalreassign`, and a top-level `def` may be bound again. starlark-go has no such option. |
+| `--globalreassign` | starlark-go's `AllowGlobalReassign`: rebinding globals (a top-level `def` too), `while`, top-level control flow. A reactive variable may then be redefined (see [Redefinition](#redefinition)). |
 | `--recursion` | starlark-go's `Recursion`. Without it, a cycle of statically known calls is a **compile-time** error ("function f called recursively"), not a run-time one. |
 | `--starlarkcompat` | Turns off [contagious None](#operations-on-none) and [functions called as methods](#functions-called-as-methods), and allows [expression statements with no effect, and any at the top level](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
 
