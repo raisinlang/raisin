@@ -368,7 +368,6 @@ group for each core, and get more when it needs them.
 
 ## Decisions I guessed
 
-1. Dividing is part of it, although only rearranging was asked for, as between servers of one kind moves alone gain almost nothing.
 2. Only you can give up the full backups, with `--backups=journal`, as it makes failures last longer.
 3. It is on by default for split programs, and changes one thing a night without asking.
 4. It goes by the busiest 1% of the minutes and not by the whole week's average, and a burst that came on one day only moves nothing.
