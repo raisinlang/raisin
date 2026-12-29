@@ -5868,6 +5868,28 @@ The program only says where raisin-cluster is; without one, it is in the current
   raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
   been run on several machines.
 
+### A disk that is nearly full
+
+A server looks at the free space on its journal's disk every ten seconds (design/balance.md,
+"When disk or memory runs low"). When less is free than 200 MB, or than what the journal and the
+files beside it grew by in the fastest 20 minutes that it has seen this week:
+
+- **A server alone,** with `--split` or without, refuses events before the program gets them:
+  503 for a form, `RESOURCE_EXHAUSTED` for gRPC, both with "the disk is nearly full". Pages go on, and
+  alarms wait. It takes events again by itself once there is room, with no restart. It says so
+  on standard error each time:
+
+      raisinserve: the disk is nearly full (150 MB free): events are refused until there is room again
+      raisinserve: there is room on the disk again (2.0 GB free): events are taken
+
+- **One of three or more servers** hands over the groups that it leads, and ends (status 1), if
+  every group that it has a copy of has two more at servers that are there. It doesn't start
+  again until there is room. If the others couldn't go on without it, it stays, and refuses
+  events as a server alone does.
+
+So no event fails halfway, and nothing that was answered is lost. Code: host/serve/room.go. Test:
+tests/room.mjs, which tells the servers what is free (`RAISINSERVE_ROOM=FILE`).
+
 ### Trying groups on several machines
 
 tools/groups/trial.mjs measures the exchange on three or more Linux machines

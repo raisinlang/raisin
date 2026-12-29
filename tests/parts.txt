@@ -134,6 +134,8 @@ groups_servers       alone     node tests/groups_servers.mjs
 groups_upgrade       alone     node tests/groups_upgrade.mjs
 # ... split by two keys: an order's events to its group, a price to every group
 groups_affinity      alone     node tests/groups_affinity.mjs
+# A disk that is nearly full: events refused in time, and taken again; one of three servers ends.
+room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.
 serve_together       alone     node tests/serve_together.mjs
 

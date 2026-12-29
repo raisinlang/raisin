@@ -52,15 +52,15 @@ export const cancel = (client, name, of, symbol, side) =>
 export class Server {
   constructor(dir, name, at, ...args) {
     const of = typeof args[0] === "object" ? args.shift() : {};
-    const { program = "examples/exchange/exchange.ray", descriptor = "examples/exchange/fix.binpb", service = "fix.Exchange" } = of;
-    Object.assign(this, { name, service, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
+    const { program = "examples/exchange/exchange.ray", descriptor = "examples/exchange/fix.binpb", service = "fix.Exchange", env = {} } = of;
+    Object.assign(this, { name, service, env, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
     this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, `--descriptor_set=${descriptor}`, `--journal=${this.journal}`, ...args, program];
   }
   // starts it: false if it ends instead
   async start(...more) {
     const log = openSync(this.log, "a");
     const from = readFileSync(this.log, "utf8").length;
-    const p = (this.proc = spawn("bin/raisinserve", [...more, ...this.args], { stdio: ["ignore", log, log] }));
+    const p = (this.proc = spawn("bin/raisinserve", [...more, ...this.args], { stdio: ["ignore", log, log], env: { ...process.env, ...this.env } }));
     running.add(p);
     this.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
     for (let k = 0; k < 1200; k++) { // (the first start may compile the server)

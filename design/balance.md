@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**Status: proposed.** It is for a program that is split into groups ([load.md](load.md)), on one
+**Status: proposed; step 1 is built** ([steps](#steps); EXTENSIONS.md, "A disk that is nearly full"). It is for a program that is split into groups ([load.md](load.md)), on one
 server or several. What a group's copies are is in [failover.md](failover.md#which-copies-there-are).
 
 Each server notes how its groups do, minute by minute, for the last seven days. Once a night,
