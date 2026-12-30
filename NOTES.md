@@ -2079,9 +2079,51 @@ bdwgc marking with 4 threads, "incremental" bdwgc told of each reference that is
   Calls that throw nothing pay nothing.
 
 So the translation is sound and small, and good for released programs, not while
-developing. What decides is the collector: one for new objects by themselves, that knows
-which fields are references (the translator knows) and only guesses about the
-stack. Whippet (https://github.com/wingo/whippet), a C library, says it is one; it wasn't tried.
+developing. What decides is the collector, so another was tried: Whippet
+(https://github.com/wingo/whippet, November 2026), a C library. Its `mmc` collector
+collects new objects by themselves, is told of references stored in old ones, looks at fields
+that are references (the translator gives a table of them) and only guesses about the stack. It
+took 150 lines to connect, and gave the same 230 MB of output. ms an event, as above, with its growing heap
+and 4 threads collecting:
+
+| | Node | Zig with Whippet |
+| --- | --- | --- |
+| 500 in the book, rests: median / 99% | 0.29 / 0.85 | 0.18 / 0.5 to 0.6 |
+| the same, trades | 0.55 / 1.55 | 0.35 / 0.6 to 0.8 |
+| the same, longest | 2.8 | 11 to 13 |
+| 5,000 in the book, mean of both | 1.1 | 0.77 |
+| the same, longest / memory | 12 / 150 MB | 8 / 53 MB |
+| 40,000 orders after another, kept: mean | 0.40 | 0.31 |
+| the same, 99% (rests, trades) | 0.57 to 1.0, 1.45 | 0.31, 0.65 |
+| the same, longest / memory | 6.5 / 350 MB | 47 to 57 / 235 MB |
+
+- In the last case 158 collections of new objects took 1 ms each (11 at most), and 36 that
+  moved objects together 13.5 ms (46 to 53 at most). It does those when more than a tenth of its
+  memory is lost in gaps; allowing more gaps made the program slower and the pauses longer (75
+  to 80 ms). It has no marking beside the program, so these grow with what is kept.
+- With one thread collecting, the longest is 75 to 95 ms.
+
+So native programs are 1.3 to 1.5 times as fast as V8 with their garbage
+collected, in half the memory, with a pause of 50 ms now and then if they keep a lot. That is
+good enough to go on: design/native.md.
+
+## V8 in a Zig program (December 2026)
+
+The library is what Deno publishes for its Rust bindings (rusty_v8 158.1.0, V8 15.8, 209 MB): V8 with C functions in
+front. Zig 0.17.1 links it in 4 seconds; of what it misses, dates written in Rust
+and calls back into Rust, 300 names become a function that stops the program. A host of
+1,700 lines with the same host functions as host/wasmhost.mjs ran the exchange with the same 230 MB of
+output, and as fast as Node, ms an event:
+
+| | Node 22.24 | V8 in Zig |
+| --- | --- | --- |
+| 500 in the book, rests: median / 99% | 0.30 / 1.05 | 0.30 / 0.85 |
+| the same, trades | 0.57 / 1.65 | 0.59 / 1.4 |
+| 5,000 in the book, mean of both | 1.1 | 1.0 |
+
+- A frame of V8's stack traces has the place in the module as its column, so where
+  errors happened needs no parsing of a stack's text.
+- Starting and running a small program that is compiled takes 10 ms, with `node host/run.mjs` 100.
 
 ## Hints: faster code from the checker's types (December 2026)
 
