@@ -1,6 +1,7 @@
 //! Builds bin/raisin again within a tenth of a second after each change: `host/zig/build.sh --watch`, which says
 //! where the libraries are. Zig's compiler stays, and patches the program that it made. Only Zig's own code generator and
 //! linker can do that, so the program isn't optimized (V8 is).
+//! (Not named build.zig: beside one, every other build here would keep its cache in this directory.)
 
 const std = @import("std");
 
