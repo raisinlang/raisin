@@ -171,6 +171,13 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
 Setup: `./test.sh`, which builds bin/raisin first. It requires Zig 0.17.1 (`pip install ziglang==0.17.1`), and Node 22.19+, 24.15+ or
 25+ (the first with both WasmGC and `try_table` on by default).
 
+`host/zig/build.sh --watch` keeps Zig's compiler running, and has it patch bin/raisin after each change
+(`-fincremental`): 7 s at first, then 0.3 s, most of it to copy the 220 MB, where a whole build with LLVM takes a minute. A
+program started before goes on with its own copy. Its bin/raisin runs tests/placing.ray in 1.4 s instead of 1.2.
+Zig's own linker doesn't make `__start_gc_info_section`, which V8 reads. host/zig/section.s defines it, and has to be the first
+object: otherwise the name is after V8's part of the section, and V8 stops at once with "Check failed: is_valid(value)".
+test.sh takes the bin/raisin that is there if it is newer than the source, so also this one: `host/zig/build.sh` makes the one to test at the end.
+
 ## Encoder conventions (lib/wasm.ray)
 
 - Instructions are tuples `("op", imm...)`; bare `"op"` is shorthand; bodies
