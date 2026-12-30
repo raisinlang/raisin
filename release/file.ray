@@ -37,6 +37,12 @@ def definitions_of(path, rel):
     """... that of release rel of the journal at path."""
     cwd = cwd_of(rel)
     sources = dict_of(rel["sources"])
+    known = cast(sources.get("definitions"), str)  # (a native program's, found when it was built)
+    if known is not None:
+        text = read(file_of(path, rel, known))
+        if text is None:
+            fail("%s isn't there" % file_of(path, rel, known))
+        return dict_of(json_decode(text ?? ""))
     reads = {}
     files = {absolute(p, cwd): key for p, key in key_list(rel["files"]) + source_files(rel)}
     for p, key in files.items():
@@ -45,6 +51,14 @@ def definitions_of(path, rel):
         if (p.endswith(".ray") or p.endswith(".star")) and p + "_t" not in files:
             reads[p + "_t"] = None
     return definitions(absolute(str_of(sources["file"]), cwd), [_from(o, cwd) for o in strings(sources["options"])], reads)
+
+def definitions_in(run):
+    """... that of a program that is about to run (recording.ray's run)."""
+    known = cast(run.get("definitions"), str)
+    if known is not None:
+        return dict_of(json_decode(known))
+    sources = dict_of(run["sources"])
+    return definitions(str_of(sources["file"]), strings(sources["options"]))
 
 def _from(option, cwd):
     """The option, with the path in it as it is from cwd."""
@@ -100,8 +114,8 @@ def write_release(path, rel):
     """Writes it for release rel of the journal at path, which has begun; says
     why, if it can't."""
     sources = rel.get("sources")
-    if sources is None:
-        return
+    if sources is None or (rel.get("native") ?? False) == True:
+        return  # (a native program is checked with it when it is built, and may be far from its source)
     site = dict_of(rel.get("site"))
     file = absolute(cast(site.get("program"), str) ?? str_of(dict_of(sources)["file"]), cwd_of(rel))
     why = test_catch(lambda: _put(file, _text(definitions_of(path, rel | {"sources": dict_of(sources) | {"file": file}}), names_of(strings(rel.get("publishes"))))))

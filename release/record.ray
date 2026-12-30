@@ -3,7 +3,7 @@
 # or an upgrade has the journal go on from a state.
 
 load("../journal/journal.ray", "int_of", "snapshot_through", "str_of")
-load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "fields_of", "finish_pending", "hash_files", "id_of", "is_sharded", "key_list", "keys_of", "replaced_line", "source_files", "strings", "text_of")
+load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "fields_of", "finish_pending", "hash_files", "id_of", "is_sharded", "key_list", "keys_of", "program_name", "replaced_line", "source_files", "strings", "text_of")
 load("../journal/release.ray", "begin_release", "check_at")
 load("../system/apart.ray", "absolute", "give", "say")
 load("../system/clock.ray", "utc")
@@ -11,12 +11,15 @@ load("../system/host.ray", "json_encode")
 load("again.ray", "end_state", "would_lose")
 load("file.ray", "write_release")
 
+def is_native(run):
+    return (run.get("native") ?? False) == True
+
 def new_record(run, reads, clock):
     """What the release.json of a release that is the program of run has,
     but for where it begins."""
     files = hash_files(strings(run["files"]))
     program = str_of(run["program"])
-    return {"date": utc(), "id": id_of(program, files), "program": program, "args": run["args"], "files": files} | fields_of(run, reads, clock)
+    return {"date": utc(), "id": id_of(program, files), "program": program, "args": run["args"], "files": files} | ({"native": True} if is_native(run) else {}) | fields_of(run, reads, clock)
 
 def _begin(path, before, rec, program, more = {}, state = "", ended = ""):
     """Has a release begin: rec, its release.json but the number; program, the
@@ -26,7 +29,7 @@ def _begin(path, before, rec, program, more = {}, state = "", ended = ""):
     number = int_of(before["number"]) + 1 if before is not None else 1
     dir = ".releases/%d/" % number
     contents = {dir + "files/" + k: k for k in keys_of(key_list(rec["files"]), key_list(rec["reads"]), source_files(rec))}
-    contents[dir + "program.wasm"] = program
+    contents[dir + program_name(rec)] = program
     contents.update({dir + name: key for name, key in more.items()})
     if ended != "":
         contents[".releases/%d/state" % (number - 1)] = ended

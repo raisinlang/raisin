@@ -23,9 +23,12 @@ if [ "$what" = units ]; then
   pids=
   for f in "$dir"/*.zig; do
     unit=$(basename "$f" .zig)
-    case $unit in journal) k=0 ;; parts) k=1 ;; releases) k=2 ;; main) k=3 ;; esac # (common.zig's TYPES)
+    case $unit in journal) k=0 ;; parts) k=1 ;; releases) k=2 ;; release) k=3 ;; main) k=4 ;; esac # (common.zig's TYPES)
     opt=${OPT:-ReleaseFast}
-    [ $unit = main ] || opt=ReleaseFast # (they are kept)
+    case $unit in # (they are kept)
+      journal|parts) opt=ReleaseFast ;;
+      releases|release) opt=ReleaseSmall ;; # (large, and seldom run)
+    esac
     n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
     most=$(($(wc -c < "$f") / 1000000 + 1))
     [ "$n" -le "$most" ] || n=$most

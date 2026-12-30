@@ -1,21 +1,32 @@
-//! The command line: host/run.mjs's, which says what each option does.
+//! The command line: host/run.mjs's, which says what each option does. That of a
+//! native program (native_main.zig) is this too, without what compiles.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
-const engine = @import("engine_v8.zig");
-const native = @import("native.zig");
+const engine = @import("engine.zig").own;
+const native = @import("engine.zig").native;
+const abouts = @import("about.zig");
 const plain = @import("plain.zig");
 const journals = @import("journal.zig");
 const apart = @import("apart.zig");
 const Keepers = @import("system.zig").Keepers;
 const sourcesOf = @import("tools.zig").sourcesOf;
-const Tools = @import("tools.zig").Tools;
+const Tools = @import("engine.zig").Tools;
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 
-const USAGE =
-    \\usage: raisin <file.wasm> [export [args...]] [-- program args...]
+const USAGE = if (native)
+    \\usage: PROGRAM [--changes[=live] [--changes_of=NAMES]] [--mode=play|releasable|safe]
+    \\               [--journal=FILE [--savestate[=SECONDS]] [--fresh] [--releases [--release_with=FILE]... [--replay]]]
+    \\               [--] [the program's arguments...]
+    \\       PROGRAM --journal=FILE --rollback[=check|accept:LIST]
+    \\       PROGRAM --journal=FILE --backup=DIR
+    \\       PROGRAM --backup=check:DIR
+    \\       PROGRAM --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
+    \\
+else
+    \\usage: raisin <file.wasm, or a native program> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
     \\              [--compiler=FILE.wasm] [--compile] [--forms=DIR] [--mode=play|releasable|safe]
     \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh] [--releases [--release_with=FILE]... [--replay]]]
@@ -24,7 +35,7 @@ const USAGE =
     \\       raisin --journal=FILE --backup=DIR
     \\       raisin --backup=check:DIR
     \\       raisin --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
-    \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] <file.ray> [-o PROGRAM]
+    \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] [--mode=play|releasable|safe] <file.ray> [-o PROGRAM]
     \\
 ;
 
@@ -71,6 +82,7 @@ const Options = struct {
 
     // false: that isn't one of them
     fn take(o: *Options, a: Allocator, x: []const u8) !bool {
+        if (native and compiles(x)) return false;
         for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat" }) |f| if (eql(u8, x, f)) return o.flag(a, x);
         if (starts(u8, x, "--descriptor_set=")) return o.flag(a, x);
         if (after(x, "--compiler=")) |v| {
@@ -124,6 +136,13 @@ const Options = struct {
         return true;
     }
 
+    // Does it say how a program is compiled?
+    fn compiles(x: []const u8) bool {
+        for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat", "--compile" }) |f| if (eql(u8, x, f)) return true;
+        for ([_][]const u8{ "--descriptor_set=", "--compiler=", "--forms=" }) |f| if (starts(u8, x, f)) return true;
+        return false;
+    }
+
     fn flag(o: *Options, a: Allocator, x: []const u8) !bool {
         for (o.flags.items) |f| if (eql(u8, f, x)) return true;
         try o.flags.append(a, x);
@@ -135,11 +154,19 @@ const Options = struct {
 pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
     const a = arena.allocator();
+    if (native) {
+        var shared = Shared{ .tools = .{ .a = a } };
+        return runIn(a, &shared, args);
+    }
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], "serve")) return @import("serve.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], @import("question.zig").ASK)) return @import("question.zig").run(a);
     var shared = Shared{ .tools = .{ .a = a, .root = "", .engine = engine.Engine.init() } };
-    var c = Command{ .a = a, .shared = &shared };
+    return runIn(a, &shared, args);
+}
+
+fn runIn(a: Allocator, shared: *Shared, args: []const [:0]const u8) !i32 {
+    var c = Command{ .a = a, .shared = shared };
     return c.run(args) catch |e| {
         if (e != error.Failed) return e;
         files.put(2, c.why);
@@ -158,7 +185,7 @@ pub const Shared = struct {
 };
 
 /// Another program in the same thread, which is given what one that is called says as values, not text.
-pub const Reader = struct { module: *engine.Module, values: *engine.Program.Values };
+pub const Reader = if (native) struct {} else struct { module: *engine.Module, values: *engine.Program.Values };
 
 /// A program that is kept, and called for the lines that it is given (serve.zig).
 pub const Called = struct {
@@ -228,14 +255,29 @@ pub const Command = struct {
         const before = args[0..dash];
         var i: usize = 0;
         while (i < before.len and starts(u8, before[i], "--")) : (i += 1) {
-            if (!try o.take(a, before[i])) return c.wrong("unknown option {s}", .{before[i]});
+            if (!try o.take(a, before[i])) if (native) break else return c.wrong("unknown option {s}", .{before[i]});
         }
-        const rest = before[i..];
-        const file: ?[]const u8 = if (rest.len > 0) rest[0] else null;
+        // (a native program is the file, and what isn't an option is its own)
+        const about = if (native) try abouts.ofSelf(a) else null;
+        const does = o.rollback != null or o.backup != null or o.restore != null or o.until != null or o.finish or o.play_on; // (it isn't run)
+        if (native) {
+            const own_args = c.args.items;
+            c.args = .empty;
+            for (before[i..]) |x| try c.args.append(a, x);
+            // (after the first of them, "--" is one too)
+            if (i < before.len and dash < args.len) try c.args.append(a, "--");
+            try c.args.appendSlice(a, own_args);
+        }
+        const rest: []const [:0]const u8 = if (native) &.{} else before[i..];
+        const file: ?[]const u8 = if (!native) (if (rest.len > 0) rest[0] else null) else if (does) null else if (about) |x| x.file else "the program";
         // (plain Starlark's .star too, e.g. starlark-go's own test files)
         const star = if (file) |f| ends(u8, f, ".ray") or ends(u8, f, ".star") else false;
         const backs_up = o.backup != null or o.restore != null or o.until != null;
-        if (star or o.journal != null or backs_up) c.shared.tools.root = try root(a);
+        if (!native and (star or o.journal != null or backs_up)) c.shared.tools.root = try root(a);
+        if (native and o.journal != null and engine.module("journal") == null) {
+            files.put(2, "raisin: --journal is for programs with reactive variables, and this has none\n");
+            return 2;
+        }
         if (backs_up) return c.backUp(file != null);
         if (o.journal) |path| {
             if (!o.copy and files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path})))
@@ -270,7 +312,7 @@ pub const Command = struct {
             files.put(2, "raisin: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
             return 2;
         }
-        if (o.@"resume" and (!recording or file != null)) return c.wrong("--resume needs --journal=FILE and --releases, and no program", .{});
+        if (o.@"resume" and (!recording or !native and file != null)) return c.wrong("--resume needs --journal=FILE and --releases, and no program", .{});
         if (file == null and !o.@"resume") {
             files.put(2, USAGE);
             return 2;
@@ -301,7 +343,10 @@ pub const Command = struct {
         }
         var bytes: []const u8 = "";
         var sources: Value = .null;
-        if (star) {
+        var of: ?abouts.About = about; // a native program's
+        if (native) {
+            if (o.journal != null and (recording or o.save != null)) bytes = try files.read(a, "/proc/self/exe");
+        } else if (star) {
             const r = compile(a, &c.shared.tools, file.?, o) catch |x| {
                 c.why = c.shared.tools.why;
                 return x;
@@ -326,7 +371,18 @@ pub const Command = struct {
             }
         } else if (file) |f| {
             bytes = files.read(a, f) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), f });
+            if (abouts.isNative(bytes)) of = try abouts.of(a, bytes) orelse return c.failed("{s} isn't a native program that has a journal (raisin build)", .{f});
         }
+        if (recording) if (of) |x| {
+            const key = try (try c.own()).disk.keep(x.definitions);
+            sources = try std.json.parseFromSliceLeaky(Value, a, try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{
+                .file = x.file,
+                .options = [0][]const u8{},
+                .files = [_][2][]const u8{.{ x.file, key }},
+                .definitions = key,
+            }, .{})}), .{});
+            if (!plays and current == .null and x.recursion) return c.failed("{s}", .{try c.askRelease([]const u8, "why_recursive", .{})});
+        };
         var args_: []const []const u8 = c.args.items;
         var releases: ?journals.Releases = null;
         var recorded: ?*apart.Recorded = null; // the current release, if it is run as it was
@@ -347,18 +403,28 @@ pub const Command = struct {
                 .mode = o.mode,
                 .replay = o.replay or plays,
                 .anew = o.anew,
-                .recursion = for (o.flags.items) |f| {
+                .recursion = if (of) |x| x.recursion else for (o.flags.items) |f| {
                     if (eql(u8, f, "--recursion")) break true;
                 } else false,
+                .native = of != null,
+                .definitions = if (of) |x| x.definitions else null,
             };
             if (current != .null and o.upgrade == .no) {
                 const as_it_was, const said = try c.ask(struct { bool, []const u8 }, "as_it_ran", .{ kind, current, o.copy, o.anew, o.@"resume" });
                 if (said.len > 0) journals.warn(said);
                 if (as_it_was) {
                     const dir = try journals.dirOf(a, path, current);
-                    const wasm = try std.fmt.allocPrint(a, "{s}/program.wasm", .{dir});
+                    const is_native = current.object.get("native") != null;
+                    const program = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, if (is_native) "program" else "program.wasm" });
                     recorded = try journals.recorded(a, dir, current);
-                    bytes = files.read(a, wasm) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), wasm });
+                    const own_bytes = bytes;
+                    bytes = files.read(a, program) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), program });
+                    if (native and !is_native) return c.failed("release {d} is to be run, whose program runs in V8, which a native program hasn't: start it with `bin/raisin --journal={s} --releases --resume`", .{ current.object.get("number").?.integer, path });
+                    if (is_native and !(native and eql(u8, bytes, own_bytes))) {
+                        if (o.which) return 0;
+                        try c.sayRolledBack(current);
+                        return c.become(bytes, before[0..i], "--resume");
+                    }
                     args_ = (try std.json.parseFromValueLeaky(struct { args: []const []const u8 }, a, current, .{ .ignore_unknown_fields = true })).args;
                     kind = null;
                 }
@@ -367,19 +433,20 @@ pub const Command = struct {
                 if (recorded != null) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
                 return 0;
             }
-            if (recorded != null) try c.sayRolledBack(current);
+            if (recorded != null and !(native and o.@"resume")) try c.sayRolledBack(current);
             if (try c.goesOver(kind, current)) |status| return status;
             releases = .{ .kind = kind };
         } else if (o.which) return 0;
 
+        if (!native and of != null) return c.become(bytes, before[0..i], null);
         var why: []const u8 = "";
-        const module = c.shared.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
+        const module = if (native) engine.module("main").? else c.shared.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
         o.run.keys = null;
         const its = try apart.ownArgs(a, args_, &o.run.keys);
-        if (c.called) |to| {
+        if (!native) if (c.called) |to| {
             to.* = try c.call(module, its, bytes, args_, recorded, releases);
             return if (to.* == null) 1 else 0;
-        }
+        };
         var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
         const j = if (o.journal != null) try c.keep(bytes, args_, recorded, if (releases) |*x| x else null) else null;
         if (j) |x| p.journal = &x.link;
@@ -393,7 +460,7 @@ pub const Command = struct {
 
     // The program's journal, for it to go on from and add to.
     fn keep(c: *Command, bytes: []const u8, args: []const []const u8, recorded: ?*apart.Recorded, releases: ?*journals.Releases) !*journals.Journal {
-        var r = try journals.Run.init(c.a, c.o.journal.?, c.shared.tools.root, bytes, args);
+        var r = try journals.Run.init(c.a, c.o.journal.?, if (native) "" else c.shared.tools.root, bytes, args);
         r.recorded = recorded;
         return journals.Journal.init(c.shared.keepers.?, r, releases, c.o.save);
     }
@@ -423,6 +490,18 @@ pub const Command = struct {
             return null;
         };
         return x;
+    }
+
+    // Goes on as that native program, with those options that are for one, and more.
+    fn become(c: *Command, bytes: []const u8, options: []const [:0]const u8, more: ?[]const u8) !i32 {
+        if (c.called != null) return c.failed("a native program isn't served yet: start it by itself", .{});
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.append(c.a, c.o.output); // (nothing looks at its name)
+        for (options) |x| if (!Options.compiles(x)) try argv.append(c.a, x);
+        if (more) |x| if (!c.o.@"resume") try argv.append(c.a, x);
+        try argv.append(c.a, "--");
+        try argv.appendSlice(c.a, c.args.items);
+        abouts.become(c.a, bytes, argv.items) catch |e| return c.failed("a native program can't be started here: {s}", .{files.why(e)});
     }
 
     fn sayRolledBack(c: *Command, rel: Value) !void {
@@ -586,8 +665,19 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
         warnings = c.text;
     }
     if (o.native) {
+        if (!eql(u8, o.mode, "play") and try mayBeReleased(a, file)) {
+            const k = try Keepers.start(t);
+            const said = k.askRelease(struct { errors: ?[]const u8 }, a, journals.warn, "check_release", .{ file, try t.checkOptions(o.flags.items, o.forms), o.mode, o.publishes.items }) catch |x| {
+                if (x == error.Failed) t.why = try std.fmt.allocPrint(a, "raisin: {s}\n", .{k.why});
+                return x;
+            };
+            if (said.errors) |x| {
+                files.put(2, x);
+                return .{ .status = 1 };
+            }
+        }
         files.put(2, warnings);
-        try native.build(t, file, flags, o.output);
+        try @import("native.zig").build(t, file, flags, try t.checkOptions(o.flags.items, o.forms), o.output);
         return .{ .status = 0 };
     }
     const bytes = try t.compile(file, flags);

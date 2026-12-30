@@ -2144,6 +2144,8 @@ Then it was built: the translator in Raisin (lib/zig.ray), `bin/raisin build`. W
 - A struct in a generic Zig function is one type for all arguments that it doesn't mention, and so are its variables.
 - `zig build-obj` leaves out the code that starts a program: the host has a C `main` of its own instead (native_main.zig).
 - Through pipes, with the program's start and all the output, an order takes 0.43 to 0.47 ms, in V8 0.62.
+- With the programs that keep releases, the exchange is 37 MB, and starts in 20 ms with a journal, 200 ms with `--releases` (V8: also 200 once
+  it is compiled): it reads and hashes itself. Compiling them for size (ReleaseSmall) saves only a tenth.
 
 ## V8 in a Zig program (December 2026)
 
