@@ -334,7 +334,7 @@ What it took beyond milestone 3.5:
     "function f called recursively" at the call closing the cycle.
     Recursion through function values goes unnoticed, and a cycle is an
     error even if never taken (compiler/recursion.ray).
-  The compiler and the tools are recursive: they run as `bin/raisinhost
+  The compiler and the tools are recursive: they run as `bin/raisin
   --recursion ...`, and the compiler is compiled with `--recursion`. Test
   programs that need an option say so with a line `# option:globalreassign`
   or `# option:recursion` (tests/compile_one.sh, compile_errors.sh and
@@ -2435,12 +2435,12 @@ are compiled whole.
 Go was there for three things: a server (host/serve, 21,000 lines), a first compiler of the compiler (bin/raisinhost, which was starlark-go with the
 few functions that the compiler asks of its host), and starlark-go as what tests are compared with. The last commit with all of it has the tag `go-server`.
 
-**The first compiler is now the compiler itself**, compiled, in the repository: 3.1 MB, 0.7 MB compressed in git. It compiles the compiler
+**The first compiler is now the compiler itself**, compiled, in the repository: 3.1 MB, 1.0 MB compressed in git. It compiles the compiler
 in 3 s, where raisinhost took 17. It isn't a file that has to be trusted: compiler/ and lib/ are plain Starlark but for one module, compiler/host.ray (read a file, write one, the arguments),
 so `node tools/stored_compiler.mjs --check STARLARK` has the stock `starlark` command (`go install go.starlark.net/cmd/starlark@latest`) compile the compiler from its source, with that module
 replaced, and compares: byte for byte the same (24 s). It has no part in test.sh.
 
-- The other choice was a small interpreter of our own in Zig for the first time. The stored file is a day's work less, and there is no second interpreter to keep.
+- The other choice was a small interpreter of our own in Zig for the first time. With the stored file there is no second interpreter to keep.
 - `cast()`, which only the type checker needs, was in the way of the stock command: the compiler has plain checks in its place.
 - `print` of the stock command goes to standard error, which has the module's bytes as text there.
 
@@ -2448,7 +2448,7 @@ replaced, and compares: byte for byte the same (24 s). It has no part in test.sh
 that fail in the way they should. tests/upstream has starlark-go's own test files, and how starlark-go does on the few chunks where that isn't what they expect.
 Outputs that depend on the time zone are for UTC. One traceback was 4.5 MB: a line that comes 1,000 times or more is kept as `LINE [N times]`.
 
-**The test clients** for gRPC (tools/grpc) are 400 lines for Node's HTTP/2, without a library: the messages are encoded by hand.
+**The test clients** for gRPC (tools/grpc) are 280 lines for Node's HTTP/2, without a library: the messages are encoded by hand.
 
 ## Known deviations / not yet done
 
