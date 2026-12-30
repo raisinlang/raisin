@@ -266,6 +266,13 @@ Before you turn off a server on purpose, stop it as usual: it hands over first, 
 
 [Details: failing over by hand](OPERATIONS_DETAILS.md#failing-over-by-hand)
 
+### It is slow
+
+    raisinserve --load order.ray
+
+This says how busy the server was in the last week, or each server of a cluster, how long clients waited, and whether memory or the disk is low.
+If a group is near 100% `in bursts`, clients wait for it: [what helps](OPERATIONS_DETAILS.md#is-it-keeping-up).
+
 ### Messages
 
 | What you see | What to do |

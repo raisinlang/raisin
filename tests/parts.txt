@@ -119,6 +119,9 @@ repl                 after:stages  tests/parts.sh repl
 github               after:stages  tests/parts.sh github
 site                 together  tests/parts.sh site
 
+# What servers note of how busy they are.
+load                 together  node tests/load.mjs
+
 # Several copies of a server, killed, stopped and held under load.
 copies               alone     node tests/copies.mjs
 # One backup of each group, and the lead given to it by hand.

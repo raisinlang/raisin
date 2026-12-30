@@ -166,7 +166,7 @@ func (gr *group) files(is *copyAt, founded bool) error {
 // stays says whether a file beside a journal, by what follows its name, isn't of its
 // events: it is the server's, or was put aside.
 func stays(ext string) bool {
-	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret", ".unconfirmed"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
+	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret", ".unconfirmed", ".load", ".load.now"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
 }
 
 // putAside moves a journal, and what is beside it, to FILE.left, in place of
@@ -223,20 +223,22 @@ func (c *cluster) ready() error {
 // ---- raisinserve --servers, --remove
 
 // aboutServers is main() for those: it returns the exit status.
-func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept bool) int {
+func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept, load bool) int {
 	bad := func(err error) int {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		return 1
 	}
 	if f.key == nil {
-		return bad(fmt.Errorf("--servers, --remove and --failover need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
+		return bad(fmt.Errorf("--servers, --load, --remove and --failover need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
 	}
 	conf, err := secretTLS(f.key)
 	if err != nil {
 		return bad(err)
 	}
 	n := &copyNet{conf: conf}
-	if failsOver {
+	if load {
+		return aboutLoad(n, seeds, "")
+	} else if failsOver {
 		return failoverAt(seeds, n, failsAt, accept)
 	}
 	ask := func(q request) (*response, error) {

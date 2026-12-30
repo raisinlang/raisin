@@ -136,6 +136,7 @@ type cluster struct {
 	heardOf    []string          // servers of a cluster that asked this one for a hello, before it is in one
 	moved      time.Time         // when a server came or went last (as far as the one that leads knows)
 	complained time.Time         // (rarely)
+	noted      func() []loadLine // what this server noted (load.go)
 	ledSince   time.Time         // since when this server keeps the list
 	granted    map[int]time.Time // when a group's copy was last let go on without its backup
 }
@@ -647,6 +648,8 @@ type response struct {
 	Leads []string      `json:"leads,omitempty"` // which server leads each group now, or ""
 	// Since is when those were heard last, in seconds
 	Since map[string]int64 `json:"since,omitempty"`
+	// Load is what this server noted (load.go)
+	Load []loadLine `json:"load,omitempty"`
 	// failover:
 	Said []string `json:"said,omitempty"`
 	Done bool     `json:"done,omitempty"`
@@ -712,6 +715,8 @@ func (c *cluster) answer(q request) (*response, error) {
 		return c.peek(), nil
 	case "takeover":
 		return &response{}, c.takeover()
+	case "load":
+		return &response{Load: c.noted()}, nil
 	}
 	to := c.leader()
 	switch {

@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**Status: proposed; steps 1, 3 and 5 are built** ([steps](#steps)). It is for every cluster, and in part for
+**Status: proposed; steps 1, 2, 3 and 5 are built** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
 Each server notes how it does, minute by minute, for the last seven days. Once a night,
@@ -22,7 +22,8 @@ nothing to configure and nothing else to run.
     ...
     next change: divide group 3 (tonight, 3:00): room for 1.9 times
 
-(Invented numbers, to show the form.)
+(Invented numbers, to show the form. All but `next change`, which needs the job, is built:
+[How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).)
 
 ## Words
 
@@ -134,7 +135,7 @@ a group and when to say that there is no room.
 | Reading: the part of the time in which it answers what pages and `/api` ask of the program | Minute | Leader, full backups and readers | [How many readers](#readers) |
 | The longest that a client waited | Minute | The server that the request came to | Short bursts |
 | How long clients waited, as counts in about 40 steps from 0.1 ms to 100 s | Hour | The server that the request came to | Latency as a client has it, the way between servers included |
-| The 32 busiest values of the independent keys, and of the related key, and about how many events each had, also in the hour's busiest minute | Hour | Where the group runs | What to divide |
+| The 32 busiest values of the independent keys, and of the related key, and about how many requests named each, also in the hour's busiest minute | Hour | The server that the request came to | What to divide |
 | Memory, the most in the hour | Hour | The server that runs it | What a move frees, and needs |
 | Size of its journal and saved states | Hour | The server that has them | The same for the disk |
 
@@ -142,7 +143,7 @@ a group and when to say that there is no room.
   machine took, and the least memory and disk that was free. Free memory is what the system could give without
   swapping, or what is left of the container's limit if that is less.
 - **It is light.** An event adds one to a few counters in memory. Once an hour each server writes
-  one line for each group to `JOURNAL.load`, about 1.5 KB, with the 60 minutes in it. Lines older than seven days
+  one line for each group to `JOURNAL.load`, about 1.5 KB, with the 60 minutes in it, and every minute the hour so far to `JOURNAL.load.now`. Lines older than seven days
   are dropped, so the file stays near 2 MB with 8 groups. It isn't part of the state, and no
   event waits for it. If the disk is short, it is the first thing that isn't written.
 - **`--load`** asks each server for its lines, as `--servers` does, and adds them up.
@@ -547,17 +548,17 @@ These are guesses that nobody has confirmed:
 Sizes are guesses.
 
 1. **Refusing in time** (built): the critical level for the disk, for a server alone and in a cluster.
-2. **Measuring,** and `--load`, which also says what the job would do and what is low. Medium.
+2. **Measuring,** and `--load` (built): [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).
 3. **`--backups=N` and `--failover`** (built): [failover.md](failover.md#with-one-backup).
 4. **Replacing lost backups,** and giving them to a server that joins. Medium. It needs no measurements: until there are any, they go
    to the server with the fewest.
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
-7. **The job,** first for low disk and memory, then with moves by load (a server's cores count from when it joins), full backups that fall behind or are given up, and the processes for pages. Medium.
+7. **The job,** first for low disk and memory (`--load` then says its next change), then with moves by load (a server's cores count from when it joins), full backups that fall behind or are given up, and the processes for pages. Medium.
 8. **Whose row it is, and `--divide=K`** by hand, with the tests that a joining server has: under load, and with
    servers killed at each point, for a program with `time` too. Large. Then the job does it, and widens `--spread`.
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.
 
-Steps 2 to 4 are useful by themselves, and step 2 shows on a real load whether the later ones are worth it.
+Step 4 is useful by itself, and step 2 shows on a real load whether the later ones are worth it.

@@ -352,7 +352,7 @@ func (g *grpcHost) takeRelated(stream grpc.ServerStream) error {
 			continue
 		}
 		at = append(at, i)
-		rs = append(rs, &arrived{m: m, fields: fields(req, true), ch: make(chan answer, 1), done: make(chan struct{}), came: came, decoded: time.Now()})
+		rs = append(rs, &arrived{m: m, fields: fields(req, true), ch: make(chan answer, 1), done: make(chan struct{}), related: true, came: came, decoded: time.Now()})
 	}
 	inner := g.copies != nil && fromCopy(stream.Context())
 	untaken := true

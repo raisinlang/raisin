@@ -250,7 +250,7 @@ func (r *room) used() int64 {
 			return
 		}
 		for _, e := range entries {
-			if !all && !strings.HasPrefix(e.Name(), r.name) {
+			if !all && e.Name() != r.name && !strings.HasPrefix(e.Name(), r.name+".") {
 				continue
 			}
 			if e.IsDir() {
