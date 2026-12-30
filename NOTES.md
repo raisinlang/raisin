@@ -2215,6 +2215,35 @@ examples/exchange, with a journal, 500 in the book, one at a time; and requests 
 - 860,000 connections with garbled HTTP/2 and messages found no crash. They did find that a connection's files stayed open until the program had
   seen its last request, thousands of them if clients leave faster than the program works; now they are closed when it ends.
 
+## Native servers (December 2026)
+
+`bin/raisin build --serve` (design/native.md), against `bin/raisin serve` and `bin/raisinserve`, on 4 cores that the client shares. Medians in
+milliseconds, with 99% in brackets; the exchange with a journal and 500 in the book:
+
+| | Go and Node | V8 in Zig | native |
+| --- | --- | --- | --- |
+| exchange: an order that rests | 2.30 (3.8) | 1.98 (3.2) | 1.58 (2.6) |
+| exchange: an order that trades | 3.02 (4.9) | 2.67 (4.2) | 2.17 (4.0) |
+| examples/order: an order posted, 300 to 2,300 there | 2.30 (4.5) | 1.71 (2.9) | 1.41 (3.1) |
+| the same, 8 clients: a second | 550 | 822 | 1059 |
+| examples/order: a page (/new) | 1.52 (2.9) | 1.13 (1.8) | 1.12 (1.6) |
+| /api/order?id=5, one client | 1.61 (3.1) | 1.10 (2.0) | 1.22 (1.8) |
+| the same, 8 clients: a second | 753 | 1951 | 1325 |
+| quotes a second, one client | 688 | 997 | 1944 |
+| the same, 4 clients with 16 at once each | 4045 | 5809 | 7579 |
+| memory after 4,300 orders | 22 MB and Node's | 602 MB | 165 MB |
+
+- serve.ray compiled for size (`ReleaseSmall`) made 2 MB less of 60, and pages a quarter slower than in V8. It is compiled for speed.
+- What is left slower than in V8 is a request that reads the program's values: they go to serve.ray as text.
+- Compiling serve.ray in 4 parts of 90 MB of Zig ran out of 15 GB of memory: each part had the source of all of it. Now each has its own
+  functions only, and takes 1 GB.
+- Zig gives each thread a stack for signals in its thread-local storage, 7 MB with a recursion guard of ours, and a thread with a stack of 1 MB then can't
+  start: `std_options.signal_stack_size = null`.
+- One start among hundreds ended with "ran out of space". From its source, Whippet gives a large object up if the heap, having just grown instead of
+  being collected, still lacks room for it. Only one growth is allowed before the next collection, so asking again does collect, and
+  grows by what is missing (host/zig/native/whippet.c). It couldn't be provoked in some 30,000 runs made for it,
+  with or without this, so the cause is read from the source, not seen.
+
 ## Faster code from the checker's types: tried and removed (December 2026)
 
 For some days the compiler had `--optimize`: the type checker wrote what it

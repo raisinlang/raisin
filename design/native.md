@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, with a journal and releases but no pages or gRPC yet. Clusters are to come.** Today a server is a Go program
+**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, which can be such a server too. Clusters are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -124,13 +124,39 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 - **Too deep recursion** is found by the runtime, as in V8, at 100,000 calls. If the stack is used up before that, a
   page after it can't be used, and a signal handler turns the fault into the same error as in V8.
 - **Building**: the exchange takes 45 seconds on 4 cores. The host, Whippet and the journal's programs are compiled
-  once (three minutes) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
+  once (three minutes, and two more for a server's) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
+  No part has more than 12 MB of source, which takes about 1 GB of memory to compile.
 
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
-they print. tests/native_releases.sh tests what native programs do with releases.
+they print. tests/native_releases.sh tests what native programs do with releases,
+and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh.
+
+### Native servers
+
+`bin/raisin build --serve [--templates=DIR] [--descriptor_set=FILE] [options] prog.ray [-o SERVER]` makes a program that is its own web and gRPC
+server, checked as `bin/raisin serve` checks at a start. It is run as
+`SERVER [--addr=…] [--journal=FILE] [--grpc=…] …`, with the other options of `bin/raisin serve`, and `SERVER --upgrade`, `--rollback`, `--backup`,
+`--restore` are its own too.
+
+- **It needs nothing but its file.** The templates, the files beside them that a page can ask for, the descriptor set and the program's flags are built in
+  (host/zig/site.zig), so a changed page needs a new build, and those options are refused when it is run. A file that the *program* writes is still
+  read from the disk, in that same directory.
+- **Its journal** is `SERVER.journal`, beside it, unless `--journal` says otherwise.
+- **serve.ray is one more unit**, and so is what it makes of the program (`prog.serve.ray`): the same thread runs them all, as in V8. The
+  program's values go to serve.ray as text, where V8 hands them over as objects.
+- **An upgrade or a rollback while it serves**: it stops taking connections and requests, waits up to 5 seconds for those it has, has the switch prepared,
+  and then starts the current release's program *in its own place* (`exec`), which gets the listening sockets. Connections wait meanwhile, for about 0.6 s, and
+  none is refused. A gRPC request that waits longer than that for its answer is cut off (UNAVAILABLE), where a server in V8 keeps it.
+- **A journal goes over from V8's server** with `bin/raisin serve --journal=FILE SERVER`, at a start, not while it serves.
+- **The admin's prompt** (`/admin/ask`) can't answer, since it needs the compiler, and says so.
+
+It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 60 MB.
 
 ## Guesses that can be changed
+
+- `raisin build --serve` as the way to build a server, with its pages built in.
+- An upgrade starts the new program in the same process, and cuts off gRPC requests that wait long.
 
 - V8 from Deno's builds, not built by us, which takes long and much disk space.
 - nghttp2 for gRPC, not HTTP/2 of our own.

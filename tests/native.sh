@@ -5,7 +5,8 @@
 # its tracebacks), and tests/extensions' and tests/frp's their .out.
 #   tests/native.sh           a few of each: a build takes 5 to 20 seconds
 #   tests/native.sh N         every Nth program of all (1: all, half an hour)
-# Then it runs tests/journal.sh, releases.sh and native_releases.sh with native programs, and with N the other tests of a journal.
+# Then it runs tests/journal.sh, releases.sh, native_releases.sh and native_serving.sh with native programs, and
+# with N the other tests of a journal, and those of servers (tests/native_serve.sh; about 15 minutes).
 # It says so and does nothing without Zig, or not on Linux on x86-64, which
 # is all that the translator knows.
 set -u
@@ -80,7 +81,10 @@ echo "native: $n programs ok"
 
 mkdir -p "$NATIVE_OUT/kept"
 export NATIVE_KEEP=$PWD/$NATIVE_OUT/kept
-for t in journal.sh releases.sh native_releases.sh $([ $# -eq 0 ] || echo rollback.sh backup.sh snapshot.sh savestate.sh write_failed.sh rework.mjs); do
+export RAISINSERVE=tests/native_serve.sh
+for t in journal.sh releases.sh native_releases.sh native_serving.sh $([ $# -eq 0 ] || echo rollback.sh backup.sh snapshot.sh savestate.sh write_failed.sh rework.mjs \
+  serve.sh http.mjs grpc.sh exchange.sh grpc_refire.sh grpc_once.sh grpc_stop.sh grpc_cut.sh h2.mjs many.mjs \
+  journal_serve.sh backup_serve.sh upgrade.sh upgrade_grpc.sh rollback_grpc.sh); do
   case "$t" in *.mjs) run=node ;; *) run= ;; esac
   if $run "tests/$t" > "$NATIVE_OUT/$t.txt" 2>&1; then echo "native: $t ok"
   else fail=1; echo "native: $t FAILED"; grep -v ': ok' "$NATIVE_OUT/$t.txt" | tail -20

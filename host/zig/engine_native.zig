@@ -27,7 +27,7 @@ const Passing = union(enum) {
 
 // ---- the units: which there are, build.sh decides
 
-const NAMES = [_][]const u8{ "journal", "parts", "releases", "release", "main" };
+const NAMES = common.UNITS;
 
 pub const Module = struct {
     unit: *const common.Unit,
@@ -95,7 +95,7 @@ pub const Tools = struct {
     }
 
     pub fn load(t: *Tools, _: []const u8) !*Module {
-        return t.failed("the program of that release runs in V8, which a native program hasn't. `bin/raisin --journal=FILE --releases PROGRAM` has the journal go over from it to a native one", .{});
+        return t.failed("the program of that release runs in V8, which a native program hasn't. `" ++ (if (@hasDecl(@import("root"), "serves")) "bin/raisin serve --journal=FILE" else "bin/raisin --journal=FILE --releases") ++ " PROGRAM` has the journal go over from it to a native one", .{});
     }
 
     pub fn ownChecker(t: *Tools) !*Module {

@@ -30,7 +30,7 @@ echo data > $d/client/data.txt
 server=; client=
 trap 'kill $server $client 2> /dev/null; wait $server $client 2> /dev/null' EXIT
 up() { # until $1 answers
-  for _ in $(seq 150); do curl -s -o /dev/null $1/ && return; sleep 0.1; done
+  for _ in $(seq 600); do curl -s -o /dev/null $1/ && return; sleep 0.1; done
   echo "rollback grpc: $1 did not start"; sed 's/^/    /' $d/*.log; exit 1
 }
 serve() {
@@ -139,7 +139,11 @@ back server --rollback && bad "a release with --shards is rolled back to"
 has "ran with --shards, which there is no more" "a release with --shards"
 
 # a request that waits for its answer while the server is rolled back gets
-# it from the old release
+# it from the old release (but a native server's doesn't get those that wait for long)
+if [ "$serve" = tests/native_serve.sh ]; then
+  [ $fail = 0 ] && echo "$name: ok"
+  exit $fail
+fi
 rm -rf $d/server.j $d/server.j.*  # (another program: a journal of its own)
 cat > $d/server/p.ray <<'P'
 take a go

@@ -23,7 +23,7 @@ program=examples/order/order.ray
 start() {
   $serve --addr=localhost:$port --now=${now:-2026-11-13T12:00:00Z} --journal="$journal" $program > out/serve.log 2>&1 &
   pid=$!
-  for _ in $(seq 100); do
+  for _ in $(seq 500); do
     curl -s -o /dev/null $u/ && return 0
     kill -0 $pid 2> /dev/null || break
     sleep 0.2
@@ -297,7 +297,7 @@ journal=out/serve_proxy.journal
 rm -f "$journal" "$journal.history" "$sock" out/serve_proxy.jar
 $serve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.ray > out/serve.log 2>&1 &
 pid=$!
-for _ in $(seq 100); do
+for _ in $(seq 500); do
   curl -s -o /dev/null --unix-socket "$sock" http://x/ && break
   sleep 0.2
 done
@@ -510,7 +510,9 @@ else
   exit 1
 fi
 
-if cmp -s tests/serve/prompt.out out/serve_prompt.got; then
+if [ "$serve" = tests/native_serve.sh ]; then # (it has no compiler: each answer says so)
+  echo "serve prompt: skipped"
+elif cmp -s tests/serve/prompt.out out/serve_prompt.got; then
   echo "serve prompt: ok ($(grep -c '^== ' out/serve_prompt.got) requests)"
 else
   echo "serve prompt: MISMATCH (expected vs got)"
@@ -530,7 +532,7 @@ fi
 for name in limits own_transaction; do
   $serve --journal=none --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
   pid=$!
-  for _ in $(seq 100); do
+  for _ in $(seq 500); do
     curl -s -o /dev/null $u/ && break
     sleep 0.2
   done
@@ -559,7 +561,7 @@ journal=out/serve_spa.journal
 rm -f "$journal" "$journal.history" "$journal.secret" out/serve_spa_*.jar
 $serve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
 pid=$!
-for _ in $(seq 100); do
+for _ in $(seq 500); do
   curl -s -o /dev/null $u/ && break
   sleep 0.2
 done
@@ -589,7 +591,7 @@ book() { # book <contact> <day> <at>
   stop
   $serve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
   pid=$!
-  for _ in $(seq 100); do
+  for _ in $(seq 500); do
     curl -s -o /dev/null $u/ && break
     kill -0 $pid 2> /dev/null || break
     sleep 0.2

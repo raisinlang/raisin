@@ -24,6 +24,7 @@ pub const Upgrade = struct {
     mode: []const u8 = "", // --mode's, or ""
     replay: bool = false,
     check: bool = false, // only say whether it could
+    native: bool = false, // program is what raisin build --serve made
 };
 
 pub const What = union(enum) {
@@ -34,17 +35,23 @@ pub const What = union(enum) {
 /// The server that is asked. All are called in a thread of live's own.
 pub const Server = struct {
     /// How the process that does it is run (without the program that it is).
-    begin: *const fn (*Server, Allocator, What) anyerror![]const []const u8,
+    begin: *const fn (*Server, Allocator, What) anyerror!Process,
+    /// Before pause, and when the program goes on, or doesn't.
+    waits: *const fn (*Server, bool) void,
     /// The process asks for the program to be paused: held(of) is to be called
     /// where it doesn't run, and ended after that; and then the program goes on.
     pause: *const fn (*Server, *Switch) void,
     /// In held: ends the program.
     stop: *const fn (*Server) void,
-    /// The program was stopped: serves the current release (that of what, if done).
-    again: *const fn (*Server, Allocator, What, done: bool) anyerror!void,
+    /// The program was stopped: serves the current release (that of what, if done), maybe
+    /// as another program in this process, which says the rest to who asked (toldBy).
+    again: *const fn (*Server, Allocator, *const Switch, done: bool) anyerror!void,
     /// Why begin or again failed, if that was error.Failed.
     why: []const u8 = "",
 };
+
+/// program: null: the one that runs.
+pub const Process = struct { program: ?[]const u8 = null, args: []const []const u8 };
 
 // The file that has the path of the socket.
 fn fileOf(a: Allocator, journal: []const u8) ![]const u8 {
@@ -190,6 +197,16 @@ pub const Listener = struct {
     }
 };
 
+fn since(at: i64) f64 {
+    return @as(f64, @floatFromInt(files.now() - at)) / 1e9;
+}
+
+/// What the switch would have said to fd, by the program that took this one's place.
+pub fn toldBy(a: Allocator, fd: c.fd_t, held_at: i64, status: i32) void {
+    tell(a, fd, "The server goes on; it was paused for {d:.1} s.\n\x00{d}\n", .{ since(held_at), status });
+    _ = c.close(fd);
+}
+
 fn tell(a: Allocator, fd: c.fd_t, comptime f: []const u8, args: anytype) void {
     files.put(fd, std.fmt.allocPrint(a, f, args) catch return); // (if nobody reads it any more, it goes on)
 }
@@ -213,7 +230,7 @@ pub const Switch = struct {
 
     fn run(s: *Switch) !i32 {
         const a = s.a;
-        const args = try s.server.begin(s.server, a, s.what);
+        const process = try s.server.begin(s.server, a, s.what);
         var from: [2]c.fd_t = undefined;
         if (c.pipe(&from) != 0) return error.InputOutput;
         s.asks = from[0];
@@ -224,7 +241,7 @@ pub const Switch = struct {
         s.answers = in[1];
         defer _ = c.close(s.answers);
         _ = c.fcntl(in[1], c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
-        s.pid = start(a, args, in[0], s.to, from[1]) catch |e| {
+        s.pid = start(a, process, in[0], s.to, from[1]) catch |e| {
             _ = c.close(from[1]);
             _ = c.close(in[0]);
             return e;
@@ -237,9 +254,12 @@ pub const Switch = struct {
         const first = s.next();
         if (first == null) s.finish() else {
             if (!eql(u8, first.?, "pause")) return error.InvalidArgument;
+            s.held_at = files.now();
+            s.server.waits(s.server, true);
             s.server.pause(s.server, s);
             s.done.waitUncancelable(files.io);
-            tell(a, s.to, "The server goes on; it was paused for {d:.1} s.\n", .{@as(f64, @floatFromInt(files.now() - s.held_at.?)) / 1e9});
+            s.server.waits(s.server, false);
+            tell(a, s.to, "The server goes on; it was paused for {d:.1} s.\n", .{since(s.held_at.?)});
         }
         s.gone.store(true, .release);
         if (watching) |t| t.join();
@@ -250,7 +270,6 @@ pub const Switch = struct {
     /// error: there is nothing to serve any more.
     pub fn held(s: *Switch) !void {
         defer s.done.set(files.io);
-        s.held_at = files.now();
         files.put(s.answers, "\n");
         while (s.next()) |what| {
             if (eql(u8, what, "stop")) {
@@ -264,7 +283,7 @@ pub const Switch = struct {
         }
         s.finish();
         if (!s.stopped) return;
-        s.server.again(s.server, s.a, s.what, s.status == 0) catch |e| {
+        s.server.again(s.server, s.a, s, s.status == 0) catch |e| {
             tell(s.a, s.to, "raisin: {s}\n", .{if (e == error.Failed) s.server.why else files.why(e)});
             s.status = 1;
             return e;
@@ -308,10 +327,12 @@ pub const Switch = struct {
     }
 };
 
-// Starts this program with args: its standard input, output (errors too), and fd 3.
-fn start(a: Allocator, args: []const []const u8, in: c.fd_t, out: c.fd_t, asks: c.fd_t) !c.pid_t {
+// Starts a program: its standard input, output (errors too), and fd 3.
+fn start(a: Allocator, process: Process, in: c.fd_t, out: c.fd_t, asks: c.fd_t) !c.pid_t {
+    const args = process.args;
     const argv = try a.allocSentinel(?[*:0]const u8, args.len + 1, null);
-    const own = try a.dupeSentinel(u8, try std.process.executablePathAlloc(files.io, a), 0);
+    // (a native one may have no file: about.zig's become)
+    const own = if (process.program) |x| try a.dupeSentinel(u8, x, 0) else if (@import("engine.zig").native) "/proc/self/exe" else try a.dupeSentinel(u8, try std.process.executablePathAlloc(files.io, a), 0);
     argv[0] = own;
     for (argv[1..], args) |*to, x| to.* = try a.dupeSentinel(u8, x, 0);
     const pid = c.fork();
