@@ -486,7 +486,8 @@ func (b *balancer) forRoom() (*proposed, string) {
 		var best *proposed
 		var bestFrees int64
 		for _, p := range b.all() {
-			if p.From != name || p.Kind == swapLead || b.rooms[p.To].low() {
+			if p.From != name || p.Kind == swapLead || b.rooms[p.To].low() ||
+				what == "memory" && servedBy(b.s.Groups[p.Group-1].Copies, name).Keeps { // (that has hardly any)
 				continue
 			}
 			disk, memory := b.needs(p)

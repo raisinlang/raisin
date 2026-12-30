@@ -29,7 +29,7 @@ const GB = 10 * Math.round(2 ** 30 / 10); // (so that a tenth is whole)
 const cores = [8, 2, 2, 2];
 const names = cores.map((_, i) => `localhost:${base + 10 + i}`);
 const file = `--cluster=${dir}/raisin-cluster`;
-const free = (s, of = {}) => writeFileSync(s.env.RAISINSERVE_ROOM, JSON.stringify({ disk: 12 * GB, disk_total: 100 * GB, memory: 3 * GB, memory_total: 16 * GB, ...of }));
+const free = (s, of = {}) => writeFileSync(s.env.RAISINSERVE_ROOM, JSON.stringify({ disk: 12 * GB, disk_total: 100 * GB, memory: 4 * GB, memory_total: 16 * GB, ...of }));
 const servers = names.map((address, i) => {
   const env = { RAISINSERVE_CORES: String(cores[i]), RAISINSERVE_ROOM: `${dir}/s${i}.room`, RAISINSERVE_ROOM_EVERY: "300ms" };
   const s = new Server(dir, `s${i}`, base + 2 * i, { env }, ...(i ? [] : ["--independent-by=symbol", "--groups=4"]), `--join=${names[0]}`, `--address=${address}`, file, "--backups_timeout=2s");
