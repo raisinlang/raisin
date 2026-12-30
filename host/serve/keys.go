@@ -230,12 +230,13 @@ func (rt *routes) needsRelated(i int) bool { return rt.spreading() && i == 0 }
 
 // ofKey is the group of an event with value v of key i, and a, the value of
 // the --related-by field.
-func (g *groups) ofKey(rt *routes, i int, v, a string) *group {
-	if !rt.needsRelated(i) {
-		return g.of(v)
+func (l *layout) ofKey(rt *routes, i int, v, a string) *group {
+	first := l.of(v)
+	if rt.needsRelated(i) {
+		some := l.firstWith(rt, a)
+		first = some[hashOf(v)%uint32(len(some))]
 	}
-	some := g.withData(rt, a)
-	return some[hashOf(v)%uint32(len(some))]
+	return l.half(first, i, rt.keys[i].field, v, a)
 }
 
 // posted is the key of a form or POST r, of body, for name: its value, which
@@ -378,7 +379,7 @@ func (g *groups) grow(to string, note bool) error {
 		}
 	}
 	if note {
-		if err := noteSplit(g.journal, groupsOf{now.split, len(g.all)}); err != nil {
+		if err := g.notes(now.split, g.at.Load().base); err != nil {
 			return err
 		}
 	}
@@ -432,7 +433,7 @@ func (g *groups) reroute(split string) error {
 			return err
 		}
 	}
-	if err := noteSplit(g.journal, groupsOf{split, len(g.all)}); err != nil {
+	if err := g.notes(split, g.at.Load().base); err != nil {
 		return err
 	}
 	g.routes.Store(now)

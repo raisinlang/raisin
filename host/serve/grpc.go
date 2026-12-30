@@ -496,6 +496,7 @@ type grpcHost struct {
 	served    map[string]*method       // the methods served, by path
 	methodsMu sync.RWMutex             // held with mu to change byName and served: to read them, one is enough
 	waiting   map[string][]chan answer // (several: a request repeated, `take a M_request on unique id`)
+	whose     map[chan answer]*waits   // of those that wait: whose they are, as the server in front said (divide.go)
 	conns     map[string]*grpc.ClientConn
 	targets   map[string]string // service ("" for any) -> address
 	uncalled  bool              // calls aren't made, but fail (--mode=play)
@@ -523,7 +524,7 @@ type grpcHost struct {
 }
 
 // leads says whether this server may take events: it is alone, or leads.
-func (g *grpcHost) leads() bool { return g.copies == nil || g.copies.leading.Load() }
+func (g *grpcHost) leads() bool { return g.copies == nil || g.copies.leadsNow() }
 
 // notLeading refuses a request that another copy of the server may take.
 func (g *grpcHost) notLeading() error {
@@ -591,6 +592,11 @@ type arrived struct {
 	// (answerEarly), which closed done
 	early   bool
 	related bool // it names only the related key
+	// epoch is what the server in front knows of the group's divisions, or -1: it isn't said; stale: it is
+	// to know more first; key: whose it is, or nil (divide.go)
+	epoch int
+	stale bool
+	key   *keyOf
 	// with RAISINSERVE_TIMES (times.go): when it came, when the call that
 	// gives it the program began and ended, and node's times of that call
 	came, decoded, given, called, answered time.Time
@@ -650,6 +656,15 @@ func (g *grpcHost) giveNext() {
 			r.elsewhere = true
 		}
 		return
+	}
+	if g.copies != nil {
+		had := g.copies.epoch()
+		next = slices.DeleteFunc(slices.Clone(next), func(r *arrived) bool {
+			if r.stale = r.epoch >= 0 && r.epoch < had; r.stale {
+				close(r.done)
+			}
+			return r.stale
+		})
 	}
 	began, busy := time.Now(), g.sv.meter.took()
 	var plain []*arrived
@@ -807,6 +822,9 @@ func (g *grpcHost) wait(r *arrived, id any) {
 	r.id = id
 	key := waitKey(r.m.name, id)
 	g.waiting[key] = append(g.waiting[key], r.ch)
+	if r.key != nil && !r.m.streaming {
+		g.whose[r.ch] = &waits{key: r.key, name: r.m.name, id: id}
+	}
 }
 
 // did delivers what requests did: res is what grpc.request, now or many gave.
@@ -879,6 +897,9 @@ func (g *grpcHost) deliver(res any) {
 		}
 		if !g.byName[name].streaming {
 			delete(g.waiting, waitKey(name, t[1]))
+			for _, ch := range chs {
+				delete(g.whose, ch)
+			}
 		}
 		for _, ch := range slices.Clone(chs) {
 			select {
@@ -999,6 +1020,7 @@ func (g *grpcHost) lead() error {
 func (g *grpcHost) yield() {
 	g.stopCalling()
 	g.tellHealth()
+	clear(g.whose)
 	for key, chs := range g.waiting {
 		delete(g.waiting, key)
 		for _, ch := range chs {
@@ -1072,6 +1094,7 @@ func (g *grpcHost) setup(plan any, first bool) error {
 // drop has ch wait no more for the request id of method name.
 // Under the lock.
 func (g *grpcHost) drop(name string, id any, ch chan answer) {
+	delete(g.whose, ch)
 	key := waitKey(name, id)
 	left := slices.DeleteFunc(g.waiting[key], func(c chan answer) bool { return c == ch })
 	if len(left) > 0 {
@@ -1225,7 +1248,7 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
-	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{}), came: came, decoded: time.Now()}
+	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{}), came: came, decoded: time.Now(), epoch: epochIn(stream.Context()), key: keyIn(stream.Context())}
 	for {
 		if g.copies != nil {
 			here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
@@ -1246,6 +1269,10 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			break
 		}
 		r.elsewhere, r.done = false, make(chan struct{})
+	}
+	if r.stale {
+		stream.SetTrailer(metadata.Pairs(staleMark, "1"))
+		return errStale
 	}
 	if r.counted {
 		defer g.done()

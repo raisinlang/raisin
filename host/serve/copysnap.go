@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -425,8 +426,8 @@ func (linesOf) Release() {}
 // journal, whose program isn't running. Cut short, it is done again (open).
 func (s *snapStore) install(n *snapNote) error {
 	body := filepath.Join(s.dir, n.ID+".body")
-	if err := s.put(body, func(h *sentHeader) *copyState {
-		return &copyState{At: h.At, Base: h.Base, Before: h.Before, Through: h.Through}
+	if err := s.put(body, func(h *sentHeader) (*copyState, error) {
+		return &copyState{At: h.At, Base: h.Base, Before: h.Before, Through: h.Through}, nil
 	}); err != nil {
 		return err
 	}
@@ -440,7 +441,7 @@ func (s *snapStore) install(n *snapNote) error {
 // put puts the files in body (contents, or pack) in place of the journal and
 // what is beside it, and then saves the state that they are of. Each step
 // can be done again.
-func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
+func (s *snapStore) put(body string, state func(*sentHeader) (*copyState, error)) error {
 	c := s.c
 	s.fmu.Lock()
 	defer s.fmu.Unlock()
@@ -465,7 +466,11 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	if err := s.unpack(head, r, slices.Concat(mine, more, []string{".state", ".times"}), nil); err != nil {
 		return err
 	}
-	if err := c.save(state(head)); err != nil {
+	st, err := state(head)
+	if err == nil {
+		err = c.save(st)
+	}
+	if err != nil {
 		return err
 	}
 	s.omu.Lock()
@@ -535,6 +540,8 @@ type joinAsk struct {
 	Since int `json:"since,omitempty"`
 	// Beside: it wants only what is beside the journal (keeper.go)
 	Beside bool `json:"beside,omitempty"`
+	// Half: it is the first of the group with that number, which gets half of this one (divide.go)
+	Half int `json:"half,omitempty"`
 }
 
 type joinAnswer struct {
@@ -626,6 +633,10 @@ func (c *copies) download(from string, ask joinAsk, to func(*snapNote) io.Writer
 	if err != nil {
 		return nil, err
 	}
+	return downloadOn(conn, ask, to)
+}
+
+func downloadOn(conn net.Conn, ask joinAsk, to func(*snapNote) io.Writer) (*snapNote, error) {
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(20 * time.Second))
 	if err := json.NewEncoder(conn).Encode(ask); err != nil {
@@ -704,7 +715,10 @@ func (c *copies) joined(ask joinAsk, w io.Writer) error {
 	if !c.leading.Load() { // (nor is there a c.raft, at first)
 		return refuse(errNotLeading)
 	}
-	if !slices.Contains(c.others(), ask.Name) {
+	if ask.Half != 0 && c.epoch() >= ask.Half {
+		return refuse(fmt.Errorf("group %d has its half already", ask.Half))
+	}
+	if ask.Half == 0 && !slices.Contains(c.others(), ask.Name) {
 		return refuse(fmt.Errorf("%s isn't one of the other copies", ask.Name))
 	}
 	if is := servedBy(c.moves.now().Copies, ask.Name); ask.ID != "" && is != nil && is.Since != ask.Since {
