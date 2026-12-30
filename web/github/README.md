@@ -35,7 +35,7 @@ hour without one; a file is asked for once per page).
   `load()`: the file's that defines it.
 - A path in a string or a comment, a markdown link (with its `#heading` or
   `#L10`), a relative link in HTML (`href`, `src`, `action`, ...; `/pick_time`
-  is pick_time.html, as raisinserve has it), `$name` in a template (the
+  is pick_time.html, as raisin serve has it), `$name` in a template (the
   program's next to it). A link to another site opens in a tab.
 - The pane's path can be typed over to open any other file.
 

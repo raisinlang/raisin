@@ -1,0 +1,26 @@
+"hello World" HELLO WORLD hello world Hello World Hello world False False False False False False False
+"ǅungla" ǄUNGLA ǆungla ǅungla ǅungla True True False False False False True
+"straße" STRAßE straße Straße Straße True True False False True False False
+"ÉCOLE élève" ÉCOLE ÉLÈVE école élève École Élève École élève False False False False False False False
+"ﬃ" ﬃ ﬃ ﬃ ﬃ True True False False False False False
+"Ǆ" Ǆ ǆ ǅ ǅ True True False False False True False
+"ǈ" Ǉ ǉ ǈ ǈ True True False False False False True
+"İstanbul" İSTANBUL istanbul İStanbul İstanbul True True False False False False False
+"σςΣ" ΣΣΣ σςσ Σςσ Σςσ True True False False False False False
+"ﬁx" ﬁX ﬁx ﬁX ﬁx True True False False True False False
+"abc123" ABC123 abc123 Abc123 Abc123 True False False False True False False
+"١٢٣" ١٢٣ ١٢٣ ١٢٣ ١٢٣ True False True False False False False
+"  \t\u00a0\u2003"   	     	     	     	   False False False True False False False
+"Ⅻ" Ⅻ ⅻ Ⅻ Ⅻ False False False False False True False
+"Kelvin K" KELVIN K kelvin k Kelvin K Kelvin k False False False False False False True
+"ǅ" Ǆ ǆ ǅ ǅ True True False False False False True
+"Ǳb" ǱB ǳb ǲb ǲb True True False False False False False
+"á" Á á Á Á False False False False True False False
+""     False False False False False False False
+"123" 123 123 123 123 True False True False False False False
+"ab cd" AB CD ab cd Ab Cd Ab cd False False False False True False False
+"Ab Cd" AB CD ab cd Ab Cd Ab cd False False False False False False True
+"AB" AB ab Ab Ab True True False False False True False
+"aB" AB ab Ab Ab True True False False False False False
+"a\u0085b\u200bc\u00a0\u2028😀\U000e0001\ufeff\u00ad" b"\u0085\u200b" ["\u0378", "x\u061cy"]
+"\U0010ffff�\ue000" "ok ✓ 中文 עברית"

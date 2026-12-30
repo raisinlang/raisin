@@ -1,4 +1,4 @@
-# hello.ray — a plain Starlark program, as starlark-go runs it:
+# hello.ray — a plain Starlark program, as any Starlark interpreter runs it:
 #
 #     node host/run.mjs examples/hello.ray
 #     node host/typecheck.mjs examples/hello.ray   # writes examples/hello.ray_it

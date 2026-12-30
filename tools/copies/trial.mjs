@@ -16,14 +16,14 @@
 // The program is tests/copies/ledger.ray, which numbers orders.
 import { all, delay, ending, fail, freezing, inDir, kindIs, load, must, peer, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
 
-kindIs({ out: "out/trial", script: "tools/copies/trial.mjs", dir: "raisin-trial", most: 3, ports: 3, peers: 0, clients: [["copiesclient", "./serve/copiesclient"]], files: ["examples/grpc", "tests/copies"] });
+kindIs({ out: "out/trial", script: "tools/copies/trial.mjs", dir: "raisin-trial", most: 3, ports: 3, peers: 0, files: ["examples/grpc", "tests/copies"] });
 const grpc = (m) => `${m.address}:${trial.port + 1}`;
 
 // ---- the copies
 
 const startOne = (m) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
-    nohup setsid bin/raisinserve --addr=localhost:${trial.port + 2} --grpc=:${trial.port + 1} --descriptor_set=examples/grpc/shop.binpb --journal=trial.journal \
+    nohup setsid bin/raisin serve --addr=localhost:${trial.port + 2} --grpc=:${trial.port + 1} --descriptor_set=examples/grpc/shop.binpb --journal=trial.journal \
       --cluster=cluster --address=${peer(m)} \
       tests/copies/ledger.ray > server.log 2>&1 < /dev/null &
     echo $! > pid
@@ -31,7 +31,7 @@ const startOne = (m) =>
 
 // health asks a copy, on its own machine, whether it serves, and whether it leads.
 async function health(m) {
-  const r = await remote(m, `${inDir()}timeout 5 bin/healthclient ${grpc(m)}; timeout 5 bin/healthclient ${grpc(m)} raisin.leader`);
+  const r = await remote(m, `${inDir()}timeout 5 node tools/grpc/health.mjs ${grpc(m)}; timeout 5 node tools/grpc/health.mjs ${grpc(m)} raisin.leader`);
   const [serves, leads] = r.stdout.trim().split("\n");
   return { serves: serves === "SERVING", leads: leads === "SERVING", said: r.stdout.trim().replace("\n", ", ") || r.stderr.trim() };
 }
@@ -95,7 +95,7 @@ const bad = (text) => {
 // place has clients on machine m place orders for some seconds, at every copy.
 async function place(m, seconds, { workers = 4, wait = 1 } = {}) {
   const prefix = `${began}-${orders++}`;
-  const r = await remote(m, `${inDir()}bin/copiesclient ${trial.machines.map(grpc)} ${prefix} ${workers} ${seconds} ${wait}`, { seconds: seconds + 60 });
+  const r = await remote(m, `${inDir()}node tools/grpc/copies.mjs ${trial.machines.map(grpc)} ${prefix} ${workers} ${seconds} ${wait}`, { seconds: seconds + 60 });
   if (r.status !== 0) bad(`the clients: ${r.stderr.trim() || `status ${r.status}`}`);
   return { answers: r.stdout.split("\n").slice(0, -1), said: r.stderr.trim() };
 }
@@ -170,7 +170,7 @@ const steps = {
         sleep 8; undo 2>/dev/null`;
       const cut = must(l, "cutting it off", `if [ $(id -u) = 0 ]; then sh -c ${quote(root)}; else sudo -n sh -c ${quote(root)}; fi`);
       await sleep(4000);
-      const alone = await remote(l, `${inDir()}timeout 2 bin/copiesclient ${grpc(l)} ${began}-alone 1 1 1`);
+      const alone = await remote(l, `${inDir()}timeout 2 node tools/grpc/copies.mjs ${grpc(l)} ${began}-alone 1 1 1`);
       if (alone.stdout) bad(`the one that is cut off answered: ${alone.stdout.trim()}`);
       await cut;
     },

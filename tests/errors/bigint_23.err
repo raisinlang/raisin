@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/bigint_23.ray:1:16: in <toplevel>
+Error: negative shift count: -1

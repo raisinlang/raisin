@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/iter_03.ray:3:10: in <toplevel>
+Error in pop: pop: cannot pop from list during iteration

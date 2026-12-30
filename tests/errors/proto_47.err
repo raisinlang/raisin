@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_47.ray:3:6: in <toplevel>
+Error: key "b" not in proto.map<string, int32>

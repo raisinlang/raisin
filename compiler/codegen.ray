@@ -87,6 +87,7 @@ load(
 load("../lib/runtime.ray", "S", "add_runtime", "add_strings", "add_unicode_tables", "add_value_types", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
+load("host.ray", "as_list", "read_text")
 load("parser.ray", "parse_file")
 load("link.ray", "base_defs", "link", "names_of", "read_names")
 load("pieces.ray", "parsed", "pieces")
@@ -188,7 +189,7 @@ def _method_name(e):
 
 def _byte_values(e):
     """The byte values of bytes literal e (the lexer's list of ints)."""
-    return cast(e["val"], list)
+    return as_list(e["val"])
 
 V = EQREF
 NONE = gget("None")
@@ -412,8 +413,8 @@ SIMPLE_BUILTINS = {
 BUILTINS.update({name: (lo, hi) for name, (_, lo, hi) in EXT_INTRINSICS.items()})
 SIMPLE_BUILTINS.update({name: rt for name, (rt, _, _) in EXT_INTRINSICS.items()})
 
-# Predeclared values: name -> Wasm global. argv (a list of strings, as in
-# bin/raisinhost) is filled in at the start of main.
+# Predeclared values: name -> Wasm global. argv (a list of strings)
+# is filled in at the start of main.
 CONSTANTS = {"None": "None", "True": "True", "False": "False", "argv": "argv"}
 
 MAX_I64 = 9223372036854775807
@@ -1468,7 +1469,7 @@ def first_leaf(mc, fc, e):
 
 def last_leaf(mc, fc, e):
     """Position of the last instruction with a source position that
-    starlark-go runs to evaluate e, or None."""
+    any Starlark interpreter runs to evaluate e, or None."""
     k = e["kind"]
     if k == "%code":
         orig = e["orig"]
@@ -1972,7 +1973,7 @@ def discover(mc, path, src):
             child_path = path_join(path, s["module"])
             child = mc["modpath"].get(child_path)
             if type(child) == "NoneType":
-                child = discover(mc, child_path, read_file(child_path))
+                child = discover(mc, child_path, read_text(child_path))
             elif child["loading"]:
                 mc["file"] = path
                 cerr(mc, s["pos"], "cycle in load graph: " + child_path)

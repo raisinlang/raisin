@@ -1,8 +1,7 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, which can be such a server too. Clusters are to come.** Today a server is a Go program
-(`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
-program written in Zig, `raisin`, which runs Raisin programs in V8, or has
+**Status: being built. The command line, a server of web pages and gRPC with a journal and releases, native programs, and several servers with backups are there, without Go. The REPL and the type checker's command (still Node's), and groups, are to come.** Everything
+is to be one program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
 programs through Zig" and "V8 in a Zig program".
 
@@ -21,10 +20,10 @@ flowchart TB
   code is translated from it. There is one compiler, and one runtime (lib/runtime.ray).
 - **V8 stays, for programs that aren't built yet.** A native build takes most of
   a minute, and V8 runs a program at once. Neither replaces the other.
-- **Go and Node go.** JavaScript stays only where it runs in a browser (web/,
+- **Node goes** (step 6 below). JavaScript stays only where it runs in a browser (web/,
   host/wasmhost.mjs, host/serve_web.mjs).
-- **starlark-go stays for now**: it compiles the compiler the first time, and tests are
-  compared with it.
+- **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
+  what it loads from compiler/host.ray, so that the stock `starlark` command can check that file: `node tools/stored_compiler.mjs --check STARLARK`.
 
 ## One host for both engines
 
@@ -41,8 +40,8 @@ So the journal, pages and gRPC don't know if a program is native.
 
 ## In which order
 
-Each step is tested by the scripts that test Node and Go now, run with the
-Zig program instead. What it can't do yet, it says; Node and Go stay until it can do all.
+Each step is tested by the scripts that test Node, run with the
+Zig program instead. What it can't do yet, it says; Node stays until it can do all.
 
 1. **The command line** (done): `bin/raisin [options] prog.ray` compiles, checks and runs a program, with
    standard input and `--changes`, with node host/run.mjs's options, output and tracebacks. The REPL
@@ -57,19 +56,16 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
      A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
    - *Done*: the journal in native programs: `--journal`, `.snapshot`, `--savestate`.
    - *Done*: releases of native programs, below.
-3. **Pages** (done): `bin/raisin serve [options] prog.ray` is `bin/raisinserve` in one process, without Go or Node: pages,
-   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. It has the same options, files and answers, so either
-   can take over from the other. What it doesn't have, it refuses: `--readers` and groups. It doesn't note how busy it is
-   (`--load`) either.
+3. **Pages** (done): `bin/raisin serve [options] prog.ray` is a server in one process: pages,
+   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. What it doesn't have, it refuses: `--readers`, groups and `--load`.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
    - *One thread runs Raisin* (host/zig/serve.zig): serve.ray, the program and the journal, which call each other. Each connection has a thread that reads the
      request, hands it to that one, and writes the answer.
    - *The disk syncs while the program works*: each line of the journal is written before the program gets it, and is on the disk before anything leaves: an
      answer, a page, a file (`settle` in host/zig/journal.zig).
-   - *A program is replaced while it serves* by another process of `raisin` that prepares the switch (host/zig/live.zig), as with raisinserve. The server and
-     the one that asks it talk as raisinserve's do.
-4. **gRPC** (done): `bin/raisin serve` is a gRPC server and client like `bin/raisinserve`, with its options, answers, health service and
+   - *A program is replaced while it serves* by another process of `raisin` that prepares the switch (host/zig/live.zig).
+4. **gRPC** (done): `bin/raisin serve` is a gRPC server and client, with health service and
    record of the calls that were made (`FILE.calls`).
    - *HTTP/2* is nghttp2, a C library (host/zig/h2.zig), since Zig's own library has HTTP/1 only. Its source is downloaded once, and checked
      against a hash (host/zig/build.sh). Each connection has a thread that reads. An answer is sent by the thread that runs the program, at
@@ -79,6 +75,9 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
    - *Requests and calls* belong to the thread that runs the program (host/zig/grpc.zig). The other threads only leave it word of what came.
 5. **Clusters**: agreeing on events (Raft, our own in Raisin), groups, moving work. One group with backups is *done*; the rest is planned in
    [clusters.md](clusters.md).
+6. **Without Node**, before groups: the REPL (session/, which is Raisin already; what is missing is the terminal's part and compiling an input against what came before) and
+   the type checker's own command in `bin/raisin`. Then the parts of host/ that only Node ran go. The web REPL and the pages in a browser keep their JavaScript, and
+   tests and web/build.mjs stay scripts for Node for now.
 
 ## Native programs
 
@@ -160,7 +159,7 @@ It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.
 - V8 from Deno's builds, not built by us, which takes long and much disk space.
 - nghttp2 for gRPC, not HTTP/2 of our own.
 - gRPC's messages read and written in Zig, not by lib/proto.ray.
-- A cluster's Raft last, and Go kept for clusters until then.
+- A cluster's Raft last.
 - Whippet, though its pauses are longer than V8's for programs that keep much.
 - Native programs for Linux on x86-64 first. Others need their own 30 lines of assembly code, and a computer to test them on.
 - A native release keeps the whole program, not its source, which it doesn't need to be compared or run again.

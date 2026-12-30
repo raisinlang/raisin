@@ -1,4 +1,4 @@
-# Unit tests for lib/wasm.ray. Run: bin/raisinhost --recursion tests/wasm_test.ray
+# Unit tests for lib/wasm.ray. Run: bin/raisin --recursion --starlarkcompat tests/wasm_test.ray
 
 load("../lib/wasm.ray", "EQREF", "I32", "I8", "NO_TYPE", "add_func", "add_tag", "add_type", "array_type", "encode", "instructions", "new_module", "ref", "sleb", "struct_type", "uleb")
 load("../lib/dsl.ray", "I", "In", "drop", "i32", "nothing", "seq", "try_")

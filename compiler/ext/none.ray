@@ -123,7 +123,7 @@ load("../../lib/builtins.ray", "METHODS")
 load("../../lib/runtime.ray", "S", "vi")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "add_global", "ref")
 load("../pieces.ray", "pieces")
-load("../resolve.ray", "module_name", "plain_name", "start_of")
+load("../resolve.ray", "as_pos", "module_name", "plain_name", "start_of")
 
 V = EQREF
 NONE = gget("None")
@@ -425,8 +425,7 @@ def _entry(mc, entry):
     line, col), a place in the module being compiled."""
     m = mc["m"]
     kind, name, l, c = entry
-    line = cast(l, int)  # (a node's position: ints, from the parser's tokens)
-    col = cast(c, int)
+    line, col = as_pos(l, c)
     key = "e:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line) + ":" + str(col)
     return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), vi(line), vi(col))))
 

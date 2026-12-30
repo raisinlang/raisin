@@ -1,6 +1,6 @@
 #!/bin/bash
 # Native servers (raisin build --serve, design/native.md), but for what the tests of any server
-# test, which run with them too (RAISINSERVE=tests/native_serve.sh): that one needs nothing but
+# test, which run with them too (RAISIN_SERVE=tests/native_serve.sh): that one needs nothing but
 # its file, that a journal goes over from V8 to native code, and how one switches to another.
 cd "$(dirname "$0")/.."
 root=$PWD

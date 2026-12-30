@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_43.ray:2:10: in <toplevel>
+Error: zero is not a valid slice step

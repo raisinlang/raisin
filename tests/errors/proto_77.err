@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_77.ray:2:14: in <toplevel>
+Error in Color: Color: got 2 arguments, want 1

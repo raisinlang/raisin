@@ -30,15 +30,9 @@ jobs:
           git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           git fetch -q --depth=1 origin "$GITHUB_SHA"
           git checkout -q FETCH_HEAD
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: host/go.mod
-          cache-dependency-path: host/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Build bin/raisinhost (it compiles the compiler)
-        run: cd host && go build -o ../bin/raisinhost .
       - name: Build the site
         run: node web/build.mjs _site
       - name: Check the REPL session as the browser runs it

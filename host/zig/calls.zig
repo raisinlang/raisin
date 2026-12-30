@@ -1,7 +1,7 @@
 //! The calls that the program made to other servers, kept beside its journal
 //! (FILE.calls), so that one that was cut off when the server ended isn't
 //! lost without a word: the next start tells the program that it failed
-//! (EXTENSIONS.md, "gRPC"). As host/serve/calls.go, with the same file:
+//! (EXTENSIONS.md, "gRPC"). As host/zig/calls.zig, with the same file:
 //!
 //!     {"release": ID}                       first: whose the calls are
 //!     {"call": NAME, "id": .., "value": ..}  one that is made

@@ -1,0 +1,15 @@
+str|"str"|42|-7
+ff FF 10 A z -ff
+100%% [1, "a"] (1, 2) None and True
+Ann is 30
+no args single x a-b
+50% é <"q\"\n">
+[1, 2, 3] ["a", "b", "c"] [(1, "z"), (2, "a"), (2, "b")]
+[3, 2, 1] ["a", "bb", "ccc"]
+[(0, "y"), (0, "b"), (1, "x"), (1, "a")]
+[(1, "x"), (1, "a"), (0, "y"), (0, "b")]
+["a", "b"] [] [19, 18, 17]
+43 ["x", "y", "z"]
+True True False False False True
+[195, 169, 33] []
+%F|%F|+inf|-inf|nan

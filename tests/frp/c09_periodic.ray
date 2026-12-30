@@ -8,7 +8,7 @@
 # The program declares `time` and defines `alarm`, the next tick's time;
 # the runtime fires each alarm at exactly its time, before an input that
 # moves time past it, so the output is the book's. (Here the host is the
-# test's input: each main event comes with its time; bin/raisinserve sends
+# test's input: each main event comes with its time; bin/raisin serve sends
 # real time.)
 
 time : 0

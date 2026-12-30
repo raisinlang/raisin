@@ -1,11 +1,11 @@
 #!/bin/sh
-# Test that a call to another server that was cut off when bin/raisinserve
+# Test that a call to another server that was cut off when bin/raisin serve
 # ended is told to the program as failed at the next start (EXTENSIONS.md,
 # "gRPC"): tests/grpc_once/once.ray serves shop.Shop/Place, whose answers wait
 # for a form, and tests/grpc/caller.ray, with a journal, calls it and is
 # killed.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc cut: skipped (no curl)"; exit 0
 fi

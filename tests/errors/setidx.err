@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/setidx.ray:2:2: in <toplevel>
+Error: list index 5 out of range [-1:0]

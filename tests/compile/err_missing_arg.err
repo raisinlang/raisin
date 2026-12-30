@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/compile/err_missing_arg.ray:3:8: in <toplevel>
+  tests/compile/err_missing_arg.ray:1:18: in lambda
+Error: function lambda missing 1 argument (b)

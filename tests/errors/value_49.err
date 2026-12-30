@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/value_49.ray:2:2: in <toplevel>
+  <builtin>: in max
+  tests/errors/value_49.ray:2:28: in lambda
+Error: int has no .nope field or method

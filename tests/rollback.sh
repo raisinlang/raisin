@@ -2,7 +2,7 @@
 # Rolling back to the release before (host/run.mjs --rollback;
 # release/back.ray): the old program goes on from its own state, with the
 # events that the new one accepted since, and what the new one sent to
-# other systems as it was sent. (tests/rollback_grpc.sh: bin/raisinserve's.)
+# other systems as it was sent. (tests/rollback_grpc.sh: bin/raisin serve's.)
 cd "$(dirname "$0")/.."
 run="node $PWD/host/run.mjs"
 [ -n "${RAISIN:-}" ] && run=$PWD/$RAISIN

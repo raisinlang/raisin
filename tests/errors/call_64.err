@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_64.ray:1:14: in <toplevel>
+Error in enumerate: enumerate: for parameter 2: got string, want int

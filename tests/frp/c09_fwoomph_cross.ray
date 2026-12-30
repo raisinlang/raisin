@@ -7,7 +7,7 @@
 #
 # The model is the same: definitions are functions of time, and the host
 # samples them by sending the time. `time` is the program's clock (the
-# extension's protocol: a host moves it; bin/raisinserve sends real time,
+# extension's protocol: a host moves it; bin/raisin serve sends real time,
 # and a program can ask to be woken with `alarm`, as for a frame); here
 # the test's input samples it.
 time : 0.0

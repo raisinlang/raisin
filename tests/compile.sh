@@ -1,13 +1,15 @@
 #!/bin/sh
-# Differential compile tests: each tests/compile/*.ray and tests/errors/*.ray
-# is run by starlark-go (bin/raisinhost) and compiled to Wasm and run by Node.
-# Stdout must match, and both must succeed or both must fail. Programs named
-# err_* and everything in tests/errors/ are expected to fail; when both fail,
-# stderr (traceback with file:line:col of every frame, and the message) must
-# be byte-identical too. Tests run in parallel (JOBS, default: CPU count);
+# Programs of plain Starlark (--starlarkcompat), and what they print: each tests/compile/*.ray
+# and tests/errors/*.ray must print what is in the .out file beside it (nothing,
+# if there is none). It must fail if there is an .err file, and say exactly what
+# is in that (a traceback with file:line:col of every frame, and the message), else not.
+# Programs named err_*, and all in tests/errors/, are to fail.
+#
+# For a new program, or a change that is meant, they are what raisin says, once you
+# have checked it. Local time is UTC. Tests run in parallel (JOBS, default: CPU count);
 # each is tests/compile_one.sh. A program with a line
 # "# option:globalreassign" or "# option:recursion" runs with that option
-# on, in both.
+# on.
 cd "$(dirname "$0")/.."
 # What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
 export RAISIN="${RAISIN:-node host/run.mjs}"
@@ -16,6 +18,7 @@ export RAISIN="${RAISIN:-node host/run.mjs}"
 # RUNFLAGS=--compiler=out/stage2.wasm; default: none (the compiler built
 # from compiler/main.ray).
 export RUNFLAGS
+export TZ=UTC
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 mkdir -p out
 files=$(ls tests/compile/*.ray tests/errors/*.ray)

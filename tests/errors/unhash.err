@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/unhash.ray:2:2: in <toplevel>
+Error: unhashable type: list

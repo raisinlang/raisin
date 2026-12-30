@@ -6,7 +6,7 @@
 
 ## What keeping every event costs today
 
-An input that the program doesn’t define, such as `fill`, keeps every event it has ever received. I ran a small order book with 100 orders and a growing number of fills, with the change feed on, as `raisinserve` and the REPL run it.
+An input that the program doesn’t define, such as `fill`, keeps every event it has ever received. I ran a small order book with 100 orders and a growing number of fills, with the change feed on, as `raisin serve` and the REPL run it.
 
 | Fills | Today | Change feed fixed | Fills also forgotten |
 | --- | --- | --- | --- |
@@ -20,7 +20,7 @@ There are three separate problems:
 
 - **The change feed goes through every member on each event.** It only needs the ones that changed. This accounts for nearly all of the slowdown above.
 - **Loading a snapshot is slower than replaying the events.** With 32,000 fills, a restart took 57 s from the snapshot and 9 s from the journal. Load time roughly quadruples when the events double. I haven’t traced the cause.
-- **`raisinserve` never takes a snapshot.** I found nothing in its code that asks for one, so its journal grows forever and each restart replays all of it.
+- **`raisin serve` never takes a snapshot.** I found nothing in its code that asks for one, so its journal grows forever and each restart replays all of it.
 
 With the fills forgotten, the 32,000-fill snapshot shrank from 2.4 MB to 9 KB and loaded in 0.6 s.
 
@@ -46,7 +46,7 @@ keep quote.id for 30 * DAY     # for 30 days, by the program's `time`
 - **The newest event can still be read.** `last_price : fill.price` works as before.
 - **In a relation’s block, a forgotten input reads as None unless it just arrived.** This is the rule `on` already has. For kept inputs, the block still finds the stored event that matches.
 - **Listing a forgotten input is a compile error.** `[f for f in fill]` would say to add `keep fill.id`.
-- **Forms that edit a stored request need `keep`.** `raisinserve` wouldn’t start without it, and would say which line to add.
+- **Forms that edit a stored request need `keep`.** `raisin serve` wouldn’t start without it, and would say which line to add.
 - **Automatic keys are never reused.** Raisin remembers the highest key it has given.
 - **Age comes from the `time` input, never the clock,** so a replay forgets the same events at the same points.
 
@@ -103,7 +103,7 @@ Forgetting removes events from the running program. The journal is separate, and
 ## Order of work
 
 1. **Make the change feed and snapshot loading fast.** Done in PR 121.
-2. **Saved state in `raisinserve`.** Done in PR 121.
+2. **Saved state in `raisin serve`.** Done in PR 121.
 3. **Forgetting by default, with `keep x.id`.** Done in PR 123, with the checker rules, the remembered highest key, and ids that outlive their events for `once`.
 4. **`keep x.id for ...` and `once x.id for ...`.** Done in PR 123.
 5. **gRPC calls and responses.** The program defines these, so they stay, and each request leaves some behind.

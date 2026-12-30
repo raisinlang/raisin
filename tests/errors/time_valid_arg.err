@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_valid_arg.ray:1:29: in <toplevel>
+Error in is_valid_timezone: is_valid_timezone: for parameter 1: got int, want string

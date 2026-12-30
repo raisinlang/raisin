@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_91.ray:2:12: in <toplevel>
+Error: module has no .fil field or method (did you mean .file?)

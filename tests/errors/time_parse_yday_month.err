@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_yday_month.ray:1:22: in <toplevel>
+Error in parse_time: parsing time "2012 185 June": day-of-year does not match month

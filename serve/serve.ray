@@ -2,9 +2,8 @@
 # reactive programs").
 #
 # A program of its own, in raisin's dialect (contagious None), compiled to
-# Wasm with serve/main.ray as its main module: bin/raisinserve
-# (host/serve/main.go, which is Go's net/http server and nothing else) runs
-# it with Node (host/serve_node.mjs), and a browser runs it too
+# Wasm with serve/main.ray as its main module: bin/raisin serve
+# (host/zig/serve.zig) runs it, and a browser runs it too
 # (host/serve_web.mjs). The host hands every request to handle() here, and
 # gives this file, through host.ray, the means to run the reactive program
 # and talk to it:
@@ -274,7 +273,7 @@ def _feed_args(config):
 
 def release_args(config):
     """The arguments of host/run.mjs that run the program as start() would:
-    for bin/raisinserve to ask it (--which) if it would run a release that
+    for bin/raisin serve to ask it (--which) if it would run a release that
     was rolled back to instead, or to upgrade to it (--upgrade). Fails where
     start() would."""
     src, reactives, forms = _analyzed(config)
@@ -300,7 +299,7 @@ def start(config):
     config["extra"] (optional): implicit relations of the program to
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
-    (host/serve/copies.go), and gives the program no line of its own until
+    (host/zig/copies.zig), and gives the program no line of its own until
     lead(), and then only those that they agree on.
     config["proposes"] (optional): with "follows", the program's journal has them
     agree on each line (host/zig/journal.zig), so that serve.ray needn't ask.
@@ -309,12 +308,9 @@ def start(config):
     config["keys"] (optional): "k/n" if the server is group k of n, which
     gives the keys k, k + n, k + 2n...;
     config["divided"] (optional): it is one half of a group, which others were
-    given keys of too, and which gives fewer: the program knows which (_next_id;
-    host/serve/divide.go);
-    config["split"] (optional): the server is in front of groups
-    (host/serve/groups.go): it runs no program, and its pages show what the
-    groups have (_from_groups). The keys that they are split by (_keys_of;
-    host/serve/keys.go's conf): "independent", the fields; "other", for
+    given keys of too, and which gives fewer: the program knows which (_next_id);
+    config["split"] (optional): the server is in front of groups: it runs no program, and its pages show what the
+    groups have (_from_groups). The keys that they are split by (_keys_of): "independent", the fields; "other", for
     each of those, "NAME.FIELD,...": the methods, forms and components that have
     it in another field; "related", the --related-by field, or ""; "spread", is there
     --spread; "unknown", the names in other that are no method's; "broadcast",
@@ -333,7 +329,7 @@ def start(config):
     for name, t in forms.items():
         if name not in reactives and not (users and name in ("login", "logout")):
             file, pos = t["forms"][0]
-            print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
+            print("raisin: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
     releases = config.get("releases")
     keys = _keys_of(config.get("split"))
@@ -387,7 +383,7 @@ def start(config):
         "split": split,  # the independent keys, to be read, or ""
         "split_by": keys,
         # what the program printed that others are to be told of (_untold): not if
-        # this is one of those (host/serve/readers.go), whose host doesn't call it
+        # this is one of those that answer pages, whose host doesn't call it
         "tells": called and config.get("tells", False),
         "untold": [],
         # whether the other copies are to agree on the program's next line: not
@@ -437,7 +433,7 @@ def start(config):
 
 def follow(server, lines):
     """Gives the program the journal's next lines, which another copy of the
-    server gave its own (host/serve/copies.go). Among them are `.sent` lines: what that
+    server gave its own (host/zig/copies.zig). Among them are `.sent` lines: what that
     copy's sending() recorded, before the line that follows."""
     agrees = server["agrees"]
     server["agrees"] = False
@@ -469,7 +465,7 @@ def _check_edits(server, forms):
             fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `take %s %s on held id` in %s" % (
                 server["templates"], file, pos[0], pos[1], name, name, article(name), name, server["program"]))
         if name in server["forgotten"] and _templates_read(server["templates"], '$for="' + name + '"'):
-            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`take %s %s on held id` keeps them)" % (name, article(name), name))
+            print("raisin: warning: a page lists %s, which has its newest member only: its events are gone once used (`take %s %s on held id` keeps them)" % (name, article(name), name))
 
 def _read_history(path):
     """The entries of the admin's history file (a JSON object a line)."""
@@ -612,9 +608,8 @@ def _agree(lines):
         if line.startswith(".sent "):
             note_sent(line[len(".sent "):])
 
-# What the program prints is also for others: the processes that answer pages
-# (host/serve/readers.go), and the checks that the copies of a server make
-# (copies.go). They want its text, and there is none: the values
+# What the program prints is also for others: the processes that answer pages, and the checks that the copies of a server make
+# (host/zig/copies.zig). They want its text, and there is none: the values
 # themselves are here (given). It is written after the answer is out, which it
 # mustn't hold up, or before the program is given another line, as the values are gone
 # then.
@@ -920,8 +915,7 @@ def _keys_of(conf):
 
 def _key_for(keys, name, fields):
     """Which independent key the method, form or component name goes by, that
-    has these fields, and in which field it has it: (0, "") if in none. As
-    host/serve/keys.go's posted."""
+    has these fields, and in which field it has it: (0, "") if in none."""
     other = keys["other"].get(name) ?? keys["other"].get(name.removesuffix("_request"))
     if other is not None:
         return other
@@ -961,8 +955,7 @@ def _copies(prog, forms, keys, extra):
     by each group (no id field, or one of an event's own id). Such a relation is made of
     events that go to every group and of nothing else, read through the
     program's variables: gRPC requests that name only the related key
-    ("broadcast"), and forms that have that field but no independent key
-    (host/serve/groups.go's page). The events: what forms post to, and extra, the gRPC
+    ("broadcast"), and forms that have that field but no independent key. The events: what forms post to, and extra, the gRPC
     relations (serve/grpc.ray's plan). A relation that is made of no event
     isn't one."""
     related = keys["related"]
@@ -1148,7 +1141,7 @@ def _key(id):
     return repr([id])
 
 def tick(server):
-    """Called every few milliseconds (by host/serve/main.go): if the
+    """Called every few milliseconds (by host/zig/serve.zig): if the
     program's alarm is due, send it the time (the program's runtime then
     fires each alarm due by then at its exact time). Was it?"""
     if not server["timed"]:
@@ -2761,7 +2754,7 @@ def _prompt(server, req, me):
     if q.wrong != "":
         return _prompt_page(server, me, asked, kept, q.wrong, status = 422)
     who = _text(me.get("name")) if me is not None else ""
-    print("raisinserve: %s asked: %s" % (who if who != "" else "an admin", " ".join(asked.split())))
+    print("raisin: %s asked: %s" % (who if who != "" else "an admin", " ".join(asked.split())))
     program = server["program"]
     return ASKING, {"ask": json_encode({
         "path": (program[:-len(".ray")] if program.endswith(".ray") else program) + ".ask.ray",
@@ -3063,7 +3056,7 @@ def _texts(d):
     return {k: v for k, v in d.items() if type(k) == "string" and type(v) == "string"}
 
 def _request(raw):
-    """The request raw (JSON, as the host gives it: host/serve/main.go,
+    """The request raw (JSON, as the host gives it: host/zig/serve.zig,
     host/serve_web.mjs) with every field serve.ray reads, of the type it
     reads it as: a field missing, or of another type, is empty. api and
     via are serve.ray's own (dict(req, api = True, via = "admin")), for

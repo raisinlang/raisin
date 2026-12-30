@@ -1,0 +1,13 @@
+49 2 6 11 5
+[0, 1, 4, 9, 16] [1, 3, 5, 7, 9]
+5050 9
+16 10
+1-2-()-{} 1-3-()-{} 1-3-(4, 5)-{} 1+2+()+{} 9-2-()-{"x": "y"}
+1/2/(3,)/{"z": 1}
+10-20-(30,)-{} 10:20:(30,):{"flag": True} 0-1-()-{"q": 2}
+144
+[9, 4] 1-B-()-{}
+square True False 2
+function <function describe> <function lambda> <function describe>
+16 -4 [4, -2]
+early early

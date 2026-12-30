@@ -1,18 +1,16 @@
 #!/bin/sh
-# Test of gRPC health checks, and of stopping bin/raisinserve (EXTENSIONS.md,
+# Test of gRPC health checks, and of stopping bin/raisin serve (EXTENSIONS.md,
 # "gRPC"): tests/grpc_once/once.ray serves shop.Shop/Place, whose answers
 # wait for a form, and tests/grpc/caller.ray calls it. The server is told to
 # stop (SIGTERM) while a request waits: it says NOT_SERVING, takes no other,
 # answers that one, and ends. Then the caller is, while its call waits: it
-# gets the reply, which is there after a restart. And a server whose program
-# is killed says NOT_SERVING.
+# gets the reply, which is there after a restart.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc stop: skipped (no curl)"; exit 0
 fi
 mkdir -p out
-(cd host && go build -o ../out/healthclient ./serve/healthclient) || exit 1
 base=${GRPC_STOP_PORT:-18610}
 grpc=localhost:$((base + 1)); u=http://localhost:$((base + 2)); s=http://localhost:$((base + 3))
 ds=--descriptor_set=examples/grpc/shop.binpb
@@ -55,7 +53,7 @@ ended() { # ended <pid>: wait for it, 10 s at most
 }
 order() { curl -s -o /dev/null -d "customer=$1&sku=pear" $u/order; }
 release() { curl -s -o /dev/null -d "Place_request_id=1" $s/release; }
-health() { out/healthclient $grpc "$@"; }
+health() { node tools/grpc/health.mjs $grpc "$@"; }
 serve; call
 trap 'kill -9 $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT
 
@@ -64,7 +62,7 @@ is "a service" "$(health shop.Shop)" SERVING
 is "a service that isn't served" "$(health shop.Prices)" NotFound
 
 # the server stops, with a request waiting
-out/healthclient --watch $grpc shop.Shop > out/grpc_stop.watch & watch=$!
+node tools/grpc/health.mjs --watch $grpc shop.Shop > out/grpc_stop.watch & watch=$!
 sleep 0.5
 order bob; lines $s 1
 kill $server
@@ -92,12 +90,5 @@ order ed; lines $s 2
 kill $server; sleep 0.5; kill $server
 ended $server; is "the exit status after two" $? 0
 
-if [ "$serve" = bin/raisinserve ]; then # (else that is the server)
-  # the program ends by itself (with the process that it runs in)
-  serve
-  kill -9 $(pgrep -P $server -f serve_node.mjs)
-  for _ in $(seq 50); do [ "$(health)" = NOT_SERVING ] && break; sleep 0.1; done
-  is "without its program" "$(health)" NOT_SERVING
-fi
 [ $fail = 0 ] && echo "grpc stop: ok"
 exit $fail

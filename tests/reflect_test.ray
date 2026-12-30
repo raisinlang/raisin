@@ -1,7 +1,7 @@
-# Unit tests for compiler/reflect.ray. Run: bin/raisinhost --recursion tests/reflect_test.ray
+# Unit tests for compiler/reflect.ray. Run: bin/raisin --recursion --starlarkcompat tests/reflect_test.ray
 # The served programs' reflection is kept in tests/golden/reflect.txt;
 # after a change that means to alter it:
-#   bin/raisinhost --recursion tests/reflect_test.ray --update
+#   bin/raisin --recursion --starlarkcompat tests/reflect_test.ray -- --update
 
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 

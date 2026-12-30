@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_ceil_arity.ray:1:10: in <toplevel>
+Error in ceil: ceil: got 2 arguments, want 1

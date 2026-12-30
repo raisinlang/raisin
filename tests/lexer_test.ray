@@ -1,4 +1,4 @@
-# Unit tests for compiler/lexer.ray. Run: bin/raisinhost --recursion tests/lexer_test.ray
+# Unit tests for compiler/lexer.ray. Run: bin/raisin --recursion --starlarkcompat tests/lexer_test.ray
 
 load("../compiler/lexer.ray", "lex")
 

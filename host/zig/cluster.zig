@@ -1,6 +1,6 @@
 //! Several servers with the same journal (--join; design/clusters.md): how one of them
 //! begins, or joins the others, which requests it passes on, and what its program is
-//! given when the copies agree (copies.zig). As host/serve/copies.go and cluster.go, for
+//! given when the copies agree (copies.zig). As host/zig/copies.zig and cluster.go, for
 //! a program that isn't split.
 const std = @import("std");
 const files = @import("files.zig");

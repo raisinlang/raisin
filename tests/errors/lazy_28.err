@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_28.ray:1:11: in <toplevel>
+Error in sorted: range < range not implemented

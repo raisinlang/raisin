@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/set_14.ray:1:19: in <toplevel>
+Error in union: union: unhashable type: list

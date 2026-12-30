@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/compile/err_closure_unbound.ray:8:2: in <toplevel>
+  tests/compile/err_closure_unbound.ray:5:10: in f
+  tests/compile/err_closure_unbound.ray:3:16: in g
+Error: local variable y referenced before assignment

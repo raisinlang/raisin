@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_21.ray:1:12: in <toplevel>
+Error in getattr: getattr: int has no .x field or method

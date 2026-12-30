@@ -5,7 +5,7 @@
 #
 #   take an order_request        what the forms that post to /order_request
 #                                send (--forms)
-#   take a Quote_request         what bin/raisinserve gives for each request
+#   take a Quote_request         what bin/raisin serve gives for each request
 #                                of method Quote (--descriptor_set)
 #   take qty                     a line of standard input, `qty : 3`
 #   qty : 1                      (its value until then)
@@ -113,7 +113,7 @@ def _unknown(st, name, relation, at, forms, pages):
         report(st, at, taken_as(name, relation) + ": " + ", and ".join(why) + near)
 
 def _grpc_inputs(pool):
-    """The names of what bin/raisinserve gives a program."""
+    """The names of what bin/raisin serve gives a program."""
     return [m + suffix for m in pool["methods"] for suffix in _GRPC_IN if type(grpc_role(pool, m + suffix)) != "NoneType"]
 
 def _plain(st, t):

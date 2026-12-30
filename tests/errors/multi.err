@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/multi.ray:4:2: in <toplevel>
+  tests/errors/multi.ray:2:12: in f
+Error: function f got multiple values for parameter "a"

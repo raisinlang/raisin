@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_42.ray:3:2: in <toplevel>
+Error: in map field s2i: expected mappable type, but got int

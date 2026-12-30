@@ -1,10 +1,13 @@
 # Clusters without Go
 
-**Status: steps 1 to 3 are built: one group with backups, upgraded and rolled back without a stop, by `bin/raisin serve`.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
-work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
-[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it nothing needs Go.
+**Status: steps 1 to 4 are built: one group with backups, upgraded and rolled back without a stop, by `bin/raisin serve`. Groups are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
+[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
-## What there is in Go
+The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Several cores"
+to "Trying groups on several machines"), and the tests that come back with it. Servers whose events are in groups stay with that version until step 7.
+
+## What there was in Go
 
 | Part | Lines of Go | Where it goes |
 | --- | --- | --- |
@@ -100,14 +103,14 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 1. Raft, and its simulation (done) | Nothing to use yet | raft | medium |
 | 2. One group with backups (done): `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
 | 3. Its upgrades and rollbacks (done) | The above, without a stop | upgrade and rollback with copies | medium |
-| 4. Without Go's server | host/serve goes, 21,000 lines; the servers' tests run once instead of twice; a fresh checkout is built without Go; `bin/raisinhost` goes too: the compiler loads the few functions that it needs from its host, so that the stock `starlark` can build it from source, which checks the stored one, and what tests compare with starlark-go is recorded | all but those of groups | small |
+| 4. Without Go's server (done) | A checkout is built with Zig alone, from a stored compiler (compiler/stored.wasm), which the stock `starlark` command can build from source too | all but those of groups | small |
+| Without Node ([native.md](native.md), step 6) | The REPL and the type checker in `bin/raisin` | repl, types | medium |
 | 5. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
 | 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
 | 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
 
-Go's server goes before there are groups (Josh, 2026-12-30), so that nothing has to be done twice meanwhile. From step 4 until step 7, `--independent-by`, `--related-by`,
-`--readers` and balancing are missing: a program that uses them runs as one group, on one core. The last version with Go's server gets a tag, for servers whose events are in groups, and to
-write the rest from. The tests of groups are set aside in step 4, and each comes back with the step that it tests.
+Go's server went before there are groups, and Node goes too (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7, `--independent-by`, `--related-by`,
+`--readers`, `--load` and balancing are missing: a program runs as one group, on one core.
 
 ## Guesses that can be changed
 

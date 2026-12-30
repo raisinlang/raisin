@@ -1,7 +1,7 @@
 # frp: B.5 direct
 # Plagues 4 and 5, threading issues and leaking callbacks (appendix B.4,
 # B.5). Threads: a raisin program is single-threaded, and every update
-# (an input line; for bin/raisinserve, a form, a gRPC request or reply) is
+# (an input line; for bin/raisin serve, a form, a gRPC request or reply) is
 # applied one at a time, as a whole; there is no addListener or
 # removeListener, so no callback can come after one (plague 4 can't
 # happen: direct).

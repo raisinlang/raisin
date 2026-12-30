@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_52.ray:2:2: in <toplevel>
+Error in list: list: for parameter 1: got int, want iterable

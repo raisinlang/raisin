@@ -1,5 +1,5 @@
 #!/bin/bash
-# Saved states (host/run.mjs --journal --savestate, bin/raisinserve's): a
+# Saved states (host/run.mjs --journal --savestate, bin/raisin serve's): a
 # restart from FILE.state must have the state, and print what comes after,
 # as one replaying the whole journal; the journal keeps every line; and
 # FILE.state isn't used where a replay would give another state: the

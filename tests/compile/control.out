@@ -1,0 +1,16 @@
+2 -1
+["neg", "zero", "small", "big"]
+[0, 1, 7, 2, 5, 8, 16, 3, 19, 6, 14]
+True True False
+[1, 2, (), 3, None] [1, 5, (), 3, None] [1, 2, (3, 4), 3, None] [1, 2, (), 9, None] ["A", 2, (), 3, "D"]
+{"n": 16} [1, 5, 10] None
+pair 0 0
+pair 0 2
+pair 1 0
+pair 1 2
+[3, 6, 9, 12] 12
+down 10
+down 6
+down 2
+secondfirst ["first", "second"]
+yes

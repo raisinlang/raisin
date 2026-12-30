@@ -7,7 +7,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
 
 ## Layout
 
-    host/main.go          stage-0 host: starlark-go + file I/O (dialect flags as the compiler)
+    host/zig/             bin/raisin: runs programs in V8, serves them, and builds native ones
+                          (main.zig; design/native.md, EXTENSIONS.md)
     host/wasmhost.mjs     runs compiled modules: host imports, files, argv,
                           tracebacks (used by run.mjs and repl.mjs)
     host/run.mjs          command line: run a .wasm export, or a .ray program
@@ -25,8 +26,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           release/) ask of their host, apart from the language
                           ("Host code in raisin"); host/system.mjs answers,
                           and host/diskfiles.mjs for its files
-    cluster/              how copies of a journal agree: Raft, which nothing uses yet
-                          (design/clusters.md)
+    cluster/              how copies of a journal agree: Raft, and what a server does
+                          with it (design/clusters.md); host/zig/copies.zig runs it
     journal/              what keeps the files of a journal: backups,
                           restoring, copies to play on, the record of its releases
                           (design/journal.md);
@@ -37,12 +38,11 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           backup; host/askjournal.mjs calls it
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
-                          and bin/raisinserve's sites run by the browser
+                          and the sites of `raisin serve` run by the browser
                           (web/serve_sw.js, a service worker)
     web/pages/            the repository's files as pages, at their paths on
                           that site: Markdown whose code runs, and tests,
                           run in the browser (web/pages/README.md)
-    host/local_js.go      the browser's time zone, for main.go as Wasm there
     lib/wasm.ray         Wasm + WasmGC binary encoder (instructions as data:
                           each a tuple (op, a, b, n, t, u), header of the file)
     lib/zig.ray          the same instructions as Zig source, for native programs
@@ -63,11 +63,11 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           Starlark: times, durations, Go's layouts
     lib/math.ray         the math module (starlark-go's lib/math) in
                           Starlark: Go's math package, ported
-    tools/exchange_times.mjs  where an order's time goes, served over gRPC
-                          (host/serve/times.go, host/serve/timingclient)
-    tools/gen_unicode.go  generates lib/unicode_tables.ray
-    tools/protoc/         .proto -> binary FileDescriptorSet, in pure Go (its
-                          own module; regenerates tests/proto/test.binpb)
+    tools/exchange_times.mjs  how long an order takes, served over gRPC
+    tools/grpc/           gRPC clients for the tests, without a library
+    tools/stored_compiler.mjs  renews and checks compiler/stored.wasm
+    tools/gen_unicode.go  generates lib/unicode_tables.ray (the only Go left: Go's tables
+                          are the data)
     tests/proto/          the proto tests' schemas and descriptor set
     compiler/lexer.ray   source -> tokens (indent/dedent, escapes, literals)
     compiler/parser.ray  tokens -> dict-based AST (format documented at top)
@@ -91,7 +91,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           each case value created in one place; none.ray:
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
-    compiler/main.ray    driver: raisinhost compiler/main.ray in.ray out.wasm
+    compiler/main.ray    driver: raisin --recursion --starlarkcompat compiler/main.ray in.ray out.wasm
+    compiler/host.ray    all that the compiler asks of its host (read a file, write one, its arguments, a cast)
+    compiler/stored.wasm the compiler, compiled: what a fresh checkout begins with
     compiler/options.ray  its options, and native.ray's
     compiler/native.ray  the same, but to Zig source (lib/zig.ray), for
                           bin/raisin build (design/native.md)
@@ -120,21 +122,13 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           dialect, compiled to Wasm (serve/main.ray, the
                           functions a host calls; serve/host.ray, what it
                           has of its host)
-    host/serve/main.go    runs it: bin/raisinserve prog.ray, Go's net/http;
-                          the Wasm runs in Node (host/serve_node.mjs,
-                          host/serve/ray.go), and so does the program,
-                          called from there (host/called.mjs)
+    host/zig/serve.zig    runs it: bin/raisin serve prog.ray; its HTTP is web.zig, and what
+                          replaces a running program live.zig
     serve/grpc.ray       ... and over gRPC, served and called (EXTENSIONS.md,
-                          "gRPC"); host/serve/grpc.go is grpc-go and the
-                          messages' conversion, host/serve/stop.go its health
-                          checks, and stopping once requests are answered,
-                          host/serve/calls.go the calls kept in FILE.calls
-    host/serve/copies.go  several copies of the server, one of which leads
-                          (EXTENSIONS.md, "Several copies")
-    host/serve/groups.go  the program once for each group of keys, also on
-                          several servers (cluster.go), groupupgrade.go
-                          another program in place of all of theirs, and
-                          grouprollback.go the one before
+                          "gRPC"); host/zig/grpc.zig, with h2.zig (nghttp2), proto.zig
+                          (messages) and calls.zig (the calls kept in FILE.calls)
+    host/zig/cluster.zig  several copies of the server, one of which leads
+                          (EXTENSIONS.md, "Backups")
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages
@@ -143,18 +137,17 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           reports, and shows the book
     examples/demo.ray    milestone 1 demo (i64 factorial)
     tests/*_test.ray     Starlark unit tests (encoder bytes vs. spec)
-    tests/runtime/        differential test: expect.ray (starlark-go) vs
-                          build.ray (same program as Wasm on the runtime)
+    tests/runtime/        build.ray: a program made of the runtime's functions; its
+                          output is in tests/golden/runtime.txt
     tests/golden/         expected outputs / error messages
-    tests/compile/        programs compiled AND run by starlark-go; outputs
-                          must match (err_* programs must fail in both, with
-                          identical tracebacks)
-    tests/errors/         programs that fail: stderr must equal starlark-go's
-    tests/compile_one.sh  one differential test (compile.sh runs them in parallel)
+    tests/compile/        plain Starlark programs, each with its expected output (.out),
+                          and errors (.err) if it must fail
+    tests/errors/         programs that fail, with their tracebacks (.err)
+    tests/compile_one.sh  one of these (compile.sh runs them in parallel)
     tests/repl/           scripted REPL session and its expected transcript
     tests/extensions/     tests of extensions (EXTENSIONS.md): <name>.ray
                           must print <name>.out (tests/extensions.sh)
-    tests/serve.sh        test of bin/raisinserve: requests and the expected
+    tests/serve.sh        test of bin/raisin serve: requests and the expected
                           responses (tests/serve/order.out)
     tests/journal_serve.sh  ... and of where it keeps the events, if nobody says
     tests/called.mjs      test of programs that their host calls for each line
@@ -166,7 +159,6 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc_cut.sh     test of the calls that are cut off when it is killed
     tests/copies.mjs      test of several copies of a server, killed and held
     tests/join.mjs        test of a server alone that becomes the first of several, and back
-    tests/groups_upgrade.mjs  test of upgrading groups, on one server and four
     tests/exchange.sh     test of examples/exchange/, and of gRPC's streams
     tests/types/          tests of the type checker: programs with their
                           expected inferred types (.ray_it.expected) or diagnostics
@@ -174,13 +166,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     EXTENSIONS.md         features beyond starlark-go, one section each
     PRECEDENCE.md         operator precedence, as the type checker has it
     tests/compile_errors/ "# error: <text>" first line; compile must fail so;
-                          when starlark-go rejects the file statically too,
-                          the message must be exactly starlark-go's
-    tests/selfhost/       compiled front end vs interpreted, on every .ray file
+                          with a .err file beside it, the whole message is that
     tests/upstream/       starlark-go's own test files (testdata/*.ray) run
                           against raisin; see tests/upstream/README.md
-    host/upstream/        bin/upstreamhost: starlark-go with the test-only
-                          builtins, the reference for tests/upstream/
     test.sh               runs everything (the parts that tests/parts.txt
                           lists, several at a time: tests/parts.mjs); uses
                           wasm-tools validate if present. ./test.sh NAME...
@@ -189,10 +177,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           a part's output
     tests/parts.sh        the parts that have no script of their own
 
-Setup: `cd host && go get go.starlark.net@latest && go mod tidy`, then
-`./test.sh`. (host/ needs google.golang.org/protobuf too, for the proto
-module, and google.golang.org/grpc, for bin/raisinserve's gRPC: `go mod tidy`
-adds their go.sum lines.) Requires Go, and Node 22.19+, 24.15+ or
+Setup: `./test.sh`, which builds bin/raisin first. It requires Zig 0.17.1 (`pip install ziglang==0.17.1`), and Node 22.19+, 24.15+ or
 25+ (the first with both WasmGC and `try_table` on by default).
 
 ## Encoder conventions (lib/wasm.ray)
@@ -253,22 +238,18 @@ Every Starlark value is an `eqref`:
 
 ## Self-hosting (milestones 4-5)
 
-The compiler compiles itself; the bootstrap reaches a byte-identical
-fixpoint on the first generation:
+The compiler compiles itself. The compiled one is kept in the repository
+(compiler/stored.wasm), and reaches a byte-identical fixpoint in two steps:
 
-    bin/raisinhost --recursion compiler/main.ray --recursion compiler/main.ray out/stage1.wasm   # ~2.2s
-    node host/run.mjs out/stage1.wasm -- --recursion compiler/main.ray out/stage2.wasm  # ~0.6s
-    node host/run.mjs out/stage2.wasm -- --recursion compiler/main.ray out/stage3.wasm
-    # stage1 == stage2 == stage3 (849 KB with debug sections)
+    bin/raisin compiler/stored.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage1.wasm
+    bin/raisin out/stage1.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage2.wasm
+    bin/raisin out/stage2.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage3.wasm
+    # stage2 == stage3
 
-So the self-compiled compiler can replace raisinhost entirely:
+The stored one only has to be able to compile the sources as they are now, so it is renewed (`node tools/stored_compiler.mjs`)
+only when they begin to use something that it can't. "Without Go" says more. Programs are compiled, and kept, with
 
-    node host/run.mjs out/stage2.wasm -- prog.ray prog.wasm
-    node host/run.mjs prog.wasm [-- args...]
-
-or, in one step, with the Wasm cached as Python caches bytecode:
-
-    node host/run.mjs [--globalreassign] [--recursion] prog.ray [-- args...]
+    bin/raisin [--globalreassign] [--recursion] prog.ray [-- args...]
 
 host/wasmcache.mjs keeps prog.ray's module in __wasmcache__/prog[.<options>].wasm
 next to it, with a header (a custom section, "raisin.cache") recording
@@ -278,7 +259,7 @@ the mtime and size of every file the compiler read (the program, every
 module it load()s, the descriptor set). If any of that differs, it is
 recompiled and rewritten atomically; if the cache isn't writable, the
 program is just compiled in memory. The compiler itself is
-compiler/__wasmcache__/main.recursion.wasm, built by bin/raisinhost (stage1)
+compiler/__wasmcache__/main.recursion.starlarkcompat.wasm, built by compiler/stored.wasm (stage1)
 whenever a .ray file under compiler/ or lib/ changes. `--compile`
 compiles without running (python -m py_compile); `--compiler=FILE.wasm`
 uses another compiler; `--whole` makes one module that needs no other ("A base
@@ -288,10 +269,7 @@ for many programs"). A single test, e.g.:
 
 The test scripts compile and run every program that way (RUNFLAGS: more
 options for run.mjs, e.g. --compiler=out/stage2.wasm). test.sh checks
-the fixpoint, and that the interpreted and self-compiled compilers emit
-identical bytes (or the same compile error) for every test program, so
-the tests, run on stage1, hold for both. raisinhost is still needed once, to bootstrap
-(or keep a checked-in stage wasm, like OCaml's boot/).
+the fixpoint.
 
 What it took beyond milestone 3.5:
 - `%` formatting (rt_format: %s %r %d %i %x %X %o %c %%, tuple/single/dict
@@ -309,8 +287,8 @@ What it took beyond milestone 3.5:
 
 ## Compiler
 
-    bin/raisinhost --recursion compiler/main.ray [--globalreassign] [--recursion] prog.ray out/prog.wasm
-    node host/run.mjs out/prog.wasm [-- args...]     # runs top level
+    bin/raisin --recursion --starlarkcompat compiler/main.ray -- [--globalreassign] [--recursion] prog.ray out/prog.wasm
+    bin/raisin out/prog.wasm [-- args...]     # runs top level
     node host/run.mjs [--globalreassign] [--recursion] prog.ray [-- args...]   # both, cached
 
 - Written in plain Starlark. It started out in a subset (no %, lambdas,
@@ -356,7 +334,7 @@ What it took beyond milestone 3.5:
     "function f called recursively" at the call closing the cycle.
     Recursion through function values goes unnoticed, and a cycle is an
     error even if never taken (compiler/recursion.ray).
-  The compiler and the tools are recursive: they run as `bin/raisinhost
+  The compiler and the tools are recursive: they run as `bin/raisin
   --recursion ...`, and the compiler is compiled with `--recursion`. Test
   programs that need an option say so with a line `# option:globalreassign`
   or `# option:recursion` (tests/compile_one.sh, compile_errors.sh and
@@ -1911,7 +1889,7 @@ with about 350 lines of host/serve, and one of two ways to do the same.
 - The third copy no longer runs the program, so two servers answer pages in place of three, and it costs a tenth.
 - A copy that joins gets the release of the one that leads. So its pages are those that were recorded, and a change to its own
   templates isn't seen until `--upgrade`, unless its program is at the same path. tests/copies.mjs told by the templates which
-  copy had answered; now an answer says so itself (RAISINSERVE_TELLS_COPY).
+  copy had answered; now an answer says so itself (RAISIN_TELLS_COPY).
 - A server's groups are processes of their own. Killing the server alone has them hand over in order, so a
   test of a failure has to kill them all.
 
@@ -2452,6 +2430,26 @@ The web REPL's page has its prompt before the base is there, unless it has a
 session to run again (at 20 Mbit/s after 1.7 s, not 1.95): inputs until then
 are compiled whole.
 
+## Without Go (December 2026)
+
+Go was there for three things: a server (host/serve, 21,000 lines), a first compiler of the compiler (bin/raisinhost, which was starlark-go with the
+few functions that the compiler asks of its host), and starlark-go as what tests are compared with. The last commit with all of it is ab35efc.
+
+**The first compiler is now the compiler itself**, compiled, in the repository: 3.1 MB, 1.0 MB compressed in git. It compiles the compiler
+in 3 s, where raisinhost took 17. It isn't a file that has to be trusted: compiler/ and lib/ are plain Starlark but for one module, compiler/host.ray (read a file, write one, the arguments, a cast),
+so `node tools/stored_compiler.mjs --check STARLARK` has the stock `starlark` command (`go install go.starlark.net/cmd/starlark@latest`) compile the compiler from its source, with that module
+replaced, and compares: byte for byte the same (24 s). It has no part in test.sh.
+
+- The other choice was a small interpreter of our own in Zig for the first time. With the stored file there is no second interpreter to keep.
+- `cast()`, which only the type checker needs, was in the way of the stock command: the compiler has plain checks in its place.
+- `print` of the stock command goes to standard error, which has the module's bytes as text there.
+
+**What tests expected of starlark-go is written down.** tests/compile and tests/errors have their expected outputs beside them, as every other test has: 720 programs
+that fail in the way they should. tests/upstream has starlark-go's own test files, and how starlark-go does on the few chunks where that isn't what they expect.
+Outputs that depend on the time zone are for UTC. One traceback was 4.5 MB: a line that comes 1,000 times or more is kept as `LINE [N times]`.
+
+**The test clients** for gRPC (tools/grpc) are 280 lines for Node's HTTP/2, without a library: the messages are encoded by hand.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
@@ -2550,7 +2548,3 @@ are compiled whole.
        portable math functions ported, bit for bit; two primitives (a
        float's bits); tests/compile/math_basic.ray, 26 error programs,
        upstream math.ray.
-
-Possible next steps: performance (static calls to nested defs, avoiding
-rt_iter snapshots);
-a checked-in boot compiler so starlark-go is only needed to rebuild it.

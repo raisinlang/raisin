@@ -1,5 +1,5 @@
 # backup.ray — backups of a journal and what is beside it (host/run.mjs
-# --backup, --restore, which bin/raisinserve's run; EXTENSIONS.md, "Backup
+# --backup, --restore, which bin/raisin serve's run; EXTENSIONS.md, "Backup
 # and restore"). A backup is made beside the program that runs: its journal
 # is only ever added to, so that the lines there at one moment are all it
 # takes. A second one to the same directory adds what is new.
@@ -478,7 +478,7 @@ def _files_at(b, run, end, second):
         else:
             out.append((name, kept_as_is(f)))
     # A call whose reply is taken out had none: the program is told, as when a
-    # server was killed meanwhile (host/serve/calls.go).
+    # server was killed meanwhile (host/zig/calls.zig).
     if ".calls" in beside:
         out.append((".calls", _unlines([l for l in _whole_lines(stored(b.data, beside[".calls"].key)) if int_of(record(l).get("at")) <= end])))
     times = parse_times(_text(b.data, run.times))
@@ -515,7 +515,7 @@ def _shown(line):
 
 def _without_hashes(line):
     """line, without the hashes of users' passwords in it, wherever they were
-    copied to: what hash_password makes (host/serve/auth.go)."""
+    copied to: what hash_password makes (host/zig/auth.zig)."""
     parts = line.split("pbkdf2_sha256$")
     return "(hidden)".join([parts[0]] + [_after_hash(p) for p in parts[1:]])
 

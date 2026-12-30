@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test of gRPC in bin/raisinserve (EXTENSIONS.md, "gRPC"): runs
+# Test of gRPC in bin/raisin serve (EXTENSIONS.md, "gRPC"): runs
 # examples/grpc/prices.ray (a server), examples/grpc/shop.ray (a server
 # that calls prices) and tests/grpc/caller.ray (a client, driven by
 # posting forms to it with curl), and compares the caller's page, which
@@ -9,7 +9,7 @@
 # update fails with a response made from `transaction`, and the shop with
 # tests/grpc/refused.ray, whose refusals carry the text of its fail().
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc: skipped (no curl)"; exit 0
 fi

@@ -75,7 +75,7 @@ element's content is expanded, and the attribute is removed:
   with `name =`, by its name, and there are no other expressions. In a
   `$for`, the path without the arguments is the prefix for the item
   (`$orders_of.rows.id`), an answer that isn't a list is one item, and None
-  is none. With raisinserve, a program's components are such functions.
+  is none. With raisin serve, a program's components are such functions.
 * `$include` is replaced by the expansion of another template file in the
   same directory, with the same variables. As an attribute it is allowed
   only on `<div>`, `<span>` and `<section>`, and replaces the whole element
@@ -130,7 +130,7 @@ and whether it may send nothing):
     <input name="qty" type="number" min="1" step="1" required>  qty: int
     <input name="price" type="number" min="0" step="any">       price: float, optional
 
-bin/raisinserve and the type checker use it to type what a form sends to
+bin/raisin serve and the type checker use it to type what a form sends to
 a reactive program (EXTENSIONS.md, "Serving reactive programs", where
 the rules are). `form_fields(name, src)` gives the forms of one file.
 
@@ -143,4 +143,4 @@ include. The type checker checks a program's `give` definitions with it
 
 ## Tests
 
-    template/test.sh [interpreter]     # default: bin/raisinhost
+    template/test.sh

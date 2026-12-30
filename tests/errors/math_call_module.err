@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_call_module.ray:1:5: in <toplevel>
+Error: invalid call of non-function (module)

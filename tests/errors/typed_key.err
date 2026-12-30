@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/typed_key.ray:11:9: in <toplevel>
+  tests/errors/typed_key.ray:3:13: in at
+Error: key "b" not in dict

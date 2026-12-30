@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_32.ray:2:2: in <toplevel>
+Error in codepoint_ords: codepoint_ords: got 1 arguments, want 0

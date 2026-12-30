@@ -1,0 +1,1 @@
+tests/compile_errors/undefined.ray:3:7: undefined: y

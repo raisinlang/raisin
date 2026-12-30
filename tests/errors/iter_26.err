@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/iter_26.ray:5:6: in <toplevel>
+  tests/errors/iter_26.ray:3:13: in f
+Error in append: append: cannot append to list during iteration

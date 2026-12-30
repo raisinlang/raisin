@@ -21,11 +21,10 @@
 //
 // The compiler is a .ray program too: by default it is
 // compiler/__wasmcache__/main.recursion.wasm, compiled from
-// compiler/main.ray by the interpreted compiler (bin/raisinhost) when any
+// compiler/main.ray by compiler/stored.wasm (tools/stored_compiler.mjs) when any
 // .ray file under compiler/ or lib/ changed (or was added or removed).
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
@@ -164,23 +163,24 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 /**
  * The compiler options of raisin's own tools (the compiler, the type
- * checker): recursive, and plain Starlark (starlark-go runs them too, and
+ * checker): recursive, and plain Starlark (any Starlark interpreter runs the compiler too, and
  * they compare with None), so without contagious None.
  */
 export const TOOL_FLAGS = ["--recursion", "--starlarkcompat"];
 
 /**
  * The default compiler's Wasm bytes: compiler/main.ray compiled with
- * TOOL_FLAGS by bin/raisinhost, cached as above. Concurrent callers (tests
+ * TOOL_FLAGS by the stored compiler, cached as above. Concurrent callers (tests
  * run in parallel) wait for one of them to build it.
  */
+export const STORED = join(ROOT, "compiler/stored.wasm");
 export function defaultCompiler() {
   const path = join(ROOT, "compiler", CACHE_DIR, "main.recursion.starlarkcompat.wasm");
   const want = () => ({
-    compiler: "bin/raisinhost",
+    compiler: "compiler/stored.wasm",
     name: "compiler/main.ray",
     flags: TOOL_FLAGS,
-    deps: [...starFiles(join(ROOT, "compiler")), ...starFiles(join(ROOT, "lib"))].map(stamp),
+    deps: [...starFiles(join(ROOT, "compiler")), ...starFiles(join(ROOT, "lib")), STORED].map(stamp),
   });
   let w = want();
   let bytes = cached(path, w);
@@ -203,21 +203,10 @@ export function defaultCompiler() {
   try {
     w = want(); // stamped before compiling, so an edit meanwhile recompiles next time
     if ((bytes = cached(path, w))) return bytes;
-    const raisinhost = join(ROOT, "bin/raisinhost");
     try {
-      statSync(raisinhost);
-    } catch {
-      throw new Error(`${raisinhost} not found; it compiles the compiler. Build it:\n  (cd host && go build -o ../bin/raisinhost .)`);
-    }
-    const tmp = `${path}.${process.pid}.build`;
-    try {
-      execFileSync(raisinhost, ["--recursion", "compiler/main.ray", ...TOOL_FLAGS, "compiler/main.ray", tmp],
-        { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
-      bytes = withHeader(readFileSync(tmp), { version: VERSION, ...w });
+      bytes = withHeader(compileWith("stored", readFileSync(STORED), "compiler/main.ray", TOOL_FLAGS, (p) => readFileSync(join(ROOT, p))), { version: VERSION, ...w });
     } catch (e) {
-      throw new Error(`compiling the compiler failed (${e.message.split("\n")[0]})`);
-    } finally {
-      try { unlinkSync(tmp); } catch {}
+      throw new Error(`compiling the compiler failed (${e.message})`);
     }
     store(path, bytes);
     return bytes;
@@ -283,7 +272,8 @@ export function compileFrom(src, flags, readFile) {
   return compileWith(createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16), compilerBytes, src, flags, readFile);
 }
 
-function compileWith(id, compilerBytes, src, flags, readFile) {
+/** src compiled by a compiler's Wasm bytes, which id names. */
+export function compileWith(id, compilerBytes, src, flags, readFile) {
   if (!compilers.has(id)) compilers.set(id, loadModule(compilerBytes));
   let out = null;
   let err = "";
@@ -310,8 +300,8 @@ function compileWith(id, compilerBytes, src, flags, readFile) {
 export const SYSTEM_FLAGS = ["--test", "--recursion"];
 const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_FLAGS);
 
-/** serve/serve.ray and serve/grpc.ray, which bin/raisinserve runs
- *  (host/serve_node.mjs), and a browser (host/serve_web.mjs). */
+/** serve/serve.ray and serve/grpc.ray, which bin/raisin serve runs
+ *  (host/zig/serve.zig's as its own), and a browser (host/serve_web.mjs). */
 export const compileServe = () => compileSystem("serve");
 
 /** The base for programs compiled with flags (compiler/link.ray): runModule's

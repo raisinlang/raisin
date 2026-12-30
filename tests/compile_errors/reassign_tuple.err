@@ -1,0 +1,1 @@
+tests/compile_errors/reassign_tuple.ray:4:4: cannot reassign global x declared at tests/compile_errors/reassign_tuple.ray:2:1

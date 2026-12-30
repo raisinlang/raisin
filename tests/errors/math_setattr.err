@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_setattr.ray:1:5: in <toplevel>
+Error: can't assign to .pi field of module

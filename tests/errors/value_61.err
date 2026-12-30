@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/value_61.ray:4:2: in <toplevel>
+  <builtin>: in sorted
+  tests/errors/value_61.ray:2:13: in k
+Error: string has no .nope field or method

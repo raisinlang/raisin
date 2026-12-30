@@ -1,0 +1,19 @@
+{
+  "assign.star:34": {"upstream": ["line 288: static error: undefined: hasfields"], "reference": ["line 288: static error: undefined: hasfields"]},
+  "assign.star:40": {"reference": ["line 348: error \"local variable assert referenced before assignment\" does not match \"global variable assert referenced before assignment\""]},
+  "resolve.star:7": {"reference": ["line 49: unexpected error: undefined: M"]},
+  "resolve.star:8": {"reference": ["line 55: unexpected error: undefined: M"]},
+  "resolve.star:9": {"reference": ["line 62: unexpected error: undefined: M", "line 66: unexpected error: undefined: M", "line 67: unexpected error: undefined: M", "line 68: error \"undefined: M\" does not match \"undefined: c\"", "line 68: unexpected error: undefined: c", "line 71: unexpected error: undefined: M", "line 72: unexpected error: undefined: M", "line 73: error \"undefined: M\" does not match \"undefined: r\"", "line 73: unexpected error: undefined: r"]},
+  "resolve.star:10": {"reference": ["line 79: error \"undefined: M\" does not match \"undefined: x\"", "line 79: unexpected error: undefined: x"]},
+  "resolve.star:13": {"reference": ["line 112: unexpected error: undefined: M"]},
+  "resolve.star:14": {"reference": ["line 127: unexpected error: undefined: M"]},
+  "resolve.star:16": {"reference": ["line 147: unexpected error: undefined: M"]},
+  "resolve.star:17": {"reference": ["line 152: unexpected error: undefined: M"]},
+  "resolve.star:18": {"reference": ["line 157: unexpected error: undefined: M"]},
+  "resolve.star:22": {"reference": ["line 188: unexpected error: undefined: U"]},
+  "resolve.star:23": {"reference": ["line 198: error \"undefined: U\" does not match \"while loop not within a function\"", "line 195: unexpected error: undefined: U"]},
+  "resolve.star:24": {"reference": ["line 204: unexpected error: undefined: U"]},
+  "resolve.star:28": {"reference": ["line 246: unexpected error: undefined: M"]},
+  "resolve.star:39": {"reference": ["line 361: unexpected error: undefined: U"]},
+  "resolve.star:41": {"reference": ["line 378: error \"cannot reassign local x declared at ./resolve.star:377:17\" does not match \"cannot reassign global x\"", "line 379: error \"cannot reassign top-level x\" does not match \"cannot reassign global x\""]}
+}

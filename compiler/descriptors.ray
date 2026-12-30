@@ -321,7 +321,7 @@ def grpc_role(pool, name):
     return None
 
 def grpc_nones(pool, name):
-    """Where a member of name, a relation that bin/raisinserve gives the
+    """Where a member of name, a relation that bin/raisin serve gives the
     program, may have a None: its oneofs, none of whose members may be set.
     The paths of fields, "f", "f.g", "f[].g" (in an element)."""
     out = []

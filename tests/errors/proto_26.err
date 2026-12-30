@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_26.ray:3:2: in <toplevel>
+Error: sw.p3.Scalars has no .i23 field

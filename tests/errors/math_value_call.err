@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_value_call.ray:2:8: in <toplevel>
+Error in cos: cos: for parameter 1: got string, want float or int

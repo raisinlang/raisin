@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/redefine_call.ray:8:2: in <toplevel>
+  tests/errors/redefine_call.ray:6:12: in f
+Error: function f missing 1 argument (b)

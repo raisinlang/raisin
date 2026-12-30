@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_attr_method.ray:1:36: in <toplevel>
+Error: builtin_function_or_method has no .x field or method

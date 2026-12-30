@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_01.ray:2:2: in <toplevel>
+Error in split: split: got 3 arguments, want at most 2

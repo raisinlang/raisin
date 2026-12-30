@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_04.ray:2:2: in <toplevel>
+Error: proto.FileDescriptor has no .Nope field or method (did you mean .Node?)

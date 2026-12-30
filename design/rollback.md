@@ -68,7 +68,7 @@ Events that are set aside stay on disk, so you can send them again to a later re
 
 Once an event has gone out, such as an execution report, other systems rely on it. The old release must not work out a different version of it. Today it would: a new release that published a report with fee 10 had it turn into fee 5 when the old program ran on the same input.
 
-**Nothing needs marking in the program.** Raisin does the sending, so it knows what went out. An event counts as published when Raisin sends it to another system. Today that means gRPC: each member of `M_call` or `M_response` that `raisinserve` sends. Any way of sending added to Raisin later, such as a webhook or a queue, would have to go through the same step, so it is covered from the start.
+**Nothing needs marking in the program.** Raisin does the sending, so it knows what went out. An event counts as published when Raisin sends it to another system. Today that means gRPC: each member of `M_call` or `M_response` that `raisin serve` sends. Any way of sending added to Raisin later, such as a webhook or a queue, would have to go through the same step, so it is covered from the start.
 
 These don’t count as published:
 
@@ -89,7 +89,7 @@ The same saved values would protect published events when a new release recomput
 ### 5. Everything is replayed before anything changes
 
 ```
-bin/raisinserve --rollback=check tasks.ray
+bin/raisin serve --rollback=check tasks.ray
 
 Roll back to the release of Dec 20, 14:02. 1,204 events since then.
   1,197 apply

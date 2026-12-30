@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/compile/err_global_before.ray:3:7: in <toplevel>
+Error: global variable len referenced before assignment

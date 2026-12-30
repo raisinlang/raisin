@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/iadd_list_int.ray:5:2: in <toplevel>
+  tests/errors/iadd_list_int.ray:2:7: in f
+Error: unknown binary op: list + int

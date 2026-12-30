@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/prelude_16.ray:1:14: in <toplevel>
+Error in strip: strip: for parameter 1: got int, want string

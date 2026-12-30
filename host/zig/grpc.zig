@@ -2,7 +2,7 @@
 //! and calls, and how requests and answers become its input and output, is
 //! serve/grpc.ray's; here are the requests that wait, the calls that are made,
 //! health checks and stopping. The transport is h2.zig, the messages proto.zig's.
-//! As host/serve/grpc.go, calls.go and stop.go, for a server alone.
+//! As host/zig/grpc.zig, calls.go and stop.go, for a server alone.
 //!
 //! All but what is said to be is done by the thread of the program (serve.zig's work).
 const std = @import("std");

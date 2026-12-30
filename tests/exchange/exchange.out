@@ -35,4 +35,4 @@
 <p>DI lost its reports: UNAVAILABLE</p>
   <tr><td>ACME</td><td>9.5</td><td>3</td></tr>
   <tr><td>OTHER</td><td>9.0</td><td>9007199254740993</td></tr>
-raisinserve: grpc: Reports_response must name the request whose stream each member is sent on, with a field that isn't an id field, as many have the same: `Reports_request_id: ...`
+raisin: grpc: Reports_response must name the request whose stream each member is sent on, with a field that isn't an id field, as many have the same: `Reports_request_id: ...`

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_int.ray:1:10: in <toplevel>
+Error in int: int: cannot convert time.duration to int

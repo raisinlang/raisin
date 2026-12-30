@@ -1,7 +1,7 @@
 # Builds tests/runtime/expect.ray by hand as Wasm calls into the runtime.
 # This is roughly what the milestone-3 compiler will emit.
 #
-#   bin/raisinhost --recursion tests/runtime/build.ray out/runtime_test.wasm
+#   bin/raisin --recursion --starlarkcompat tests/runtime/build.ray -- out/runtime_test.wasm
 #
 # Exports: main (the differential program) and err_* (each should fail).
 

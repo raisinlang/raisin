@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/bigint_09.ray:1:15: in <toplevel>
+Error: floored division by zero

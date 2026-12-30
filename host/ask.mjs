@@ -1,6 +1,6 @@
 // ask.mjs — answers a question typed at a server's prompt (/admin/ask:
 // serve/prompt.ray), in a process of its own, on a copy of the program's
-// state: bin/raisinserve runs it for each question (host/serve/prompt.go).
+// state: bin/raisin serve runs it for each question (host/zig/serve.zig).
 // Nothing that a question does reaches the program that is served, its
 // files or its journal, and one that takes too much is stopped.
 //

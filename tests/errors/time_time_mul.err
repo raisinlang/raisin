@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_time_mul.ray:1:30: in <toplevel>
+Error: unknown binary op: time.time * int

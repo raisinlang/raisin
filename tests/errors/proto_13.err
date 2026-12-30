@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_13.ray:2:10: in <toplevel>
+Error in Scalars: in field u32: invalid uint32: -1

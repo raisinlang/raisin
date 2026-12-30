@@ -4,14 +4,13 @@
 //
 // outdir gets web/'s page, the host code it shares with the Node REPL
 // (host/wasmhost.mjs, host/system.mjs, host/repl_core.mjs), compiler.wasm, the compiler
-// compiled to Wasm (host/wasmcache.mjs's default compiler; building it
-// needs bin/raisinhost), and typecheck.wasm, the type checker
+// compiled to Wasm (host/wasmcache.mjs's default compiler), and typecheck.wasm, the type checker
 // (typecheck/main.ray) compiled by it, session.wasm, the REPL's session
 // (session/main.ray), and base.wasm, what the compiler compiles its inputs
-// against (compiler/link.ray); and bin/raisinserve's web platform,
+// against (compiler/link.ray); and raisin serve's web platform,
 // run by the browser itself (NOTES.md, "Serving in a browser"): serve.wasm
 // (serve/main.ray, which loads serve/serve.ray: host/wasmcache.mjs's
-// compileServe, as bin/raisinserve runs it), the service worker serve_sw.js over host/serve_web.mjs,
+// compileServe, as bin/raisin serve runs it), the service worker serve_sw.js over host/serve_web.mjs,
 // and for each example site of SITES, its files under apps/<name>/ (listed
 // in apps/<name>.json) and serve/<name>/index.html, the page that installs
 // the worker (web/serve_start.html), which then answers serve/<name>/.
@@ -106,13 +105,6 @@ files.set("session.wasm", compileSession());
 files.set("base.wasm", compileBase());
 // serve/serve.ray, for the sites (serve_sw.js)
 files.set("serve.wasm", compileServe());
-// starlark-go (bin/raisinhost), which some tests compare raisin with, for the
-// pages that show them (web/pages/), and Go's script that runs it
-const goEnv = { ...process.env, GOOS: "js", GOARCH: "wasm" };
-execFileSync("go", ["build", "-ldflags=-s -w", "-o", join(ROOT, "out/raisinhost.wasm"), "."], { cwd: join(ROOT, "host"), env: goEnv, stdio: "inherit" });
-files.set("raisinhost.wasm", readFileSync(join(ROOT, "out/raisinhost.wasm")));
-const goRoot = execFileSync("go", ["env", "GOROOT"], { cwd: join(ROOT, "host"), encoding: "utf8" }).trim();
-files.set("pages/wasm_exec.js", readFileSync(join(goRoot, "lib/wasm/wasm_exec.js"), "utf8"));
 
 // Browsers cache GitHub Pages' files for 10 minutes, so after a deploy a
 // reload could run the new page with the old scripts. Each reference

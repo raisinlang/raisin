@@ -8,7 +8,7 @@
 # scene; Sodium's version starts each fetch with a "spark"
 # (Operational.value of a constant cell) inside a snapshot.
 #
-# Fetches are outgoing calls (a relation, Tiles_call, as bin/raisinserve
+# Fetches are outgoing calls (a relation, Tiles_call, as bin/raisin serve
 # makes for gRPC) and arrivals incoming members (Tiles_reply, here from
 # standard input). Each of the tiles a scroll newly needs makes a member of
 # the calls (`a Tiles_call for t in ...`): one call per tile, each in an
@@ -18,7 +18,7 @@
 #   - startup: definitions with triggers and relations aren't computed on
 #     startup, so no call can be made then. The program asks to be
 #     woken at once (an alarm, EXTENSIONS.md "Time"), and makes its first
-#     calls then: bin/raisinserve fires it in real time; here the input
+#     calls then: bin/raisin serve fires it in real time; here the input
 #     moves time.
 TILE = 100
 COLS = 4

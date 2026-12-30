@@ -1,6 +1,6 @@
 # demo.ray — milestone 1: Starlark builds a Wasm module and writes it out.
 #
-#   bin/raisinhost --recursion examples/demo.ray out/demo.wasm
+#   bin/raisin --recursion --starlarkcompat examples/demo.ray -- out/demo.wasm
 #   node host/run.mjs out/demo.wasm answer      # -> 42
 #   node host/run.mjs out/demo.wasm main        # -> 0! .. 20!
 

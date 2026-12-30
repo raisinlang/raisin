@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/stack_overflow.ray:4:2: in <toplevel>
+  tests/errors/stack_overflow.ray:2:13: in f [99999 times]
+  tests/errors/stack_overflow.ray:2:12: in f
+Error: Starlark stack overflow

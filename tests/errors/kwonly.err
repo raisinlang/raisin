@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/kwonly.ray:4:2: in <toplevel>
+  tests/errors/kwonly.ray:2:12: in f
+Error: function f missing 1 argument (d)

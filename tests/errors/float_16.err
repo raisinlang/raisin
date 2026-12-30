@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/float_16.ray:1:8: in <toplevel>
+Error: float has no .foo field or method

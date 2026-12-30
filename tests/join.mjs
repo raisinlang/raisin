@@ -1,11 +1,10 @@
-// Test of several servers whose program isn't split (--join without --independent-by;
-// EXTENSIONS.md, "Several servers"; host/serve/groups.go, one):
+// Test of servers that join one that was alone (--join; EXTENSIONS.md, "Backups"):
 //
 //   node tests/join.mjs
 //
 // A server that was alone goes on as the first of three, on the journal that it
 // has. The program has users, a lone variable on its page, and requests that
-// name no field, none of which servers with groups can have. The one that leads is
+// name no field. The one that leads is
 // killed under load, others take its place, one is removed, and the last one goes on
 // alone again. No order that was answered is lost.
 import { spawn, spawnSync } from "node:child_process";
@@ -13,9 +12,7 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// raisinserve, or "bin/raisin serve", where no copy only keeps the journal
-const [command, ...first_] = (process.env.RAISINSERVE ?? "bin/raisinserve").split(" ");
-const zig = first_.length > 0;
+const [command, ...first_] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/join";
 rmSync(dir, { recursive: true, force: true });
@@ -142,7 +139,7 @@ for (const s of [b, c]) {
 }
 same("the events that one had", readFileSync(`${b.journal}.left/shop.journal`, "utf8").includes('"other"'), true);
 const about = () => run("--servers", b.program).text;
-await until("three copies", () => /^3 servers, --backups=2\n(\S+  (leads|backs up|keeps the journal)\n){3}$/.test(about()));
+await until("three copies", () => /^3 servers, --backups=2\n(\S+  (leads|backs up)\n){3}$/.test(about()));
 await have("three", a, b, c);
 await orders(b, "four");
 await orders(c, "five");
@@ -174,7 +171,7 @@ await have("after a kill", ...at);
 if (names.length < 50) bad(`only ${names.length} orders`);
 
 // an upgrade and a rollback, asked beside one that doesn't lead
-const back = does("backs up"), keeps = does("keeps") ?? at.find((s) => s !== back && s !== does("leads"));
+const back = does("backs up"), other = at.find((s) => s !== back && s !== does("leads"));
 {
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page.replace("<h1>", "<b>new</b><h1>"));
 const up = run(...["--upgrade", back.program]);
@@ -182,11 +179,11 @@ if (up.status !== 0) bad(`the upgrade: ${up.status} ${up.text}`);
 const isNew = async (s) => (await (await fetch(s.web)).text()).includes("<b>new</b>");
 same("the new version's pages", await Promise.all(at.map(isNew)), [true, true, true]);
 await orders(back, "upgraded");
-const no = run("--upgrade", keeps.program);
-if (zig ? !no.text.includes("Nothing was changed") : no.status !== 1 || !no.text.includes("only keeps the journal")) bad(`an upgrade beside the keeper: ${no.status} ${no.text}`);
-const check = run("--rollback=check", keeps.program);
+const no = run("--upgrade", other.program);
+if (!no.text.includes("Nothing was changed")) bad(`an upgrade that changes nothing: ${no.status} ${no.text}`);
+const check = run("--rollback=check", other.program);
 if (check.status !== 0) bad(`the check: ${check.status} ${check.text}`);
-const undone = run("--rollback", keeps.program);
+const undone = run("--rollback", other.program);
 if (undone.status !== 0) bad(`the rollback: ${undone.status} ${undone.text}`);
 same("the old version's pages", await Promise.all(at.map(isNew)), [false, false, false]);
 await have("after a rollback", ...at);

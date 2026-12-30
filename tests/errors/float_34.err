@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/float_34.ray:1:8: in <toplevel>
+Error: unknown binary op: list - float

@@ -1,4 +1,4 @@
-// serve_sw.js — bin/raisinserve's web sites, served by the browser itself
+// serve_sw.js — bin/raisin serve's web sites, served by the browser itself
 // (NOTES.md, "Serving in a browser"): a module service worker whose scope
 // is serve/ (registered by serve/<name>/index.html, web/serve_start.html),
 // answering every request under serve/<name>/ with host/serve_web.mjs's
@@ -13,7 +13,7 @@
 // the browser stops an idle worker, and the next request starts the site
 // again from what was kept. GET serve/<name>/.reset forgets it.
 //
-// One request at a time, per site, as bin/raisinserve takes them.
+// One request at a time, per site, as bin/raisin serve takes them.
 import { WebServer, rebase } from "./host/serve_web.mjs";
 
 const ROOT = new URL("./", self.location.href); // the site's root (the REPL's)
@@ -174,7 +174,7 @@ async function answer(request, url, name, base) {
     await forget(name);
     return Response.redirect(url.origin + base + "/", 303);
   }
-  // the request, as host/serve/main.go gives it to serve.ray
+  // the request, as host/zig/serve.zig gives it to serve.ray
   const query = {};
   for (const [k, v] of url.searchParams) if (!(k in query)) query[k] = v;
   const form = {};

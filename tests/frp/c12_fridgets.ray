@@ -15,7 +15,7 @@
 # remains wiring is what Fridgets composes: the layout (here the widgets'
 # positions are a table, not computed from their desired sizes by a
 # FrFlow), and the focus, kept at top level rather than passed through
-# the widget tree. (raisin's own GUI is HTML: bin/raisinserve renders
+# the widget tree. (raisin's own GUI is HTML: bin/raisin serve renders
 # templates from the reactive variables and posts forms back as inputs.)
 # Layout: widgets stacked, each 20 high; a click focuses what it hits.
 

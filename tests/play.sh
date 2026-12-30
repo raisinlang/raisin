@@ -1,9 +1,9 @@
 #!/bin/bash
 # Playing (--mode=play: journal/copy.ray), and what a release is checked against:
 # the journal's last one, or PROGRAM.release beside the program
-# (release/file.ray). With host/run.mjs, then with bin/raisinserve.
+# (release/file.ray). With host/run.mjs, then with bin/raisin serve.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 d=out/play
 rm -rf $d; mkdir -p $d
 fail=0

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_format_none.ray:1:36: in <toplevel>
+Error in format: format: got 0 arguments, want 1

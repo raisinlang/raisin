@@ -1,12 +1,12 @@
 #!/bin/sh
 # Test of `take a M_request on unique f` (EXTENSIONS.md, "Repeated events") in
-# bin/raisinserve's gRPC: tests/grpc_once/once.ray serves shop.Shop/Place,
+# bin/raisin serve's gRPC: tests/grpc_once/once.ray serves shop.Shop/Place,
 # and tests/grpc/caller.ray calls it, driven by forms posted with curl. A
 # request repeated before the first is answered waits for that answer;
 # repeated after, it has it at once; one with the same name and other
 # content is ALREADY_EXISTS.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc once: skipped (no curl)"; exit 0
 fi

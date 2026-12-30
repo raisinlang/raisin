@@ -848,10 +848,10 @@ fn dial(address: []const u8, ms: c_int) !c.fd_t {
     return error.Closed;
 }
 
-/// For tests: is this server cut off from the others? (RAISINSERVE_CUT names a
+/// For tests: is this server cut off from the others? (RAISIN_CUT names a
 /// file: it is for as long as that is there.)
 pub fn isCut() bool {
-    return if (files.env("RAISINSERVE_CUT")) |path| files.exists(path) else false;
+    return if (files.env("RAISIN_CUT")) |path| files.exists(path) else false;
 }
 
 pub fn clock() i64 {

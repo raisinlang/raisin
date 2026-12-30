@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_rfloordiv.ray:1:9: in <toplevel>
+Error: unknown binary op: int // time.duration

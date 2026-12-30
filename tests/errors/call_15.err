@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_15.ray:1:10: in <toplevel>
+Error in range: range: got 4 arguments, want at most 3

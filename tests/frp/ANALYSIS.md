@@ -69,7 +69,7 @@ its own, made by an event and ending itself by returning `del = True`.
 in list:`** makes each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
-bin/raisinserve) is a transaction; the change feed (`run.mjs
+bin/raisin serve) is a transaction; the change feed (`run.mjs
 --changes`, what the tests print) tells the host what it changed, after
 it.
 
@@ -363,7 +363,7 @@ with state of its own). The big merges of 7.6 don't arise.
 | c09_bounce | 9.4.3, the bouncing ball | direct |
 
 - **Rasterizing time**: definitions are functions of `time`, and
-  whoever moves time samples them at any rate (bin/raisinserve sends real
+  whoever moves time samples them at any rate (bin/raisin serve sends real
   time; a test's input samples it).
 - **Alarms**: a program defines `alarm`, the time it next wants to
   wake, and the runtime fires `time : a` at exactly that time, before
@@ -408,7 +408,7 @@ message".
 - **I/O is the host's**, which is the book's own advice made
   structural: a program can't do I/O. The book's I/O action
   (`Stream<A> -> Stream<B>`, the result in a later transaction) is
-  bin/raisinserve's gRPC shape: a new member of `M_call` is a request, and
+  bin/raisin serve's gRPC shape: a new member of `M_call` is a request, and
   the answer a member of `M_reply` or `M_failure` (errors as values, the
   variant type the book wishes Java had). The lookup's request is
   `request on look_up`, a snapshot of the word and of busy, so a click
@@ -430,7 +430,7 @@ message".
   pure step function can be tested as plain code too.
 - **Distributed processing** (11.3) is discussion; its point, that
   consistency is local and a stream over the network is messages, is
-  what bin/raisinserve's gRPC does (tests/grpc.sh runs three programs
+  what bin/raisin serve's gRPC does (tests/grpc.sh runs three programs
   calling one another).
 
 ## Chapter 12: Helpers and patterns
@@ -483,7 +483,7 @@ message".
   what Fridgets composes: the layout (positions in a table, not computed
   from desired sizes by a FrFlow) and the focus (kept at top level, not
   passed through a widget tree). raisin's own GUI is HTML instead:
-  bin/raisinserve renders templates from the reactive variables and posts
+  bin/raisin serve renders templates from the reactive variables and posts
   forms back as inputs.
 
 ## Chapter 13: Refactoring
@@ -533,7 +533,7 @@ auto-lifting (15.4.1: `c <- a + b` is `c : a + b`); implicit forward
 references for accumulators (15.4.2: a self-reference); and FRP database
 applications (15.6: each cell persistent, a web application as a
 function from requests to responses, per-user state created by switch),
-which is bin/raisinserve with `--journal`, gRPC's `M_request` and
+which is bin/raisin serve with `--journal`, gRPC's `M_request` and
 `M_response`, and a relation with triggers for per-user state. The REPL
 echoes each change as it happens and the type checker reports every
 reactive variable's type (15.7, visualization and debugging).

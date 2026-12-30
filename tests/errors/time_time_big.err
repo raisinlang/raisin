@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_time_big.ray:1:16: in <toplevel>
+Error in time: time: for parameter "year": 1180591620717411303424 out of range (want value in signed 64-bit range)

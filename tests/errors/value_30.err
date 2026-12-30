@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_30.ray:2:4: in <toplevel>
+Error: cannot insert into frozen hash table

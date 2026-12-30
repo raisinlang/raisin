@@ -21,7 +21,7 @@
 //                   up to a quarter slower
 //   --compile       only compile (if needed), don't run: as python -m py_compile
 //   --forms=DIR     type-check it with the forms of DIR's templates (as
-//                   bin/raisinserve serves it: host/typecheck.mjs's --forms)
+//                   bin/raisin serve serves it: host/typecheck.mjs's --forms)
 //
 // A .ray program with reactive variables is type checked first
 // (typecheck/, as host/typecheck.mjs does), and not run if it has type
@@ -49,18 +49,18 @@
 //                   FILE.state now and then, in the background, so that a
 //                   restart needn't replay the whole journal; the journal
 //                   keeps every line (see "Saved states" below).
-//                   bin/raisinserve gives it
+//                   bin/raisin serve gives it
 //
 //   --releases      with --journal, keeps in FILE.releases what going back to
 //                   the program's last release needs (see "Releases"
-//                   below). bin/raisinserve gives it
+//                   below). bin/raisin serve gives it
 //   --release_with=FILE
 //                   (any number of times) with --releases, FILE is part of
 //                   the release, as the program is: a server's template
 //
 //   --copy          with --journal, this is one of several copies of the
 //                   program that are given the same lines
-//                   (host/serve/copies.go): a file that can't be written
+//                   (host/zig/copies.zig): a file that can't be written
 //                   here isn't told to the program, which would have a line
 //                   that the others' haven't. Without it, the journal of
 //                   such a copy (it has FILE.copies) isn't touched
@@ -70,7 +70,7 @@
 //                   variable NAME are sent to other systems (`.sent`); FIELD
 //                   tells them apart, if not id
 //   --release_site=JSON
-//                   with --releases, what bin/raisinserve serves the release
+//                   with --releases, what bin/raisin serve serves the release
 //                   from: {program, templates, descriptor}
 //   --rollback[=check|=accept:LIST]
 //                   with --journal alone (no program): go back to the release
@@ -87,12 +87,12 @@
 //                   --until=NUMBER, only its events before that time, or its
 //                   first so many
 //   --live          with --rollback, though the program runs: what runs it
-//                   (bin/raisinserve) pauses and stops it when asked to, by
+//                   (bin/raisin serve) pauses and stops it when asked to, by
 //                   a line on file descriptor 3 (`pause`, `stop`), and says
 //                   when that is done by a line on standard input
 //   --into=FILE     with --live, for one of several copies: FILE, which `stop`
 //                   makes a copy of the journal, is rolled back instead, and
-//                   the program isn't stopped (host/serve/copyback.go)
+//                   the program isn't stopped (host/zig/copies.zig)
 //   --upgrade --live  with --journal --releases and a program: don't run it, but
 //                   have what runs the journal's program (asked as with
 //                   --rollback) go on with this one, once it has caught up
@@ -231,7 +231,7 @@ function stdinLines() {
 //
 // Of one of several copies of a server, late has agreed() too: it waits until the
 // other copies have agreed on the lines given so far, and returns how many of
-// them, the last ones, they didn't (host/serve/copies.go). The journal gets the
+// them, the last ones, they didn't (host/zig/copies.zig). The journal gets the
 // lines only then, in late.settle(), so it never has one that doesn't count, and they
 // aren't synced each: the copies' own log has them, and gives those again
 // that the journal lacks after a crash. If some don't count, the program has gone
@@ -301,7 +301,7 @@ function stdinLines() {
 // a fact about other systems, is noted as it happens: a line
 // `.sent {"NAME": ["VALUE", ...]}` of readLine's says that these values of
 // the program's variables are about to be sent to another system
-// (bin/raisinserve's gRPC calls and answers). It isn't passed on to the
+// (bin/raisin serve's gRPC calls and answers). It isn't passed on to the
 // program, and is on disk before the next line is read, so that a `.echo`
 // after it tells the sender when it may send. If it can't be written the
 // program stops, as for the journal. So is what a file held before the
@@ -317,7 +317,7 @@ function stdinLines() {
 // One of several copies of a server (--copy) runs the journal's current
 // release, as recorded, whenever the program given is another
 // one: the copies go over to a program together (--upgrade,
-// host/serve/copyback.go), and so none does by itself.
+// host/zig/copies.zig), and so none does by itself.
 //
 // snap: {bytes, progArgs, stderr, save, releases}, the program (and
 // --savestate's SECONDS, or null without it, and with --releases {files: those
@@ -334,11 +334,11 @@ const NUL = 0;
 const askCommand = (line) => (ASKS.test(line?.subarray(0, 9).toString("latin1") ?? "") ? Buffer.concat([Buffer.from("\0"), line.subarray(1)]) : null);
 const ASKS = /^\.(ask |divides |tops$)/;
 // (also `.divides {...}`, could the program be divided so, and `.tops`, the
-// largest keys that it has given: bin/raisinserve's, host/serve/divide.go)
+// largest keys that it has given: bin/raisin serve's)
 
 // The host's commands that are events of the program, of one group of several, and so
 // lines of the journal: which keys the groups go by, and that this one is
-// divided (compiler/ext/reactive.ray, "whose row it is"). Only bin/raisinserve
+// divided (compiler/ext/reactive.ray, "whose row it is"). Only bin/raisin serve
 // gives them, which calls the program.
 const isOfGroup = (line) => /^\0(owns|divide) /.test(line.subarray(0, 9).toString("latin1"));
 
@@ -360,7 +360,7 @@ const isSnapshotCommand = (line) => line.toString().trim() === ".snapshot";
 // readLine, with a line `.echo TEXT` not passed on (nor journaled): TEXT is
 // printed on standard output instead, when the program asks for its next
 // line, i.e. once the lines before it are done with, their output printed.
-// A caller can tell from it where a line's output ends (bin/raisinserve
+// A caller can tell from it where a line's output ends (bin/raisin serve
 // does), without an update of the program's own.
 function echoing(readLine, stdout) {
   return (before) => {
@@ -647,7 +647,7 @@ function takeSnapshot(module, path, progArgs, n, releases, inputs) {
   }
 }
 
-// Write all of data to fd. A pipe whose reader is slow (raisinserve, while
+// Write all of data to fd. A pipe whose reader is slow (raisin serve, while
 // it reads a long value) takes only part of a write, or none (EAGAIN): one
 // writeSync would lose the rest of the line, so wait and go on.
 function writeAll(fd, data) {
@@ -692,7 +692,7 @@ const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--release
 
 // What the command line cli asks for; the exit status. With called, the
 // program isn't run to its end, but started, and kept to be called
-// (host/called.mjs, bin/raisinserve's server; not the options that only do
+// (host/called.mjs, bin/raisin serve's server; not the options that only do
 // something to a journal). called is
 //   write(fd, data)      takes what goes to standard output (1) and error (2)
 //   told(module)         where its change feed's values go, or null: as text
@@ -802,7 +802,7 @@ export function main(cli, called = null) {
     }
   }
   if (journal && !copy && existsSync(`${journal}.copies`)) {
-    write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies and ${journal}.cluster\n`);
+    write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisin serve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies and ${journal}.cluster\n`);
     return 1;
   }
   // A change of its files that was cut short, unless a program that runs makes it.
@@ -849,7 +849,7 @@ export function main(cli, called = null) {
   if (keys) progArgs.push(`%${keys.slice(2)}`); // (part of the program from here on: wasmhost.mjs)
   const recording = journal && releases;
   if (upgrading && (!recording || !live || resuming)) {
-    write(2, "run.mjs: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
+    write(2, "run.mjs: --upgrade is for bin/raisin serve --upgrade, whose server it asks\n");
     return 2;
   }
   if (resuming && (!recording || i < before.length)) {

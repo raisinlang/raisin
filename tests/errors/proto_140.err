@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_140.ray:2:21: in <toplevel>
+Error in proto.unmarshal_text: unmarshalling sw.p3.Scalars failed: proto: syntax error (line 2:4): invalid character '\n' in string

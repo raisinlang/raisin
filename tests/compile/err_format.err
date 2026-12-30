@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/compile/err_format.ray:2:15: in <toplevel>
+Error: not enough arguments for format string

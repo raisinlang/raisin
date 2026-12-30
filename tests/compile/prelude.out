@@ -1,0 +1,27 @@
+["capitalize", "codepoint_ords", "codepoints", "count", "elem_ords", "elems", "endswith", "find", "format", "index", "isalnum", "isalpha", "isdigit", "islower", "isspace", "istitle", "isupper", "join", "lower", "lstrip", "partition", "removeprefix", "removesuffix", "replace", "rfind", "rindex", "rpartition", "rsplit", "rstrip", "split", "splitlines", "startswith", "strip", "title", "upper"]
+["append", "clear", "extend", "index", "insert", "pop", "remove"]
+["clear", "get", "items", "keys", "pop", "popitem", "setdefault", "update", "values"]
+True False True False
+1 3 a 1 (1, "b")
+[(1, "a"), (2, "b")] [] [(1,)] [3, 2, 1] [2, 1] ["b", "a"]
+["a", "b"] ["a", "b", "", "c"] ["a", "b,c"] ["a", "b c "] [] [""]
+["a,b", "c"] [" a b", "c"] ["a", "b"]
+["a", "b\r", "c\rd"] ["a\n", "b\n"] []
+"x" hi cba abc x   x
+bbb bba -a-b-c- abc bbb aaa
+2 3 -1 3 3 2 -1 1 3
+2 2 4 1 1
+("a", "=", "b=c") ("a=b", "=", "c") ("abc", "", "") ("", "", "abc")
+x x x
+HELLO WORLD hello world Hello World Foo Hello world O'Neil 2X
+True False False True False True False True False
+True False False True True True False False
+True True False True
+1 and x aba N! "q" q {x} [1]
+["h", "é", "l", "l", "o"] [104, 233, 108, 108, 111]
+[0, 1, 2, 3, 7] 2 4 2
+[]
+[[0, 1, 2, 3], [1, 0, 2, 3], [1, 2, 0, 3], [1, 2, 3, 0], [1, 2, 0, 3], [0, 1, 2, 3], [0, 1, 2, 3], [1, 2, 3, 0]]
+[1, 3, 5, 7, 8, 6, 4, 2, 0]
+{"b": 2, "c": 3, "d": 4, "e": 5} ("a", 10) {"b": 2, "c": 3, "d": 4, "e": 5}
+{} True False

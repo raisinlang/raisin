@@ -1,4 +1,4 @@
-# admin.ray — the HTML of /admin, the pages raisinserve makes for every
+# admin.ray — the HTML of /admin, the pages raisin serve makes for every
 # reactive variable (EXTENSIONS.md, "Admin"). Functions of data only:
 # serve.ray's _admin decides what a page shows, and calls these to write it.
 

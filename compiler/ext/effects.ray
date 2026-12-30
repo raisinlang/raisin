@@ -3,7 +3,7 @@
 # EXTENSIONS.md, "gRPC", "Side effects and retries").
 #
 # What the type checker (typecheck/infer.ray, which compares it with the
-# .proto's idempotency_level) and bin/raisinserve (serve/grpc.ray's plan,
+# .proto's idempotency_level) and bin/raisin serve (serve/grpc.ray's plan,
 # which goes by it) share, so that both say the same of a program.
 #
 # A request of method M has no side effects when its answer is the only

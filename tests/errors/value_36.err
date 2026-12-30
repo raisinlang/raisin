@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_36.ray:1:10: in <toplevel>
+Error in bytes: bytes: at index 0, 256 out of range (want value in unsigned 8-bit range)

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/set_13.ray:1:17: in <toplevel>
+Error in add: add: unhashable type: list

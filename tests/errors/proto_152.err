@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/proto_152.ray:4:2: in <toplevel>
+  tests/errors/proto_152.ray:3:21: in g
+Error in Scalars: in field i32: got string, want int32

@@ -7,10 +7,11 @@
 # one's name in it.
 
 load("../lib/zig.ray", "zig_source")
+load("host.ray", "write_out")
 load("options.ray", "compile_args")
 
 def main():
     m, output = compile_args("raisin compiler/native.ray --")
-    write_file(output, "".join(zig_source(m, output.rpartition("/")[2].removesuffix(".zig"))))
+    write_out(output, "".join(zig_source(m, output.rpartition("/")[2].removesuffix(".zig"))))
 
 main()

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_153.ray:3:2: in <toplevel>
+Error in Scalars: Scalars: got 3 positional arguments, want at most 1

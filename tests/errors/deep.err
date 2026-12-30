@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  tests/errors/deep.ray:10:8: in <toplevel>
+  tests/errors/deep.ray:4:13: in f
+  tests/errors/deep.ray:4:13: in f
+  tests/errors/deep.ray:4:13: in f
+  tests/errors/deep.ray:3:18: in f
+Error: floored division by zero

@@ -1,7 +1,7 @@
 # A stock exchange over gRPC: an order book per symbol, with limit orders,
 # whose messages are FIX's (fix.proto).
 #
-#   bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
+#   bin/raisin serve --descriptor_set=examples/exchange/fix.binpb \
 #       --grpc=localhost:50071 examples/exchange/exchange.ray
 #
 # http://localhost:8080/ shows the book (index.html), and /?symbol=ACME that

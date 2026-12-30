@@ -12,13 +12,13 @@ it was decided; what the language does now is in
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups, and upgrades that go on from the stored rows and are checked when compiling built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
-| [failover.md](failover.md) | Copies of a server, or of each group, so that a machine can fail: what each does and costs, pages from every copy, and what happens when one is lost | Built |
-| [load.md](load.md) | More than one core and one server: several requests at once, pages on every core, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built, but for slower servers for reading, and backup of all groups |
-| [balance.md](balance.md) | For every cluster: how it did over the last week, bursts included, and a job that replaces lost backups, keeps servers from running out of disk or memory, and each night moves work or divides a busy group. `--backups=N` and manual failover, one journal for a related key's events, groups as threads, and dividing programs that act on time | Steps 1 to 5, 7 and 8 are built, the rest is proposed |
+| [failover.md](failover.md) | Copies of a server, or of each group, so that a machine can fail: what each does and costs, pages from every copy, and what happens when one is lost | Built for one group ([clusters.md](clusters.md)) |
+| [load.md](load.md) | More than one core and one server: several requests at once, pages on every core, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | To be built again without Go ([clusters.md](clusters.md)) |
+| [balance.md](balance.md) | For every cluster: how it did over the last week, bursts included, and a job that replaces lost backups, keeps servers from running out of disk or memory, and each night moves work or divides a busy group. `--backups=N` and manual failover, one journal for a related key's events, groups as threads, and dividing programs that act on time | To be built again without Go ([clusters.md](clusters.md)) |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and what running it in Go would cost | Built, but for running it in Go |
 | [calls_copies.md](calls_copies.md) | The same with several cores and copies, so that there is one way to run a program | Proposed |
 | [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Built |
-| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Being built; clusters are left |
+| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Being built; the REPL and groups are left |
 | [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Being built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and

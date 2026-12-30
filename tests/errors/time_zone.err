@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_zone.ray:1:16: in <toplevel>
+Error in time: unknown time zone Nope/Zone

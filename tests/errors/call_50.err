@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_50.ray:1:8: in <toplevel>
+Error in min: min requires at least one positional argument

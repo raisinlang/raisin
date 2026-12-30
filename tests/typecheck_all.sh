@@ -13,17 +13,17 @@
 # and any d.get("key_"), still check). A change that adds or moves a cast
 # (grep -n 'cast(' in the module), or that touches the bucket, needs
 # tests of that path. The bucket: lib/prelude.ray's cast and unrepr,
-# host/main.go's cast, and system/host.ray's json decoding and how it
+# and system/host.ray's json decoding and how it
 # calls serve.ray (what makes data of unknown shape).
 #
 # The type checker (node host/typecheck.mjs --print) on every Starlark and
 # raisin source file in the repository (git ls-files '*.ray' '*.star', but
-# for repl/, the web REPL's sessions: web/github/), each
+# for repl/, the web REPL's sessions: web/github/, and starlark-go's own tests: tests/upstream/), each
 # checked as it is run:
-#   --starlarkcompat  for the tools run by starlark-go (the compiler, the
+#   --starlarkcompat  for the tools that are plain Starlark (the compiler, the
 #                     libraries, the checker, the template language, the
 #                     unit tests); and for
-#                     starlark-go's programs (tests/compile, compile_errors,
+#                     plain Starlark programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
@@ -38,7 +38,7 @@
 #   --host=serve      for the programs that a host calls (serve/*, session/*, release/*, system/*, journal/*, tests/files/main.ray: test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
-#                     bin/raisinserve's default --templates)
+#                     bin/raisin serve's default --templates)
 # Each file's result, one line ("<file>: ok", "<file>: N type errors",
 # "<file>: <the syntax error>" or "<file>: exit S, <last line>"), must be exactly its line in
 # tests/typecheck_all.expected: so a file that now checks, or checks with
@@ -116,10 +116,10 @@ result() {
 
 if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
 rm -rf out/typecheck_all; mkdir -p out/typecheck_all
-git ls-files '*.ray' '*.star' ':!repl/' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
+git ls-files '*.ray' '*.star' ':!repl/' ':!tests/upstream/starlark-go/' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
 : > out/typecheck_all.txt
 : > out/typecheck_all.gate
-git ls-files '*.ray' '*.star' ':!repl/' | while read -r f; do
+git ls-files '*.ray' '*.star' ':!repl/' ':!tests/upstream/starlark-go/' | while read -r f; do
   l="out/typecheck_all/$(printf '%s' "$f" | tr / %).line"
   if implementation "$f"; then cat "$l" >> out/typecheck_all.gate; else cat "$l" >> out/typecheck_all.txt; fi
 done

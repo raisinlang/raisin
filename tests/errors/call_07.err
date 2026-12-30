@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_07.ray:1:8: in <toplevel>
+Error in int: int: cannot convert list to int

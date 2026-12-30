@@ -19,7 +19,7 @@ const servers = [];
 process.on("exit", () => servers.forEach((p) => p.kill("SIGKILL")));
 
 async function serve(port, journal, ...more) {
-  const p = spawn("bin/raisinserve", [`--addr=localhost:${port}`, "--now=2026-11-13T12:00:00Z", `--journal=${journal}`,
+  const p = spawn("bin/raisin", ["serve", `--addr=localhost:${port}`, "--now=2026-11-13T12:00:00Z", `--journal=${journal}`,
     "--descriptor_set=examples/exchange/fix.binpb", ...more, "examples/exchange/exchange.ray"], { stdio: ["ignore", "pipe", "pipe"] });
   servers.push(p);
   let log = "";

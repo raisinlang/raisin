@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_16.ray:2:2: in <toplevel>
+Error: range value does not support item assignment

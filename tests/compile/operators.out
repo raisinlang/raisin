@@ -1,0 +1,49 @@
+(3, -1, 2, False, True, True, True, False, False)
+(1073741824, 1073741822, 1073741823, False, True, False, False, True, True)
+(-1073741825, -1073741823, 1073741824, False, True, True, True, False, False)
+(-1, -2147483647, -1152921503533105152, False, True, True, True, False, False)
+(2147483646, 0, 1152921502459363329, True, False, False, True, False, True)
+(-2147483648, 0, 1152921504606846976, True, False, False, True, False, True)
+(4611686018427387907, 4611686018427387901, 13835058055282163712, False, True, False, False, True, True)
+(-10, 0, 25, True, False, False, True, False, True)
+(3.75, -0.75, 3.375, False, True, True, True, False, False)
+(nan, nan, nan, True, False, False, True, False, True)
+(nan, nan, nan, False, True, False, False, True, True)
+(nan, nan, nan, False, True, True, True, False, False)
+(+inf, +inf, nan, False, True, False, False, True, True)
+(0.0, 0.0, -0.0, True, False, False, True, False, True)
+(nan, -inf, -inf, False, True, True, True, False, False)
+[False, True, False, False, True, True, True, False, False, False]
+[False, True, True, True, False, False, False, False, True, False]
+[True, False, False, True, False, True, True, True, True, True]
+[False, True, True, True, False, False, False, False, True, True]
+[False, True, False, False, True, True, False, False, False, False]
+[False, True, False, False, True, True, False, True, False, False]
+[True, False, False, True, False, True, True, True, True, True]
+[False, True, False, False, True, True, True, True, False, False]
+(True, False, False, True, 1, 10)
+(False, True, False, True, None, 20)
+(True, False, False, True, 2, 30)
+(True, False, False, True, 1, 30)
+(True, 1)
+(True, "minus one")
+(True, "four five")
+(True, "big")
+(True, "one")
+(1, 2)
+(4, 3)
+("x", None)
+(1, 2)
+[(0, 0), (1, -1), (-2, 2), (3, -3)] [(0, 0), (10, 100)] [(0, 0), (1, -1)]
+[(67, 67), (68, 68), (69, 69)]
+True False struct(a = 10, b = 100, c = 1) struct(a = 20, b = 200, c = 2)
+(3, 1, 2, 7, 5, 56, 3, -7, -8, 7)
+(-4, 1, 0, -5, -5, -56, -4, 7, 6, -7)
+(1073741824, 0, -1073741824, -1, 1073741823, -8589934592, -536870912, 1073741824, 1073741823, -1073741824)
+(1, 0, 1073741823, 1073741823, 0, 8589934584, 536870911, -1073741823, -1073741824, 1073741823)
+(922337203685477580, 4, 0, 4611686018427387909, 4611686018427387909, 36893488147419103232, 2305843009213693952, -4611686018427387904, -4611686018427387905, 4611686018427387904)
+(3.75, 3.0, 1.5, -7.5, 7.5)
+(-3.75, -4.0, 0.5, 7.5, -7.5)
+(nan, nan, nan, nan, nan)
+(4.0, 0.0, 4.0, False, True, "a%dba%db", "a%dba%db", "a%dba%db", "a2b", [1, 2, 3, 1, 2, 3], [1, 2, 3, 1, 2, 3], {2: "two"}, True, "d", True, True, False, True)
+(1.5, -0.5, 0.5, False, False, "%dé", "%dé", "%dé%dé", "1é", ["x", "y", "x", "y"], ["x", "y"], {"k": 1.5}, True, "d", True, True, False, False)

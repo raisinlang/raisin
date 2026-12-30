@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/compile/err_frozen_default.ray:4:21: in <toplevel>
+  tests/compile/modules/mathlib.ray:23:15: in append_default
+Error in append: append: cannot append to frozen list

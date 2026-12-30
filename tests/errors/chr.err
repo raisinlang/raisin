@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/chr.ray:1:8: in <toplevel>
+Error in chr: chr: Unicode code point -1 out of range (<0)

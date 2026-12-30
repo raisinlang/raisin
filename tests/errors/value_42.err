@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_42.ray:1:7: in <toplevel>
+Error: index 0 out of range: empty string

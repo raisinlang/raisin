@@ -1,0 +1,69 @@
+42
+-7
+1073741824
+-1073741825
+1073741823
+True
+123456789000
+-4
+1
+-1
+-4
+1099511627776
+-1
+271
+9223372036854775807
+-9223372036854775808
+-1234567890123
+-5
+hello world
+"tab\there \"q\" \\ \x01 é"
+ababab
+e
+True
+False
+6
+(1, "a")
+"x"
+x
+[1, "a", None, True, (2,), (3, 4), [], {}]
+[1, 2, 3]
+(1, 2)
+[0, 0, 0]
+(1, "x", 1, "x")
+True
+30
+10
+{"b": 10, "a": 2, 3: "three", (1, 2): None, 1099511627776: "big"}
+5
+2
+True
+False
+big
+100
+99
+0
+2401
+2401
+50
+34650
+True
+False
+True
+True
+True
+False
+True
+int
+int
+string
+list
+tuple
+dict
+NoneType
+bool
+True
+False
+True
+True
+True

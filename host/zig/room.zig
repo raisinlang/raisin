@@ -1,14 +1,14 @@
 //! The room on the disk where a server's journal is, looked at every ten
 //! seconds (EXTENSIONS.md, "A disk that is nearly full"): when it is nearly
 //! full, events are refused before the program gets them, so that none fails
-//! halfway, until there is room again. As host/serve/room.go, for a server alone.
+//! halfway, until there is room again. As host/zig/room.zig, for a server alone.
 //!
 //!     low         full within three days at the rate of the week's fastest day, or under 10% of all
 //!     nearly full under 20 minutes of the fastest growth, or 200 MB
 //!
 //! The growth is that of the journal and the files beside it, as far as this
-//! run has seen it. For tests, RAISINSERVE_ROOM=FILE has what is free
-//! ({"disk": BYTES, "disk_total": BYTES}), and RAISINSERVE_ROOM_EVERY how often it looks (100ms, 2s).
+//! run has seen it. For tests, RAISIN_ROOM=FILE has what is free
+//! ({"disk": BYTES, "disk_total": BYTES}), and RAISIN_ROOM_EVERY how often it looks (100ms, 2s).
 const std = @import("std");
 const files = @import("files.zig");
 
@@ -45,7 +45,7 @@ pub const Room = struct {
     }
 
     fn every() i64 {
-        const x = files.env("RAISINSERVE_ROOM_EVERY") orelse return 10_000;
+        const x = files.env("RAISIN_ROOM_EVERY") orelse return 10_000;
         const ms = std.mem.endsWith(u8, x, "ms");
         const n = std.fmt.parseInt(i64, std.mem.trimEnd(u8, x, "ms"), 10) catch return 10_000;
         return std.math.clamp(if (ms) n else n *| 1000, 1, 1 << 32);
@@ -123,7 +123,7 @@ const Space = struct { free: i64, all: i64 };
 
 fn space(a: std.mem.Allocator, dir: []const u8) ?Space {
     var x = onDisk(a, dir);
-    if (files.env("RAISINSERVE_ROOM")) |file| {
+    if (files.env("RAISIN_ROOM")) |file| {
         const said = std.json.parseFromSliceLeaky(struct { disk: ?i64 = null, disk_total: ?i64 = null }, a, files.read(a, file) catch return x, .{ .ignore_unknown_fields = true }) catch return x;
         if (x == null) x = .{ .free = 0, .all = 0 };
         if (said.disk) |n| x.?.free = n;

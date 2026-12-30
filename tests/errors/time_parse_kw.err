@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_kw.ray:1:22: in <toplevel>
+Error in parse_time: parse_time: unexpected keyword argument "fromat" (did you mean format?)

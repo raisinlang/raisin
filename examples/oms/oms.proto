@@ -1,7 +1,7 @@
 // The messages of an order management system (OMS): a firm's orders,
 // checked against the market's prices, and filled by its broker
 // (examples/oms/oms.ray). Regenerate oms.binpb with
-//   go run -C tools/protoc . -I ../../examples/oms -o ../../examples/oms/oms.binpb oms.proto
+//   protoc --include_imports -I examples/oms --descriptor_set_out=examples/oms/oms.binpb oms.proto
 syntax = "proto3";
 
 package oms;

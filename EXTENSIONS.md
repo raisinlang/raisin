@@ -31,10 +31,8 @@ see and to check.
   `tests/extensions/modules/<name>_*.ray`). There is nothing to compare
   against in starlark-go, so the expected output is written by hand and
   checked against Python where the feature comes from Python.
-  `tests/extensions.sh` runs them; test.sh runs it with both the
-  interpreted and the self-compiled compiler.
-- The starlark-go reference (bin/raisinhost) and the differential tests in
-  tests/compile/ and tests/errors/ stay pure starlark-go: a program there
+  `tests/extensions.sh` runs them.
+- tests/compile/ and tests/errors/ are programs of plain Starlark (`--starlarkcompat`): one there
   must not use an extension.
 
 ## dir() with no arguments
@@ -168,11 +166,9 @@ checker what a value is when it can't know, as a cast does in Java.
   Without it (`--starlarkcompat`), None is not of type t, and fails.
 - A `type(x) == "list"` test narrows x the same way without failing
   (below, "Static types"); a cast says the other branch can't happen.
-- Code: `cast` in lib/prelude.ray (compiled programs) and host/main.go
-  (bin/raisinhost, starlark-go); `_sp_cast` and `check_casts` in
+- Code: `cast` in lib/prelude.ray; `_sp_cast` and `check_casts` in
   typecheck/infer.ray. Tests: tests/extensions/cast.ray,
-  cast_starlarkcompat.ray, cast_err.ray, tests/cast_test.ray
-  (starlark-go), tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
+  cast_starlarkcompat.ray, cast_err.ray, tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
   err_cast_known.ray, err_cast_starlarkcompat.ray.
 
 ## Functions called as methods
@@ -240,13 +236,13 @@ error, "this expression has no effect: use its value, or print it
   defines or binds the name itself.
 - A docstring is allowed: a string literal first in a module or a def.
 - `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
-  bin/raisinserve; the "Starlark compatibility" checkbox in the browser
-  REPL) allows them, as starlark-go does; it also turns
+  bin/raisin serve; the "Starlark compatibility" checkbox in the browser
+  REPL) allows them, as Starlark does; it also turns
   contagious None off (below). tests/upstream/ runs starlark-go's tests
-  with it, and so do the differential tests in tests/compile/,
-  tests/errors/ and tests/compile_errors/ (starlark-go's programs), and
+  with it, and so do the tests in tests/compile/,
+  tests/errors/ and tests/compile_errors/ (plain Starlark programs), and
   raisin's own tools (the compiler, the type checker: plain Starlark,
-  which starlark-go runs too) are compiled with it.
+  which any Starlark interpreter runs too) are compiled with it.
 - In the REPL, an expression input that isn't such a call is taken as
   `print(expr)` (`abs(-1)` prints what `print(abs(-1))` does, and its
   value is saved in `_`), and that is the input the session holds:
@@ -484,7 +480,7 @@ diagnostics.
   parameter, `x : f(y)`) is an error unless the line lists its fields:
   then it is substituted like any other (`*f in clordid, quantity:
   replace.f if ... else new.f`, with new an implicit relation). Under
-  bin/raisinserve, an implicit relation that the templates' forms post to
+  bin/raisin serve, an implicit relation that the templates' forms post to
   has known fields, the forms' (and `id`, `time`): see "Serving reactive
   programs". In a
   REPL session, a variable defined only in a later input isn't known
@@ -865,7 +861,7 @@ diagnostics.
     a reactive program: only there is a None something that went wrong;
     with `--starlarkcompat` a None field is a value like any other).
   - Input that doesn't fit (with contagious None): a value given on
-    standard input (or in the REPL, or by bin/raisinserve: a form, a gRPC
+    standard input (or in the REPL, or by bin/raisin: a form, a gRPC
     request) may not have a None inside it, an element, a dict's key or
     value, a field at any depth, unless its definition allows one there
     (`?? None` on the field) or writes a None in its value; and it must be
@@ -1304,7 +1300,7 @@ diagnostics.
     of hash: of 4 billion such mistakes one is taken for a repeat. Two
     different ids are never taken for one.) An input that is kept needs no
     `for`: it has its events.
-  - bin/raisinserve doesn't start if a form changes an event that is gone
+  - bin/raisin serve doesn't start if a form changes an event that is gone
     (one with an input `id`): the member's other fields, and who posted
     it, would be too. So examples/order and examples/tasks say
     `take an order_request on held id` and `take a task_request on held id`. In a program with users,
@@ -1671,7 +1667,7 @@ diagnostics.
   - Rules: what E reads is defined before x (its from(y)s are of other
     variables than x), and x isn't redefined; this needs contagious None (the default
     in a reactive program). Standard input can't assign x (it is
-    computed), nor can bin/raisinserve's forms. `on` is a keyword
+    computed), nor can bin/raisin serve's forms. `on` is a keyword
     only in a definition's head: a relation named `on` (`an on:`)
     is as before.
   - Code: parser.ray (`parse_on_def`; `_on_triggers` takes E apart into
@@ -1774,7 +1770,7 @@ diagnostics.
     tests/extensions/for_*.ray, tests/rework.mjs (`lists`: random changes
     against a run of the last rows alone), tests/types/for.ray, err_for.ray.
 - Time: a program that declares a source named `time` (a number: the
-  time, in whatever unit the program and its host agree on; bin/raisinserve
+  time, in whatever unit the program and its host agree on; bin/raisin serve
   uses seconds) and defines a variable named `alarm` (the time it next
   wants to wake, or anything that isn't a number for none) has its alarms
   fired at exactly their time:
@@ -1791,7 +1787,7 @@ diagnostics.
     doesn't move time fires nothing: time only advances when the host
     says so.
   - The host moves time. On standard input that is `time : t` lines (or
-    `time : t; x : value`, an event with its time). bin/raisinserve sends
+    `time : t; x : value`, an event with its time). bin/raisin serve sends
     the time (Unix time: seconds since 1970, UTC; on startup too) with
     every update it makes, and,
     every few milliseconds, checks whether the program's alarm is due and
@@ -1801,7 +1797,7 @@ diagnostics.
     source (nothing else sets it), and `alarm` may be any definition.
   - Code: reactive.ray (`_r_alarms`, called by `_reactive_input`),
     serve/serve.ray (`tick`, the time sent with each update),
-    host/serve/main.go (`now()`, the ticker). Test:
+    host/zig/serve.zig (the time, the ticker). Test:
     tests/extensions/reactive_time.ray.
 - Components: a component is a struct block with parameters, a piece of
   reactive logic that the program instantiates as many times as it
@@ -1920,7 +1916,7 @@ diagnostics.
   prints TEXT on standard output when the program asks for its next
   line, i.e. after the output of the lines before it. So whoever feeds
   the program can tell where a line's output ends without an update
-  (which would be an event: "Transactions"); bin/raisinserve does. Code:
+  (which would be an event: "Transactions"); bin/raisin serve does. Code:
   `echoing` in host/run.mjs.
 - Asking a component: a page, `/api` or the REPL gives a component
   ("Components", above) its arguments, and gets the struct of what its
@@ -2017,7 +2013,7 @@ diagnostics.
   snapshot every variable is listed again, as at the start. A line the
   program prints that starts with `%` gets another `%` before it, so
   the feed's lines are told apart. A host can keep every value up to
-  date from it: bin/raisinserve does ("Serving reactive programs"), and
+  date from it: bin/raisin serve does ("Serving reactive programs"), and
   so does the REPL (its echoes). Two options say less, for a host that only wants what is
   so now: with `--changes=live` the journal's replay isn't told, only every
   value after it and then each update's changes; and `--changes_of=order,total,*_error` tells of those
@@ -2025,7 +2021,7 @@ diagnostics.
   `\0changes order,total,*_error`. A line `.changes order,total` of
   standard input, which isn't an event nor journaled either, has the feed go
   on with those variables, after their values now, and `.changes` with all
-  (bin/raisinserve does both: "Pages beside gRPC"). Tests: tests/extensions/*.ray with `# option:changes`,
+  (bin/raisin serve does both: "Pages beside gRPC"). Tests: tests/extensions/*.ray with `# option:changes`,
   tests/frp/ (run with --changes), tests/journal.sh, tests/snapshot.sh.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
@@ -2092,7 +2088,7 @@ diagnostics.
   - Without `--journal`, `.snapshot` is refused (a message on stderr).
   Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
   test: tests/snapshot.sh.
-- Saved states: with `--journal=FILE --savestate` (bin/raisinserve gives
+- Saved states: with `--journal=FILE --savestate` (bin/raisin serve gives
   it), the program's state is written to FILE.state now and then, in the
   background, and a restart starts from it and replays only the lines
   after it. Unlike a snapshot, it takes nothing out of the journal: FILE
@@ -2120,12 +2116,12 @@ diagnostics.
     makes no more.
   Code: "Saved states" in host/run.mjs, host/savestate.mjs, `readState`
   in host/journal.mjs; tests: tests/savestate.sh, tests/prompt.mjs.
-- Releases: with `--journal=FILE --releases` (bin/raisinserve gives it),
+- Releases: with `--journal=FILE --releases` (bin/raisin serve gives it),
   running a changed program on a journal is a new release, and
   FILE.releases keeps what going back to the one before it takes ("Rolling
   back", below).
   - A release is the program as compiled, its arguments, and the files given with
-    `--release_with=FILE`: bin/raisinserve gives the program's
+    `--release_with=FILE`: bin/raisin serve gives the program's
     source, its templates, the files served as they are (but .txt, .json
     and .pdf files beside the templates, which may be data) and the
     descriptor set. The other files the top level reads are kept too, as
@@ -2157,7 +2153,7 @@ diagnostics.
     they were given: running the release again on them tells (with the files its top
     level read at its last start).
   - What the program had sent to other systems can't be found again so, and
-    is recorded: before bin/raisinserve makes a gRPC call or answers one,
+    is recorded: before bin/raisin serve makes a gRPC call or answers one,
     the values of `M_call` and `M_response` it sends (or the failure it
     answers) are written to FILE.releases/<n>/sent, with the place in the
     journal, and synced to disk. The line `.sent {"NAME": ["VALUE"]}` of
@@ -2170,7 +2166,7 @@ diagnostics.
   the layout of FILE.releases), release/record.ray,
   `sending` in serve/serve.ray; tests: tests/releases.sh,
   tests/grpc_refire.sh.
-- Rolling back: `bin/raisinserve --rollback shop.ray` (or node
+- Rolling back: `bin/raisin serve --rollback shop.ray` (or node
   host/run.mjs --journal=FILE --rollback) goes back to the release before the current one,
   and keeps the events received since. A server that runs goes on
   meanwhile, and then serves the old release, without a restart; a program
@@ -2203,7 +2199,7 @@ diagnostics.
     the current release wrote stays. Both are listed.
   - The rollback is a new release, that runs the old program. While the
     program given at a start is still the one rolled back, that one runs
-    instead, from what was recorded (its pages too, with bin/raisinserve),
+    instead, from what was recorded (its pages too, with bin/raisin serve),
     and says so. A changed program is a release as ever; `--release` runs
     the program given though it was rolled back.
   - Nothing is lost: the journal up to then is in FILE.releases/events-<n>-<date>,
@@ -2243,16 +2239,7 @@ diagnostics.
     to: its program doesn't have the commands that this takes. Nor can one
     that ran with `--shards`, an option that raisin no longer has. A changed program
     takes `--replay` to go on from the journal of one.
-  - Of a server with groups ("Groups"), or several, give it once, beside any of
-    them; also `--rollback=check`, so the
-    server has to run. All groups are checked first, and if one has a problem,
-    none goes back. The list id is then of all groups' problems together. Then
-    each group goes back at its own event, those that one server leads one after
-    another, so for a while some groups run the one version and others the other.
-    If one fails then (most of its servers are away, say), the command
-    says which, and given again it brings back only those. In the same way it ends
-    an upgrade that only some groups made: those go back to what the others
-    run. Once all have gone back, another `--rollback` undoes it, as ever.
+  - Of several servers, give it once, beside any that has a copy: "Backups".
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
   - After an upgrade, it is the state that the release before ended with, and
     the events since the upgrade, as ever. The values that the upgrade worked
@@ -2260,20 +2247,19 @@ diagnostics.
   Code: release/back.ray, release/rollback.ray (what it comes to, and the
   report), release/again.ray (which runs a release again, and has the
   warning), `finish_pending` in journal/recording.ray,
-  host/serve/rollback.go (a server that runs), copyback.go (several copies),
-  grouprollback.go (groups),
+  host/zig/live.zig (a server that runs), cluster.zig (several copies),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_grpc.sh,
-  tests/groups_upgrade.mjs.
-- Backup and restore: `bin/raisinserve --backup=DIR shop.ray` copies
+  tests/copies.mjs.
+- Backup and restore: `bin/raisin serve --backup=DIR shop.ray` copies
   the journal, and what is beside it, to DIR, while the program runs or
   not; `--restore=DIR` makes a journal from it again (or node host/run.mjs
   with `--journal=FILE` in place of the program).
 
-      bin/raisinserve --backup=/backups/shop shop.ray
-      bin/raisinserve --backup=check:/backups/shop
-      bin/raisinserve --restore=/backups/shop shop.ray
-      bin/raisinserve --restore=/backups/shop --until="2026-12-24 14:05" shop.ray
+      bin/raisin serve --backup=/backups/shop shop.ray
+      bin/raisin serve --backup=check:/backups/shop
+      bin/raisin serve --restore=/backups/shop shop.ray
+      bin/raisin serve --restore=/backups/shop --until="2026-12-24 14:05" shop.ray
 
   - The program doesn't wait, nor hear of it: a journal is only added to, so
     its whole lines at one moment are all it takes. A second backup to the
@@ -2322,11 +2308,11 @@ diagnostics.
   Code: journal/backup.ray, whose header has the layout of DIR, release/backup.ray
   (the check) and journal/times.ray;
   tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
-- Upgrading a server: `bin/raisinserve --upgrade shop.ray`,
+- Upgrading a server: `bin/raisin serve --upgrade shop.ray`,
   run beside the server on the same journal, has it go on with that program, without a
   stop.
 
-      $ bin/raisinserve --upgrade shop.ray
+      $ bin/raisin serve --upgrade shop.ray
       shop.ray:9:5: order.fee keeps its old values: it refers to order_in, which isn't derived
       order.channel: "web" in 100,002 of 100,002 rows
       Upgraded: release 5 takes the place of release 4. --rollback goes back to it.
@@ -2430,20 +2416,14 @@ diagnostics.
   - A copy that is started with another program than the copies run doesn't
     bring it in: it runs what they do, and says so, until `--upgrade`. (Only its
     pages, if they are all that differs, are its own.)
-  - Of a server with groups ("Groups"), or several, give it once. All groups are checked first, and if one can't go over, none
-    does. Then each does, at its own event, those that one server leads one after
-    another: a few seconds each, in which the server goes on, but for the pause. So for
-    a while some groups run the new version, and others the old. If one fails
-    then (most of its servers are away, say), the command says which, and can be given
-    again. A server shows the new version's pages once its groups have all gone over.
+  - Of several servers, give it once, beside any that has a copy: "Backups".
   Code: release/compare.ray (the rule, as a plan),
   `_r_upgrade` in
   compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
-  release/upgrade.ray, `switch_to` in release/record.ray, host/serve/rollback.go
-  (the server's part), copyback.go (several copies), groupupgrade.go (groups),
-  and `upgradeArgs` in main.go (the checks);
+  release/upgrade.ray, `switch_to` in release/record.ray, host/zig/live.zig
+  (the server's part), cluster.zig (several copies);
   tests: tests/upgrade_state.mjs (against replays), tests/upgrade.sh,
-  tests/upgrade_grpc.sh, tests/copies.mjs, tests/groups_upgrade.mjs.
+  tests/upgrade_grpc.sh, tests/copies.mjs.
 - Checking a release: whether a changed program can take the place of the
   last release is found by comparing the two definitions by definition, before
   it runs, so an upgrade doesn't fail halfway. `--mode` says what it has to
@@ -2535,12 +2515,12 @@ diagnostics.
 - Trying things out: with `--mode=play` any program runs on any journal, also
   one that can't be released. It is given all events again.
 
-      bin/raisinserve --addr=localhost:8081 --journal=shop.journal --mode=play new/shop.ray
+      bin/raisin serve --addr=localhost:8081 --journal=shop.journal --mode=play new/shop.ray
 
   - On a real journal, a server's say, it plays on a copy, shop.journal.play,
     of all events that ever came. The real one isn't touched, and its server can go on
     running (at another address). The next `--mode=play` goes on with the copy; `--fresh`
-    makes a new one. If `raisinserve` has no journal yet, it begins such a copy without
+    makes a new one. If `raisin serve` has no journal yet, it begins such a copy without
     data, and leaves the real name free.
   - Calls to other systems (`M_call`) aren't made on such a copy: they fail
     as if the other server couldn't be reached. `--calls` makes them.
@@ -2548,7 +2528,7 @@ diagnostics.
     release can be made from it. The same is true of one that began in
     play mode: begin the first release with a new journal.
   - It writes no `shop.release`, and isn't for several copies.
-  Code: journal/copy.ray, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
+  Code: journal/copy.ray, and `uncalled` in host/zig/grpc.zig; test: tests/play.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -2962,7 +2942,7 @@ its lists: "Several from one"):
   gives no other event (standard error says it), so a program that logs
   its failures to a full disk ends.
 - `transaction` gets no value for a `write_failed` event: it goes on
-  saying what the event before did (bin/raisinserve shows it as the
+  saying what the event before did (bin/raisin serve shows it as the
   answer to a POST).
 - On startup, a file that can't be written makes startup fail (exit
   status 1), and none is written. In the REPL, the input is refused.
@@ -3055,10 +3035,10 @@ value. So an event that fails can still have an answer, made from its
 After `request : struct(qty = 0)`, order has no new member, order_error
 has one, and refused gets `struct(id = 2, what = "request", why =
 "order.cost")`. (A failed request's key is free again: the next request
-gets it. bin/raisinserve's gRPC requests are given keys of their own,
+gets it. bin/raisin serve's gRPC requests are given keys of their own,
 "gRPC", for that reason.)
 
-bin/raisinserve gives each page the transaction of the POST it answers
+bin/raisin serve gives each page the transaction of the POST it answers
 ("Serving reactive programs"), and gRPC can answer a request whose update
 failed with a response made from `transaction` ("gRPC").
 
@@ -3071,7 +3051,7 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
 
 - Activation: on in every program, but one compiled with
   `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
-  bin/raisinserve, host/typecheck.mjs; the "Starlark compatibility"
+  bin/raisin serve, host/typecheck.mjs; the "Starlark compatibility"
   checkbox in the browser REPL), which also allows expression statements
   with no effect (above) and can't have reactive variables. There is no
   other switch (`--contagiousnone`, which turned it on in a program
@@ -3514,7 +3494,7 @@ Why it is so: [design/enums.md](design/enums.md).
   the program creates, with as many values: "the program creates no case
   .chash", ".card holds 1 value, not 0". The def that creates the case
   isn't called, so what it checks isn't checked there.
-- Served programs (bin/raisinserve): a form's field whose value in the
+- Served programs (bin/raisin serve): a form's field whose value in the
   block is a case without values, `method: .cash`, takes the name of one
   (`<option>cheque</option>`; the options are checked with the program's
   types). A template's `$payment.method` and `/api` give `cheque` for
@@ -3564,8 +3544,7 @@ gRPC gives and takes ("gRPC", below).
   types.
 - An enum's value is `.NAME`, or `.UNRECOGNIZED(number)` for a number that
   the schema has no name for (sent by a newer program, say; it is passed
-  on as it came). This holds for closed enums too, as the protobuf library
-  of the server (Go's) hands those numbers on. Of several names for one
+  on as it came). This holds for closed enums too. Of several names for one
   number (`allow_alias`), what is read has the first. `shop.Side("BUY")`
   and `shop.Side(1)` convert a name or a number.
 - A `oneof` is one field of its message, named as in the `.proto` file: the
@@ -3578,7 +3557,7 @@ gRPC gives and takes ("gRPC", below).
   and a message has no field for a `oneof`.
 - Code: compiler/descriptors.ray (the schema, for the compiler and the type
   checker), lib/proto.ray (`_pr_enum_out`, `_pr_get_oneof`),
-  typecheck/proto.ray (`enum_type`, `_oneof_type`), host/serve/grpc.go.
+  typecheck/proto.ray (`enum_type`, `_oneof_type`), host/zig/proto.zig.
   Tests: tests/extensions/case_proto.ray, tests/types/cases_proto.ray,
   err_cases_proto.ray, tests/grpc.sh.
 
@@ -3592,7 +3571,7 @@ variable and function of `prog.ray` without any annotation, reports the
 places where the types don't fit, and writes what it inferred to
 `prog.ray_it`. The programmer may state types in a third file,
 `prog.ray_t`: the program is then checked against them. The program
-itself is never touched (it stays plain Starlark that starlark-go runs),
+itself is never touched (it stays plain Starlark),
 and the compiler doesn't use the types. Checking is a separate step,
 optional but for a program with reactive variables, for which it is
 mandatory, as contagious None is: the run time relies on what the
@@ -3603,7 +3582,7 @@ mutates a reactive variable's value in place ("Mutation", under
 checks such a program before running it, and doesn't run it if it has
 type errors (it prints them, then "run.mjs: not run: it has type
 errors", exit status 1); a check that passed is cached next to the
-program's compiled Wasm (host/check.mjs). raisinserve checks the program
+program's compiled Wasm (host/check.mjs). raisin serve checks the program
 it serves the same way, with its templates' forms and its descriptor
 set ("Serving reactive programs"; run.mjs's `--forms=DIR`), and the REPL
 checks every input of a session with reactive variables (whatever
@@ -4451,7 +4430,7 @@ output) and kept as comments after the header of `prog.ray_it` (and of the
 types `--print` prints). The browser REPL marks them in what is typed as
 it marks type errors, in a softer color (amber, a dotted line).
 `host/run.mjs` prints them on standard error each time it runs the program
-(`warningsIn` in host/warnings.mjs), and so does bin/raisinserve, at the start,
+(`warningsIn` in host/warnings.mjs), and so does bin/raisin serve, at the start,
 naming the program that it derives.
 
 ### Fields that keep their value
@@ -4618,9 +4597,6 @@ reads as empty, and the exit status).
   variables that may be unassigned, and item assignments that can't
   fail.
 - `main.ray`: the command line, diagnostics, the `.ray_it` writer.
-  `bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]...
-  [--descriptor_set=FILE] prog.ray` runs it interpreted (`--start=` names each `.ray_t` file that
-  exists, since Starlark can't ask).
 
 ### Not covered
 
@@ -4671,18 +4647,13 @@ which changes need tests.
 
 How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIONS.md).
 
-    (cd host && go build -o ../bin/raisinserve ./serve)
-    bin/raisinserve examples/order/order.ray      # http://localhost:8080/
+    host/zig/build.sh
+    bin/raisin serve examples/order/order.ray      # http://localhost:8080/
 
-`bin/raisin serve`, once that is built (`host/zig/build.sh`), can take the place of `bin/raisinserve` in what
-follows: one process without Go or Node, on the same files. It has no `--readers`,
-groups or `--load` yet, and refuses them. Several copies of a server it has ("Backups", and what differs there: "Copies with bin/raisin serve").
-`bin/raisin build --serve prog.ray -o SERVER` makes one native program of it, with its pages and descriptor set in it:
-`./SERVER --addr=:8080` (design/native.md, "Native servers").
-
-`bin/raisinserve prog.ray` runs a reactive program and serves pages made
+`bin/raisin serve prog.ray` runs a reactive program and serves pages made
 from HTML templates (the language of `template/`, see
-template/README.md) next to the program. Every page sees every reactive
+template/README.md) next to the program. `bin/raisin build --serve prog.ray -o SERVER` makes one native program of the
+two, with its pages and descriptor set in it: `./SERVER --addr=:8080` (design/native.md, "Native servers"). Every page sees every reactive
 variable of the program, and a form posted to a reactive variable that
 reads no other becomes a line of the program's standard input.
 
@@ -4775,7 +4746,7 @@ reads no other becomes a line of the program's standard input.
   `<relation>.<field>` aren't fields. When several forms post to the
   same name, a field that a form without an `id` lacks is `| None`
   too (a form with one edits a member, which keeps the fields the form
-  hasn't); forms that disagree on a field's type stop raisinserve at the
+  hasn't); forms that disagree on a field's type stop raisin serve at the
   start. So the program needn't define what a form sends: in
   examples/order/order.ray, `order_request` is an implicit relation
   (see "Relations" above), and its members have exactly the forms'
@@ -4790,8 +4761,8 @@ reads no other becomes a line of the program's standard input.
   posting to a name the program neither defines nor reads fields of is
   a warning, at the start.
 - Checking the types: `node host/typecheck.mjs --forms=DIR prog.ray`
-  (DIR: the templates; raisinserve's default is the program's directory;
-  raisinserve does this before it starts, and doesn't serve a program with
+  (DIR: the templates; raisin serve's default is the program's directory;
+  raisin serve does this before it starts, and doesn't serve a program with
   type errors; there is no way around it)
   types an implicit relation that the forms post to from them (its key,
   the fields, `time`; a field read that no form sends is an error:
@@ -4815,7 +4786,7 @@ reads no other becomes a line of the program's standard input.
           *field: card.field if card is not None else bank.field   # amount, time: what both forms send
           account: card.number if card is not None else bank.iban
 
-  raisinserve lists them in its copy of the program (`*field in amount,
+  raisin serve lists them in its copy of the program (`*field in amount,
   time:`), and the type checker (`--forms`) expands the template the same
   way. The relation that didn't fire reads as None ("Triggers"). Each
   makes a payment (`a payment:` with `id id: paid.key`, `amount:
@@ -4875,20 +4846,16 @@ reads no other becomes a line of the program's standard input.
   (its Referer, if on this server; else `/`). One that fails renders that
   page again with the variable `error` (422, or 409): the field that
   didn't convert, the conflict, or the program's error for the line.
-- How it is made. serve/serve.ray is all of it but the HTTP: bin/raisinserve
-  (host/serve/main.go) is Go's net/http server, which calls its
+- How it is made. serve/serve.ray is all of it but the HTTP: `bin/raisin serve`
+  (host/zig/serve.zig; its HTTP: web.zig, tested by tests/http.mjs) calls its
   `handle(server, request)` for every request, one at a time. serve.ray
   is written in raisin's own dialect (contagious None: `x is None`, `x ??
   default`, and system/host.ray's `same(a, b)` for an == of values that
   may hold None), compiled to Wasm by raisin (serve/main.ray, the
-  functions a host calls by name, with `--test --recursion`:
-  host/wasmcache.mjs's compileServe), and run by Node
-  (host/serve_node.mjs, a child process of raisinserve's), which main.go
-  calls through two pipes, a JSON value a line (host/serve/ray.go); or, by
-  `bin/raisin serve`, in its own process (host/zig/serve.zig; its HTTP: web.zig, tested by tests/http.mjs). What
-  serve.ray has of its host is system/host.ray's and serve/host.ray's: JSON in raisin, files
-  from Node, the program's input and output, and the questions Node passes
-  on to raisinserve (the time, the keys that hash passwords and sign
+  functions a host calls by name, with `--test --recursion`), and run in the
+  server's own process. What
+  serve.ray has of its host is system/host.ray's and serve/host.ray's: JSON in raisin, files,
+  the program's input and output, and the questions that the host answers (the time, the keys that hash passwords and sign
   cookies). A browser runs the same Wasm (NOTES.md, "Serving in a
   browser"). serve.ray reads the program through compiler/reflect.ray,
   which parses it with the compiler's parser (NOTES.md, "A reflective
@@ -4920,8 +4887,7 @@ reads no other becomes a line of the program's standard input.
   `/api`) has it follow all of them, which costs their values once, and after
   1,000 lines given to the program with no page between it stops again
   (serve/serve.ray's `_follow`, `rest` and `IDLE`). Pages show the same as if
-  it always did. With several copies, with `--readers`, and where the program is a
-  process of its own (above), all are followed. Test: tests/pages.mjs.
+  it always did. With several copies all are followed. Test: tests/pages.mjs.
 
   In that one thread the feed gives serve.ray the values themselves, in
   place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
@@ -4959,11 +4925,10 @@ reads no other becomes a line of the program's standard input.
   (default: the program's name with `.journal`, beside it, also for `--upgrade`,
   `--rollback`, `--backup` and `--restore`, which take the program for that; `none`:
   nothing is kept; one server at a time can use it, by a lock on FILE.lock:
-  host/serve/journal.go; test: tests/journal_serve.sh)
+  host/zig/serve.zig; test: tests/journal_serve.sh)
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
-  back"), `--readers=N` ("Several cores"), `--independent-by=FIELD --groups=N`
-  ("Groups"), and the compiler's
+  back"), `--join` ("Backups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
@@ -5029,7 +4994,7 @@ reads no other becomes a line of the program's standard input.
     users may see (a page shows what its template does: `$if="me"`);
     sharing a member with some users but not all.
   Code: serve.ray (`_me`, `_users`, `_login`, `_logout`,
-  `_same_origin`), host/serve/auth.go (hashes, signatures),
+  `_same_origin`), host/zig/auth.zig (hashes, signatures),
   template.ray (`server_fields`, also the type checker's). Tests:
   tests/serve.sh, tests/serve/tasks.out.
 - Admin: `/admin` is made by the server for every program, as
@@ -5172,7 +5137,7 @@ reads no other becomes a line of the program's standard input.
   - A program with a variable called `ask` has that variable's page there instead,
     and no prompt.
   - Code: serve/prompt.ray (the program that a question is made into, and the
-    page), serve.ray (`_prompt`), host/serve/prompt.go, host/ask.mjs (the process).
+    page), serve.ray (`_prompt`), host/zig/serve.zig.
     Tests: tests/serve.sh ("the admins' prompt"), tests/prompt.mjs.
 - JSON: `/api/<name>` is every reactive variable as JSON, for clients
   other than browsers' pages (a script, a page's own JavaScript, an
@@ -5212,7 +5177,7 @@ reads no other becomes a line of the program's standard input.
   other page it is None (shown as nothing: put what reads its fields
   under `$if="transaction"`). An answer of `POST /api/<name>` has the
   field `"transaction"` too. These need the program, or a template, to
-  read `transaction` (raisinserve's copy of the program reads it, so it
+  read `transaction` (raisin serve's copy of the program reads it, so it
   is always there, as an implicit variable, unless the program defines
   its own). It can't be posted to (405: "transaction is given its value
   by raisin, after each event"), isn't in `GET /api` nor in the admin,
@@ -5223,11 +5188,11 @@ reads no other becomes a line of the program's standard input.
   directory `static/` (`/static/img/logo.png`), with an extension the
   server knows (`.css`, `.js`, `.txt`, `.json`, images: `.png`, `.jpg`,
   `.gif`, `.webp`, `.svg`, `.ico`; `.pdf`, fonts) is that file as it is.
-- In production, behind a web server: raisinserve is meant to sit behind
+- In production, behind a web server: raisin serve is meant to sit behind
   a reverse proxy (nginx, Caddy, Apache), which does HTTPS, serves the
   static files itself if you like, and passes the rest on.
 
-      bin/raisinserve --addr=unix:/run/tasks/tasks.sock --proxy \
+      bin/raisin serve --addr=unix:/run/tasks/tasks.sock --proxy \
           --journal=/var/lib/tasks/tasks.journal /srv/tasks/tasks.ray
 
   - `--addr=unix:PATH` listens on a Unix socket (mode 0660) instead of a
@@ -5297,11 +5262,11 @@ reads no other becomes a line of the program's standard input.
 
 ## gRPC
 
-    bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
+    bin/raisin serve --addr=none --descriptor_set=examples/grpc/shop.binpb \
         --grpc=localhost:50062 --grpc_target=shop.Prices=localhost:50061 \
         examples/grpc/shop.ray
 
-`bin/raisinserve` also serves a reactive program over gRPC and makes gRPC
+`bin/raisin serve` also serves a reactive program over gRPC and makes gRPC
 calls for it, from the services of a descriptor set (`protoc
 --include_imports --descriptor_set_out`). Requests, replies and calls are
 members of relations named after a method, so a program serves or calls
@@ -5310,11 +5275,11 @@ reading these relations:
 
 | relation | what it is | who makes it |
 | --- | --- | --- |
-| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines; the program takes it: `take an M_request`) |
+| `M_request` | a request the program serves | raisin serve (an implicit relation, or one the program defines; the program takes it: `take an M_request`) |
 | `M_response` | the answer to it: the member that names the request (or a message of its stream: "Streams") | the program: defining it serves `M` |
 | `M_call` | a request to make: each new member is a call | the program: defining it calls `M` (with `--grpc_target`) |
-| `M_reply` | the reply to a call | raisinserve, if the program reads it (and takes it) |
-| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it (and takes it) |
+| `M_reply` | the reply to a call | raisin serve, if the program reads it (and takes it) |
+| `M_failure` | a call that failed: `code`, `message` | raisin serve, if the program reads it (and takes it) |
 
     # prices.ray: a server
     a Quote_response:
@@ -5340,7 +5305,7 @@ reading these relations:
   is None, which the program must handle (`Place_request.contact is
   None`); its key is
   `id`, the message's field `id` if it has one that is set, else the
-  next one (outside, `M_request_id`), which raisinserve gives it (one
+  next one (outside, `M_request_id`), which raisin serve gives it (one
   more than any request's and answer's so far), so that a request whose
   update failed, which is no member, leaves its key to no other. Going the other way (`M_response`,
   `M_call`), the struct's fields named like the message's are its fields
@@ -5361,7 +5326,7 @@ reading these relations:
   with an id field, either `id M_request_id: M_request.id` (prices.ray)
   or its own key, `id id: ...`, equal to the request's (shop.ray, whose
   call takes the request's key and whose answer the call's), else
-  raisinserve stops at the start ("Quote_response must name the request it
+  raisin serve stops at the start ("Quote_response must name the request it
   answers"). In the request's own update, a member of `M_response` added
   with another key is the answer too. Errors, as gRPC
   statuses (their messages: below): a request the program refuses (its
@@ -5387,14 +5352,14 @@ reading these relations:
   answer it; of a text of several lines, the first); if several checks
   failed, each one's, separated by `;`. For anything else that made the
   update fail it names the field (`order.left would be None`): the error's
-  own message (`key "kiwi" not in dict`) is on raisinserve's output only.
+  own message (`key "kiwi" not in dict`) is on raisin serve's output only.
   (With both kinds in an update, the fields named include those that
   `fail()` failed.) tests/grpc/refused.ray has one of each.
 
   No answer before the
   request's deadline (or `--grpc_timeout`, 30s by default) is
   `DEADLINE_EXCEEDED`; a method the program doesn't define `M_response` for
-  is `UNIMPLEMENTED`. raisinserve stops at the start if the program serves
+  is `UNIMPLEMENTED`. raisin serve stops at the start if the program serves
   nothing, or defines `M_response` for a method that takes a stream of
   requests or for a name two services have.
 - Calling (`--grpc_target=[SERVICE=]HOST:PORT`, repeatable; without
@@ -5423,7 +5388,7 @@ reading these relations:
   member of `M_call`, with a key of its own). So is a stream that was open.
   This takes a journal; the calls are kept beside it, in `FILE.calls`
   (delete it, and those that were cut off are taken as over). Code:
-  host/serve/calls.go. Test: tests/grpc_cut.sh.
+  host/zig/calls.zig. Test: tests/grpc_cut.sh.
 - Streams: a method that answers with a stream (`rpc Reports(Logon) returns
   (stream ExecutionReport)`) keeps its request open, and what the program
   has to tell is sent as it happens:
@@ -5438,7 +5403,7 @@ reading these relations:
 
   - Each new member of `M_response` is a message on the stream of the request that
     its field `M_request_id` names. That isn't an id field, as many
-    members have the same (raisinserve stops at the start if it is, or
+    members have the same (raisin serve stops at the start if it is, or
     isn't there). New is as for a call: a key (`id`) not
     sent yet, so a member that is recomputed isn't sent again. One that names no
     open stream is sent to nobody, then or later.
@@ -5456,7 +5421,7 @@ reading these relations:
     error says nothing.
   - An example, both ways: examples/exchange/ (a stock exchange that tells
     its clients of their trades) and tests/exchange/caller.ray (its clients).
-- Health: with `--grpc`, raisinserve also serves the standard
+- Health: with `--grpc`, raisin serve also serves the standard
   `grpc.health.v1.Health` (`Check` and `Watch`), which Kubernetes' gRPC
   probes, Envoy, Istio and gRPC's clients ask. The server (`""`) and each
   service that the program answers are `SERVING` once the journal is
@@ -5496,7 +5461,7 @@ reading these relations:
   the journal and answer, and one that is refused has no effect on the others. Given one at a time are streams, requests
   whose message has an `id`, those that are `take a M_request on unique id`, and all in a program with a source `time`. With 16 clients asking at once, a simple journaled
   request is taken 1,410 times a second (840 one at a time); with three copies on the same 4 cores, 880 (280).
-  Code: host/serve/grpc.go (`give`), serve/grpc.ray (`many`). Test: tests/many.mjs.
+  Code: host/zig/grpc.zig (`give`), serve/grpc.ray (`many`). Test: tests/many.mjs.
 - The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
   these relations from the messages: `M_request` is `struct[id:
   int, <the request's fields>]`, `M_reply` `struct[id: int, M_call_id: int,
@@ -5535,7 +5500,7 @@ reading these relations:
   `rpc`'s block. If it says more than the program shows (`NO_SIDE_EFFECTS` for
   a method that has side effects, `IDEMPOTENT` for one without `unique`), that is
   an error, at the variable that depends on the request; if it says less, a
-  warning. bin/raisinserve goes by what the checker finds, the same code in
+  warning. bin/raisin serve goes by what the checker finds, the same code in
   serve/grpc.ray's `plan`, not by the `.proto`.
   The checker also says whether a method's answer is made in the update that
   takes its request (`answered in the request's own update`), or later: a
@@ -5552,376 +5517,28 @@ reading these relations:
   program choosing a status code for its answer; several services with a
   method of the same name.
 - A request is answered from what the program printed for its line, if that
-  says the answer plainly (serve/grpc.ray's `now`): raisinserve sends its
+  says the answer plainly (serve/grpc.ray's `now`): raisin serve sends its
   fields as the text they have in the line, not as JSON, and serve.ray takes in
   what the update did once the answer is on its way, before the next call
   (state["later"] in system/host.ray). What else the update asks for, a call or
   a message of another client's stream, is sent right after the answer. So a
-  request's time is the program's own and one trip between two processes. A
+  request's time is the program's own. A
   method whose answer can come later or in a stream, a request with an `id`, one that is
   refused and a program with `time` go the longer way: serve.ray takes in the
   update, then finds the answer in its own state.
 - Code: serve/grpc.ray (which methods, the requests, the answers, the
-  calls), host/serve/grpc.go (grpc-go, with dynamic messages from the
-  descriptor set; the conversion of messages) or, in `bin/raisin serve`,
-  host/zig/grpc.zig (HTTP/2: h2.zig, messages: proto.zig, the record of calls: calls.zig), typecheck/infer.ray
+  calls), host/zig/grpc.zig (HTTP/2: h2.zig, messages: proto.zig, the record of calls: calls.zig), typecheck/infer.ray
   (`_grpc_inputs`, `_grpc_outputs`) and proto.ray (`grpc_struct`).
-  Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
-  -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
-  shop.proto`), and examples/exchange/, a stock exchange whose messages are
+  Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `protoc --include_imports
+  -I examples/grpc --descriptor_set_out=examples/grpc/shop.binpb shop.proto`, or `python3 -m
+  grpc_tools.protoc` of the package grpcio-tools), and examples/exchange/, a stock exchange whose messages are
   FIX's (fix.proto): what happens to an order is sent to its client
   on a stream. Tests: tests/exchange.sh,
   tests/grpc.sh (three servers: prices, shop and
   tests/grpc/caller.ray, driven by forms; then tests/grpc/quotes.ray and
   tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
-  stopping: host/serve/stop.go), tests/h2.mjs (what is malformed), tests/types/grpc.ray,
+  stopping), tests/h2.mjs (what is malformed), tests/types/grpc.ray,
   err_grpc.ray.
-
-### Several cores
-
-A server does one thing at a time, and so uses little more than one core. Two
-options of bin/raisinserve change that: `--readers=N` for what only reads, and
-`--independent-by=FIELD` for events ("Groups", below). A program is the same with them and without.
-
-**Pages.** With `--readers=N`, N more processes answer pages, so that a page
-holds up no event and no other page:
-
-    raisinserve --readers=3 examples/order/order.ray
-
-- They answer `GET` (pages, `/api` and static files, but not `/admin`), each
-  one page at a time.
-- What a visitor sees doesn't change: a page shows every event that was
-  answered before it was asked for. Each of the processes has the server's
-  state, and is given what the program printed before it makes a page.
-  serve.ray writes that text (serve.ray, `_untold`) once an event's answer is out,
-  so the answer doesn't wait for it.
-- A component that a page asks ("Asking a component") is answered by the
-  program, between two events. So such pages gain less.
-- gRPC gains nothing by itself, as each request is an event, also one that only
-  asks. But events no longer wait for pages.
-- Each takes the memory that the server's state takes, and some time for each
-  event, to take it in. They give way to the processes that take events, where
-  the system can do that. One less than the machine's cores is a good number if
-  most of what is asked for is pages.
-- Should one of them fail, the server says so, and goes on with the others, or
-  makes the pages itself.
-- With several copies, each copy can have its own.
-- Speed, on 4 cores that the clients share, a page of 100 rows for 12 of them:
-  1034 a second without, 1951 with 2, 2528 with 3. While orders come in
-  too, 660 pages and 167 orders a second without, 1490 and 378 with 2.
-  While no page is asked for, a reader costs an order of examples/exchange/ little:
-  2.0 ms, as without.
-- Code: host/serve/readers.go, serve/main.ray (`_hear`). Test:
-  `node tests/many.mjs --readers=2`.
-
-### Groups
-
-A program can often be run once for each
-group of keys. An exchange is one: its book reads all orders, but no order trades
-with one for another symbol. With `--independent-by=FIELD`, bin/raisinserve
-runs the whole program several times, each on a core of its own, and gives each
-event to the group of its FIELD:
-
-    raisinserve --independent-by=symbol \
-      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
-      examples/exchange/exchange.ray
-
-- `--groups=N` says how many times. Without it, or with `--groups=auto`, it is one for each
-  core that the server may use, and no more than fit in the free memory at 700 MB
-  each (what one of the exchange takes under load). One group's work keeps about one
-  core busy. The exchange took the most orders so, or close to it, with the clients
-  on another core (orders a second, one run of 6 s each):
-
-  | Cores | 1 group | 2 | 3 | 4 | 5 |
-  | --- | --- | --- | --- | --- | --- |
-  | 1 | 269 | 293 | | | |
-  | 2 | 352 | 517 | 442 | | |
-  | 3 | | 596 | 660 | 622 | 526 |
-
-  A journal keeps the number that it began with, also on a machine with more cores.
-- **You have to know that the program can handle each symbol on its own,** without looking
-  at any other. The server doesn't check it. Each
-  group has only its own events, so what the program counts, adds up, or keeps
-  unique over everything (`report.id + 1`, a `sum` over all orders,
-  `id cl_ord_id`) it does for its group.
-- To see what a split would have changed, run the journal of a server without
-  `--independent-by` both ways. It is only read, and nothing is served:
-
-      raisinserve --independent-by=check:symbol --groups=3 \
-        --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
-
-  It compares what each event changed, and lists each field that differs, with
-  the first event at which it did. Ids, and what is made of them (`"ACME-12"`),
-  are listed apart, as are the variables that no page could show. The exit status
-  is 1 if anything else differs. It finds only what those events show, and two
-  keys in one group aren't told apart, so more groups find more.
-- A gRPC request goes to the group that its field's value hashes to. Where the
-  field has another name in a method's request, say so:
-  `--independent-by=symbol,Cancel.instrument`. So for a form or a component:
-  `NAME.FIELD`.
-- A request for a stream without the field goes to every group, and the client
-  gets what they all send, as one stream. The messages for one key come in
-  order, those for keys of different groups in any order.
-- Any other request without the field is refused, with `UNIMPLEMENTED`, but
-  for one with the field of `--related-by` (below).
-- FIELD is the *independent key*: events with other values of it are handled
-  independently. A *related key*, `--related-by=FIELD2`, says what data they share:
-  an event that has no FIELD, but FIELD2, goes to every group. Only the events of one order of an order management system
-  (examples/oms) have to be taken one after another; a price only names its
-  symbol, and every group can have it:
-
-      raisinserve --independent-by=order_id --related-by=symbol --groups=4 \
-        --descriptor_set=examples/oms/oms.binpb --grpc=:50081 examples/oms/oms.ray
-
-  So a busy symbol's orders are taken on several cores, which `--independent-by=symbol`
-  can't do, and each group keeps every symbol's prices, which is the work that
-  is done again. The independent key says where an event has to be, as Kafka's
-  partition key does; the related key says only what is worth keeping
-  together, as Apache Ignite's affinity key.
-  - A gRPC request with FIELD2 and without FIELD (of a method whose message has
-    no FIELD) is taken by each group,
-    which journals it for itself. A group is given those that wait in one
-    call, and all groups get those that came to one server in the same order. It is answered once all have, with the first
-    group's answer, or with the first error that one of them gave. Those that
-    took it have it then: one sent again is taken twice by them, unless the
-    program says `unique` ("Repeated events").
-  - A call that the program makes because of such an event is made by each
-    group: right for one about an order, not for one about the symbol.
-  - What looks at several orders of a symbol at once (an exchange's book)
-    can't be split so: each group sees only its own orders.
-  - A form or a `POST` that names FIELD2 and not FIELD (in its address, its
-    form or its JSON) goes to every group too, and is answered with the first
-    group's answer, or the first that failed: the OMS's form that halts a
-    symbol.
-  - A page shows a relation that every group has a copy of once, the first
-    group's: one made only of such events (read through the program's
-    variables), as the OMS's `price` and `halted`. A relation made of no
-    event, or also of others, has the rows of all groups.
-  - A component is asked of the group of FIELD, and refused without it, as
-    before: one asked by FIELD2 alone would see only one group's orders.
-  - `--spread=S` gives each symbol's data to S groups only, from the one that
-    the symbol hashes to: an order goes to one of its symbol's S groups,
-    chosen by its order_id, and a price to those S. `--spread=1,ACME=4` gives
-    the busy ACME 4 groups and each other symbol 1, so that a quiet symbol's
-    data isn't kept again for nothing. Then every request with FIELD needs
-    FIELD2 too (a fill names its order's symbol, as FIX's do), or it is
-    refused; so does a form, and a component asked of a group. A page shows
-    a copied relation from all groups, each member once, by its key: one
-    whose keys each group makes itself (no `id` field, or an event's own id,
-    as `Price_response`'s) can't be shown once, and is refused. The number
-    of groups of a symbol is fixed at the start, as `--groups` is, but in a cluster, which gives
-    a busy symbol another one ("Dividing a group").
-  - `--independent-by=check:FIELD --related-by=FIELD2` gives such an event to every group
-    too (with `--spread`, to its symbol's). Test: tests/groups_related.mjs.
-- Several independent keys: `--independent-by=order_id,account`. An event goes by the first
-  of them that it has, so the orders are taken by their groups, and what names
-  only an account by the account's. That is for data about several orders, such as the
-  positions of an account: the order's group passes on each fill, by calling a method of
-  its own server.
-
-      give a Book_call on Book_call is None and Fill_request is not None:
-          id id: Fill_request.id
-          account: order.account
-          ref: "fill-%d" % Fill_request.id    # (ids are no other group's)
-          qty: Fill_request.qty
-
-      raisinserve --independent-by=order_id,account --grpc=:50081 \
-        --grpc_target=localhost:50081 ... positions.ray
-
-  - **A call that is cut off isn't made again.** If the server is killed between
-    the fill and the call, the position misses that fill. The program is told, as of any call
-    (`Book_failure`), but nothing sends it again by itself. So don't rely on it yet for what has to be exact.
-  - A position is behind the fills by the time of a call.
-  - Another name for a key comes after that key, and before the next:
-    `--independent-by=order_id,Cancel.clordid,account,Book.acct`. It also sends a
-    method that has both fields by the second key: `order_id,account,Move.account`.
-  - A form, and a component that a page asks, go the same way:
-    `position_of(query.account)` is asked of the account's group.
-  - With `--spread`, what goes by the first key needs FIELD2 too. What goes by another key doesn't:
-    all of an account's events are in one group, which has the prices of some symbols only.
-  - Test: tests/groups_keys.mjs.
-- **Keys can be added** to a server that has events, after those that it has, and a related key
-  where there was none: start it with the longer list. In a cluster, start one of its servers so, and the
-  others take it in while they run. What was taken stays where it is, so it is refused if it would have
-  a method or a page's form go elsewhere than before (one that was refused has no events), and so are any other change of the
-  keys and of `--spread`. `--upgrade` is refused too if a method that both versions have would go elsewhere, as its message got a field
-  that is a key. For a new method whose key is new too, add the key first, then the version that has it.
-- A page shows what it would without `--independent-by`, or is refused (400, with the
-  reason). `/api` is the same:
-  - A relation has the rows of all groups, in the order of their ids (without
-    `--independent-by`, a row that changes moves to the end).
-  - A component is asked of the group of the parameter named as the field:
-    `book(query.symbol)`. Without that parameter, or if it is empty, the page is
-    refused.
-  - A lone variable (`$count`) has another value in each group, so a page that
-    reads one is refused.
-- A page has everything that was answered before it was asked for, and shows each
-  group at one moment. Two groups may be shown at moments a little apart: of two
-  events in different groups that come while the page is made, it may show the
-  second and not the first.
-- A form, or a `POST` to `/api`, names the key with a field, or in its address,
-  and goes to its group. Without it the answer is 400. If the form is
-  refused, the page that says why has the rows of that group only. `/admin`
-  is one group's too: `/admin?symbol=ACME`. A server with users can't be split
-  yet.
-- `--readers=N` starts N processes for the pages, and N more for each group.
-- Ids that raisin gives are no other group's: of three groups, the first gives
-  1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
-- Each group is a server as any: its journal is FILE.group1, FILE.group2, and so on, and its lines in the log begin with `group 1: `. FILE.groups says how
-  the events were split, which can't be changed afterwards but for keys that are added, nor can the journal
-  of a server without `--independent-by` be used.
-- If one group ends, all do, so that whatever watches the server starts it again.
-- A new version of the program: "Upgrading a server", and back: "Rolling back".
-  Not with it yet: `--backup`.
-- Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
-  without `--independent-by`; 677 that ask a component, and 910 without. With `--readers=2`:
-  143 and 1086.
-- Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
-  second with 3 groups, and 217 without, when the groups' programs were still processes of their own; calling them took it from 527 to 661 on another day. Each group takes the memory of a
-  server: for the exchange about 450 MB at the start, and 550 under full load.
-- Code: host/serve/groups.go, and the keys, host/serve/keys.go; the check, host/splitcheck.mjs; the ids, host/wasmhost.mjs (`%keys=`) and
-  serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
-  in which the exchange gives each symbol the same reports whole and split, and is
-  then stopped and killed under load, and a shop shows the same
-  pages. Where it is going: [design/load.md](design/load.md).
-
-### Groups on several servers
-
-Servers share the groups when they know of each other. Start the first:
-
-    raisinserve --independent-by=symbol --join=a.example:7000 --grpc=:50071 \
-      --descriptor_set=fix.binpb exchange.ray
-
-That one makes the file `raisin-cluster` beside the program. Copy the file to each other
-server, also beside the program, and `--independent-by` and `--join` can be left out there, and
-from then on on the first too:
-
-    raisinserve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
-
-A server that joins takes over its share of the groups, a few at a time, while
-they go on taking events: nothing is refused, as long as each server answers the others within
-300 ms (`--backups_timeout=DURATION`, "Backups"). Any server takes any request, and passes
-it on to the group's. A client may use one, or all.
-
-- `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
-  case that one is away. The first server is the one that finds itself first in that list.
-- The file `raisin-cluster` has both that and the secret that lets a server in:
-
-      # Where the servers of this cluster are: one, or several (HOST:PORT,HOST:PORT)
-      join = a.example:7000
-
-      # What lets a server in. Each has the same. Show it to nobody, and leave it as it is.
-      secret = 5e0c...
-
-  - It is used whenever it is beside the program. You can also write it
-    yourself, with the line `join` alone: the first server adds the secret.
-  - All that the servers say to each other is encrypted (TLS 1.3) with a key made from the
-    secret, and whoever has it can write events. So keep the file out of the program's
-    repository.
-  - `--join=HOST:PORT,...` is used instead of the file's line, and doesn't change it.
-    `--join=none` runs the program without the others, as does `--mode=play`.
-    `--cluster=FILE` is another file, as for several servers on one machine.
-- The journal is the program's name with `.journal` (exchange.journal, beside it), if
-  `--journal=FILE` doesn't say another.
-- Each server uses one port for the others, that of `--join`, and finds out its
-  own address. `--address=HOST:PORT` says it instead, if the others can't reach it
-  there, or if several servers are on one machine. A server's address can't change:
-  remove it and let it join again.
-- `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be changed, but busy groups are
-  divided ("Dividing a group"). No more servers can lead than there are groups. `--independent-by` too is known to those that join.
-
-**How the groups are shared:**
-
-- **Each group has two backups** (`--backups=N`), on different servers, and works as
-  in "Backups": one server leads it, the first backup runs the program too, and the
-  second only keeps the journal. An event is answered once two of the three have it
-  on disk. So any one server can fail: another leads its groups within a second,
-  and when it is back, and has what it missed, it leads them again after
-  about five seconds.
-- **Two servers** share the work, and each backs up the other's groups. If one
-  fails, its groups wait until it is back, or until you have the other lead them ("Failing over by hand").
-- **When servers come or go,** each gets as many groups to lead as the others, give or take one, and as many
-  backups of each kind, or, if they have more or fewer cores, as many for each core. As few as possible move for it.
-  From then on the servers move them by how busy they are ("Moving work by itself"), and divide those that are too busy for one core ("Dividing a group").
-
-**Which servers there are,** and which groups each has:
-
-    $ raisinserve --servers exchange.ray
-    3 servers, --independent-by=symbol, 8 groups, --backups=2
-    a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
-    10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
-    10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
-
-The program only says where raisin-cluster is; without one, it is in the current directory. It also says
-which servers are `away`, and since when, which groups are `on the way to other servers`, which have no server that
-leads, and whose one backup `is away or behind`.
-
-**Removing a server** has the others take over what it has, and then it ends:
-
-    raisinserve --remove=10.0.0.7:7000 exchange.ray
-
-- Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
-  clients of the others notice nothing, but it keeps its place, as for a new version of
-  raisin or of the machine. After five minutes the others take over what it had ("A server
-  that stays away", below), but it stays in the list until it is removed.
-- One that is away can be removed too, unless nobody else has the events of one of
-  its groups (`--backups=0`). With one backup, have that one lead first (`--failover`).
-- With two left of three, each group has one backup.
-- A server that was removed joins again as a new one when it is started again. Let
-  whatever watches it start it again only if it fails: it ends with status 0.
-- The files of a group that has gone to other servers are put aside in
-  FILE.groupK.left, until it comes and goes again, or the disk is low. Nothing reads them.
-
-**A server that stays away** is replaced after five minutes, if there are more servers than each group needs: four or more
-with two backups, three or more with one. Then another gets the copy that it had of each group, two groups at a time, and any one server can fail again.
-
-- `--replace-after=1h` waits longer, and `off` for ever. Like `--backups`, it is given to any one server when it starts, holds for all, and can be changed so.
-- When the server is back, it gets its share again. What it had is put aside, as when a group moves.
-- With too few servers its groups go on without it, and stop if another of their servers fails. `--servers` says so. A server that joins
-  gets the missing copies.
-- With one backup, only a lost backup is replaced. A group whose *leader* is lost waits for the leader, or for
-  `--failover`: the backup might lack an event. Then it gets another backup. If the old leader comes back
-  after that, what it had is in `FILE.groupK.given-up`, or, once it has the group again, in `FILE.groupK.unconfirmed`, as in "Failing over by hand".
-- With `--backups=0` nobody else has the events, so its groups wait.
-
-**What else to know:**
-
-- A group with two backups goes on while two of its three servers are there, any two. When two servers
-  fail, the groups that are on both take no events, and their
-  requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
-- Servers join, are removed, and get groups while most of the first few are there: one of
-  two, two of three or four, three of five or more (`--servers` says which are away). What is
-  answered doesn't need them.
-- A copy that comes gets the journal and the last saved state ("Saved states") from
-  the one that leads, and runs the events since. While it catches up, that one takes each event
-  7 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
-  every core busy and three servers on one machine of four, two servers had their share after
-  about 40 s.
-- A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
-  server leads that group, also when that is because a server has joined. The
-  client asks again.
-- A server that lost its disk is started with the same command, and gets its files from the
-  others. If it is the first one of `--join` and all others are away, it
-  begins anew, without events. So start the others first.
-- A server that ran alone with `--independent-by` can be the first of several: start it with
-  `--join`, and the same `--journal`, and it goes on from there.
-- A server that finds that it was given another `--independent-by`, `--groups` or secret
-  than the others stops, and says so. One that was given another program runs
-  what the others do, with their pages, until `--upgrade` ("Upgrading a server").
-- If both servers that run a group's program lose their disks, the third still has the
-  journal, but maybe not the last events that were answered (two disks are enough for an answer), so it doesn't go on by itself: "Failing over by hand".
-- The leader and a backup run the program, so a server needs the memory of two groups for each that
-  it leads. The second's work costs nearly as much as the leader's, and the
-  third's a tenth of it (the exchange: 7.7, 7.3 and 0.8 ms of a core's time an
-  order). So three servers take about one and a half times the events that one with
-  groups takes alone, and more servers add to that. This is worked out, not
-  measured on several machines: "Trying groups on several machines" says how to.
-- Code: host/serve/cluster.go (who is there), placing.go (which server gets what),
-  groupcopies.go (how a group moves), clustergroups.go and, for backups that only keep the journal, keeper.go.
-  Tests: tests/groups_servers.mjs, in which one server becomes four and then three
-  under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
-  raisin-cluster (host/serve/clusterfile.go); tests/backups.mjs `lost`, with servers that stay away; host/serve/placing_test.go. It hasn't
-  been run on several machines.
 
 ### A disk that is nearly full
 
@@ -5929,185 +5546,17 @@ A server looks at the free space on its journal's disk every ten seconds (design
 "When disk or memory runs low"). When less is free than 200 MB, or than what the journal and the
 files beside it grew by in the fastest 20 minutes that it has seen this week:
 
-- **A server alone,** with `--independent-by` or without, refuses events before the program gets them:
+- It refuses events before the program gets them:
   503 for a form, `RESOURCE_EXHAUSTED` for gRPC, both with "the disk is nearly full". Pages go on, and
-  alarms wait. It takes events again by itself once there is room, with no restart. It says so
+  alarms wait.
+- It takes events again by itself once there is room, with no restart. It says so
   on standard error each time:
 
-      raisinserve: the disk is nearly full (150 MB free): events are refused until there is room again
-      raisinserve: there is room on the disk again (2.0 GB free): events are taken
+      raisin: the disk is nearly full (150 MB free): events are refused until there is room again
+      raisin: there is room on the disk again (2.0 GB free): events are taken
 
-- **One of several servers** hands over the groups that it leads, and ends (status 1), if
-  the others can go on without it: every group that it leads or backs up has two more servers that are there, or
-  its one backup, which has all. It doesn't start
-  again until there is room. If the others couldn't go on without it, it stays, and refuses
-  events as a server alone does.
-
-So no event fails halfway, and nothing that was answered is lost. Before it comes to that, a cluster moves something away ("Moving work by itself"). Code: host/serve/room.go, host/zig/room.zig (a server alone). Test:
-tests/room.mjs, which tells the servers what is free (`RAISINSERVE_ROOM=FILE`).
-
-### How busy a server is
-
-Every server with a journal notes how it does, minute by minute, for seven days. `raisinserve --load oms.ray`
-says it, for a server alone (running or not) and for a cluster:
-
-    $ raisinserve --load oms.ray
-    last 7 days, busiest hour Tuesday 09:00   3 servers, --independent-by=order_id --related-by=symbol, 2 groups, --backups=2
-      group  events/s  busy  in bursts  for the related key  half within  99% within  longest busiest keys
-          2       182   52%        81%                  40%       4.0 ms       40 ms    2.1 s O17 4%, O9 1%; ACME 44%, BOLT 9%  led by a.example:7000
-          1        96   31%        43%                  61%       2.8 ms       11 ms   203 ms O4 2%; ACME 44%, BOLT 9%          led by b.example:7000
-        all       278                                              4.0 ms       40 ms    2.1 s room for 1.2 times the events in bursts
-
-             server  cores in bursts  of others  memory left  disk left
-     a.example:7000         3.1 of 4        0.2       2.2 GB  41 GB, 90 days
-     b.example:7000         2.4 of 4        0.0       6.1 GB  6.0 GB, 2 days LOW: disk
-
-- `events/s`, `busy` and `for pages` are of the week's hour with the most events. **Busy** is the part of the time in which the group's
-  leader works on events, one after another: at 100% clients queue. **In bursts** is that in the busiest 1% of all minutes.
-- `for the related key`: the part of the busy time that went to events that name only the related key, which each group
-  takes. If it is high, `--spread` may help.
-- `half within`, `99% within` and `longest`: how long clients waited for an answer that isn't a page or a stream, in the whole week, the way between servers
-  included. An event that every group takes counts in each.
-- `busiest keys`: the independent key's, then the related key's, with their part of the requests that named one, counted by
-  the server that the request came to. With several independent keys the field is said too: `account=ann 9%`.
-- `room for` is how much more the busiest group, or server, could take in bursts.
-- `of others`: the cores that programs other than this server took. `memory left` is the least in the week, and `disk
-  left` what there is now, and how long it lasts if the server's files grow as on the day on which they grew fastest.
-  `LOW` is said under 15% of the memory, or 10% of the disk or 3 days.
-
-It costs an event a few counters. The numbers are in `JOURNAL.load`, a line of JSON for each group and hour, and the last hour's in
-`JOURNAL.load.now`, written each minute (host/serve/load.go; `loadLine` says what the fields are). They are no part of the state: both can be deleted at any time, and
-each server has only its own. What a server noted is missing while it is away. Except on Linux, cores and memory
-aren't known. With `--mode=play`, or without a journal, nothing is noted. Test: tests/load.mjs.
-
-### Moving work by itself
-
-The servers of a cluster ("Groups on several servers") divide a group that is too busy for one core, and move the lead and the backups of their groups to where there is room. There is nothing to
-configure. `raisinserve --load oms.ray` also says what they did, and what they would do next:
-
-    changes of the last week:
-      Tue 2 Mar 03:04  group 1: b.example:7000 is its full backup, and c.example:7000 keeps only the journal, so that c.example:7000 is 48% busy in bursts, not 81%
-        99% of the clients waited 11 ms at most in the day after it, and 40 ms before
-
-    next change: group 4: b.example:7000 leads, and a.example:7000 is its full backup, so that a.example:7000 is 61% busy in bursts, not 70% (at about 03:00)
-
-**Once a night,** in the hour with the fewest events of the week, they make one change. If a group is over 60% busy in bursts, the busiest one
-is divided ("Dividing a group"), also on a server alone that was started with `--join`, if all of this holds:
-
-- a server has a core free enough in bursts for half of its work,
-- there is disk and memory for one group more, with its backups,
-- and no single key has nearly all of the group's requests. One key can't be divided, and `--load` says which it is.
-
-Otherwise they change who does what for one group, if that makes the busiest server at least a tenth less busy
-in bursts, compared with the cores that it has. It is the cheapest of these that does:
-
-1. The leader and the full backup swap.
-2. A server that runs the program and one that keeps only the journal swap.
-3. What a server has of the group goes to a server that has nothing of it.
-
-- They need two days of measurements before the first change. What came on one day alone doesn't count, and nothing moves while no server is over
-  20% busy in bursts.
-- What other programs take of a machine's cores counts as gone. Cores are taken to be equally fast.
-- A server gets nothing that would make its disk or memory low.
-- A day later they compare how long 99% of the clients waited with the same day a week before, or, if nothing is known of that, the day before the change.
-  If it is over a fifth longer, with no more than a tenth more events, they take the change back, and don't try it again for four weeks. A division stays, as two groups can't be joined.
-- A group that was divided isn't divided again before there are two days of measurements of what it does since.
-
-**When a server's disk or memory is low** for a minute, or critical, something moves away from there at once, one after the other until it isn't low:
-
-| | Low | Critical | What moves |
-| --- | --- | --- | --- |
-| Memory | Under 15% is free, or twice the most that it fell by in ten minutes this week | Under 5% | The program of a group: swapped with a journal backup elsewhere, or moved |
-| Disk | Under 10% is free, or what the server's files grew by in three days as fast as this week's fastest | Under 200 MB, or 20 minutes' growth: the server hands over and ends ("A disk that is nearly full") | The group with the biggest files, to a server that has nothing of it |
-
-- The files that a group leaves behind (`.left`) are deleted on a server whose disk is low, once every server that has the group is there and has all of it.
-  What `--failover` had a server give up (`.given-up`) stays.
-- If no other server can take enough, the log says so, once an hour. With three servers and two backups every server has every journal, so
-  only a server more, or a bigger disk, helps.
-
-**By hand:** `raisinserve --balance=now oms.ray` makes the night's change now, or says why there is none. `--balance=off` ends all this, moves for room
-included, and `--balance=on` begins it again: like `--backups`, it is given to any one server when it starts, and holds for all.
-
-Nothing moves while a server is away or groups are on their way. A move costs what a server that joins costs: the group goes on taking events, a little slower,
-until the copy has caught up. Code: host/serve/balance.go; the server that keeps the list of servers does it. Tests: host/serve/balance_test.go, with made-up
-clusters; tests/balance.mjs, with four servers on one machine and made-up measurements. It hasn't been run on several machines, or for a real week.
-
-### Dividing a group
-
-A cluster can make two groups of one while events come. Its nightly job does it by itself for a group that is too busy ("Moving work by itself"), and you can do it at any time:
-
-    $ raisinserve --divide=3 exchange.ray
-    group 3 is to be divided: about 412 of its rows go to group 9, and 398 stay
-    group 9 gets what group 3 has
-    group 9 follows group 3, and its backups come
-    group 3 is divided: group 9 has the other half
-
-The new group begins as a copy of the other, on the server that leads the fewest for its cores. It follows the
-other until it has caught up and has its own backups. Then the group's journal gets one more line, the division. At that line each half drops the rows that belong to the other's keys, and
-works out again what is computed from them. From then on requests go to the group that has their key. So:
-
-- **No event is refused or lost,** and none is held up for long: requests that come at that moment wait until the servers know of the new group.
-- **What is under way in the group ends** as it does when another server leads it: a stream such as `Reports` ends with `UNAVAILABLE`, and the client asks again. A
-  request whose answer hasn't come yet, and whose key goes to the new group, fails with `UNAVAILABLE`. A call to another system that has no reply yet is told to the program as failed, and isn't made again.
-- **It can't be undone.** `--servers` says which groups came of which. Until the new group is level with the other it is called off by itself if something is in the way,
-  such as the server that was to have it going away, and nothing has changed.
-- One group is divided at a time, and `--upgrade` and `--rollback` wait until it is done.
-
-**Which rows go.** Half of the keys do, by their hash. The busiest are placed one by one when the job does it, so that both halves get about the same. A row goes with its key:
-
-1. A row with the independent key's field belongs to that value.
-2. Otherwise it belongs to the key of the event that made it, or, if time moving made it, to that of the row that it came of.
-3. A row made only of events with the related key is in both halves.
-4. If none of these says it, the group isn't divided, and the message says which relation it is. A field with the independent key helps, for rows that are made from then on. The same goes
-   for rows from before raisin noted whose they are (raisin from before 31 December 2026).
-
-A lone variable that adds up events, and not rows, goes on from the same number in both halves. Each group has its own of those anyway.
-
-**With `--spread`,** `--divide=3,ACME` moves only what group 3 has of ACME: the new group gets half of ACME's keys, and ACME's prices alone. The job does that when ACME is most of the
-busiest group's work and every group that has ACME is over 60% busy in bursts. Then ACME has one group more than `--spread` said, and `--servers` shows it.
-
-It is only for servers that were started with `--join`, one alone included. A server without it can be started again with `--join` first.
-
-Code: host/serve/divide.go, and what the program does at the line, compiler/ext/reactive.ray ("whose row it is"). Tests: tests/groups_divide.mjs, with three
-servers on one machine that are killed at each point of a division under load, orders with related keys, and a program with a source `time`; tests/divide_state.mjs, in which
-each half has the rows that it would have had alone; host/serve/divide_test.go. It hasn't been run on several machines.
-
-### Trying groups on several machines
-
-tools/groups/trial.mjs measures the exchange on three or more Linux machines
-(x86_64 or aarch64) of yours: how many orders a second they take together, and
-what clients notice when a server is killed. Run it from a checkout, on a
-machine with Go, Node and ssh:
-
-    node tools/groups/trial.mjs setup me@a.example me@b.example me@c.example
-    node tools/groups/trial.mjs run        # a few minutes
-    node tools/groups/trial.mjs remove     # stops them, and deletes what setup made
-
-- `ssh`, addresses (`me@203.0.113.5=10.0.0.5`) and what the machines need are
-  as in "Trying copies on three machines". All is in `~/raisin-groups-trial`
-  (`--dir=NAME`), and in `out/groups-trial` here.
-- They must reach each other at ports 7001 and 7002 (`--port=N`: N and N + 1).
-  Let nobody else in: the first is for clients, and open to all who reach it.
-- `run` tries these, one after another, each from an empty journal, and
-  prints a table at the end. `run three kill` does only those.
-  - `one`: the exchange not split, with one that leads, one that backs it up, and one that only keeps the journal ("Backups").
-  - `alone`: the first machine alone, split into a group for each core, without
-    backups.
-  - `three`: split over the first three machines.
-  - `all`: split over all the machines, if there are more than three.
-  - `join`: the first machine alone at first; the others join it while orders come. It
-    says how long that takes, and how many orders were refused.
-  - `kill`: split over all, and the second machine's server is killed. It says for how
-    long the groups that it led took no orders, and starts it again.
-- After each it checks that the copies' journals are the same, and have every order
-  that was answered, once.
-- Each server leads one group for every two cores, as it runs a second group's
-  program as a backup, or fewer if it lacks the memory (`--groups=N`). Each group
-  has 8 clients (`--clients=N`), and each speed is that of 10 s (`--seconds=N`).
-- The clients run on the machines themselves, and take a little of their time.
-  Use machines that do nothing else, all of one kind: the slowest limits the
-  groups that it leads. "Processors busy" says whether they were at work: if
-  it is low, try more clients or groups.
+So no event fails halfway, and nothing that was answered is lost. Code: host/zig/room.zig. Test:
+tests/room.mjs, which tells the server what is free (`RAISIN_ROOM=FILE`).
 
 ## Names that something outside refers to
 
@@ -6139,7 +5588,7 @@ they don't correspond:
   open_count`), since a page reads $open_count". What the server gives every
   page (`me`, `query`, `error`, `messages`, `transaction`) needs none, and a
   REPL session is not checked so, as it has no pages.
-- What can refer to it: the HTML templates (`--forms=DIR`; raisinserve's
+- What can refer to it: the HTML templates (`--forms=DIR`; raisin serve's
   `--templates`), by reading `$name`; and the
   services of `--descriptor_set=FILE`, whose method M has `M_response`,
   `M_call` (and `M_request`, `M_reply`, `M_failure`, whose types are always
@@ -6222,7 +5671,7 @@ nothing else can be given one:
   program doesn't define it, so its members come from outside"); a line
   that gives a value to anything else is refused when it comes ("qty
   isn't taken: ..."), and so is a post or a gRPC request, which
-  bin/raisinserve gives the program as such a line. With the forms
+  bin/raisin serve gives the program as such a line. With the forms
   (`--forms=DIR`), a source that the program defines and that a form
   posts to without `take` is an error at its definition too. What raisin
   gives values itself, `time` and `write_failed`, is never taken, and
@@ -6275,7 +5724,7 @@ holds its value:
     give @"orders.log" from(order_in): "%d %d" % (order_in.id, order_in.qty)
 
 - **Which are files:** a `give` that no page of the templates reads
-  (`--forms=DIR`, which bin/raisinserve gives) and that is no gRPC method's
+  (`--forms=DIR`, which bin/raisin serve gives) and that is no gRPC method's
   `M_response` or `M_call` (`--descriptor_set=FILE`). Without the templates
   and the services, every `give` is one, but for a name that ends with
   `_response` or `_call`, which needs the services. The compiler is given
@@ -6344,7 +5793,7 @@ holds its value:
   error, and it isn't read.
 - Not yet (#287): files are read when the program starts, not followed while
   it runs; a relation of files, a file for each member; and in a REPL session
-  nothing is a file. Only host/run.mjs reads them (bin/raisinserve runs a
+  nothing is a file. Only host/run.mjs reads them (bin/raisin serve runs a
   program with it), and not one of several copies (`--copy`), whose
   journals have to have the same lines.
 - Code: compiler/ext/files.ray (`files_written`, `file_errors`, shared by
@@ -6363,36 +5812,62 @@ A server that must go on when its machine fails can run on three machines,
 each of which has a copy of it. Nothing here concerns a server that isn't
 given `--join`, and a program is the same for both. Start the first:
 
-    raisinserve --grpc=:50051 --join=a.example:7000 shop.ray
+    raisin serve --grpc=:50051 --join=a.example:7000 shop.ray
 
 That one makes the file `raisin-cluster` beside the program. Copy the file to each other
 server, also beside the program, and start those without `--join`, and
 from then on the first too:
 
-    raisinserve --grpc=:50051 shop.ray
+    raisin serve --grpc=:50051 shop.ray
 
-The file, addresses, `--servers` and `--remove` are as in "Groups on several servers". The difference
-is `--independent-by`: without it there is one group, which has all events and so any program will do, also one that
-has users or shows lone variables. More servers then take no more events than one.
+- `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
+  case that one is away. The first server is the one that finds itself first in that list.
+- The file `raisin-cluster` has both that and the secret that lets a server in:
 
+      # Where the servers of this cluster are: one, or several (HOST:PORT,HOST:PORT)
+      join = a.example:7000
+
+      # What lets a server in. Each has the same. Show it to nobody, and leave it as it is.
+      secret = 5e0c...
+
+  - It is used whenever it is beside the program. You can also write it
+    yourself, with the line `join` alone: the first server adds the secret.
+  - All that the servers say to each other is encrypted (TLS 1.3) with a key made from the
+    secret, and whoever has it can write events. So keep the file out of the program's
+    repository.
+  - `--join=HOST:PORT,...` is used instead of the file's line, and doesn't change it.
+    `--join=none` runs the program without the others, as does `--mode=play`.
+    `--cluster=FILE` is another file, as for several servers on one machine.
+- Each server uses one port for the others, that of `--join`, and finds out its
+  own address. `--address=HOST:PORT` says it instead, if the others can't reach it
+  there, or if several servers are on one machine. A server's address can't change:
+  remove it and let it join again.
+- `raisin serve --servers shop.ray` says which servers there are, which one leads, and which are `away`:
+
+      3 servers, --backups=2
+      a.example:7000  leads
+      10.0.0.6:7000  backs up
+      10.0.0.7:7000  backs up
+
+- `raisin serve --remove=10.0.0.7:7000 shop.ray` removes one, which then ends, with status 0. It can be away.
+  A server that is only stopped keeps its place.
 - **How many backups:** `--backups=N`, 0 to 4, given to any one of the servers when it starts. It then holds for all, and is
   remembered. The default is 2. Fewer servers than N and one have as many backups as they can.
   - `0`: there is no backup at all. If the server fails, everything waits for it, and if its disk
     is lost, so are the events since the last `--backup`. The other servers only pass requests on.
   - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
   - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
-- The first backup runs the program too, and is ready to lead. The others only keep the
-  journal, which costs a tenth of that. A server more than these has no copy until one of the others is removed.
+- Every backup runs the program too, and any can lead at once. A server more than these has no copy until one of the others is removed.
 - The copy that leads answers requests, takes the forms and makes
   the calls to other servers. Its program works on each line of the journal (a request,
   a form, a reply) while the copies are sent it, and nothing that comes of it leaves
   the server (an answer, a page, a file, a call) until two of the three (with two backups) have it on
   disk. So what was answered is still there when any one machine is lost.
-  The backup gives the same lines to its own program, and so has the same
+  Each backup gives the same lines to its own program, and so has the same
   state: definitions are deterministic.
 - When the leader fails, and there are two backups or more, the others notice after 300 ms without a word from
-  it (`--backups_timeout=DURATION`), and the backup leads, usually within a
-  second. When the old one is back, and has what it missed, it leads again after about five seconds. What the old one hadn't answered fails with `UNAVAILABLE`,
+  it (`--backups_timeout=DURATION`), and a backup leads, usually within a
+  second. When the old one is back, it is a backup. (`--failover=HOST:PORT` has it lead no more, or another.) What the old one hadn't answered fails with `UNAVAILABLE`,
   whether or not it was taken: a client that sends it again, to another
   server, is safe if the program says `unique` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
@@ -6403,10 +5878,10 @@ has users or shows lone variables. More servers then take no more events than on
   program doesn't take long to start. Until then that copy answers no page, and doesn't lead.
 - When another copy fails, nothing happens. It catches up when it is back,
   also when it was away for so long that the others no longer have what it
-  missed (`--backups_log=N`, default 10000 events): then it is sent the
+  missed (`--backups_log=N`, default 10000 events; the log grows to ten times that while a copy that is there is slow): then it is sent the
   journal, and its program starts again from that.
   When two of three have failed, no request is taken until one is back, or you have the third lead.
-- Clients may use any server. The backup too
+- Clients may use any server. A backup too
   answers `GET` itself (pages, `/api`, the components that they ask, static
   files), after it has asked the one that leads how far it is, and has got as far. So no page lacks what was
   answered, by any server, before it was asked for. If that takes over 250 ms, or
@@ -6430,7 +5905,7 @@ has users or shows lone variables. More servers then take no more events than on
 - **From one server to several, and back:** a server that ran alone goes on from its journal
   as the first: stop it, and start it with `--join`. Those that join get the journal from it. If one of
   them has events of its own, they are put aside, in FILE.left. To run one alone from then on, stop them
-  all, and remove `FILE.copies`, `FILE.cluster` and `raisin-cluster` there. Take one whose journal is the longest.
+  all, and remove `FILE.copies` and `raisin-cluster` there. Take one whose journal is the longest.
 - Who is logged in stays so when another copy leads: the key for cookies is made from the servers'
   secret. So people log in again once, when a server that was alone becomes the first of several.
 - Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
@@ -6450,102 +5925,60 @@ has users or shows lone variables. More servers then take no more events than on
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- `raisinserve --rollback shop.ray` ("Rolling back"), run beside any of
-  the servers, rolls all copies back, at the same event, while they run: the one
-  that leads works it out, sends the result to the others, and they switch
-  once most of them have it. One that is away then follows when it is back.
-  Requests wait meanwhile, for longer than with one server, as the journal
-  is copied too. Files that the rollback changes are written on each machine,
-  at the same paths. A new version of the program is a release that begins at
-  each copy when that copy was restarted; what the leader's began with counts.
-  A command that needs the
-  program (`--upgrade`) is given beside one that runs it, not the one that only keeps the journal: `--servers` says which.
-- `raisinserve --backup=DIR shop.ray` ("Backup and restore") can be run
+- **Upgrades and rollbacks:** give `--upgrade` or `--rollback` ("Upgrading a server", "Rolling back") beside any copy. The one that leads makes the new journal beside
+  the program, which goes on meanwhile, then sends it to the others. They all switch at the same event, once most of them have it (with one
+  backup: both). If too few get it, nothing is changed, and it says so. One that is away then gets the whole journal when it is back.
+  With no server running, neither works for one of several: start them first. Files that a rollback changes are written on each machine,
+  at the same paths.
+- **A server that is started with another program** than the copies run says "the copies run release N, not the program given", and
+  runs theirs. A server that is alone in its cluster is upgraded by it, as one without `--join`.
+- `raisin serve --backup=DIR shop.ray` ("Backup and restore") can be run
   beside any server that has a copy. Restore it for one, and start that one first, with `--join` and without a
   `raisin-cluster` of the servers that were there before; the others join it without files.
 - `.snapshot` ("Snapshots") is a command on the standard input of
-  host/run.mjs: raisinserve gives none, with one copy or several. So the
+  host/run.mjs: raisin serve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.
 - Servers on one machine may share the program's directory: each replaces
   `<name>.serve.ray`, the program as it is run, as a whole.
-- When restarting one server after another, wait until `--servers` shows none `away`, `on the way` or `behind`: with one still starting and another stopped, only one is
+- When restarting one server after another, wait until `--servers` shows none `away` or `on the way`: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- Two servers share the pages, but the backup applies all the events too. To share
-  those, split the program: [design/load.md](design/load.md).
+- Native servers (`bin/raisin build --serve`) have no copies yet, and refuse the options.
+- More servers share the pages, but each copy applies all the events. [design/clusters.md](design/clusters.md) says how those are to be shared.
 - Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
   with two backups, and 1.5 ms with none; between machines, add
   the network's round trip. A page asked for right after a change, on a quiet server, takes about 9
   ms longer at a copy that doesn't lead, which first has to hear of the change.
-- Code: host/serve/groups.go (`one`: the server passes on what comes to a process that has the copy), host/serve/copies.go (the agreed journal, with
-  [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
-  (the journal sent whole, and a copy replaced), host/serve/copyback.go
-  (rolling back), host/serve/copynet.go
-  (what they say to each other), host/serve/forward.go (requests passed on),
-  host/serve/reads.go (pages from a backup), keeper.go (the copy that only keeps the journal), instep.go (one backup),
-  failover.go (by hand),
-  serve/serve.ray (`follow`, `lead`, and `_agree`, with which it has a line
-  agreed on as the program is called for it). Why it is
-  so: [design/failover.md](design/failover.md). Tests: tests/join.mjs, in which a server alone becomes the first of several, and one of those is alone again; and tests/copies.mjs, which
+- Code: host/zig/cluster.zig (one server of several: joining, reads, handing over, releases), host/zig/copies.zig (the thread that runs
+  cluster/main.ray, which decides, with cluster/raft.ray), host/zig/log.zig (the log's file), host/zig/link.zig (the encrypted link),
+  host/zig/checks.zig, serve/serve.ray (`follow`, `lead`, and `_agree`, with which it has a line
+  agreed on as the program is called for it). Why it is so: [design/clusters.md](design/clusters.md) and
+  [design/failover.md](design/failover.md). Tests: tests/raft.ray (worlds of made-up servers), tests/join.mjs, in which a server alone becomes the first of several, and one of those is alone again, and tests/copies.mjs, which
   kills, stops and holds copies while clients place orders and ask for pages, cuts
-  the leader off from the others, has one lose its files, and rolls the program back.
+  the leader off from the others, has one lose its files, and rolls the program back. It has parts for two servers (`two`), a server without a copy (`spare`), and one alone (`alone`).
 
 ### Failing over by hand
 
 With one backup (`--backups=1`, or two servers), it can't lead by itself: when it hears nothing from the leader, it can't
 tell a dead one from a cut cable, and two leaders would each answer events that the other doesn't know. So somebody says it:
 
-    raisinserve --failover shop.ray
+    raisin serve --failover shop.ray
 
 [OPERATIONS_DETAILS.md](OPERATIONS_DETAILS.md#failing-over-by-hand) says step by step what to do when a server has failed.
 
-- `--failover` can be given beside any server that is left. For every server that is away, the groups that it led are led by their backups. It
-  says what became of each group, and ends with status 1 if not all have a leader.
-- If events that were answered may be lost, it does nothing, says why, and wants `--accept-loss` too. That is so if the leader had gone
-  on without its backup; if nobody knows, as with two servers; and if a group with more backups lost most of its servers.
-  Then the server left that has the most events leads.
-- `--failover=HOST:PORT` is for the groups of that server only. If it is there, it hands over first, and nothing is lost
-  or refused. It leads nothing until it is started again.
-- **What an answer waits for, with one backup:** the leader and the backup having the event on disk. If the backup is away
-  or stands still for 2 seconds, the leader goes on alone, once the list of the servers says that the backup is
-  behind (`--servers`: `the backup is away or behind`). When the backup has caught up, events wait for it again.
-- **With three servers or more, a leader that can reach neither its backup nor the list takes no events,** as it may have been replaced.
-  With two, the one that is left goes on. So make sure that the other is off before you use `--failover`.
+- `--failover` can be given beside any server that is left.
+- **What an answer waits for, with one backup:** the leader and the backup having the event on disk. If the backup is silent for 1.5 s, or stops in order, the leader goes on alone, and has
+  the backup back in step once it has caught up.
+- So the backup can't know whether the leader went on without it: if the leader isn't there to hand over, `--failover` does nothing, says why, and wants `--accept-loss` too. Then the server left that has the most events leads.
+- `--failover=HOST:PORT` has another server lead instead of that one. If it is there, it hands over first, and nothing is lost or refused.
+- The one that is left can't lead by itself, but the old leader can go on. So make sure that the other is off before you use `--accept-loss`.
 - A server that others lead for is a backup when it is back. Events that only it had are put in
-  FILE.unconfirmed (FILE.groupK.unconfirmed), as journal lines, and it says how many. Nothing reads them.
-- One that is stopped in order (SIGTERM) has its backups lead first.
-- Code: host/serve/instep.go (what the leader waits for), host/serve/failover.go. Test: tests/backups.mjs, in which servers are killed, stopped and cut
-  off from each other with one backup, and no answered order is lost but those that `--accept-loss` gives up.
-
-### Copies with bin/raisin serve
-
-`bin/raisin serve` has all of the above for a program without `--independent-by`, with the same options, the same `raisin-cluster`
-and the same journal. This differs from raisinserve:
-
-- **A cluster is all of one kind.** They can't talk to each other, and keep other files in `FILE.copies`. To go over, stop all servers,
-  remove `FILE.copies` and `FILE.cluster` on each, and start the one with the longest journal first, with `--join`. The others join it.
-- **No server is preferred.** One that comes back stays a backup, where raisinserve's first server takes the lead back. Move the lead with `--failover=HOST:PORT`.
-- **Every copy runs the program,** and any can lead at once. raisinserve's third only keeps the journal.
-- **An answer waits for the backup** with one backup, too. If the backup is silent for 1.5 s, or stops in order, the leader goes on alone, and has
-  the backup back in step once it has caught up. `--failover` wants `--accept-loss` whenever the leader isn't there to hand over, as the one that is
-  left can't know whether the leader went on without it.
-- **Upgrades and rollbacks:** give `--upgrade` or `--rollback` beside any copy. The one that leads makes the new journal beside
-  the program, which goes on meanwhile, then sends it to the others. They all switch at the same event, once most of them have it (with one
-  backup: both). If too few get it, nothing is changed, and it says so. One that is away then gets the whole journal when it is back.
-  With no server running, neither works for one of several: start them first.
-- **A server that is started with another program** than the copies run says "the copies run release N, not the program given", and
-  runs theirs. A server that is alone in its cluster is upgraded by it, as one without `--join`.
-- **The log** (`--backups_log=N`) grows to ten times N while another copy that is there is slow.
-- Native servers (`bin/raisin build --serve`) have no copies yet, and refuse the options.
-- Code: host/zig/cluster.zig (one server of several: joining, reads, handing over, releases), host/zig/copies.zig (the thread that runs
-  cluster/main.ray, which decides, with cluster/raft.ray), host/zig/log.zig (the log's file), host/zig/link.zig (the encrypted link),
-  host/zig/checks.zig. Why it is so: [design/clusters.md](design/clusters.md). Tests: tests/copies.mjs and tests/join.mjs with
-  `RAISINSERVE="bin/raisin serve"`, which has parts for two servers (`two`), a server without a copy (`spare`), and one alone (`alone`).
+  FILE.unconfirmed, as journal lines, and it says how many. Nothing reads them.
+- One that is stopped in order (SIGTERM) has a backup lead first.
 
 ### Trying copies on three machines
 
-tools/copies/trial.mjs starts a server on each of three Linux machines (x86_64 or
-aarch64) of yours, which join each other, and says what clients notice while one fails. Run it from a
-checkout, on a machine with Go, Node and ssh:
+tools/copies/trial.mjs starts a server on each of three Linux machines of yours, which join each other, and says what clients notice while one fails. Run it from a
+checkout, on a Linux machine with the same kind of processor, Zig, Node and ssh:
 
     node tools/copies/trial.mjs setup me@a.example me@b.example me@c.example
     node tools/copies/trial.mjs start      # (the first time, about a minute)

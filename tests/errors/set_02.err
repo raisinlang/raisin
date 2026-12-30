@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/set_02.ray:1:8: in <toplevel>
+Error in set: set: for parameter 1: got int, want iterable

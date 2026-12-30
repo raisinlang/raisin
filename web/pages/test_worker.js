@@ -9,22 +9,15 @@
 //   {type: "start", from, compiler, checker}: then
 //   {type: "run", test}, answered with {result}
 import { repoReader } from "../github/repo_reader.js";
-import { runGo } from "./go_host.js";
 import { buildTool, runTest } from "./tests.js";
 
 let env = null;
-let raisinhost = null; // starlark-go: a promise of its module, once a test needs it
 
 function environment(from) {
   const read = repoReader(from);
   return {
     read,
     list: (dir) => from.site.all.filter((p) => p.startsWith(`${dir}/`) && !p.slice(dir.length + 1).includes("/")).map((p) => p.slice(dir.length + 1)),
-    async go(args, edits) {
-      raisinhost ??= Promise.all([import("./wasm_exec.js"), fetch(new URL("../raisinhost.wasm", import.meta.url)).then((r) => r.arrayBuffer())])
-        .then(([, bytes]) => WebAssembly.compile(bytes));
-      return runGo(await raisinhost, args, (path) => (path in edits ? new TextEncoder().encode(edits[path]) : read(path)));
-    },
   };
 }
 

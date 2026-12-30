@@ -1,13 +1,11 @@
 // The gRPC that `raisin serve` speaks (host/zig/h2.zig, with nghttp2): messages that are split, broken, too large
-// or absent, garbled HTTP/2, and that nothing stays open. With RAISINSERVE=bin/raisinserve
-// the same is asked of the Go server, but for the files that are open.
+// or absent, garbled HTTP/2, and that nothing stays open.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import http2 from "node:http2";
 import net from "node:net";
 
-const [command, ...first] = (process.env.RAISINSERVE ?? "bin/raisin serve").split(" ");
-const own = !command.endsWith("raisinserve");
+const [command, ...first] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 const port = Number(process.env.H2_PORT ?? 18590);
 const sleep = (ms) => new Promise((f) => setTimeout(f, ms));
 let failed = 0;
@@ -49,7 +47,7 @@ const ask = (parts, { path = "/shop.Prices/Quote", headers = {}, on = session } 
   r.on("trailers", (h) => (status = h["grpc-status"] ?? status));
   r.on("data", (d) => (data = Buffer.concat([data, d])));
   r.on("error", () => {});
-  // (Go's server writes a message's fields in any order)
+  // (a message's fields may come in any order)
   r.on("close", () => done(`${status} ${data.toString("hex")}`.trim().replace(/^(0 0{8}10)(11.{16})(0a.*)$/, "$1$3$2")));
   (async () => {
     for (const p of parts) {
@@ -65,14 +63,14 @@ is("a request", await good(), `0 ${HALF}`);
 is("byte by byte", await ask([...message(APPLE)].map((b) => Buffer.from([b]))), `0 ${HALF}`);
 is("not a message", await ask([message([255, 255, 255])]), "3");
 is("not UTF-8", await ask([message([10, 1, 255])]), "3");
-is("no message", await ask([]), own ? "13" : "2");
+is("no message", await ask([]), "13");
 is("half a message", await ask([message(APPLE).subarray(0, 8)]), "13");
-is("compressed", await ask([message(APPLE, { flag: 1 })]), own ? "12" : "13");
+is("compressed", await ask([message(APPLE, { flag: 1 })]), "12");
 is("too large", await ask([message(APPLE, { length: 5 << 20 })]), "8");
 is("4 MB", (await ask([message([10, 0x80, 0x80, 0xc0, 0x01, ...Buffer.alloc(3 << 20, 97)])])).slice(0, 2), "0 ");
 is("no such method", await ask([message(APPLE)], { path: "/shop.Prices/No" }), "12");
 is("no such service", await ask([message(APPLE)], { path: "/x" }), "12");
-is("not gRPC", await ask([message(APPLE)], { headers: { "content-type": "text/plain" } }), own ? "http 415" : "3");
+is("not gRPC", await ask([message(APPLE)], { headers: { "content-type": "text/plain" } }), "http 415");
 is("no time", await ask([message(APPLE)], { headers: { "grpc-timeout": "1n" } }), "4");
 is("health", await ask([message([])], { path: "/grpc.health.v1.Health/Check" }), `0 ${message([8, 1]).toString("hex")}`);
 is("health of what isn't there", await ask([message([10, 1, 120])], { path: "/grpc.health.v1.Health/Check" }), "5");
@@ -81,7 +79,7 @@ is("health of what isn't there", await ask([message([10, 1, 120])], { path: "/gr
 is("500 at once", (await Promise.all(Array.from({ length: 500 }, good))).filter((x) => x !== `0 ${HALF}`).length, 0);
 
 // clients that leave, in the middle of what is garbled
-const files = () => (own && fs.existsSync("/proc/self/fd") ? fs.readdirSync(`/proc/${server.pid}/fd`).length : 0);
+const files = () => (fs.existsSync("/proc/self/fd") ? fs.readdirSync(`/proc/${server.pid}/fd`).length : 0);
 const before = files();
 let seed = 5;
 const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % 65537 % n;

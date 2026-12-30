@@ -79,7 +79,7 @@ export function definitionsOf(file, options = [], readFile = readFileSync) {
 }
 
 /**
- * The checker's options for --forms=DIR (bin/raisinserve's templates):
+ * The checker's options for --forms=DIR (bin/raisin serve's templates):
  * --form=FILE for each .html file of DIR, sorted. Throws if DIR can't be
  * read.
  */
@@ -105,7 +105,7 @@ function stamp(path) {
 /**
  * run.mjs's check of program file, to be compiled with the compiler
  * options flags, and checked with the forms of the templates in directory
- * forms (if not null: as bin/raisinserve serves it): null if it passes (or
+ * forms (if not null: as bin/raisin serve serves it): null if it passes (or
  * has no reactive variables), else {status, text} as runChecker's. warn is
  * given the text of its warnings, if it passes with some (each time: they
  * are kept with the cached result).

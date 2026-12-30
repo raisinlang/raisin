@@ -1,0 +1,1 @@
+tests/compile_errors/eof_in_parens.ray:3:1: got end of file, want primary expression

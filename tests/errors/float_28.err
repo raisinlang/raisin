@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/float_28.ray:1:10: in <toplevel>
+Error: %f format requires float, not string

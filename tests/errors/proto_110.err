@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_110.ray:2:16: in <toplevel>
+Error in proto.unmarshal: unmarshalling sw.p3.Maps failed: proto: field sw.p3.Maps.S2iEntry.key contains invalid UTF-8

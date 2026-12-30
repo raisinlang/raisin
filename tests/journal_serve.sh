@@ -1,9 +1,9 @@
 #!/bin/bash
-# Where bin/raisinserve keeps the events if --journal doesn't say, for a start and for
+# Where bin/raisin serve keeps the events if --journal doesn't say, for a start and for
 # what is done to a journal; and that one server at a time can use it
-# (host/serve/journal.go).
+# (host/zig/serve.zig).
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 command -v curl > /dev/null || { echo "journal_serve: skipped (no curl)"; exit 0; }
 d=out/journal_serve
 rm -rf $d; mkdir -p $d
@@ -75,20 +75,5 @@ for what in --rollback --backup=$d/b --restore=$d/b; do
   has "the program, or --journal=FILE"
 done
 does --backup=check:$d/b
-if [ "$serve" = bin/raisinserve ]; then # (the other one has no groups)
-# split, it can't go on from that one, but has another by the same rule
-$serve --addr=$A --independent-by=symbol $p > $d/out.txt 2>&1; [ $? = 2 ] || bad "split, on the journal of one that wasn't: $(cat $d/out.txt)"
-has "was made by a server without --independent-by"
-mkdir $d/old2; mv $j* $d/old2
-up --independent-by=symbol --groups=2; add TEA
-[ -e $j.group2 ] || bad "split, it has no journal"
-refused --addr=localhost:$((port + 1)) --independent-by=symbol $p
-has "another server runs with this journal"
-down
-up --independent-by=symbol; shows "TEA " "split, after a restart"; down
-rm -rf $j*
-up --independent-by=symbol --groups=2 --journal=none; add TEA; down
-[ -z "$(ls $d/shop | grep 'journal[^.]*$\|group')" ] || bad "split, --journal=none left $(ls $d/shop | grep journal)"
-fi
 [ $fail = 0 ] && echo "journal_serve: ok"
 exit $fail

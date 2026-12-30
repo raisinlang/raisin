@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/bigindex_01.ray:1:19: in <toplevel>
+Error: range index: 4611686018427387904 out of range
