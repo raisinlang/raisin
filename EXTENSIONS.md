@@ -5565,7 +5565,9 @@ holds up no event and no other page:
 - Should one of them fail, the server says so, and goes on with the others, or
   makes the pages itself.
 - With several copies, each copy can have its own.
-SPEED_READERS- Code: host/zig/readers.zig and pages.zig, serve/main.ray (`_hear`). Test:
+- Speed, on 4 cores that 12 clients share, a page of 200 rows: 267 a second without,
+  507 with 2, 727 with 3. A page that asks a component: 1799, 2470 and 2944.
+- Code: host/zig/readers.zig and pages.zig, serve/main.ray (`_hear`). Test:
   `node tests/many.mjs --readers=2`.
 
 ### Groups
@@ -5584,7 +5586,7 @@ event to the group of its FIELD:
   core that the server may use, and no more than fit in the free memory at 700 MB
   each (what one of the exchange takes under load). One group's work keeps about one
   core busy. The exchange took the most orders so, or close to it, with the clients
-  on another core (orders a second, one run of 6 s each):
+  on another core (orders a second, one run of 6 s each, with the server written in Go that had groups before):
 
   | Cores | 1 group | 2 | 3 | 4 | 5 |
   | --- | --- | --- | --- | --- | --- |
@@ -5723,7 +5725,10 @@ event to the group of its FIELD:
 - If one group ends, all do, so that whatever watches the server starts it again.
 - Not with it yet: several servers, and what changes a server while it runs or goes back (`--upgrade`, `--rollback`, `--backup`,
   `--restore`): [design/clusters.md](design/clusters.md). For a new version of the program, stop the server and start it with that one.
-SPEED_GROUPS- Each group is a process, which the one in front starts, and which ends with it, however that ended.
+- Speed, on 4 cores that the 12 clients share: the exchange takes 900 orders a second whole, 1390 in 2 groups and 1400 in 3.
+  Pages gain nothing from groups: 160 a second with 200 rows of 3 groups, and 267 whole; 877 that ask a component, and 1799 whole. With `--readers=2`: 288 and 1766.
+  Each group takes the memory of a server: for the exchange about 450 MB at the start.
+- Each group is a process, which the one in front starts, and which ends with it, however that ended.
 - Code: host/zig/groups.zig, and the keys, host/zig/keys.zig; the check, release/split.ray; the ids, host/zig/apart.zig (`%keys=`) and
   serve/grpc.ray (`_next_id`); pages, host/zig/pages.zig and serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
   in which the exchange gives each symbol the same reports whole and split, and is

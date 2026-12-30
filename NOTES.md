@@ -2461,7 +2461,8 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 - **The server in front asks the groups for what a page needs while the page is made**, each part of a group's state with the moment it is of. If a group went on in between, the page is made again,
   and gets all of that at once.
 - **The check runs the program apart** (system/apart.ray), first whole, then once for each group, where it was N + 1 processes in step.
-SPEED_NOTES
+- **Speed.** The exchange, 12 clients, 4 cores that they share: 900 orders a second whole, 1390 in 2 groups, 1400 in 3. It was 217 and 500 (3 groups) when Go's server had
+  them, though much of that is from what the server and the program have gained since. Pages over 3 groups, 200 rows: 160 a second, and 288 with `--readers=2`; 267 and 507 whole.
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
