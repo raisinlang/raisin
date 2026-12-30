@@ -88,7 +88,7 @@ pub const Engine = struct {
     }
 
     /// A program's bytes, to make programs of. They must stay. The base that it was compiled against
-    /// is in them (wasm.zig's joined), unless it is one of old, which has all in one module.
+    /// is in them (wasm.zig's joined), unless it has all itself, as the compiler does.
     pub fn load(e: *Engine, bytes: []const u8, why: *[]const u8) !*Module {
         const base = wasm.custom(bytes, wasm.JOINED) orelse return e.loadOne(bytes, why);
         const m: *Module = for (e.bases.items) |b| {

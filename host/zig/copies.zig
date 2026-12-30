@@ -332,7 +332,6 @@ pub const Copies = struct {
     };
 
     fn run(x: *Copies, root: []const u8) !void {
-        if (@import("engine.zig").native) return error.Unsupported; // (a native server refuses the options for it)
         const t = try gpa.create(Tools);
         t.* = .{ .a = gpa, .root = root, .engine = engine.Engine.init() };
         const d = try gpa.create(disk.Disk);

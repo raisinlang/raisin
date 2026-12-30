@@ -6,7 +6,6 @@ const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
-const wasm = @import("wasm.zig");
 const Tools = @import("engine.zig").Tools;
 const native = @import("engine.zig").native;
 const about_ = @import("about.zig");
