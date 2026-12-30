@@ -48,7 +48,7 @@ They were built in this order.
    raisin's own programs (journal/, release/), host/zig/disk.zig answers their questions, host/zig/apart.zig runs a program apart,
    host/zig/journal.zig keeps a program's journal. A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
 3. **Pages**: `bin/raisin serve [options] prog.ray` is a server in one process: pages,
-   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. What it doesn't have, it refuses: `--readers`, groups and `--load`.
+   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. What it doesn't have, it refuses: `--load`, groups on several servers; and as a native server, `--readers`, groups and backups.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
    - *One thread runs Raisin* (host/zig/serve.zig): serve.ray, the program and the journal, which call each other. Each connection has a thread that reads the

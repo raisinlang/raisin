@@ -100,7 +100,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
             if (o.among.join.len > 0 or o.among.address.len > 0 or o.among.cluster.len > 0 or o.among.backups != null or o.among.servers or o.among.failover != null or o.among.remove.len > 0)
                 return wrong("{s}: groups on several servers aren't in this server yet (design/clusters.md)", .{name});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--readers" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }

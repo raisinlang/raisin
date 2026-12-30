@@ -2451,6 +2451,17 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 - Until this, tests of programs ran twice, with Node and with Zig (tests/zig.sh). What they expect is the same, so nothing is lost by one run.
 - The real disk is compared with the pretend one (tests/files.mjs) through `raisin --%call DIR`, which calls one of raisin's own programs from outside.
 
+## Groups without Go (December 2026)
+
+`--readers`, `--independent-by` and its check were 3,700 lines of Go and 280 of JavaScript. They are 1,800 lines of Zig and 250 of Raisin (release/split.ray).
+
+- **Readers are threads**, each with a V8 of its own, where they were processes. A group is a process still: one that fails takes no other's state with it, and it is the same server as one without groups.
+- **Several groups take a related event in the same order** because the one in front begins such requests one after another on one connection to each, and a group's HTTP/2 server hands on messages in the
+  order in which their streams began (h2.zig, `ordered`). In Go the order was a list that each group was given.
+- **The server in front asks the groups for what a page needs while the page is made**, each part of a group's state with the moment it is of. If a group went on in between, the page is made again,
+  and gets all of that at once.
+- **The check runs the program apart** (system/apart.ray), first whole, then once for each group, where it was N + 1 processes in step.
+SPEED_NOTES
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
