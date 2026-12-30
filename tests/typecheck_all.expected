@@ -1259,6 +1259,7 @@ tests/frp/c12_writable_remote.ray: ok
 tests/frp/c13_drag_refactor.ray: ok
 tests/frp/c14_immutable_library.ray: ok
 tests/frp/c14_player.ray: ok
+tests/groups/positions/positions.ray: ok
 tests/grpc/caller.ray: ok
 tests/grpc/quotes.ray: ok
 tests/grpc/refused.ray: ok
