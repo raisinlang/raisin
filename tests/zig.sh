@@ -37,7 +37,9 @@ together() {
   done
 }
 together compile.sh compile_errors.sh
-together extensions.sh
+# (programs compiled as one module here, as those that are served are: the
+# others of these are compiled against a base, compiler/link.ray)
+RAISIN="bin/raisin --whole" together extensions.sh
 together frp.sh guide.mjs index.mjs lists.mjs
 together journal.sh snapshot.sh savestate.sh write_failed.sh file_vars.mjs rework.mjs
 together releases.sh rollback.sh backup.sh play.sh

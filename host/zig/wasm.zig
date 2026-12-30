@@ -82,6 +82,32 @@ pub const Debug = struct {
     funcs: []Func = &.{}, // by function index
     marks: []Mark = &.{}, // of all functions, by where they are
     pos: []Pos = &.{},
+    // A program compiled against a base (compiler/link.ray): what is in that
+    // has BASE added, offsets and functions alike.
+    base: ?*const Debug = null,
+    named: []const []const u8 = &.{}, // the functions imported
+    imported: []usize = &.{}, // ... which of the base's each is
+
+    pub const BASE = 1 << 31;
+
+    /// Says that d's program was compiled against the module that b is of.
+    pub fn against(d: *Debug, a: std.mem.Allocator, b: *const Debug) !void {
+        var given: std.StringHashMapUnmanaged(usize) = .empty;
+        defer given.deinit(a);
+        var all = sections(b.bytes);
+        while (all.next()) |s| if (s.id == 7) {
+            var r = Reader{ .bytes = s.body };
+            for (0..r.uint()) |_| {
+                const name = r.take(r.uint());
+                const kind = r.take(1)[0];
+                const index = r.uint();
+                if (kind == 0) try given.put(a, name, index);
+            }
+        };
+        d.imported = try a.alloc(usize, d.named.len);
+        for (d.imported, d.named) |*i, name| i.* = (given.get(name) orelse return error.UnknownImport) | BASE;
+        d.base = b;
+    }
 
     pub fn read(a: std.mem.Allocator, bytes: []const u8) !Debug {
         var d = Debug{ .bytes = bytes, .ends = &.{} };
@@ -90,14 +116,29 @@ pub const Debug = struct {
             const base = @intFromPtr(s.body.ptr) - @intFromPtr(bytes.ptr);
             var r = Reader{ .bytes = s.body };
             if (s.id == 2) {
+                var functions: std.ArrayList([]const u8) = .empty;
                 for (0..r.uint()) |_| {
                     _ = r.take(r.uint());
-                    _ = r.take(r.uint());
-                    const kind = r.take(1)[0];
-                    if (kind != 0) return error.UnknownImport; // (programs import functions only)
-                    _ = r.uint();
-                    d.imports += 1;
+                    const name = r.take(r.uint());
+                    switch (r.take(1)[0]) {
+                        0 => {
+                            _ = r.uint();
+                            try functions.append(a, name);
+                        },
+                        3 => { // a global: its type, and whether it changes
+                            const t = r.take(1)[0];
+                            if (t == 0x63 or t == 0x64) _ = r.uint();
+                            _ = r.take(1);
+                        },
+                        4 => { // a tag
+                            _ = r.take(1);
+                            _ = r.uint();
+                        },
+                        else => return error.UnknownImport,
+                    }
                 }
+                d.imports = functions.items.len;
+                d.named = functions.items;
             } else if (s.id == 10) {
                 d.ends = try a.alloc(usize, r.uint());
                 for (d.ends) |*end| {
@@ -171,6 +212,7 @@ pub const Debug = struct {
 
     /// The index of the function that has what is at this offset in the module.
     pub fn indexAt(d: *const Debug, at: usize) usize {
+        if (at & BASE != 0) return d.base.?.indexAt(at - BASE) | BASE;
         var lo: usize = 0;
         var hi = d.ends.len;
         while (lo < hi) { // the first that ends after it
@@ -181,6 +223,7 @@ pub const Debug = struct {
     }
 
     pub fn func(d: *const Debug, index: usize) Func {
+        if (index & BASE != 0) return d.base.?.func(index - BASE);
         return if (index < d.funcs.len) d.funcs[index] else .{};
     }
 
@@ -217,10 +260,30 @@ pub const Debug = struct {
         return found;
     }
 
+    /// Is a function that is said to call callee, at an offset, not on the
+    /// stack at all? V8 15 can take the call that is being made for one before
+    /// it, in a function that was inlined where that is (tagAt): then it has
+    /// that function there too, at an instruction that doesn't call callee,
+    /// which it calls nowhere.
+    pub fn misplaced(d: *const Debug, index: usize, at: usize, callee: usize) bool {
+        if (index & BASE != 0) return callee & BASE != 0 and d.base.?.misplaced(index - BASE, at - BASE, callee - BASE);
+        if (index < d.imports or index - d.imports >= d.ends.len) return false;
+        if (at >= d.bytes.len or d.called(at) == callee) return false;
+        if (d.bytes[at] > 0x10 and d.bytes[at] <= 0x15) return false; // (a call of a function that is a value)
+        const n = index - d.imports;
+        // (each byte, as if an instruction began there: to be sure that it doesn't)
+        for (if (n == 0) d.ends[0] - @min(d.ends[0], 1 << 16) else d.ends[n - 1]..d.ends[n]) |i| if (d.called(i) == callee) return false;
+        return true;
+    }
+
     // The function that the instruction at an offset calls, if it says which.
     fn called(d: *const Debug, at: usize) ?usize {
         if (at + 1 >= d.bytes.len or d.bytes[at] != 0x10) return null;
-        var r = Reader{ .bytes = d.bytes, .at = at + 1 };
-        return r.uint();
+        var index: usize = 0;
+        for (d.bytes[at + 1 .. @min(at + 6, d.bytes.len)], 0..) |b, i| {
+            index |= @as(usize, b & 0x7f) << @intCast(7 * i);
+            if (b & 0x80 == 0) break;
+        }
+        return if (index < d.imported.len) d.imported[index] else index;
     }
 };

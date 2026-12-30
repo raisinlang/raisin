@@ -14,6 +14,7 @@ const Allocator = std.mem.Allocator;
 const VERSION = 1; // of the header's format
 const SECTION = "raisin.cache";
 const CACHE_DIR = "__wasmcache__";
+const NAMES = "<names>"; // (as wasmcache.mjs's)
 
 /// The options of raisin's own programs: recursive, and plain Starlark
 /// (starlark-go runs them too, and they compare with None).
@@ -94,6 +95,7 @@ const Run = struct {
     // (the checker's: a file of annotations that isn't there is as an empty one)
     annotations: bool = false,
     from: ?*const Files = null,
+    names: []const u8 = "", // what a base has: the file NAMES
 
     fn of(c: *host.Client) *Run {
         return @fieldParentPtr("client", c);
@@ -105,6 +107,7 @@ const Run = struct {
     }
     fn read(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
         const r = of(c);
+        if (r.names.len > 0 and std.mem.eql(u8, path, NAMES)) return a.dupe(u8, r.names);
         // (stamped before it is read, so that a change meanwhile is noticed)
         const full = try files.resolve(r.a, path);
         const s = Stamp.of(full);
@@ -130,6 +133,7 @@ pub const Tools = struct {
     root: []const u8, // raisin's own directory
     engine: *engine.Engine,
     compiler: ?*engine.Module = null,
+    other: bool = false, // is it another than raisin's own?
     compiler_bytes: []const u8 = "",
     compiler_id: []const u8 = "",
     checker: ?*engine.Module = null,
@@ -144,6 +148,11 @@ pub const Tools = struct {
 
     /// The compiler to use, if it isn't raisin's own (run.mjs's --compiler).
     pub fn useCompiler(t: *Tools, bytes: []const u8) !void {
+        t.other = true;
+        return t.setCompiler(bytes);
+    }
+
+    fn setCompiler(t: *Tools, bytes: []const u8) !void {
         t.compiler_bytes = bytes;
         t.compiler_id = try hash(t.a, bytes);
     }
@@ -178,17 +187,36 @@ pub const Tools = struct {
 
     /// The Wasm of src, compiled if needed. error.Failed: t.why says why not.
     pub fn compile(t: *Tools, src: []const u8, flags: Flags) ![]const u8 {
+        return t.compileAt(src, flags, try t.cachePath(src, flags), "");
+    }
+
+    /// As compile, but against a base (compiler/link.ray), which takes a
+    /// fraction of the time: host/wasmcache.mjs's compileBased.
+    pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
+        const a = t.a;
+        var own: std.ArrayList([]const u8) = .empty;
+        try own.append(a, "--as_base");
+        for (flags) |f| if (std.mem.eql(u8, f, "--starlarkcompat")) try own.append(a, f);
+        const lib = try std.fmt.allocPrint(a, "{s}/lib/base.ray", .{t.root});
+        const place = try t.cachePath(lib, if (t.other) try std.mem.concat(a, []const u8, &.{ own.items, &.{"--other"} }) else own.items);
+        const base = try t.compileAt(lib, own.items, place, "");
+        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
+        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
+        return .{ .bytes = bytes, .base = try t.load(base) };
+    }
+
+    // names: what the base has that flags name, if they do.
+    fn compileAt(t: *Tools, src: []const u8, flags: Flags, path: []const u8, names: []const u8) ![]const u8 {
         const a = t.a;
         if (!files.exists(src)) return t.failed("raisin: ENOENT: no such file or directory, stat '{s}'", .{src});
-        if (t.compiler_bytes.len == 0) try t.useCompiler(try t.ownCompiler());
-        const path = try t.cachePath(src, flags);
+        if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
         const kept = files.read(a, path) catch "";
         if (header(a, kept)) |h| {
             if (sameText(h.get("compiler"), t.compiler_id) and sameText(h.get("name"), src) and
                 sameFlags(h.get("flags"), flags) and fresh(h.get("deps") orelse .null)) return kept;
         }
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
-        var r = Run{ .a = a };
+        var r = Run{ .a = a, .names = names };
         try t.compileWith(t.compiler.?, &r, src, flags);
         const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = t.compiler_id, .name = src, .flags = flags, .deps = r.deps.values() });
         _ = files.replace(a, path, bytes); // (if it can't be kept, it is compiled again next time)
@@ -197,7 +225,7 @@ pub const Tools = struct {
 
     /// The Wasm of a program made of files from there, which isn't kept.
     pub fn compileFrom(t: *Tools, from: *const Files, src: []const u8, flags: Flags) ![]const u8 {
-        if (t.compiler_bytes.len == 0) try t.useCompiler(try t.ownCompiler());
+        if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
         var r = Run{ .a = t.a, .from = from };
         try t.compileWith(t.compiler.?, &r, src, flags);

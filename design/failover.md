@@ -1,8 +1,8 @@
 # Failover for Raisin servers
 
 **Status: built.** The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Backups", and "Groups on several servers" for
-a program that is split into groups. This is all about copies: what each does, what they cost, and what happens when one
-fails. [load.md](load.md) is about taking more load, and uses them.
+a program whose flow is split into groups. This is all about copies: what each does, what they cost, and what happens when one
+fails. [load.md](load.md) is about taking more load, and how it uses those copies.
 
 Three copies of `raisinserve`, each on its own machine, keep the same journal. One of them, the leader, takes every
 event, and answers only once the event is on the disks of two copies. If the leader dies, another leads, which
@@ -24,26 +24,23 @@ This is with two backups, the default. `--backups=N` changes how many there are.
 
 | Copy | Takes events | Runs the program | Answers pages | Can lead |
 | --- | --- | --- | --- | --- |
-| The leader | Yes, and passes them to the others | Yes | Yes | |
+| The leader | Yes, and passes them to the others | Yes | Yes | Yes |
 | A full backup | Passes them on to the leader | Yes, a moment behind | Yes | Yes |
-| One that only keeps the journal | Passes them on to the leader | No | No, as it has no state | Only for a moment, to give the others what they lack |
+| One that only keeps the journal | Passes them on to the leader | No | No, as it has no state in memory | Only for a moment, to give the others what they lack |
 
-They run with `--join`. With three or more servers, and two backups:
+They run with `--join`. With three or more servers:
 
-- **Without `--independent-by`,** the whole program is one group with three copies: a leader, a full backup, and one that only keeps the
-  journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
-- **With `--independent-by=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each
-  server leads some, backs up others, and keeps the journal of the rest.
+- **Without `--independent-by`,** the whole program is one group with at least three copies: a leader, a full backup, and one that only keeps the journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
+- **With `--independent-by=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each server leads some, backs up others, and keeps the journal of the rest.
 
-Any server can be asked for any page: it gets each group's part from a copy that runs the program. With one or two servers
-there are fewer: two servers have one backup each, and one has none.
+Any server can be asked for any page: it gets each group's part from a copy that runs the program. With only two servers, each has only one backp. With only one server, it has no backup.
 
 | `--backups=` | Copies of each group | If the leader's server fails |
 | --- | --- | --- |
 | 0 | 1 | Its groups wait for it. All cores are for the work, for data that can be made again |
-| 1 | 2 | Its groups wait for it, or for `--failover` |
+| 1 | 2 | Its groups wait for it, or for manual invocation with `--failover` |
 | 2 | 3 | Another leads |
-| 3 | 4 | Another leads. An event is on three disks, but two failures at once still stop the group |
+| 3 | 4 | Another leads. An event is on three disks, but two simultaneously failing servers could still stop the group |
 | 4 | 5 | Another leads, and two may fail at once |
 
 An event is answered once more than half of a group's copies have it. So an odd number of backups above 1 costs one more disk and survives
