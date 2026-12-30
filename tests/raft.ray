@@ -1,0 +1,303 @@
+# raft.ray — cluster/raft.ray in a made-up world: five copies, whose messages
+# get lost, late, doubled and out of order, whose network is cut, and which stop at any
+# point and lose what wasn't on disk. All of it comes from one number, so that a failure
+# can be seen again: raft.ray SEED...
+#
+# What must hold (the paper's figure 3): one leader a term; what counts at one copy is
+# the same at each; a leader has all that ever counted; a read sees all that counted
+# when it was asked. And that things go on once the world is well.
+
+load("../cluster/raft.ray", "LEADER", "NO_MESSAGE", "drop_through", "hand_over", "installed", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "term_of", "tick", "written")
+
+NAMES = ["a", "b", "c", "d", "e"]
+
+def wrong(of, text):
+    fail("world %d: %s" % (of["seed"], text))
+
+def new_random(seed):
+    state = [seed * 7919 + 17]
+    def random(n):
+        state[0] = (state[0] * 1103515245 + 12345) % 2147483648
+        return (state[0] // 65536) % n
+    return random
+
+def new_world(seed, members, crashes):
+    w = {
+        # how bad this world is: a copy stops each so many ms, the disk and the network take up
+        # to so long, and so many in 100 messages are lost
+        "stops": [6000, 1500, 500][seed % 3], "disk": [3, 100][(seed // 3) % 2], "net": [5, 60][(seed // 6) % 2], "lost": [8, 30][(seed // 12) % 2],
+        # how long a leader may be silent: shorter than the network takes, votes are all the time
+        "silence": [300, 60, 25, 25][seed % 4],
+        # one in so many chances to change the members is taken
+        "changes": [400, 60][(seed // 24) % 2],
+        "seed": seed, "random": new_random(seed), "now": 0, "bad": True, "crashes": crashes,
+        "mail": [], "cut": {},
+        "agreed": [],  # (term, text) of entry i + 1
+        "leaders": {}, "nodes": {}, "asked": {}, "number": 0, "reads": 0, "elections": 0, "snapshots": 0, "restarts": 0,
+    }
+    for name in NAMES:
+        w["nodes"][name] = {
+            "seed": seed, "name": name, "up": False, "at": 0, "raft": new_raft(name, 0, w["random"]),
+            # on disk; log: of the entries after base, (term, text, members or None)
+            "term": 0, "vote": "", "base": 0, "base_term": 0, "base_members": members if name in members else {}, "log": [], "synced": 0,
+            "sync_at": -1, "commit": 0, "sent": {},
+        }
+        boot(w, w["nodes"][name])
+    return w
+
+def boot(w, x):
+    base = x["base"]
+    r = new_raft(x["name"], w["silence"] if w["bad"] else 300, w["random"])
+    runs, members = [], [(base, x["base_members"])] if x["base_members"] else []
+    for i, (term, _, ms) in enumerate(x["log"]):
+        if not runs or runs[len(runs) - 1][1] != term:
+            runs.append([base + i + 1, term])
+        if ms is not None:
+            members.append((base + i + 1, ms))
+    start(r, w["now"], x["term"], x["vote"], runs, base, x["base_term"], base + len(x["log"]), members)
+    x.update({"up": True, "raft": r, "commit": base, "synced": base + len(x["log"]), "sync_at": -1})
+    w["restarts"] += 1
+
+def crash(w, x):
+    # (some of what wasn't synced may be there all the same)
+    keep = x["synced"] - x["base"]
+    more = len(x["log"]) - keep
+    if more > 0:
+        keep += w["random"](more + 1)
+    x["log"] = x["log"][:keep]
+    x["up"] = False
+    x["at"] = w["now"] + 1 + (w["random"](1500) if w["random"](2) else w["random"](50))
+    for n in [n for n, (who, _) in w["asked"].items() if who == x["name"]]:
+        w["asked"].pop(n)
+
+def check(w, x, n):
+    """Entry n of x's log counts."""
+    term, text, _ = x["log"][n - x["base"] - 1]
+    agreed = w["agreed"]
+    if n <= len(agreed):
+        if agreed[n - 1] != (term, text):
+            wrong(w, "at %d: entry %d is %s at %s, and was %s" % (w["now"], n, (term, text), x["name"], agreed[n - 1]))
+    elif n == len(agreed) + 1:
+        agreed.append((term, text))
+    else:
+        wrong(w, "entry %d counts before those before it" % n)
+
+def post(w, who, to, m):
+    random = w["random"]
+    if w["bad"] and (random(100) < w["lost"] or w["cut"].get(who, 0) != w["cut"].get(to, 0)):
+        return
+    delay = 1 + random(w["net"] if w["bad"] else 5)
+    if w["bad"] and random(20) == 0:
+        delay += random(500)
+    w["mail"].append((w["now"] + delay, who, to, m))
+    if w["bad"] and random(50) == 0:
+        w["mail"].append((w["now"] + delay + random(100), who, to, m))
+
+def entry(text, r, members = None):
+    return (r["term"], text, members)
+
+def do_all(w, x, texts = (0, [])):
+    """Does what x's Raft says; texts: the entries of the message it got."""
+    r = x["raft"]
+    out = r["out"]
+    r["out"] = []
+    for what in out:
+        if w["crashes"] and w["random"](w["stops"] // 4) == 0:
+            crash(w, x)
+            return
+        kind, who, n, more, m = what
+        if kind == "save":
+            x["term"], x["vote"] = n, who
+        elif kind == "first":
+            _put(x, n, [entry("", r)])
+            x["sync_at"] = w["now"] + 1 + w["random"](w["disk"])
+        elif kind == "append":
+            skip = n - texts[0]
+            _put(x, n, texts[1][skip:skip + more])
+            _synced(x)
+            written(r, n + more - 1)
+        elif kind == "cut":
+            x["log"] = x["log"][:n - x["base"]]
+            x["synced"] = min(x["synced"], n)
+        elif kind == "send":
+            mine = x["log"][max(0, m["first"] - 1 - x["base"]):max(0, m["last"] - x["base"])] if m["kind"] == "entries" else []
+            post(w, x["name"], who, {"m": m, "texts": mine, "snapshot": (0, 0, {})})
+            if m["kind"] in ("vote", "has") and w["crashes"] and w["random"](w["stops"] // 20) == 0:
+                # (when it matters: what it just said must hold when it is back, at once)
+                crash(w, x)
+                x["at"] = w["now"] + 1
+                return
+        elif kind == "snapshot":
+            if w["now"] - x["sent"].get(who, -1000) >= 200:
+                x["sent"][who] = w["now"]
+                post(w, x["name"], who, {"m": NO_MESSAGE, "texts": [], "snapshot": (x["base"], x["base_term"], x["base_members"])})
+        elif kind == "commit":
+            for i in range(x["commit"] + 1, n + 1):
+                check(w, x, i)
+            x["commit"] = n
+        elif kind == "role" and r["role"] == LEADER:
+            _leads(w, x)
+        elif kind == "read":
+            _, floor = w["asked"].pop(n)
+            if x["commit"] < floor:
+                wrong(w, "at %d: %s answers a read from entry %d, when %d counted" % (w["now"], x["name"], x["commit"], floor))
+            w["reads"] += 1
+
+def _put(x, first, entries):
+    if first != x["base"] + len(x["log"]) + 1:
+        wrong(x, "entry %d is put after %d" % (first, x["base"] + len(x["log"])))
+    x["log"] = x["log"] + entries
+
+def _synced(x):
+    x["synced"] = x["base"] + len(x["log"])
+
+def _leads(w, x):
+    term = x["raft"]["term"]
+    if w["leaders"].setdefault(term, x["name"]) != x["name"]:
+        wrong(w, "%s and %s lead in term %d" % (w["leaders"][term], x["name"], term))
+    w["elections"] += 1
+    for n in range(x["base"] + 1, len(w["agreed"]) + 1):
+        if n > x["base"] + len(x["log"]) or x["log"][n - x["base"] - 1][0] != w["agreed"][n - 1][0]:
+            wrong(w, "at %d: %s leads without entry %d" % (w["now"], x["name"], n))
+
+def deliver(w, who, to, m):
+    x = w["nodes"][to]
+    if not x["up"]:
+        return
+    r = x["raft"]
+    if not m["m"]["kind"]:
+        n, term, members = m["snapshot"]
+        r["now"] = w["now"]
+        if n > r["commit"]:
+            w["snapshots"] += 1
+            old = x["log"][n - x["base"]:] if term_of(r, n) == term else []
+            x.update({"log": old, "base": n, "base_term": term, "base_members": members, "commit": n})
+            _synced(x)
+        installed(r, who, n, term, members)
+        r["out"] = [y for y in r["out"] if y[0] == "send"]
+        do_all(w, x)
+        return
+    receive(r, w["now"], m["m"])
+    do_all(w, x, (m["m"]["first"], m["texts"]))
+
+def step(w, x):
+    """A millisecond of one copy."""
+    random = w["random"]
+    if not x["up"]:
+        if w["now"] >= x["at"]:
+            boot(w, x)
+        return
+    if w["crashes"] and w["bad"] and random(w["stops"]) == 0:
+        crash(w, x)
+        return
+    r = x["raft"]
+    if x["sync_at"] >= 0 and w["now"] >= x["sync_at"]:
+        x["sync_at"] = -1
+        _synced(x)
+        written(r, x["synced"])
+        do_all(w, x)
+        if not x["up"]:
+            return
+    if w["now"] >= r["due"]:
+        tick(r, w["now"])
+        do_all(w, x)
+        if not x["up"]:
+            return
+    if r["role"] == LEADER:
+        if random(15) == 0:
+            _propose(w, x, None)
+        elif random(40) == 0:
+            w["number"] += 1
+            w["asked"][w["number"]] = (x["name"], len(w["agreed"]))
+            if not read(r, w["number"]):
+                wrong(w, "a leader refuses a read")
+            do_all(w, x)
+        elif w["bad"] and random(w["changes"]) == 0 and may_change(r):
+            _change(w, x)
+        elif w["bad"] and random(3000) == 0:
+            hand_over(r, NAMES[random(5)])
+            do_all(w, x)
+    if x["up"] and random(500) == 0 and x["commit"] > x["base"]:
+        # a snapshot, of not quite all
+        n = x["base"] + 1 + random(x["commit"] - x["base"])
+        drop_through(r, n)
+        ms = r["members"]
+        x["base_members"] = ms[0][1] if ms and ms[0][0] <= n else {}
+        x["base_term"] = r["base_term"]
+        x["log"] = x["log"][n - x["base"]:]
+        x["base"] = n
+        x["synced"] = max(x["synced"], n)
+
+def _propose(w, x, members):
+    r = x["raft"]
+    w["number"] += 1
+    n = propose(r, members)
+    if n:
+        _put(x, n, [entry(str(w["number"]), r, members)])
+        if x["sync_at"] < 0:
+            x["sync_at"] = w["now"] + 1 + w["random"](w["disk"])
+        do_all(w, x)
+
+def _change(w, x):
+    """One more member, one less, or one with a vote or without."""
+    ms = dict(members_of(x["raft"]))
+    name = NAMES[w["random"](5)]
+    if name not in ms:
+        ms[name] = w["random"](2) == 0
+    elif w["random"](2) == 0:
+        ms[name] = not ms[name]
+    else:
+        ms.pop(name)
+    if len([m for m, votes in ms.items() if votes]) >= 2:
+        _propose(w, x, ms)
+
+def run(w, until):
+    random = w["random"]
+    for now in range(w["now"] + 1, until + 1):
+        w["now"] = now
+        if w["bad"] and random(1500) == 0:
+            w["cut"] = {name: random(2) for name in NAMES} if random(2) == 0 else {}
+        if w["crashes"] and w["bad"] and random(w["stops"] * 4) == 0:
+            for x in [x for x in w["nodes"].values() if x["up"]]:
+                crash(w, x)  # (the power)
+        due = [x for x in w["mail"] if x[0] <= now]
+        if due:
+            w["mail"] = [x for x in w["mail"] if x[0] > now]
+            for _, who, to, m in due:
+                deliver(w, who, to, m)
+        for name in NAMES:
+            step(w, w["nodes"][name])
+
+def world(seed):
+    members = {"a": True, "b": True, "c": True} if seed % 5 else {name: True for name in NAMES}
+    w = new_world(seed, members, seed % 7 != 0)
+    run(w, 15000)
+    # Now all is well: they are to agree again, on all there is
+    w.update({"bad": False, "crashes": False, "cut": {}})
+    for x in w["nodes"].values():
+        if x["up"]:
+            x["raft"]["silence"] = 300
+    run(w, 20000)
+    before = len(w["agreed"])
+    run(w, 22000)
+    if len(w["agreed"]) < before + 50:
+        wrong(w, "nothing more is agreed on: %d, and %d" % (before, len(w["agreed"])))
+    # (one that was taken out, and hasn't heard so, may lead in an older term)
+    leaders = sorted([(x["raft"]["term"], name) for name, x in w["nodes"].items() if x["raft"]["role"] == LEADER])
+    if not leaders:
+        wrong(w, "nobody leads")
+    for m in members_of(w["nodes"][leaders[-1][1]]["raft"]):
+        if w["nodes"][m]["commit"] < before:
+            wrong(w, "%s has %d of %d entries" % (m, w["nodes"][m]["commit"], before))
+    return w
+
+def main(first, count):
+    sums = {}
+    for seed in range(first, first + count):
+        w = world(seed)
+        for k in ("elections", "snapshots", "restarts", "reads"):
+            sums[k] = sums.get(k, 0) + w[k]
+        sums["entries"] = sums.get("entries", 0) + len(w["agreed"])
+    return "raft: ok (%d worlds; %s)" % (count, ", ".join(["%d %s" % (n, k) for k, n in sums.items()]))
+
+print(main(int(argv[0]) if argv else 1, int(argv[1]) if len(argv) > 1 else 100))

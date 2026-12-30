@@ -25,6 +25,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           release/) ask of their host, apart from the language
                           ("Host code in raisin"); host/system.mjs answers,
                           and host/diskfiles.mjs for its files
+    cluster/              how copies of a journal agree: Raft, which nothing uses yet
+                          (design/clusters.md)
     journal/              what keeps the files of a journal: backups,
                           restoring, copies to play on, the record of its releases
                           (design/journal.md);
@@ -2243,6 +2245,18 @@ milliseconds, with 99% in brackets; the exchange with a journal and 500 in the b
   being collected, still lacks room for it. Only one growth is allowed before the next collection, so asking again does collect, and
   grows by what is missing (host/zig/native/whippet.c). It couldn't be provoked in some 30,000 runs made for it,
   with or without this, so the cause is read from the source, not seen.
+
+## Raft in Raisin (December 2026)
+
+cluster/raft.ray (design/clusters.md), and its simulation, tests/raft.ray.
+
+- 200,000 entries agreed on by three copies in one process take 3.3 s in V8 (16 µs each, for all three), and 4.7 s natively.
+- It passed 600 worlds the first time that it ran, which said more of the worlds than of it: of 15 mistakes put in on purpose, 5 weren't found. Worlds
+  in which leaders are given up on in 25 ms, the power goes for all at once, and copies stop just after they said something found the others, but one.
+- Two "mistakes" turned out to change nothing: a leader's first entry always goes out with those before it, so a copy that takes a message never has a longer log of
+  an older leader left.
+- A copy with a log shorter than the leader's keeps is offered a snapshot, but that isn't answered at once by another offer: the two would go back and forth
+  without end.
 
 ## Faster code from the checker's types: tried and removed (December 2026)
 

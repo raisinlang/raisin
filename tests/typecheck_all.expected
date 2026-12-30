@@ -1271,6 +1271,7 @@ tests/many/orders.ray: ok
 tests/parser_test.ray: ok
 tests/pieces_test.ray: ok
 tests/precedence_test.ray: ok
+tests/raft.ray: ok
 tests/reflect_test.ray: ok
 tests/runtime/build.ray: ok
 tests/runtime/expect.ray: 10 type errors
