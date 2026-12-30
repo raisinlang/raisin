@@ -71,8 +71,13 @@ type room struct {
 	// memory that was free; the last at the end
 	usedMins, memoryMins []int64
 	minute               time.Time // of the last of those
-	changed              func(r *room, what string, was, is level)
-	stop                 chan struct{}
+	usedWas, memoryWas   steady
+	// arriving says whether a group is on its way here: what it takes of the disk and memory isn't growth
+	arriving atomic.Pointer[func() bool]
+	// in bytes: what is low, under that
+	diskLow, memoryLow atomic.Int64
+	changed            func(r *room, what string, was, is level)
+	stop               chan struct{}
 }
 
 // newRoom looks at the room where the journal is (or only at the memory, without
@@ -147,30 +152,37 @@ func (r *room) look() {
 			}
 		}
 	}
+	arrives := false
+	if f := r.arriving.Load(); f != nil {
+		arrives = (*f)()
+	}
 	r.mu.Lock()
+	used, left := r.usedWas.next(used, arrives), r.memoryWas.next(memory, arrives)
 	now := time.Now().Truncate(time.Minute)
 	if !now.Equal(r.minute) {
-		r.usedMins, r.memoryMins = appendWeek(r.usedMins, -1), appendWeek(r.memoryMins, memory)
+		r.usedMins, r.memoryMins = appendWeek(r.usedMins, -1), appendWeek(r.memoryMins, left)
 		r.minute = now
 	}
 	if used >= 0 {
 		r.usedMins[len(r.usedMins)-1] = max(r.usedMins[len(r.usedMins)-1], used)
 	}
-	r.memoryMins[len(r.memoryMins)-1] = minKnown(r.memoryMins[len(r.memoryMins)-1], memory)
+	r.memoryMins[len(r.memoryMins)-1] = minKnown(r.memoryMins[len(r.memoryMins)-1], left)
 	diskLevel, memoryLevel := roomOK, roomOK
 	if disk >= 0 && r.dir != "" {
+		r.diskLow.Store(max(diskAll/10, 3*rise(r.usedMins, 24*60)))
 		switch {
 		case disk < criticalDisk || disk < rise(r.usedMins, 20):
 			diskLevel = roomCritical
-		case diskAll > 0 && disk < diskAll/10 || disk < 3*rise(r.usedMins, 24*60):
+		case disk < r.diskLow.Load():
 			diskLevel = roomLow
 		}
 	}
 	if memory >= 0 && memoryAll > 0 {
+		r.memoryLow.Store(max(memoryAll*15/100, 2*fall(r.memoryMins, 10)))
 		switch {
 		case memory < memoryAll/20:
 			memoryLevel = roomCritical
-		case memory < memoryAll*15/100 || memory < 2*fall(r.memoryMins, 10):
+		case memory < r.memoryLow.Load():
 			memoryLevel = roomLow
 		}
 	}
@@ -185,6 +197,36 @@ func (r *room) look() {
 	if was := level(r.memory.Swap(int32(memoryLevel))); was != memoryLevel && r.changed != nil {
 		r.changed(r, "memory", was, memoryLevel)
 	}
+}
+
+// steady is an amount without its changes while a group was on its way.
+type steady struct {
+	last, off int64
+	known     bool
+}
+
+func (s *steady) next(v int64, arrives bool) int64 {
+	if v < 0 {
+		return v
+	}
+	if arrives && s.known {
+		s.off = s.last - v
+	}
+	s.last, s.known = max(0, v+s.off), true
+	return s.last
+}
+
+// says is what the other servers are told. (Of a nil room: nil.)
+func (r *room) says() *roomSaid {
+	if r == nil {
+		return nil
+	}
+	disk := r.diskFree.Load()
+	if r.dir == "" {
+		disk = -1
+	}
+	return &roomSaid{Disk: disk, DiskLow: r.diskLow.Load(), Memory: r.memoryFree.Load(), MemoryLow: r.memoryLow.Load(),
+		DiskIs: level(r.disk.Load()), MemoryIs: level(r.memory.Load())}
 }
 
 func appendWeek(mins []int64, v int64) []int64 {

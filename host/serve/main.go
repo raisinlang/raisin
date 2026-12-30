@@ -102,6 +102,9 @@
 //	                   EXTENSIONS.md, "Backups")
 //	--replace-after=TIME|off  how long a server is away before others get the
 //	                   copies that it had (default 5m; the same)
+//	--balance=on|off|now  whether the servers move work to where there is room, by
+//	                   themselves (default on), or with that file: make the night's change
+//	                   now, and end (balance.go; EXTENSIONS.md, "Moving work by itself")
 //	--failover[=HOST:PORT] [--accept-loss]  with that file: have the backups lead
 //	                   for the servers that are away, and end (failover.go;
 //	                   EXTENSIONS.md, "Failing over by hand")
@@ -187,7 +190,7 @@ func main() {
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
 			alone = true
-		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--replace-after", "--load"}, name) {
+		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--replace-after", "--balance", "--load"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
@@ -391,7 +394,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=DIR <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
-		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--load|--failover[=HOST:PORT] [--accept-loss]|--remove=HOST:PORT [<program.ray>]")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--load|--balance=now|--failover[=HOST:PORT] [--accept-loss]|--remove=HOST:PORT [<program.ray>]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --load <program.ray>|--journal=FILE")
 		os.Exit(2)
 	}

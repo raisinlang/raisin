@@ -5,7 +5,7 @@
 // it once a minute, on a line (or that is the same process). The server adds what it sees itself: how
 // long clients waited, which values of the keys they named, and what the machine has left. All that
 // goes into its ledger: the last hour's in JOURNAL.load.now, written each minute, and the
-// hours before in JOURNAL.load, one line for each group and hour, for seven days. None of it is
+// hours before in JOURNAL.load, one line for each group and hour, for nine days. None of it is
 // part of the state, and no event waits for it.
 //
 // Several lines may be about the same hour and group (of a server that was started again,
@@ -35,8 +35,8 @@ const (
 	waitSteps = 40
 	// busiest is how many values of a key are counted
 	busiest = 32
-	// keptLoad is how long the hours are kept
-	keptLoad = 7 * 24 * time.Hour
+	// keptLoad is how long the hours are kept: a week, and the days that a change is compared with (balance.go)
+	keptLoad = 9 * 24 * time.Hour
 	// longKey: a longer value is counted by its beginning
 	longKey = 80
 )
@@ -302,6 +302,14 @@ func put[T int | int64](mins *[]T, at time.Time, v T, how func(was, v T) T) {
 	(*mins)[i] = how((*mins)[i], v)
 }
 
+// coresHere is how many cores this server has. RAISINSERVE_CORES=N has it say another number, for tests.
+func coresHere() int {
+	if n, err := strconv.Atoi(os.Getenv("RAISINSERVE_CORES")); err == nil && n > 0 {
+		return n
+	}
+	return runtime.NumCPU()
+}
+
 func sum(a, b int) int { return a + b }
 
 // waitStep is which step a wait is of.
@@ -436,7 +444,7 @@ func (l *ledger) look(of time.Time) {
 		return
 	}
 	s := l.line(0, "")
-	s.Cores = runtime.NumCPU()
+	s.Cores = coresHere()
 	if l.cpu != nil {
 		var ticks int64
 		for pid, n := range own {

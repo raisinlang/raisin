@@ -16,6 +16,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -62,6 +63,12 @@ type clusterState struct {
 	Backups *int `json:"backups,omitempty"`
 	// Replace is --replace-after, in seconds, or 0: off; nil: defaultReplace
 	Replace *int `json:"replace,omitempty"`
+	// Balance is --balance: "off", or "": on
+	Balance string `json:"balance,omitempty"`
+	// Evening: the servers came or went, so each is to get its share of the copies (placing.go)
+	Evening bool `json:"evening,omitempty"`
+	// Moves is the last changes that were made for the load, or for room (balance.go)
+	Moves []move `json:"moves,omitempty"`
 }
 
 // defaultReplace is how long a server is away before others get what it had: a restart, or a
@@ -93,6 +100,10 @@ type member struct {
 	Leaving bool   `json:"leaving,omitempty"`
 	// Rests is the run (hello.Run) for which it leads nothing, as --failover said
 	Rests string `json:"rests,omitempty"`
+	// Cores is how many it has, or 0: it hasn't said
+	Cores int `json:"cores,omitempty"`
+	// Lost: it was away for so long that others got what it had, and hasn't been back since
+	Lost bool `json:"lost,omitempty"`
 }
 
 func (s *clusterState) member(address string) *member {
@@ -115,7 +126,7 @@ func (s *clusterState) stay() []string {
 
 func (s *clusterState) clone() *clusterState {
 	c := *s
-	c.Servers, c.Groups = slices.Clone(s.Servers), slices.Clone(s.Groups)
+	c.Servers, c.Groups, c.Moves = slices.Clone(s.Servers), slices.Clone(s.Groups), slices.Clone(s.Moves)
 	for i, g := range c.Groups {
 		c.Groups[i].Copies, c.Groups[i].Old = slices.Clone(g.Copies), slices.Clone(g.Old)
 	}
@@ -150,6 +161,7 @@ type cluster struct {
 	moved      time.Time         // when a server came or went last (as far as the one that leads knows)
 	complained time.Time         // (rarely)
 	noted      func() []loadLine // what this server noted (load.go)
+	room       *room             // this server's; nil at first
 	ledSince   time.Time         // since when this server keeps the list
 	granted    map[int]time.Time // when a group's copy was last let go on without its backup
 }
@@ -286,6 +298,7 @@ func (c *cluster) start(id string, founds bool) error {
 		return err
 	}
 	go c.govern()
+	go c.balances()
 	go c.outside()
 	return nil
 }
@@ -385,7 +398,7 @@ func (c *cluster) change(how func(s *clusterState) (bool, error)) error {
 func (c *cluster) greeted(asked hello) hello {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	h := hello{Server: c.name, Run: c.run}
+	h := hello{Server: c.name, Run: c.run, Cores: coresHere(), Room: c.room.says()}
 	if c.state == nil {
 		if asked.Cluster != "" && asked.Server != "" && !slices.Contains(c.heardOf, asked.Server) {
 			c.heardOf = append(c.heardOf, asked.Server)
@@ -647,9 +660,10 @@ type request struct {
 	// keys (Split: with those that are added):
 	Was string `json:"was,omitempty"`
 
-	Backups int  `json:"backups,omitempty"` // backups:
-	Replace int  `json:"replace,omitempty"` // replace after: clusterState.Replace
-	Accept  bool `json:"accept,omitempty"`  // failover (of Address): though events may be lost
+	Backups int    `json:"backups,omitempty"` // backups:
+	Replace int    `json:"replace,omitempty"` // replace after: clusterState.Replace
+	Balance string `json:"balance,omitempty"` // balance: on, off or now
+	Accept  bool   `json:"accept,omitempty"`  // failover (of Address): though events may be lost
 
 	Passed bool `json:"passed,omitempty"` // another server passed it on
 }
@@ -664,6 +678,8 @@ type response struct {
 	Since map[string]int64 `json:"since,omitempty"`
 	// Load is what this server noted (load.go)
 	Load []loadLine `json:"load,omitempty"`
+	// Room is what it has left
+	Room *roomSaid `json:"room,omitempty"`
 	// failover:
 	Said []string `json:"said,omitempty"`
 	Done bool     `json:"done,omitempty"`
@@ -730,7 +746,7 @@ func (c *cluster) answer(q request) (*response, error) {
 	case "takeover":
 		return &response{}, c.takeover()
 	case "load":
-		return &response{Load: c.noted()}, nil
+		return &response{Load: c.noted(), Room: c.rooms()[c.name]}, nil
 	}
 	to := c.leader()
 	switch {
@@ -771,7 +787,7 @@ func (c *cluster) answer(q request) (*response, error) {
 				return false, nil
 			}
 			say("servers: --backups=%d from now on, where it was %d", q.Backups, s.backups())
-			s.Backups = &q.Backups
+			s.Backups, s.Evening = &q.Backups, true
 			return true, nil
 		})
 	case "replace after":
@@ -782,6 +798,23 @@ func (c *cluster) answer(q request) (*response, error) {
 				return false, nil
 			}
 			say("servers: --replace-after=%s from now on, where it was %s", replaceText(s.replaceAfter()), replaceText(was))
+			return true, nil
+		})
+	case "balance":
+		if q.Balance == "now" {
+			var said string
+			if said, err = c.balanceNow(); err == nil {
+				a.Said, a.Done = []string{said}, true
+			}
+			break
+		}
+		err = c.change(func(s *clusterState) (bool, error) {
+			to := strings.TrimPrefix(q.Balance, "on")
+			if s.Balance == to {
+				return false, nil
+			}
+			s.Balance = to
+			say("servers: --balance=%s from now on", q.Balance)
 			return true, nil
 		})
 	case "keys":
@@ -835,7 +868,8 @@ func (c *cluster) admit(q request) error {
 	if q.Groups != 0 && q.Groups != len(s.Groups) {
 		return final{fmt.Errorf("the servers there have --groups=%d, not %d, and that can't be changed (leave it out)", len(s.Groups), q.Groups)}
 	}
-	if h, err := c.net.greet(q.Address, c.own()); err != nil || h.Run != q.Run {
+	h, err := c.net.greet(q.Address, c.own())
+	if err != nil || h.Run != q.Run {
 		return final{fmt.Errorf("the other servers can't reach this one at %s: say where they can, with --address=HOST:PORT", q.Address)}
 	}
 	if m := s.member(q.Address); m != nil && m.Leaving {
@@ -860,7 +894,8 @@ func (c *cluster) admit(q request) error {
 		if s.member(q.Address) != nil {
 			return false, nil
 		}
-		s.Servers = append(s.Servers, member{Address: q.Address})
+		s.Servers = append(s.Servers, member{Address: q.Address, Cores: h.Cores})
+		s.Evening = true
 		return true, nil
 	}); err != nil {
 		return err
@@ -905,7 +940,7 @@ func (c *cluster) remove(address string) error {
 				return false, final{fmt.Errorf("%s is away, and leads group %s: have the backup lead first, with --failover", address, strings.Join(led, ", "))}
 			}
 		}
-		m.Leaving = true
+		m.Leaving, s.Evening = true, true
 		return true, nil
 	})
 }
@@ -924,14 +959,15 @@ func (c *cluster) govern() {
 		gathered := time.Since(c.moved) > gathering
 		c.mu.Unlock()
 		err := c.change(func(s *clusterState) (bool, error) {
-			if c.awake(s, alive) {
+			lost := c.lost(s, alive)
+			if c.awake(s, alive) || c.knows(s, alive) {
 				return true, nil
 			}
-			lost := c.lost(s, alive)
 			servers, copies := s.without(lost)
-			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copies, at: s.Version, rests: map[string]bool{}, lost: lost}
+			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copies, at: s.Version, rests: map[string]bool{}, lost: lost, evens: s.Evening, cores: map[string]int{}, low: map[string]bool{}}
+			rooms := c.rooms()
 			for _, m := range s.Servers {
-				p.rests[m.Address] = m.Rests != ""
+				p.rests[m.Address], p.cores[m.Address], p.low[m.Address] = m.Rests != "", m.Cores, rooms[m.Address].low()
 			}
 			if len(servers) == 0 {
 				return false, nil
@@ -939,10 +975,15 @@ func (c *cluster) govern() {
 			if k, to, ok := p.next(free(s.Groups, alive, atOnce)); ok && gathered {
 				for _, a := range s.Groups[k].Copies {
 					if lost[a.Server] && servedBy(to, a.Server) == nil {
+						s.member(a.Server).Lost = true
 						say("servers: %s has been away for %s: another gets the copy of group %d that it had", a.Server, replaceText(s.replaceAfter()), k+1)
 					}
 				}
 				p.place(k, to)
+				return true, nil
+			}
+			if s.Evening && gathered && len(p.alive) == len(servers) && !slices.ContainsFunc(s.Groups, func(p place) bool { return !p.Settled }) {
+				s.Evening = false // (each has its share: from now on the groups move by what they do: balance.go)
 				return true, nil
 			}
 			// one that leaves is gone once nobody needs its files any more
@@ -1088,6 +1129,30 @@ func (c *cluster) outside() {
 
 // ---- a server that is lost
 
+// knows notes how many cores each server has, and that one is back whose copies others got.
+func (c *cluster) knows(s *clusterState, alive map[string]bool) bool {
+	some := false
+	for i := range s.Servers {
+		m := &s.Servers[i]
+		cores := coresHere()
+		if m.Address != c.name {
+			cores = 0
+			c.mu.Lock()
+			if o := c.others[m.Address]; o != nil && alive[m.Address] {
+				cores = o.hello.Cores
+			}
+			c.mu.Unlock()
+		}
+		if cores > 0 && cores != m.Cores {
+			m.Cores, some = cores, true
+		}
+		if m.Lost && alive[m.Address] {
+			m.Lost, s.Evening, some = false, true, true // (it gets its share again)
+		}
+	}
+	return some
+}
+
 // lost is the servers that have been away for as long as --replace-after says.
 func (c *cluster) lost(s *clusterState, alive map[string]bool) map[string]bool {
 	after := s.replaceAfter()
@@ -1138,6 +1203,18 @@ func (c *cluster) replaces(seconds int) error {
 		}
 		if _, err := c.answer(request{Op: "replace after", Replace: seconds}); err != nil && time.Now().After(limit) {
 			return fmt.Errorf("--replace-after: %v", err)
+		}
+	}
+}
+
+// balanceIs has the servers move work by themselves, or not (--balance).
+func (c *cluster) balanceIs(to string) error {
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if s, _ := c.now(); cmp.Or(s.Balance, "on") == to {
+			return nil
+		}
+		if _, err := c.answer(request{Op: "balance", Balance: to}); err != nil && time.Now().After(limit) {
+			return fmt.Errorf("--balance: %v", err)
 		}
 	}
 }
@@ -1274,7 +1351,7 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 	} else if groups == 0 {
 		groups = max(defaultGroups, bestGroups()) // (more servers may come)
 	}
-	s := &clusterState{Split: split, Version: 1, Backups: backups, Servers: []member{{Address: c.name}}}
+	s := &clusterState{Split: split, Version: 1, Backups: backups, Servers: []member{{Address: c.name, Cores: coresHere()}}}
 	if s.ID, err = randomID(8); err != nil {
 		return err
 	}
