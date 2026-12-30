@@ -10,8 +10,7 @@
 // Wasm (a hash), its options, and the files it read (the program, the
 // modules it loads and their .ray_t files), each with its mtime and size.
 // A program without reactive variables passes (the checker's
-// --reactive_only), and that is remembered too. A check also writes the
-// hints for the compiler (hintsPath).
+// --reactive_only), and that is remembered too.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,18 +28,6 @@ let checkerModule = null;
 export function checker() {
   checkerBytes ??= compileStar(CHECKER, TOOL_FLAGS);
   return (checkerModule ??= loadModule(checkerBytes));
-}
-
-/**
- * Where checkProgram has the checker write the hints for the compiler
- * (typecheck/hints.ray) of file compiled with flags: next to its Wasm, in
- * the cache (__wasmcache__/<prog>[.<options>].hints). host/run.mjs compiles
- * a program that passed the check with them (--hints=FILE), into code as
- * fast as its types allow; the file isn't there for a program without
- * reactive variables, which isn't checked.
- */
-export function hintsPath(file, flags) {
-  return cachePath(file, flags).replace(/\.wasm$/, ".hints");
 }
 
 /**
@@ -121,21 +108,15 @@ function stamp(path) {
  * forms (if not null: as bin/raisinserve serves it): null if it passes (or
  * has no reactive variables), else {status, text} as runChecker's. warn is
  * given the text of its warnings, if it passes with some (each time: they
- * are kept with the cached result). It is checked before it is compiled,
- * so that it is compiled once: if optimize (run.mjs's --optimize), with
- * the hints that the check writes (hintsPath). A program without reactive
- * variables, which isn't checked, is then checked for its hints only, and
- * passes whatever its type errors.
+ * are kept with the cached result).
  */
-export function checkProgram(file, flags, forms = null, warn = () => {}, optimize = false) {
-  const hints = hintsPath(file, flags);
+export function checkProgram(file, flags, forms = null, warn = () => {}) {
   const options = ["--print", "--reactive_only", ...checkOptions(flags, forms)];
-  const path = cachePath(file, flags).replace(/\.wasm$/, optimize ? ".optimize.check.json" : ".check.json");
+  const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
   const want = {
     checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
     name: file,
     options,
-    optimize,
   };
   try {
     const { warnings, deps, ...was } = JSON.parse(readFileSync(path, "utf8"));
@@ -155,24 +136,8 @@ export function checkProgram(file, flags, forms = null, warn = () => {}, optimiz
     deps.set(s[0], s);
     return readFileSync(p);
   };
-  // (the hints are written beside, then put in place at once: copies of a
-  // server, or groups, start the same program together, and may be
-  // compiling it with them)
-  const written = `${hints}.${process.pid}.tmp`;
-  let res = runChecker(file, optimize ? [...options, `--hints=${written}`] : options, reading);
-  let warnings = res.status === 0 ? warningsIn(res.out) : "";
-  if (optimize && res.status === 0 && !existsSync(written)) {
-    // (not checked: no reactive variables)
-    const only = runChecker(file, [...checkOptions(flags, forms), `--hints=${written}`], reading);
-    if (only.status === 3) res = only;
-  }
-  if (optimize) {
-    try {
-      // (left as they are if they are the same: a compile with them stays fresh)
-      if (res.status === 0 && existsSync(written) && !(existsSync(hints) && readFileSync(written).equals(readFileSync(hints)))) renameSync(written, hints);
-    } catch {}
-    try { unlinkSync(written); } catch {}
-  }
+  const res = runChecker(file, options, reading);
+  const warnings = res.status === 0 ? warningsIn(res.out) : "";
   if (res.status !== 0) return res;
   if (warnings) warn(warnings);
   // (atomically; if the cache can't be written, the next run checks again)

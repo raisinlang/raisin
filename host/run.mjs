@@ -14,11 +14,6 @@
 //                   compile with this compiler (e.g. out/stage2.wasm);
 //                   default: compiler/main.ray, itself compiled when needed
 //   --compile       only compile (if needed), don't run: as python -m py_compile
-//   --optimize      compile it with the type checker's hints (NOTES.md,
-//                   "Hints"): faster code, but more of it, and a compile
-//                   that takes longer (the program is type checked first,
-//                   if it isn't anyway: for its hints only, whatever its
-//                   type errors)
 //   --forms=DIR     type-check it with the forms of DIR's templates (as
 //                   bin/raisinserve serves it: host/typecheck.mjs's --forms)
 //
@@ -31,9 +26,7 @@
 // values) and doesn't check it again. (A .wasm file is run as it is: one
 // compiled from a program with type errors, by `--compile` or the
 // compiler itself, is unchecked, and what it does then is the run time's
-// backstops: freezing, the snapshot's own check.) It is checked before it
-// is compiled (with --optimize, below, the check gives the compiler its
-// hints).
+// backstops: freezing, the snapshot's own check.)
 //   --journal=FILE  (also for .wasm files) a program with reactive variables
 //                   appends each line of standard input to FILE before
 //                   applying it, and on start replays FILE's lines first,
@@ -166,7 +159,7 @@ import { join, resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
-import { checkOptions, checkProgram, formOptions, hintsPath } from "./check.mjs";
+import { checkOptions, checkProgram, formOptions } from "./check.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { journalLines, readFrom, readSnapshot, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
 import { programKey, recordedInputs, releaseOf, releaseProgram } from "./release.mjs";
@@ -684,7 +677,7 @@ function checkBackup(dir, print) {
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE]
-                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
+                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
        node host/run.mjs --journal=FILE --backup=DIR
        node host/run.mjs --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]
@@ -711,7 +704,6 @@ export function main(cli, called = null) {
   const flags = []; // the compiler's options
   let compiler = null;
   let compileOnly = false;
-  let optimize = false; // (compile with the type checker's hints)
   let forms = null;
   let journal = null;
   let feed = null; // changes, changes=live
@@ -749,7 +741,6 @@ export function main(cli, called = null) {
     }
     else if (a.startsWith("--compiler=")) compiler = a.slice("--compiler=".length);
     else if (a === "--compile") compileOnly = true;
-    else if (a === "--optimize") optimize = true;
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else if (a === "--changes" || a === "--changes=live") feed = a.slice("--".length);
@@ -861,7 +852,7 @@ export function main(cli, called = null) {
   // (Starlark source: raisin's .ray, or plain Starlark's .star, e.g.
   // starlark-go's own test files in tests/upstream)
   const star = file?.endsWith(".ray") || file?.endsWith(".star");
-  if ((!file && !resuming) || (file && !star && (flags.length || compiler || compileOnly || optimize || forms != null))) {
+  if ((!file && !resuming) || (file && !star && (flags.length || compiler || compileOnly || forms != null))) {
     write(2, file ? `run.mjs: options are for .ray (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
@@ -881,30 +872,24 @@ export function main(cli, called = null) {
     // (and with its pages, which say what is no file that it writes:
     // compiler/ext/files.ray)
     const compiled = star && forms != null ? [...flags, ...formOptions(forms)] : flags;
-    // checked before it is compiled, so that it is compiled once: with
-    // --optimize, with the checker's hints, into code as fast as its types
-    // allow (NOTES.md, "Hints")
+    // checked before it is compiled
     let warnings = "";
-    let checked = false;
-    if (star && (!compileOnly || optimize)) {
+    if (star && !compileOnly) {
       statSync(file); // (a missing file: ENOENT, as compileStar has it)
-      const res = checkProgram(file, flags, forms, (text) => (warnings += text), optimize);
-      if (res && !compileOnly) {
+      const res = checkProgram(file, flags, forms, (text) => (warnings += text));
+      if (res) {
         compileStar(file, compiled, compilerBytes); // (a compile error is told first)
         write(2, warnings + res.text);
         write(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
       }
-      checked = !res; // (else, with --compile: compiled as it is, unchecked, without hints)
-      if (res) warnings = "";
     }
-    const hints = checked && optimize ? hintsPath(file, flags) : null;
-    bytes = resuming ? null : star ? compileStar(file, hints && existsSync(hints) ? [...compiled, `--hints=${hints}`] : compiled, compilerBytes) : readFileSync(file);
+    bytes = resuming ? null : star ? compileStar(file, compiled, compilerBytes) : readFileSync(file);
     if (warnings) write(2, warnings); // (once it compiles, as before)
     if (compileOnly) return 0;
     if (star) {
       const options = checkOptions(flags, forms);
-      if (recording) sources = askJournal("read_sources", file, options, (readHeader(bytes)?.deps.map(([p]) => p) ?? []).filter((p) => !hints || p !== resolve(hints)));
+      if (recording) sources = askJournal("read_sources", file, options, readHeader(bytes)?.deps.map(([p]) => p) ?? []);
       // (a journal's last release says more than the file; and without one
       // there is no state to drop, so what the check warns of isn't said)
       const why = mode === "play" || replay || current?.sources || !mayBeReleased(file) ? null : askRelease(null, "check_release", file, options, mode, publishes).errors;

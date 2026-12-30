@@ -11,7 +11,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
     --changes*|--keys=*|--journal=*|--savestate*) run="$run $1" ;;
-    --optimize|--mode=*) ;;
+    --mode=*) ;;
     -*) build="$build $1" ;;
     *) [ -z "$file" ] || { echo "native_run.sh: no exports: $1" >&2; exit 2; }; file=$1 ;;
   esac

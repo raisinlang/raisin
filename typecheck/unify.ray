@@ -145,12 +145,6 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "assigned_ops": [],  # [(path, binding, x, y)]: a local variable's x op= y
         "own_none_at": {},  # call (_at_key) -> True: of a def whose own result is optional
         "fallible_at": {},  # expression (_at_key) -> True: an operation that may fail, and give None
-        # hints for the compiler (main.ray's --hints, hints.ray): each
-        # expression inferred, (file, kind, pos, its type), and the copies
-        # that instantiate made of each quantified variable, by its id
-        "hinting": False,
-        "inferred": [],
-        "instances": {},
     }
 
 def _no_file(path):
@@ -3659,8 +3653,6 @@ def _inst(st, t, level, memo):
         if t.get("soft", False):
             v["soft"] = True
         memo[t["id"]] = v
-        if st["hinting"]:
-            st["instances"].setdefault(t["id"], []).append(v)
         for p in t["preds"]:
             if type(p) != "dict":
                 fail("typecheck: a bound that isn't a constraint")

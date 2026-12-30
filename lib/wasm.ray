@@ -351,7 +351,6 @@ def new_module():
         "customs": [],  # extra custom sections: (name, bytes)
         "tags": [],  # exception tags: function type indices
         "tag_index": {},  # tag name -> index
-        "specialized": {},  # copies of functions (compiler/specialize.ray): their names -> the function to call
         "frames": {},  # {name: True} of the functions that tracebacks show or name (for lib/zig.ray)
     }
 

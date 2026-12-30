@@ -1,9 +1,4 @@
-# Code that the compiler makes faster with the type checker's hints
-# (compiler/codegen.ray, "Hints"), at the edges of what the faster code
-# does: tests/hints.mjs runs it as starlark-go does, and compiled without
-# hints, with the checker's and with wrong ones, which must all print the
-# same.
-# option:starlarkcompat (as it is compiled there)
+# The operators on operands of each type, at the edges of their fast paths.
 
 def ints(a, b):
     return (a + b, a - b, a * b, a == b, a != b, a < b, a <= b, a > b, a >= b)

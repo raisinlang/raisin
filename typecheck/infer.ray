@@ -4597,32 +4597,25 @@ def infer_cond(st, fc, e):
         return _lifted(st, fc, con("bool", [], _ctx(fc, e["pos"], "a test (" + op + ")")), lifted, e["pos"])
     return infer_expr(st, fc, e)
 
-def _noted(st, fc, e, t):
-    """t, the type of expression e, noted for the compiler's hints if they
-    are wanted (hints.ray)."""
-    if st["hinting"]:
-        st["inferred"].append((fc["mod"]["path"], e["kind"], e["pos"], t))
-    return t
-
 def infer_expr(st, fc, e):
     k = e["kind"]
     pos = e["pos"]
     if k == "name":
-        return _noted(st, fc, e, lookup(st, fc, e))
+        return lookup(st, fc, e)
     if k == "int":
         v = _fresh(st, fc)
         v["num"] = True
         v["at"] = _ctx(fc, pos, "an int literal")
-        return _noted(st, fc, e, v)
+        return v
     if k == "float":
-        return _noted(st, fc, e, con("float", [], _ctx(fc, pos, "a float literal")))
+        return con("float", [], _ctx(fc, pos, "a float literal"))
     if k == "string":
         v = _fresh(st, fc)
         v["lit"] = e["val"]
         v["at"] = _ctx(fc, pos, "a string literal")
-        return _noted(st, fc, e, v)
+        return v
     if k == "bytes":
-        return _noted(st, fc, e, con("bytes", [], _ctx(fc, pos, "a bytes literal")))
+        return con("bytes", [], _ctx(fc, pos, "a bytes literal"))
     if k == "list":
         t = _fresh(st, fc)
         first = True
@@ -4636,7 +4629,7 @@ def infer_expr(st, fc, e):
         fc["lift"] = was
         if _widened(st, fc, pos):
             t = mk_opt(t)  # (an element stored in it may be None: _widen_elements)
-        return _noted(st, fc, e, con("list", [t], _ctx(fc, pos, "a list")))
+        return con("list", [t], _ctx(fc, pos, "a list"))
     if k == "tuple":
         was = fc["lift"]
         fc["lift"] = ""  # (a None inside goes into the tuple, not out with it: _lift)
@@ -4646,7 +4639,7 @@ def infer_expr(st, fc, e):
             _note(st, fc, x, xt)
             ts.append(xt)
         fc["lift"] = was
-        return _noted(st, fc, e, con("tuple", ts, _ctx(fc, pos, "a tuple")))
+        return con("tuple", ts, _ctx(fc, pos, "a tuple"))
     if k == "dict" and len([1 for key, _ in e["entries"] if key["kind"] != "string"]) == 0:
         # keys written out (or none): a dict that may be used as a record,
         # each entry of its own type (rdict); its values together are of
@@ -4679,7 +4672,7 @@ def infer_expr(st, fc, e):
         if st["contagious"] and not e["entries"]:
             _hashable(st, fc, kt, pos)
         if type(fid) != "NoneType":
-            return _noted(st, fc, e, _family_node(st, fc, e, fid, items, ctx))
+            return _family_node(st, fc, e, fid, items, ctx)
         if type(lfid) != "NoneType" and type(lkind) != "NoneType":
             # a node written out (_literal_node): of its family and kind,
             # each entry stored in it as by n["kind"] = v
@@ -4689,8 +4682,8 @@ def infer_expr(st, fc, e):
                 p = pred("setitem", t, [con("str", [], actx), v1], actx)
                 p["key"] = kname
                 add_pred(st, p, actx)
-            return _noted(st, fc, e, t)
-        return _noted(st, fc, e, rdict(st, level, kt, vt, items, ctx))
+            return t
+        return rdict(st, level, kt, vt, items, ctx)
     if k == "dict":
         kt = _fresh(st, fc)
         vt = _fresh(st, fc)
@@ -4710,7 +4703,7 @@ def infer_expr(st, fc, e):
             vt = mk_opt(vt)  # (a value stored in it may be None: _widen_elements)
         if st["contagious"]:
             _hashable(st, fc, kt, e["entries"][0][0]["pos"] if e["entries"] else pos)
-        return _noted(st, fc, e, con("dict", [kt, vt], _ctx(fc, pos, "a dict")))
+        return con("dict", [kt, vt], _ctx(fc, pos, "a dict"))
     if k == "unop":
         op = e["op"]
         t = infer_cond(st, fc, e["x"]) if op == "not" else infer_expr(st, fc, e["x"])
@@ -4718,17 +4711,17 @@ def infer_expr(st, fc, e):
         if op == "not":
             lifted = _no_lift()
             _lift(st, fc, t, e["x"]["pos"], "the operand of not", lifted, e["x"])
-            return _noted(st, fc, e, _lifted(st, fc, con("bool", [], _ctx(fc, pos, "result of not")), lifted, pos))
+            return _lifted(st, fc, con("bool", [], _ctx(fc, pos, "result of not")), lifted, pos)
         ctx = _ctx(fc, pos, "operand of unary " + op)
         if op == "~":
             unify_report(st, t, con("int"), ctx)
-            return _noted(st, fc, e, con("int", [], ctx))
+            return con("int", [], ctx)
         r = resolve(t)
         if not (r["kind"] == "tvar" and r["num"]):
             add_pred(st, pred("among", t, [], ctx, None, ["int", "float"]), ctx)
-        return _noted(st, fc, e, t)
+        return t
     if k == "binop":
-        return _noted(st, fc, e, _infer_binop(st, fc, e))
+        return _infer_binop(st, fc, e)
     if k == "cond":
         lifted = _no_lift()
         tt = infer_cond(st, fc, e["test"])
@@ -4743,12 +4736,12 @@ def infer_expr(st, fc, e):
         b = infer_expr(st, fc, e["else_"])
         _note(st, fc, e["else_"], b)
         _set_flow(fc, saved)
-        return _noted(st, fc, e, _lifted(st, fc, _join(st, fc, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types")), lifted, pos))
+        return _lifted(st, fc, _join(st, fc, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types")), lifted, pos)
     if k == "call":
         if is_from(e):
             for arg in e["args"]:
                 infer_expr(st, fc, arg["value"])
-            return _noted(st, fc, e, con("bool", [], _ctx(fc, pos, "from")))
+            return con("bool", [], _ctx(fc, pos, "from"))
         lifted = _no_lift()  # (a method's value, a builtin's argument, that may be None: _lift)
         if fc["lift"] != "" and not _call_lifts(fc, e["fn"]):
             # (a None given to a def goes into it, not out: _lift; but where
@@ -4759,9 +4752,9 @@ def infer_expr(st, fc, e):
             fc["lift"] = was
         else:
             t = infer_call(st, fc, e, lifted, "")
-        return _noted(st, fc, e, _opened(st, fc, _lifted(st, fc, t, lifted, pos)))
+        return _opened(st, fc, _lifted(st, fc, t, lifted, pos))
     if k == "index" and is_lookup(e):
-        return _infer_lookup(st, fc, e)  # (not noted for hints: it may be Any)
+        return _infer_lookup(st, fc, e)  # (it may be Any)
     if k == "index":
         _unfired_read(st, fc, e["x"])
         ct = infer_expr(st, fc, e["x"])
@@ -4770,15 +4763,15 @@ def infer_expr(st, fc, e):
         _note(st, fc, e["i"], it)
         path = entry_path(e)  # (not key: the dict literals' loops above have that)
         if type(path) != "NoneType" and path in fc["narrow"]:
-            return fc["narrow"][path]  # (an entry tested: _narrowable_entry; not noted for hints: it may be Any)
+            return fc["narrow"][path]  # (an entry tested: _narrowable_entry; it may be Any)
         h = resolve(ct)
         if is_con(h, "tuple") and e["i"]["kind"] == "int":
             n = len(h["args"])
             i = e["i"]["val"]
             if i >= n or i < -n:
                 report(st, _ctx(fc, e["i"]["pos"]), "index " + str(i) + " is out of range for " + show(h) + " (" + str(n) + " elements)")
-                return _noted(st, fc, e, T_ANY)
-            return _noted(st, fc, e, h["args"][i])
+                return T_ANY
+            return h["args"][i]
         res = _fresh(st, fc)
         ctx = _ctx(fc, pos, "indexing")
         p = getitem_pred(ct, it, res, ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
@@ -4792,8 +4785,8 @@ def infer_expr(st, fc, e):
         # a sequence: _in_range)
         if _fallible(st) and not _record_entry(fc, e) and not _in_range(st, fc, e, ct):
             st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
-            return _noted(st, fc, e, mk_opt(res))
-        return _noted(st, fc, e, res)
+            return mk_opt(res)
+        return res
     if k == "slice":
         ct = infer_expr(st, fc, e["x"])
         _note(st, fc, e["x"], ct)
@@ -4811,18 +4804,18 @@ def infer_expr(st, fc, e):
             k = -step["x"]["val"] if step["kind"] == "unop" and step["op"] == "-" and step["x"]["kind"] == "int" else step.get("val") if step["kind"] == "int" else 0
             if k == 0:
                 st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
-                return _noted(st, fc, e, mk_opt(res))
-        return _noted(st, fc, e, res)
+                return mk_opt(res)
+        return res
     if k == "dot":
         _unfired_read(st, fc, e["x"])
         xt = infer_expr(st, fc, e["x"])
         _note(st, fc, e["x"], xt)
-        return _noted(st, fc, e, attr_type(st, xt, e["name"], _ctx(fc, pos, "." + e["name"] + " is used here"), fc["scope"]["level"]))
+        return attr_type(st, xt, e["name"], _ctx(fc, pos, "." + e["name"] + " is used here"), fc["scope"]["level"])
     if k == "comp":
-        return _noted(st, fc, e, _infer_comp(st, fc, e))
+        return _infer_comp(st, fc, e)
     if k == "lambda":
-        return _noted(st, fc, e, _infer_lambda(st, fc, e))
-    return _noted(st, fc, e, T_ANY)
+        return _infer_lambda(st, fc, e)
+    return T_ANY
 
 def _family_of(st, fc, e):
     """If dict literal e makes the nodes of a family (unify.ray,
