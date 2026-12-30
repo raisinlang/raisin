@@ -50,7 +50,7 @@ const cli = (...args) => {
 };
 
 // (all in one minute, so that the rates are known)
-if (Date.now() % 60000 > 35000) await sleep(60000 - (Date.now() % 60000));
+if (Date.now() % 60000 > 45000) await sleep(60000 - (Date.now() % 60000));
 for (const s of [whole, split, second]) {
   const ends = await Promise.all(requests.slice(0, 100).map((r) => s.send(r)));
   for (const r of requests.slice(100)) ends.push(await s.send(r));
