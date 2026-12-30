@@ -3,11 +3,12 @@
 //
 // The server that keeps the list of servers (cluster.go) does it, by two rules:
 //
-// Once a night, in the hour that had the fewest events of the week, it changes who does what
-// for one group, if that makes the busiest server at least a tenth less busy
+// Once a night, in the hour that had the fewest events of the week, it makes one change. If a group's
+// program is too busy in bursts for its one core, that group is divided (divide.go). Otherwise it
+// changes who does what for one group, if that makes the busiest server at least a tenth less busy
 // in bursts, for its cores. It goes by what all the servers noted (load.go),
 // two days of it at least. A day later it looks if the clients wait longer than before, and
-// if they do, it takes the change back, and doesn't try that again for four weeks.
+// if they do, it takes the change back (a division stays), and doesn't try that again for four weeks.
 //
 // When a server's disk or memory is low (room.go), it moves something away from
 // there at once.
@@ -20,6 +21,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"slices"
@@ -32,6 +34,12 @@ const (
 	lessBusy = 0.9
 	// idleEnough: a server that is less busy than that needs no help
 	idleEnough = 0.2
+	// tooBusy is how busy a group is in bursts that is to be divided
+	tooBusy = 0.6
+	// namedKey is the part of a group's requests that a key has for which a division says which half it goes to
+	namedKey = 0.05
+	// oneKey: a division helps nothing if one half would have more than that
+	oneKey = 0.9
 	// measuredFor is how many minutes there have to be before the first change
 	measuredFor = 48 * 60
 	// barredFor is how long a change that was taken back isn't tried again
@@ -127,13 +135,14 @@ type balancer struct {
 	from  int64
 	days  int                // that the minutes are of
 	other [][]float64        // by server: what isn't raisinserve's
-	busy  [][]float64        // by group: what its leader takes
+	busy  [][]float64        // by group: what its leader takes (of a time before it was divided: a guess)
 	back  []float64          // by group: a full backup's part of that
 	reads map[[2]int]float64 // by group and server: how much of a core the pages take, on average
 	seen  int                // minutes that something is known of
 	perMs float64            // what the servers' processes take for each that the programs do
 
-	disk, runs, keeps []int64 // by group, in bytes: files, memory where the program runs, and where it doesn't
+	noted             []loadOf // the last week's
+	disk, runs, keeps []int64  // by group, in bytes: files, memory where the program runs, and where it doesn't
 }
 
 // keeping is what a copy that only keeps the journal costs, of what the leader does.
@@ -142,7 +151,8 @@ const keeping = 0.1
 // newBalancer adds up what the servers noted. lines: of each of s.stay().
 func newBalancer(s *clusterState, from []loadOf, rooms map[string]*roomSaid, now time.Time) *balancer {
 	b := &balancer{s: s, servers: s.stay(), rooms: rooms, now: now, reads: map[[2]int]float64{}}
-	from = lastWeek(from, now)
+	from = asDivided(lastWeek(from, now), s.done())
+	b.noted = from
 	groups, servers := loadSum(from)
 	first, last := int64(math.MaxInt64), int64(0)
 	seen := map[int64]bool{}
@@ -233,6 +243,32 @@ func newBalancer(s *clusterState, from []loadOf, rooms map[string]*roomSaid, now
 		}
 	}
 	return b
+}
+
+// asDivided is what was noted as if each group had been divided all along: of what was before, each half is
+// taken to have done half.
+func asDivided(from []loadOf, divs []division) []loadOf {
+	half := func(v []int) (a, b []int) {
+		for _, n := range v {
+			a, b = append(a, n-n/2), append(b, n/2)
+		}
+		return a, b
+	}
+	for _, d := range divs {
+		for i, of := range from {
+			lines := slices.Clone(of.lines)
+			for j, n := range of.lines {
+				if n.Group == d.Of && n.T < d.When && n.As != "asked" {
+					other := loadLine{T: n.T, Group: d.New, As: n.As, Memory: n.Memory, Disk: n.Disk}
+					lines[j].Busy, other.Busy = half(n.Busy)
+					lines[j].Reads, other.Reads = half(n.Reads)
+					lines = append(lines, other)
+				}
+			}
+			from[i].lines = lines
+		}
+	}
+	return from
 }
 
 // inBurstsAt is how busy the i-th server is in bursts, for its cores, if the groups' copies are at `at`: the
@@ -369,6 +405,128 @@ func (b *balancer) is() []float64 {
 		out = append(out, b.inBurstsAt(i, b.s.Groups))
 	}
 	return out
+}
+
+// byHalves is the division of the busiest group that is too busy, or nil and why there is none.
+func (b *balancer) byHalves() (*division, string) {
+	s := b.s
+	if s.Split == "" {
+		return nil, "the servers have no --independent-by"
+	}
+	if b.seen < measuredFor {
+		return nil, fmt.Sprintf("it needs two days of measurements, and has %d hours", b.seen/60)
+	}
+	since := make([]int64, len(s.Groups)) // each group is as it is since then
+	for _, d := range s.done() {
+		since[d.Of-1], since[d.New-1] = d.When, d.When
+	}
+	is := make([]float64, len(s.Groups))
+	most := -1
+	for k, busy := range b.busy {
+		of := slices.Clone(busy)
+		if b.now.Unix()-since[k] < measuredFor*60 {
+			continue // (too little is known of what it is now)
+		}
+		for m := range of[:min(max(0, since[k]/60-b.from+59), int64(len(of)))] {
+			of[m] = 0
+		}
+		if is[k] = burstsOf(of) / 1000; most < 0 || is[k] > is[most] {
+			most = k
+		}
+	}
+	if most < 0 || is[most] <= tooBusy {
+		return nil, fmt.Sprintf("no group is over %.0f%% busy in bursts", 100*tooBusy)
+	}
+	k := most + 1
+	busy := fmt.Sprintf("group %d is %.0f%% busy in bursts", k, 100*is[most])
+	// (half of it needs a core that is free enough in bursts: groups that do little are in nobody's way)
+	free := 0.0
+	for i, at := range b.is() {
+		free = max(free, (1-at)*b.cores[i])
+	}
+	if free < is[most]/2 {
+		return nil, busy + ", and no server has a core free for half of it"
+	}
+	// (each server gets another copy, unless there are more servers than copies)
+	copies, room, runs := s.copies(), 0, 0
+	for _, name := range b.servers {
+		if r := b.rooms[name]; r.takes(b.disk[most], b.keeps[most], 1) && !r.low() {
+			room++
+			if r.takes(b.disk[most], b.runs[most], 1) {
+				runs++
+			}
+		}
+	}
+	if room < copies || runs < min(copies, 2) {
+		return nil, busy + ", and the servers' disks or memory have no room for another"
+	}
+	// what was asked of each group since then
+	keys, data := map[string]int{}, make([]map[string]int, len(s.Groups))
+	named, ofData := 0, 0
+	for _, of := range b.noted {
+		for _, n := range of.lines {
+			if n.As != "asked" || n.Group < 1 || n.Group > len(s.Groups) || n.T < since[n.Group-1] {
+				continue
+			}
+			for _, v := range n.Data {
+				if data[n.Group-1] == nil {
+					data[n.Group-1] = map[string]int{}
+				}
+				data[n.Group-1][v.Value] += v.N
+			}
+			if n.Group == k {
+				for _, v := range n.Keys {
+					keys[v.Value] += v.N
+				}
+				named, ofData = named+n.Of, ofData+n.OfData
+			}
+		}
+	}
+	d, err := s.mayDivide(k, nil)
+	if err != nil {
+		return nil, err.Error()
+	}
+	// The busiest keys go where there is less yet. The others go by a bit of their hash: half, about.
+	names := slices.SortedFunc(maps.Keys(keys), func(a, b string) int { return cmp.Or(keys[b]-keys[a], strings.Compare(a, b)) })
+	goes, stays, rest := 0, 0, named
+	for _, v := range names {
+		n := min(keys[v], rest)
+		if float64(n) < namedKey*float64(named) || strings.HasSuffix(v, "...") { // (a long one is cut short)
+			continue
+		}
+		rest -= n
+		if goes < stays {
+			goes, d.Goes = goes+n, append(d.Goes, v)
+		} else {
+			stays, d.Stays = stays+n, append(d.Stays, v)
+		}
+	}
+	if named > 0 && float64(max(goes, stays))+float64(rest)/2 > oneKey*float64(named) {
+		return nil, fmt.Sprintf("%s, and %s is nearly all of it: one key can't be divided", busy, names[0])
+	}
+	d.What = fmt.Sprintf("group %d is divided, as it is %.0f%% busy in bursts: group %d gets half of it", k, 100*is[most], d.New)
+	// If it is one value of the related key, and all groups that have that are too busy, one more group gets that alone.
+	if rt, err := routesFor(s.Split, nil); err == nil && rt.spreading() {
+		for v, n := range data[most] {
+			if 2*n <= ofData || strings.HasSuffix(v, "...") {
+				continue
+			}
+			all := true
+			for i := range s.Groups {
+				all = all && (data[i][v] == 0 || is[i] > tooBusy)
+			}
+			if all {
+				d.Only, d.Goes, d.Stays = v, nil, nil
+				d.What = fmt.Sprintf("%s is in one more group, as all that have it are over %.0f%% busy in bursts: group %d gets half of what group %d has of it", v, 100*tooBusy, d.New, k)
+			}
+		}
+	}
+	return d, ""
+}
+
+// anyTooBusy says whether a group is too busy, divided lately or not.
+func (b *balancer) anyTooBusy() bool {
+	return slices.ContainsFunc(b.busy, func(v []float64) bool { return burstsOf(v) > 1000*tooBusy })
 }
 
 // byLoad is the change that makes the busiest server less busy, or nil and why there is none.
@@ -705,8 +863,26 @@ func (c *cluster) tonight(s *clusterState, from []loadOf) (string, error) {
 			return undo.What, c.makes(b, undo)
 		}
 	}
+	no := ""
+	if d, why := b.byHalves(); d != nil {
+		_, err := c.divide(request{Group: d.Of, Halves: &d.split, Why: d.What})
+		if err == nil {
+			return d.What, nil
+		}
+		// (what is in the program's way is there each night: something else may help meanwhile)
+		no = err.Error()
+		say("servers: %s", no)
+		if err := c.change(func(now *clusterState) (bool, error) { now.Undivided = no; return now.pending() == nil, nil }); err != nil {
+			return "", err
+		}
+	} else if b.anyTooBusy() {
+		no = why
+	}
 	p, why := b.byLoad()
 	if p == nil {
+		if no != "" {
+			why = no + "; " + why
+		}
 		return "nothing is moved: " + why, nil
 	}
 	return p.What, c.makes(b, p)
@@ -722,7 +898,7 @@ func (c *cluster) balances() {
 	}
 	for ; ; time.Sleep(every) {
 		s, _ := c.now()
-		if s == nil || c.leader() != c.name || s.Balance == "off" || len(s.stay()) < 2 || c.quiet(s) != "" {
+		if s == nil || c.leader() != c.name || s.Balance == "off" || len(s.stay()) < 2 && s.Split == "" || c.quiet(s) != "" {
 			clear(lowSince)
 			continue
 		}
@@ -742,7 +918,7 @@ func (c *cluster) balances() {
 				some = true
 			}
 		}
-		if some && time.Since(said) > time.Hour {
+		if some && len(s.stay()) > 1 && time.Since(said) > time.Hour {
 			from, err := c.loads(s)
 			if err != nil {
 				c.rarely("servers: %v", err)
@@ -841,7 +1017,7 @@ func movesText(s *clusterState, from []loadOf, rooms map[string]*roomSaid, now t
 			fmt.Fprintf(&out, "    %s\n", m.Then)
 		}
 	}
-	if len(s.stay()) < 2 {
+	if len(s.stay()) < 2 && s.Split == "" {
 		return out.String()
 	}
 	b := newBalancer(s, from, rooms, now)
@@ -852,10 +1028,25 @@ func movesText(s *clusterState, from []loadOf, rooms map[string]*roomSaid, now t
 		next = p.What
 	} else if _, back, then := b.judge(from); then != "" && back {
 		next = "the last one is taken back: " + then
-	} else if p, why := b.byLoad(); p != nil {
-		next = fmt.Sprintf("%s (at about %s)", p.What, now.UTC().Truncate(24*time.Hour).Add(time.Duration(quietest(from))*time.Hour).In(now.Location()).Format("15:04"))
+	} else if d := s.pending(); d != nil {
+		next = fmt.Sprintf("none while group %d is being divided", d.Of)
 	} else {
-		next = "none: " + why
+		at := now.UTC().Truncate(24 * time.Hour).Add(time.Duration(quietest(from)) * time.Hour).In(now.Location()).Format("15:04")
+		d, no := b.byHalves()
+		p, why := b.byLoad()
+		switch {
+		case d != nil && !strings.HasPrefix(s.Undivided, fmt.Sprintf("group %d ", d.Of)):
+			next = fmt.Sprintf("%s (at about %s)", d.What, at)
+		case p != nil:
+			next = fmt.Sprintf("%s (at about %s)", p.What, at)
+		case d == nil && no != why && b.anyTooBusy():
+			next = "none: " + no + "; " + why
+		default:
+			next = "none: " + why
+		}
+	}
+	if s.Undivided != "" {
+		fmt.Fprintf(&out, "\n%s\n", s.Undivided)
 	}
 	fmt.Fprintf(&out, "\nnext change: %s\n", next)
 	if b.seen >= measuredFor {

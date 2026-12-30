@@ -132,7 +132,7 @@ backup runs the program along, and is ready to lead. The others only keep the jo
 - **One server more than each group needs** (four, by default) lets the cluster heal by itself: when a server has been away for
   five minutes, the others get the backups that it had. `--replace-after=1h` changes how long, for all servers, and `off` ends it. Choose more if
   your servers are often away for longer, as copying large journals takes time and disk space.
-- **The cluster moves work by itself:** a server with more cores gets more of it, and each night one thing moves if that relieves the busiest server.
+- **The cluster moves work by itself:** a server with more cores gets more of it, and each night it divides a group that is too busy for one core, or moves one thing if that relieves the busiest server.
   `--load` says what moved and what is next, `--balance=now` does it at once, and starting any one server with `--balance=off` ends it for all.
   ([Details](EXTENSIONS.md#moving-work-by-itself)) `raisinserve --divide=3 order.ray` divides group 3 now, while events come. ([Details](EXTENSIONS.md#dividing-a-group))
 
@@ -371,7 +371,7 @@ It shows the last seven days, for one server or, asked on any of its machines, a
 | What you see | What helps |
 | --- | --- |
 | One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
-| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. `--divide=K` divides the busiest one, in a cluster ([details](EXTENSIONS.md#dividing-a-group)). A server without `--join` can be started again with it |
+| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. A cluster divides the busiest one each night, and `--divide=K` does it now ([details](EXTENSIONS.md#dividing-a-group)). A server without `--join` can be started again with it |
 | `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
 | One of the `busiest keys` has most of its group's events | Nothing divides one value of a key. A finer field would |
 | `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |

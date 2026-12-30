@@ -296,7 +296,7 @@ minutes have room anyway.
 3. Otherwise **give up a full backup,** under [the conditions above](#full-or-journal).
 4. Otherwise nothing.
 
-Of these the second is built. [Readers](#readers) are counted apart from this, also at night.
+Of these the first two are built. A division needs a server that has room in bursts for half of the group's work, too. [Readers](#readers) are counted apart from this, also at night.
 
 **When servers come or go** each gets its share by its cores, by number and not by load: what a server joins for is to be used at once, and nobody has measured it.
 That undoes the moves of earlier nights where they are in the way, and the next nights find them again. In a simulation of 60 made-up clusters (three to five servers with 2, 4 or
@@ -324,7 +324,7 @@ by the moves (host/serve/balance_test.go).
 - **More or fewer machines, or bigger ones,** are for you to get. `--load` says it: "b.example has had
   2 cores idle all week", or "all servers are over 60% busy in bursts: one more would give room for 1.3 times".
 
-A server alone with more cores than groups divides its busiest group too, up to one for each core, if it was started with `--join`.
+A server alone with a core free divides its busiest group too, if it was started with `--join`.
 
 ## A related key's data
 
@@ -377,7 +377,7 @@ What a lookup costs so isn't measured. It is worth building only where the data 
 
 `--spread=1,ACME=4` gives each symbol's data to one group only, and that of the busy ACME to four. The numbers are what a cluster begins with.
 
-- **The job gives a busy symbol more groups.** If all groups that have ACME are over 60% busy in bursts, and ACME is most of it, the busiest of them is [divided](#dividing-a-group): half of its ACME orders go to a new group, which has the data of ACME alone. `--servers` then says so.
+- **The job gives a busy symbol more groups** (built). If all groups that have ACME are over 60% busy in bursts, and ACME is most of it, the busiest of them is [divided](#dividing-a-group): half of its ACME orders go to a new group, which has the data of ACME alone. `--servers` then says so.
 - **It never takes one away,** as two groups can't be joined. That costs little: a group that has nothing to do uses memory only.
 - **Without `--spread`** every group has every symbol, so any group takes any symbol's orders, and there is nothing to widen. That costs about 0.5 ms for each price and group. `--spread` is
   for data that is big, or changes much more often than orders come. `--load` says when that is so: "prices are 45% of what each group does: --spread would help".
@@ -538,7 +538,7 @@ These are guesses that nobody has confirmed:
 18. A row can have an alarm of its own: `alarm` and `due(order)`.
 19. When servers come or go, their cores decide and not the measurements, and a fast core counts as much as a slow one.
 20. Nothing moves while no server is over 20% busy in bursts.
-21. The job divides a group from 60% busy in bursts on, never beyond one group for each core, and not if one key has nine tenths of it.
+21. The job divides a group from 60% busy in bursts on, if a server has room for half of its work, and not if one key has nine tenths of it.
 22. At a division, streams of that group, and calls and requests that still wait, fail as at a failover. Keeping them would take much more.
 23. A group with rows that nothing says the half of isn't divided, instead of both halves acting on them, or a guess from the journal.
 
@@ -553,7 +553,7 @@ Sizes are guesses.
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
 7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).
-8. **Dividing a group** (built by hand), then by the job, which also widens `--spread`: [Dividing a group](../EXTENSIONS.md#dividing-a-group).
+8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](../EXTENSIONS.md#dividing-a-group).
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.

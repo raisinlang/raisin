@@ -140,7 +140,7 @@ join                 alone     node tests/join.mjs
 # Work that moves to the servers with room, by made-up measurements.
 balance              alone     node tests/balance.mjs
 # Groups divided while they take events: with three servers, one of them killed at three points (without them: at all five, 8 minutes); with related
-# keys; and with a source time.
+# keys; and with a source time, first by the job.
 groups_divide        alone     node tests/groups_divide.mjs exchange going,divided,agreed
 groups_divide_orders alone     node tests/groups_divide.mjs orders
 groups_divide_timed  alone     node tests/groups_divide.mjs timed

@@ -251,8 +251,8 @@ haven't been measured.
 however many the machine has. Three servers with four cores each, all running
 groups, can take about six times the orders of one group (worked out, not measured).
 
-- **The number of groups** has to be at least that of the servers. A cluster can divide
-  groups that get too busy. A server without `--join` can't, so there
+- **The number of groups** has to be at least that of the servers. A cluster divides
+  groups that get too busy, while there are cores free. A server without `--join` can't, so there
   one for each core is best from the start. Each full copy
   takes memory: about 550 MB for the exchange under full load.
 - **A busy symbol** can't be split by `--independent-by=symbol`. If ACME is half of all
@@ -265,7 +265,7 @@ groups, can take about six times the orders of one group (worked out, not measur
   2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
   `--spread=1,ACME=4` gives only the busy ACME four groups, so that a quiet
   symbol's prices aren't kept in every group for nothing. The numbers are
-  what a cluster begins with: it can give a busy symbol more groups
+  what a cluster begins with: it gives a busy symbol more groups by itself
   ([Dividing a group](../EXTENSIONS.md#dividing-a-group)).
 
 ### Servers that come and go
