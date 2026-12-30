@@ -551,7 +551,7 @@ def _printed(server, lines, whole, each):
     for line in lines:
         if line.startswith("\x00divide "):  # (this group is one half of it from now on)
             k, n = server["keys"]
-            server["keys"] = [k + n if json_decode(line[len("\x00divide "):])["mine"] == 1 else k, 2 * n]
+            server["keys"] = [k + n if (json_decode(line[len("\x00divide "):])["mine"] ?? 0) == 1 else k, 2 * n]
             server["divided"] = True
             if "grpc" in server:
                 server["grpc"]["next"] = {}  # (_next_id)
