@@ -1443,6 +1443,7 @@ pub const Serve = struct {
     fn end(s: *Serve) void {
         const x = s.called orelse return;
         if (s.how == null) {
+            s.afterwards();
             if (x.journal) |j| j.close() catch |e| say("journal {s}", .{if (e == error.Failed) j.r.why else files.why(e)});
         }
         x.program.close();

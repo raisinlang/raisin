@@ -192,6 +192,7 @@ class Copies {
   // as the others
   async settled() {
     await this.up();
+    if (zig) await until(() => this.places(), `${this.name}: three copies with a vote`);
     let texts;
     for (const end = Date.now() + patience; Date.now() < end; ) {
       texts = [0, 1, 2].map((i) => readFileSync(this.journal(i), "utf8"));

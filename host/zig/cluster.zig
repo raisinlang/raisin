@@ -719,7 +719,12 @@ pub const Cluster = struct {
         const a = arena.allocator();
         const y = k.copies orelse return true;
         const x = y.servers(a) catch return true;
-        return (x.plan.servers.len > 1 or k.owes) and files.exists(with(a, journal, ".releases/current") catch return true);
+        return (!k.isAlone(x.plan) or k.owes) and files.exists(with(a, journal, ".releases/current") catch return true);
+    }
+
+    // (a plan from before this server joined names only others)
+    fn isAlone(k: *const Cluster, plan: copies.Plan) bool {
+        return plan.servers.len == 1 and eql(u8, plan.servers[0], k.name);
     }
 
     fn failed(k: *Cluster, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
@@ -1343,7 +1348,7 @@ pub const Cluster = struct {
         const path = try with(a, k.dir, "/release");
         const was = files.read(a, path) catch "";
         if (eql(u8, now, was)) return;
-        if (was.len > 0 and (try k.copies.?.servers(a)).plan.servers.len == 1) try k.copies.?.rebase(k.given.load(.acquire), size);
+        if (was.len > 0 and k.isAlone((try k.copies.?.servers(a)).plan)) try k.copies.?.rebase(k.given.load(.acquire), size);
         try writeSynced(a, path, now);
     }
 
@@ -1374,7 +1379,7 @@ pub const Cluster = struct {
         for (log.entries.items) |e| if (e.kind == .members) {
             plan = e.text;
         };
-        if ((try std.json.parseFromSliceLeaky(copies.Plan, a, plan, .{})).servers.len != 1) return log;
+        if (!k.isAlone(try std.json.parseFromSliceLeaky(copies.Plan, a, plan, .{}))) return log;
         var n = log.base.n;
         plan = log.base.members;
         for (log.entries.items, n + 1..) |e, i| if (e.kind == .line) {
