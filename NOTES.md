@@ -2063,7 +2063,7 @@ bdwgc marking with 4 threads, "incremental" bdwgc told of each reference that is
 - The pauses are the problem. bdwgc marks everything that is kept, each time, so
   they grow with the orders. V8 collects new objects by themselves, and marks the rest
   while the program runs. With bdwgc's own small heap, the 99% are 2 to 3 ms, as it
-  collects every 25 orders. Incremental collection bounds the pauses better, but
+  collects every 35 orders. Incremental collection bounds the pauses better, but
   its code is then no faster than V8's.
 - bdwgc finds which pages were written by protecting them, unless told. That
   took twice the time, and turned itself off at 40,000 orders (too many memory maps).
