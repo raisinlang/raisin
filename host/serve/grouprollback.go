@@ -62,7 +62,7 @@ func (g *groups) rollback(option string, gaveUp chan struct{}, out io.Writer) in
 	}
 	said := g.askAll(g.numbers(), func(int) string { return askRelease }, gaveUp)
 	if bad := said.failed(); len(bad) > 0 {
-		return refuse(said.only(bad).together(len(g.all)))
+		return refuse(said.only(bad).together(len(g.live())))
 	}
 	are := map[int]releaseNote{}
 	for k, r := range said {
@@ -77,7 +77,7 @@ func (g *groups) rollback(option string, gaveUp chan struct{}, out io.Writer) in
 		return refuse("raisinserve: " + err.Error())
 	}
 	g.sayAway(out)
-	if len(ks) < len(g.all) {
+	if len(ks) < len(g.live()) {
 		fmt.Fprintf(out, "Only %s: the others run that release already.\n", numbered(ks))
 	}
 	ask := func(option func(k int) string) func(int) string {
@@ -91,11 +91,11 @@ func (g *groups) rollback(option string, gaveUp chan struct{}, out io.Writer) in
 	for _, k := range said.failed() {
 		m := problemsList.FindStringSubmatch(said[k].text)
 		if m == nil {
-			return refuse(said.only(said.failed()).together(len(g.all)))
+			return refuse(said.only(said.failed()).together(len(g.live())))
 		}
 		lists[k] = m[1]
 	}
-	fmt.Fprint(out, said.summary(len(g.all)))
+	fmt.Fprint(out, said.summary(len(g.live())))
 	list := ""
 	if len(lists) > 0 {
 		text, _ := json.Marshal(lists) // (by group)
@@ -138,16 +138,16 @@ func (g *groups) rollback(option string, gaveUp chan struct{}, out io.Writer) in
 	bad := said.failed()
 	if len(bad) == 0 {
 		fmt.Fprintln(out, "Rolled back: all groups run the release before. --upgrade brings in another (with --release also the one that was rolled back).")
-		fmt.Fprint(out, said.asides(len(g.all)))
+		fmt.Fprint(out, said.asides(len(g.live())))
 		return 0
 	}
 	done := slices.DeleteFunc(said.all(), func(k int) bool { return slices.Contains(bad, k) })
-	fmt.Fprint(out, said.only(bad).together(len(g.all)))
+	fmt.Fprint(out, said.only(bad).together(len(g.live())))
 	if len(done) == 0 {
 		fmt.Fprintln(out, "Not rolled back: no group has gone back.")
 		return 1
 	}
-	fmt.Fprint(out, said.only(done).asides(len(g.all)))
+	fmt.Fprint(out, said.only(done).asides(len(g.live())))
 	fmt.Fprintf(out, "Not rolled back: %s. Ask for the rollback again, and only those will go back, as the others have.\n", numbered(bad))
 	return 1
 }

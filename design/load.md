@@ -251,22 +251,22 @@ haven't been measured.
 however many the machine has. Three servers with four cores each, all running
 groups, can take about six times the orders of one group (worked out, not measured).
 
-- **The number of groups** is fixed at the start, so choose more than there are
-  servers: two or three for each server that there may one day be. For one server
-  alone, one for each core is best. Each full copy
+- **The number of groups** has to be at least that of the servers. A cluster can divide
+  groups that get too busy. A server without `--join` can't, so there
+  one for each core is best from the start. Each full copy
   takes memory: about 550 MB for the exchange under full load.
 - **A busy symbol** can't be split by `--independent-by=symbol`. If ACME is half of all
   orders, its group's leader is the limit. A group can be moved to a bigger
   machine. Where only the events of one order have to be taken one after
   another, as in an order management system, `--independent-by=order_id
   --related-by=symbol` splits by the order and gives a symbol's prices to every
-  group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)), and take those that wait together:
+  group, which then each keep them, and take those that wait together:
   if prices are a fifth of a symbol's work, four groups give it room for about
   2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
   `--spread=1,ACME=4` gives only the busy ACME four groups, so that a quiet
   symbol's prices aren't kept in every group for nothing. The numbers are
-  given by hand, and fixed at the start: choosing them from what is measured,
-  and changing them later, is [#208](https://github.com/raisinlang/raisin/issues/208)'s.
+  what a cluster begins with: it can give a busy symbol more groups
+  ([Dividing a group](../EXTENSIONS.md#dividing-a-group)).
 
 ### Servers that come and go
 

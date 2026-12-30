@@ -105,6 +105,9 @@
 //	--balance=on|off|now  whether the servers move work to where there is room, by
 //	                   themselves (default on), or with that file: make the night's change
 //	                   now, and end (balance.go; EXTENSIONS.md, "Moving work by itself")
+//	--divide=K[,VALUE]  with that file: make two groups of group K while they take events, and
+//	                   end; VALUE, with --spread: only of what it has of that value of the related key
+//	                   (divide.go; EXTENSIONS.md, "Dividing a group")
 //	--failover[=HOST:PORT] [--accept-loss]  with that file: have the backups lead
 //	                   for the servers that are away, and end (failover.go;
 //	                   EXTENSIONS.md, "Failing over by hand")
@@ -301,6 +304,9 @@ func main() {
 			if strings.Contains(group, "/") {
 				run = append(run, "--keys="+group)
 			}
+		case strings.HasPrefix(a, "--group_of="): // (it began as half of that one: divide.go)
+			_, n, _ := strings.Cut(group, "/")
+			run[len(run)-1] = "--keys=" + strings.TrimPrefix(a, "--group_of=") + "/" + n
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
@@ -394,7 +400,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=DIR <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
-		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--load|--balance=now|--failover[=HOST:PORT] [--accept-loss]|--remove=HOST:PORT [<program.ray>]")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--load|--balance=now|--divide=K[,VALUE]|--failover[=HOST:PORT] [--accept-loss]|--remove=HOST:PORT [<program.ray>]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --load <program.ray>|--journal=FILE")
 		os.Exit(2)
 	}
@@ -556,7 +562,7 @@ func main() {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		g = &grpcHost{sv: sv, mu: &mu, room: space, load: load, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout, grouped: group != "",
+		g = &grpcHost{sv: sv, mu: &mu, room: space, load: load, waiting: map[string][]chan answer{}, whose: map[chan answer]*waits{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout, grouped: group != "",
 			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{}), calling: context.Background(), stopCalling: func() {}}
 		if journal != "" {
 			if g.calls, err = readCalls(journal); err != nil {
@@ -624,6 +630,14 @@ func main() {
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
 		pages.starting()
+		if several != nil {
+			if err := several.scan(); err != nil {
+				return err
+			}
+			if keys, divided := several.numbers(); keys != "" {
+				config["keys"], config["divided"] = keys, divided
+			}
+		}
 		if _, _, err := sv.call("start", config); err != nil {
 			return err
 		}
@@ -639,7 +653,7 @@ func main() {
 			g.tellHealth()
 			if several == nil {
 				g.after() // (calls startup makes)
-			} else if several.leading.Load() { // (after a rollback)
+			} else if several.leadsNow() { // (after a rollback)
 				if _, _, err := sv.call("lead"); err != nil {
 					return err
 				}
@@ -775,7 +789,7 @@ func main() {
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
-			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, pages, root, journal, runs.Load().(string), config)
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, pages, root, journal, runs.Load().(string), config, several)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		req, err := pageRequest(r, now, proxy)
@@ -794,6 +808,12 @@ func main() {
 			if several != nil && !read && !several.takes() {
 				mu.Unlock()
 				return false
+			}
+			if known, err := strconv.Atoi(r.Header.Get(epochMark)); err == nil && several != nil && !read && known < several.epoch() {
+				mu.Unlock() // (what is in front of the groups is to know more first: divide.go)
+				w.Header().Set(staleMark, "1")
+				unavailable(w, errStale)
+				return true
 			}
 			if !readable(r) && space.diskCritical() {
 				mu.Unlock()
@@ -860,7 +880,7 @@ func main() {
 	// the time when an alarm is due (tick), checked every 10 ms
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
-			if several != nil && !several.leading.Load() || space.diskCritical() {
+			if several != nil && !several.leadsNow() || space.diskCritical() {
 				continue // (an alarm that is due waits for room)
 			}
 			mu.Lock()

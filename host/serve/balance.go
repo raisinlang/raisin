@@ -57,6 +57,7 @@ const (
 	swapLead = "lead" // From leads, and To, the full backup, does from then on; and the other way round
 	swapFull = "full" // From runs the program, and To only keeps the journal; and the other way round
 	giveAway = "give" // To, which has nothing of the group, gets what From has
+	inHalves = "half" // the group is divided (From and To are "")
 )
 
 // rearranged is where a group's copies are after a change, or false: that can't be done.
@@ -526,7 +527,7 @@ func (b *balancer) forRoom() (*proposed, string) {
 // take it back, and what to say of it; or "": nothing yet.
 func (b *balancer) judge(from []loadOf) (i int, back bool, then string) {
 	i = len(b.s.Moves) - 1
-	for i >= 0 && b.s.Moves[i].For != "" {
+	for i >= 0 && (b.s.Moves[i].For != "" || b.s.Moves[i].Kind == inHalves && b.s.pending() != nil) {
 		i--
 	}
 	if i < 0 || b.s.Moves[i].Then != "" || b.now.Unix()-b.s.Moves[i].At < 23*3600 {
@@ -578,7 +579,7 @@ func (b *balancer) judge(from []loadOf) (i int, back bool, then string) {
 		return i, false, "too few requests came to tell what it did"
 	}
 	then = fmt.Sprintf("99%% of the clients waited %s at most in the day after it, and %s before", duration(is), duration(wasFor))
-	return i, float64(is) > 1.2*float64(wasFor) && float64(events) <= 1.1*float64(was), then
+	return i, b.s.Moves[i].Kind != inHalves && float64(is) > 1.2*float64(wasFor) && float64(events) <= 1.1*float64(was), then
 }
 
 // quietest is the hour of the day (UTC) that had the fewest events, with those beside it.
@@ -644,6 +645,9 @@ func (c *cluster) quiet(s *clusterState) string {
 		if !alive[name] {
 			return name + " is away"
 		}
+	}
+	if d := s.pending(); d != nil {
+		return fmt.Sprintf("group %d is being divided", d.Of)
 	}
 	if s.Evening || len(s.stay()) < len(s.Servers) || slices.ContainsFunc(s.Groups, func(p place) bool {
 		return !p.Settled || len(p.Copies) != s.copies() || len(p.Copies) > 1 && p.Copies[1].Keeps || len(p.Copies) > 2 && !p.Copies[2].Keeps

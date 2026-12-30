@@ -139,6 +139,11 @@ backups_lost         alone     node tests/backups.mjs lost
 join                 alone     node tests/join.mjs
 # Work that moves to the servers with room, by made-up measurements.
 balance              alone     node tests/balance.mjs
+# Groups divided while they take events: with three servers, one of them killed at three points (without them: at all five, 8 minutes); with related
+# keys; and with a source time.
+groups_divide        alone     node tests/groups_divide.mjs exchange going,divided,agreed
+groups_divide_orders alone     node tests/groups_divide.mjs orders
+groups_divide_timed  alone     node tests/groups_divide.mjs timed
 # Many gRPC requests at once.
 many                 alone     node tests/many.mjs
 many_readers         alone     node tests/many.mjs --readers=2
