@@ -7,9 +7,10 @@ load("host.ray", "arguments", "read_text")
 # and "if", and the type checker of this file must see the tree first)
 load("../template/template.ray", "page_reads")
 
-def compile_args(usage):
+def compile_args(usage, exports = False):
     """Compile as argv says: the module (lib/wasm.ray's), and the file that it
-    is for. usage: the program's, for when argv is wrong."""
+    is for. usage: the program's, for when argv is wrong. exports: without
+    --base, the module is to be a base."""
     test = False
     reassign = False
     repl = False
@@ -18,7 +19,6 @@ def compile_args(usage):
     fds = None
     forms = []
     base = None
-    as_base = False
     args = []
     for a in arguments():
         if a == "--test":
@@ -37,8 +37,6 @@ def compile_args(usage):
             fds = read_text(a[len("--descriptor_set="):])
         elif a.startswith("--base="):
             base = read_text(a[len("--base="):])
-        elif a == "--as_base":
-            as_base = True
         elif a.startswith("--form="):
             page = read_text(a[len("--form="):])
             if type(page) != "string":
@@ -47,9 +45,9 @@ def compile_args(usage):
         else:
             args.append(a)
     if len(args) != 2:
-        fail("usage: " + usage + " [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] [--form=FILE...] [--as_base] [--base=NAMES] <input.ray> <output>")
+        fail("usage: " + usage + " [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] [--form=FILE...] [--base=NAMES] <input.ray> <output>")
     pages = {r["path"][0]: True for r in page_reads(forms)} if forms else {}
-    m = compile_program(read_text(args[0]), args[0], test, fds, reassign, repl, recursion, starlarkcompat, pages, base, as_base)
+    m = compile_program(read_text(args[0]), args[0], test, fds, reassign, repl, recursion, starlarkcompat, pages, base, exports and type(base) == "NoneType")
     if type(m) == "NoneType":
         # (with contagious None, a compile that failed gives None; Starlark,
         # which runs the compiler, stops at the failure itself)

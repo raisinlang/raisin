@@ -31,15 +31,11 @@ runtime              together  tests/parts.sh runtime
 # Compiler: what compiled programs print, and their tracebacks
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
-base                 together  node tests/base.mjs
 compile_errors       together  tests/compile_errors.sh
 # Extensions starlark-go lacks: compared against expected output files,
 # with GlobalReassign off (the default) and on.
 extensions           together  tests/extensions.sh
 extensions_reassign  together  tests/parts.sh extensions_reassign
-# ... and compiled as one module, as programs that are served are (the others
-# are compiled against a base, compiler/link.ray).
-extensions_whole     together  tests/parts.sh extensions_whole
 journal              together  tests/journal.sh
 write_failed         together  tests/write_failed.sh
 snapshot             together  tests/snapshot.sh

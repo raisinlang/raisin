@@ -16,7 +16,7 @@ const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : de
 const options = {
   session: loadModule(compileSession()),
   compiler,
-  base: loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null)),
+  base: loadModule(compileBase(process.argv[2] ? readFileSync(process.argv[2]) : null)),
   checking: true, // (as web/repl_worker.js starts it)
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
@@ -27,11 +27,9 @@ const options = {
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS,
     process.argv[2] ? readFileSync(process.argv[2]) : null)),
 };
-// (the first inputs without the base, as in a page that has just been opened)
-const session = new Session({ ...options, base: null });
+const session = new Session(options);
 const lines = readFileSync(0, "utf8").replace(/\n$/, "").split("\n");
-for (const [i, line] of lines.entries()) {
-  if (i === 20) session.useBase(options.base);
+for (const line of lines) {
   if ((await session.feed(line)) === "quit") break;
 }
 await session.finish();

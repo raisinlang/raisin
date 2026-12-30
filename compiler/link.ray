@@ -1,13 +1,13 @@
 # Compiling a program against a base: one Wasm module, compiled once, with
 # the runtime, all of the prelude and every extension's run time, which the
-# modules of many programs import (the REPL's sessions, which are compiled
-# again at each input). Such a program's module has only its own code.
+# modules of all programs import. A program's module has only its own code.
 #
-# The base is lib/base.ray, which is empty, compiled with --as_base. What it
+# The base is lib/base.ray, which is empty, compiled without a base. What it
 # exports is in its custom section raisin.names, which the compile of a
-# program is given as a file (--base=FILE). The base has the same
-# --starlarkcompat as the program; no other option matters to it. The host
-# runs the two together: host/wasmhost.mjs's runModule, opts.base.
+# program is given as a file (--base=FILE). One serves for all programs,
+# whatever their options. The host runs the two together: a program's file
+# that is kept, or run elsewhere, has its base in its last section,
+# raisin.base (host/zig/tools.zig's packed; host/wasmhost.mjs's loadModule).
 #
 # The section's lines, each a kind and its fields, between tabs:
 #   func    name, type name (if it isn't structural), parameters, results

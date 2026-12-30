@@ -21,7 +21,6 @@ pub fn hex(a: Allocator, data: []const u8) ![]const u8 {
 /// What runs a program apart (apart.zig).
 pub const Runs = struct {
     apart: *const fn (*Runs, Allocator, *Disk, about: []const u8, text: []const u8, why: *[]const u8) anyerror![]const u8,
-    callable: *const fn (*Runs, Allocator, *Disk, about: []const u8) anyerror!bool,
 };
 
 pub const Disk = struct {
@@ -266,7 +265,7 @@ fn hostname(buf: *[256]u8) []const u8 {
     return std.mem.sliceTo(buf, 0);
 }
 
-const Question = enum { read, info, names, writable, whole, hash, write, copy, move, remove, make_dir, sync_dir, given, make, take, process, runs, now, wait, open, add, add_begin_sync, begin_sync, sync, cut, close, pack, unpack, utc, local_time, second_of, take_in, take_part, give, put_out, apart, callable, cwd, ms, say, server };
+const Question = enum { read, info, names, writable, whole, hash, write, copy, move, remove, make_dir, sync_dir, given, make, take, process, runs, now, wait, open, add, add_begin_sync, begin_sync, sync, cut, close, pack, unpack, utc, local_time, second_of, take_in, take_part, give, put_out, apart, cwd, ms, say, server };
 
 const Work = struct {
     d: *Disk,
@@ -497,7 +496,6 @@ const Work = struct {
                 return (w.d.runs orelse return w.refused("no programs are run here", .{})).apart(w.d.runs.?, a, w.d, w.about, w.data, &why) catch |e|
                     return if (e == error.Failed) w.refused("{s}", .{why}) else e;
             },
-            .callable => if (!try w.d.runs.?.callable(w.d.runs.?, a, w.d, w.about)) return null,
             .cwd => return try std.process.currentPathAlloc(files.io, a),
             .ms => return try std.fmt.allocPrint(a, "{d}", .{@divFloor(std.Io.Clock.awake.now(files.io).nanoseconds, std.time.ns_per_ms)}),
             .say => w.d.print(w.data),

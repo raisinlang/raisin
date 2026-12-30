@@ -24,7 +24,7 @@ function newSession() {
   const s = new Session({
   session: loadModule(compileSession()),
     compiler,
-    base: loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null)),
+    base: loadModule(compileBase(process.argv[2] ? readFileSync(process.argv[2]) : null)),
     sessionPath: "snapshot_session.ray",
     wasmPath: "snapshot_session.wasm",
     dialectFlags: [],

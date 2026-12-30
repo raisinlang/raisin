@@ -122,7 +122,6 @@ load(
 load("../../lib/builtins.ray", "METHODS")
 load("../../lib/runtime.ray", "S", "vi")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "add_global", "ref")
-load("../pieces.ray", "pieces")
 load("../resolve.ray", "as_pos", "module_name", "plain_name", "start_of")
 
 V = EQREF
@@ -249,11 +248,6 @@ def _ext_on(mc, name):
     each extension's entries of their own types)?"""
     ext = mc["ext"]
     return name in ext and ext[name] == True
-
-def _present(mc):
-    """Is the runtime needed: the extension is on, or the program has
-    reactive variables, whose runtime calls it (to no effect when off)."""
-    return _ext_on(mc, "none") or _ext_on(mc, "reactive")
 
 # ---------------------------------------------------------------- transform
 
@@ -1059,9 +1053,7 @@ def _reactive_op_name(name, args):
 
 # ---------------------------------------------------------------- runtime
 
-def runtime(mc, m):
-    if not _present(mc):
-        return
+def runtime(m):
     v = get("v")
 
     # v, having passed through entry (a tuple) if it is None: a new None
@@ -1109,34 +1101,33 @@ def runtime(mc, m):
         gset("catch_all", get("all")),
     ))
 
-    if _ext_on(mc, "reactive"):
-        # v, the value of an expression statement ("%statement"). If it is
-        # a None that came from an error, the statement fails with that
-        # error: the None is thrown, as it is, to the call it is in
-        # (_protect, rt_none_try). At the top level there is none: the
-        # error's traceback is printed, and the program ends.
-        via = field("NoneType", "via", non_null(get("p")))
-        prev = field("NoneType", "prev", non_null(get("p")))
-        entry = lambda i: arr_get("Vals", field("Tuple", "items", as_("Tuple", get("e"))), i32(i))
-        text = lambda i: as_("Str", entry(i))
-        colon = lambda a: call("rt_str_concat", a, S(m, ":"))
-        # "file:line:col: message", as the host keeps the traceback by
-        where = colon(call("rt_str_concat", colon(call("rt_str_concat", colon(text(2)), call("rt_str", entry(3)))), call("rt_str", entry(4))))
-        key = call("rt_str_concat", call("rt_str_concat", where, S(m, " ")), text(1))
-        add_func(m, "rt_none_pass", [("v", V)], [V], locals = [("p", NONET), ("e", V)], body = seq(
-            if_(eqz(is_("NoneType", v)), ret(v)),
-            set("p", as_("NoneType", v)),
-            while_(eqz(is_null(get("p"))), seq(
-                if_(eqz(is_null(via)), set("e", via)),  # (the last: where it started)
-                set("p", prev),
-            )),
-            if_(is_null(get("e")), ret(v)),
-            if_(eqz(call("rt_str_eq", text(0), S(m, "error"))), ret(v)),
-            if_(gget("catch_depth"), seq(v, I("throw", "caught"))),
-            if_(call("rt_truth", call("rt_report_error", key)), call("host_exit", i32(1))),
-            call("rt_fail", text(1)),
-            I("unreachable"),
-        ))
+    # v, the value of an expression statement ("%statement"). If it is
+    # a None that came from an error, the statement fails with that
+    # error: the None is thrown, as it is, to the call it is in
+    # (_protect, rt_none_try). At the top level there is none: the
+    # error's traceback is printed, and the program ends.
+    via = field("NoneType", "via", non_null(get("p")))
+    prev = field("NoneType", "prev", non_null(get("p")))
+    entry = lambda i: arr_get("Vals", field("Tuple", "items", as_("Tuple", get("e"))), i32(i))
+    text = lambda i: as_("Str", entry(i))
+    colon = lambda a: call("rt_str_concat", a, S(m, ":"))
+    # "file:line:col: message", as the host keeps the traceback by
+    where = colon(call("rt_str_concat", colon(call("rt_str_concat", colon(text(2)), call("rt_str", entry(3)))), call("rt_str", entry(4))))
+    key = call("rt_str_concat", call("rt_str_concat", where, S(m, " ")), text(1))
+    add_func(m, "rt_none_pass", [("v", V)], [V], locals = [("p", NONET), ("e", V)], body = seq(
+        if_(eqz(is_("NoneType", v)), ret(v)),
+        set("p", as_("NoneType", v)),
+        while_(eqz(is_null(get("p"))), seq(
+            if_(eqz(is_null(via)), set("e", via)),  # (the last: where it started)
+            set("p", prev),
+        )),
+        if_(is_null(get("e")), ret(v)),
+        if_(eqz(call("rt_str_eq", text(0), S(m, "error"))), ret(v)),
+        if_(gget("catch_depth"), seq(v, I("throw", "caught"))),
+        if_(call("rt_truth", call("rt_report_error", key)), call("host_exit", i32(1))),
+        call("rt_fail", text(1)),
+        I("unreachable"),
+    ))
 
     # for unpacking v into n targets: if it is None, n of it
     add_func(m, "rt_none_spread", [("v", V), ("n", I32)], [V], seq(
@@ -1200,27 +1191,14 @@ def runtime(mc, m):
         get("r"),
     ))
 
-def prelude(mc):
-    if not _present(mc):
-        return [], []
-    on = _ext_on(mc, "none")
-    src = RUNTIME + (RUNTIME_ON if on else RUNTIME_OFF)
-    return pieces(src, "compiler/ext/none.ray"), []
-
 # Added to the prelude. _n_iter... are called by generated code; the
-# reactive runtime (ext/reactive.ray) calls _n_on, _n_tag, _n_none, _n_skip,
-# _n_changed and _n_origin, which do nothing when the extension is off
-# (RUNTIME_OFF).
+# reactive runtime (ext/reactive.ray) calls _n_tag, _n_none, _n_skip,
+# _n_changed and _n_origin.
 RUNTIME = r'''
 def _n_tag(v, kind, name, file, line, col = 0):
     """v, having passed through (kind, name, file, line, col) if it is
     None (col from 1; 0: not known)."""
     return _none_via(v, (kind, name, file, line, col))
-'''
-
-RUNTIME_ON = r'''
-def _n_on():
-    return True
 
 def provenance(x):
     """Where a None comes from: what it passed through, oldest first, as
@@ -1260,31 +1238,5 @@ def _n_trace(x):
     """The entries of None x's provenance, newest first ([] for any other
     value)."""
     return _none_trace(x)
-'''
-
-RUNTIME_OFF = r'''
-def _n_on():
-    return False
-
-def _n_none(x):
-    return False
-
-def _n_skip(f, pos, kw):
-    return False
-
-def _n_try(f):
-    return f()
-
-def _n_try_at(f, file, line):
-    return f()
-
-def _n_changed(old, new):
-    return False
-
-def _n_origin(x):
-    return ()
-
-def _n_trace(x):
-    return []
 '''
 

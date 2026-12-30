@@ -20,6 +20,7 @@ pub const Engine = struct {
     undef: *const Value,
     outer: [3]usize = undefined, // the scope of what is made outside calls
     scripts: std.AutoHashMapUnmanaged(c_int, bool) = .empty, // of modules, by V8's number for each: is it a base?
+    bases: std.ArrayList(*Module) = .empty, // that programs were compiled against
 
     /// For the thread that calls this, which has STACK bytes of stack left.
     pub fn init() *Engine {
@@ -58,7 +59,7 @@ pub const Engine = struct {
         return buf[0..v8.v8__String__WriteUtf8_v2(s, e.isolate, buf.ptr, buf.len, 0, null)];
     }
 
-    fn offsets(e: *Engine, a: std.mem.Allocator, t: *const v8.Trace) ![]u32 {
+    fn offsets(e: *Engine, a: std.mem.Allocator, t: *const v8.Trace, based: bool) ![]u32 {
         const all = try a.alloc(u32, @intCast(v8.v8__StackTrace__GetFrameCount(t)));
         var n: usize = 0;
         for (0..all.len) |i| {
@@ -67,7 +68,7 @@ pub const Engine = struct {
             const f = v8.v8__StackTrace__GetFrame(t, e.isolate, @intCast(i));
             if (!v8.v8__StackFrame__IsWasm(f)) continue;
             all[n] = @intCast(v8.v8__StackFrame__GetColumn(f) - 1); // (columns begin at 1)
-            if (try e.inBase(f)) all[n] |= wasm.Debug.BASE;
+            if (based and try e.inBase(f)) all[n] |= wasm.Debug.BASE;
             n += 1;
         }
         return all[0..n];
@@ -86,8 +87,29 @@ pub const Engine = struct {
         return known.value_ptr.*;
     }
 
-    /// Compiled Wasm bytes, to make programs of. They must stay.
+    /// A program's bytes, to make programs of. They must stay. The base that it was compiled against
+    /// is in them (wasm.zig's joined), unless it is one of old, which has all in one module.
     pub fn load(e: *Engine, bytes: []const u8, why: *[]const u8) !*Module {
+        const base = wasm.custom(bytes, wasm.JOINED) orelse return e.loadOne(bytes, why);
+        const m: *Module = for (e.bases.items) |b| {
+            if (std.mem.eql(u8, b.bytes, base)) break b;
+        } else blk: {
+            const b = try e.loadOne(try gpa.dupe(u8, base), why);
+            try e.bases.append(gpa, b);
+            break :blk b;
+        };
+        return e.loadWith(wasm.without(bytes, wasm.JOINED), m, why);
+    }
+
+    /// A program that was compiled against base.
+    pub fn loadWith(e: *Engine, bytes: []const u8, base: *Module, why: *[]const u8) !*Module {
+        const m = try e.loadOne(bytes, why);
+        try m.debug.against(gpa, &base.debug);
+        m.base = base;
+        return m;
+    }
+
+    fn loadOne(e: *Engine, bytes: []const u8, why: *[]const u8) !*Module {
         const scope = Scope.enter(e.isolate);
         defer scope.leave();
         var t = Try.enter(e.isolate);
@@ -146,12 +168,6 @@ pub const Module = struct {
     compiled: *const Value,
     debug: wasm.Debug,
     base: ?*Module = null, // what it was compiled against (compiler/link.ray)
-
-    /// Says what it was compiled against, before a program is made of it.
-    pub fn against(m: *Module, base: *Module) !void {
-        try m.debug.against(gpa, &base.debug);
-        m.base = base;
-    }
 
     /// No more programs are made of it. (Those that there are go on.)
     pub fn unload(m: *Module) void {
@@ -332,7 +348,7 @@ pub const Program = struct {
                 const at = std.mem.indexOf(u8, l, ":wasm-function[") orelse continue;
                 const hex = std.mem.indexOfPos(u8, l, at, "]:0x") orelse continue;
                 const offset = std.fmt.parseInt(u32, std.mem.sliceTo(l[hex + 4 ..], ')'), 16) catch continue;
-                try where.append(gpa, if (std.mem.indexOf(u8, l, Engine.BASE_NAME) != null) offset | wasm.Debug.BASE else offset);
+                try where.append(gpa, if (p.base != null and std.mem.indexOf(u8, l, Engine.BASE_NAME) != null) offset | wasm.Debug.BASE else offset);
             }
         };
         return p.host.reportTrap(try e.errorText(gpa, x), where.items);
@@ -351,7 +367,7 @@ pub const Program = struct {
 
     pub fn stack(p: *Program, a: std.mem.Allocator, limit: usize) ![]u32 {
         const e = p.engine;
-        return e.offsets(a, v8.v8__StackTrace__CurrentStackTrace(e.isolate, @intCast(limit)));
+        return e.offsets(a, v8.v8__StackTrace__CurrentStackTrace(e.isolate, @intCast(limit)), p.base != null);
     }
 
     pub fn callnames(p: *Program, a: std.mem.Allocator) ![]const []const u8 {

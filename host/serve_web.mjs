@@ -32,7 +32,7 @@
 //   (crypto.subtle) answer only asynchronously, and serve.ray asks in the
 //   middle of a request. The secret key is in the store.
 import { changes, hostLines } from "./changes.mjs";
-import { Values, loadModule, runModule } from "./wasmhost.mjs";
+import { Values, against, loadModule, namesOf, runModule } from "./wasmhost.mjs";
 
 const utf8 = new TextEncoder();
 const text = (bytes) => new TextDecoder().decode(bytes);
@@ -182,6 +182,7 @@ function parseSetCookie(line, now) {
  *   serve     the WebAssembly.Module of serve/main.ray (web/build.mjs:
  *             serve.wasm)
  *   compiler  the compiler's Module (compiler.wasm)
+ *   base      the Module that it compiles the program against (base.wasm)
  *   checker   the type checker's Module (typecheck.wasm), or null: no check
  *   files     Map: absolute path -> Uint8Array (the program, its
  *             templates, /raisin/serve/admin.css and admin.js)
@@ -192,8 +193,8 @@ function parseSetCookie(line, now) {
  *   now()     milliseconds since 1970 (default Date.now)
  */
 export class WebServer {
-  constructor({ serve, compiler, checker = null, files, store, log = () => {}, now = () => Date.now() }) {
-    Object.assign(this, { compiler, checker, files, store, log, now });
+  constructor({ serve, compiler, base, checker = null, files, store, log = () => {}, now = () => Date.now() }) {
+    Object.assign(this, { compiler, base, checker, files, store, log, now });
     this.serveModule = serve;
     this.values = new Values(); // that the program gives serve.ray
     this.answers = new Map(); // question -> answer (bytes), until read
@@ -400,7 +401,7 @@ export class WebServer {
     const file = argv[argv.length - 1];
     const flags = argv.filter((a) => a === "--globalreassign" || a === "--recursion" || a === "--starlarkcompat");
     const forms = argv.find((a) => a.startsWith("--forms="))?.slice("--forms=".length) ?? null;
-    const module = loadModule(this.compile(file, flags, forms));
+    const module = against(loadModule(this.compile(file, flags, forms)), this.base);
     this.program = { module, pending: [], output: [], stopped: false, call: null, give: null, out: "", dump: null };
   }
 
@@ -410,17 +411,19 @@ export class WebServer {
       .filter((p) => p.startsWith(forms + "/") && p.endsWith(".html") && !p.slice(forms.length + 1).includes("/")).sort();
     const id = (bytes) => hex(sha256(bytes)).slice(0, 16);
     const kept = this.store.get("wasm");
+    const names = namesOf(this.base);
     const fresh = (deps) => deps.every(([p, h]) => this.files.has(p) && id(this.files.get(p)) === h);
     const compiled = [...flags, ...formFiles.map((f) => `--form=${f}`)];
-    if (kept && kept.file === file && JSON.stringify(kept.flags) === JSON.stringify(compiled) && fresh(kept.deps)) return kept.bytes;
+    if (kept && kept.file === file && kept.base === id(names) && JSON.stringify(kept.flags) === JSON.stringify(compiled) && fresh(kept.deps)) return kept.bytes;
     // compiled by the compiler's Wasm, as tools/wasmcache.mjs does
     const deps = new Map();
     let out = null;
     let err = "";
     const status = runModule(this.compiler, {
       // (with its pages, which say what is no file that it writes: compiler/ext/files.ray)
-      progArgs: [...compiled, file, "<output>"],
+      progArgs: ["--base=<names>", ...compiled, file, "<output>"],
       readFile: (p) => {
+        if (p === "<names>") return names;
         const data = this.readFile(p);
         deps.set(p, id(data));
         return data;
@@ -456,7 +459,7 @@ export class WebServer {
       }
     }
     for (const f of formFiles) deps.set(f, id(this.files.get(f)));
-    this.store.set("wasm", { file, flags: compiled, deps: [...deps], bytes: out });
+    this.store.set("wasm", { file, flags: compiled, base: id(names), deps: [...deps], bytes: out });
     return out;
   }
 

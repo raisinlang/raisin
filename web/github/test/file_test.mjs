@@ -8,7 +8,7 @@ import { loadModule } from "../../../host/wasmhost.mjs";
 import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
-const base = loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null));
+const base = loadModule(compileBase(process.argv[2] ? readFileSync(process.argv[2]) : null));
 const sessionModule = loadModule(compileSession());
 const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
 function session(dialectFlags = []) {
