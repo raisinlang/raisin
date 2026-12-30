@@ -684,7 +684,7 @@ async function pages() {
   await c.settled();
 
   // two of three gone: the one that is left can't know what was posted
-  await Promise.all([c.stop(lead), c.stop(keeper)]);
+  await Promise.all([0, 1, 2].filter((i) => i !== newer).map((i) => c.stop(i)));
   same("pages: with two gone", (await c.page(newer)).status, 503);
   same("pages: the exit status", await c.stop(newer, "SIGTERM"), 0);
   return `${seen.reduce((x, y) => x + y)} pages, one after a post in ${slow[15].toFixed(1)} ms`;
