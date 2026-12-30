@@ -534,7 +534,7 @@ func main() {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		g = &grpcHost{sv: sv, mu: &mu, room: space, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout,
+		g = &grpcHost{sv: sv, mu: &mu, room: space, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout, grouped: group != "",
 			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{}), calling: context.Background(), stopCalling: func() {}}
 		if journal != "" {
 			if g.calls, err = readCalls(journal); err != nil {
@@ -847,9 +847,13 @@ func main() {
 		}
 	}()
 
+	largest := 4 << 20 // (grpc's own)
+	if group != "" {
+		largest = innerBytes
+	}
 	var gs *grpc.Server
 	if grpcListener != nil {
-		gs = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
+		gs = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}), grpc.MaxRecvMsgSize(largest))
 		healthpb.RegisterHealthServer(gs, healthServer{g.health, g.closing})
 	}
 	var inner *grpc.Server
@@ -857,7 +861,7 @@ func main() {
 	if several != nil {
 		// what the other copies pass on
 		if grpcListener != nil {
-			inner = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
+			inner = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}), grpc.MaxRecvMsgSize(largest))
 			go inner.Serve(several.net.listener(forGRPC))
 		}
 		innerWeb = &http.Server{Handler: several.webHandler(true, answer)}

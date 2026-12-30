@@ -4444,10 +4444,17 @@ def _r_feeds(state, k):
     only = state["feed_of"]
     return not only or k in only or (k.endswith("_error") and "*_error" in only)
 
+def _r_followed(values, state):
+    """_r_names(values), but for those that the host didn't ask about. (Every
+    update asks: kept until there is another variable, or feed_of is.)"""
+    kept = state.get("followed")
+    if kept is None or kept[0] != len(values) or kept[1] != state["feed_of"]:
+        kept = (len(values), state["feed_of"], [k for k in _r_names(values) if _r_feeds(state, k)])
+        state["followed"] = kept
+    return kept[2]
+
 def _r_baseline(values, state):
-    for k in _r_names(values):
-        if not _r_feeds(state, k):
-            continue
+    for k in _r_followed(values, state):
         if k + "[]" in values:
             _hprint("%" + _r_name(k) + " = " + _r_given([m for m in _r_all(values, state, k)]))
         else:
@@ -4459,8 +4466,8 @@ def _r_feed(state, saved, values, changed):
     were: _r_ix_note), but for what it left as it was (by repr): the
     lines."""
     out = []
-    for k in _r_names(values):
-        if not changed.get(k, False) or not _r_feeds(state, k):
+    for k in _r_followed(values, state):
+        if not changed.get(k, False):
             continue
         if k + "[]" not in values:
             if k not in saved or not _r_same(saved[k], values[k]):  # (not one recomputed as it was)

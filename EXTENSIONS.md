@@ -5669,7 +5669,8 @@ event to the group of its FIELD:
   together, as Apache Ignite's affinity key.
   - A gRPC request with FIELD2 and without FIELD (of a method whose message has
     no FIELD) is taken by each group,
-    which journals it for itself, and answered once all have, with the first
+    which journals it for itself. A group is given those that wait in one
+    call, and all groups get those that came to one server in the same order. It is answered once all have, with the first
     group's answer, or with the first error that one of them gave. Those that
     took it have it then: one sent again is taken twice by them, unless the
     program says `unique` ("Repeated events").
