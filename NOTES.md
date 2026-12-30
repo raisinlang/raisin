@@ -2433,7 +2433,7 @@ are compiled whole.
 ## Without Go (December 2026)
 
 Go was there for three things: a server (host/serve, 21,000 lines), a first compiler of the compiler (bin/raisinhost, which was starlark-go with the
-few functions that the compiler asks of its host), and starlark-go as what tests are compared with. The last commit with all of it has the tag `go-server`.
+few functions that the compiler asks of its host), and starlark-go as what tests are compared with. The last commit with all of it is ab35efc.
 
 **The first compiler is now the compiler itself**, compiled, in the repository: 3.1 MB, 1.0 MB compressed in git. It compiles the compiler
 in 3 s, where raisinhost took 17. It isn't a file that has to be trusted: compiler/ and lib/ are plain Starlark but for one module, compiler/host.ray (read a file, write one, the arguments),

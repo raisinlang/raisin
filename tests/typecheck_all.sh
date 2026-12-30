@@ -13,17 +13,17 @@
 # and any d.get("key_"), still check). A change that adds or moves a cast
 # (grep -n 'cast(' in the module), or that touches the bucket, needs
 # tests of that path. The bucket: lib/prelude.ray's cast and unrepr,
-# host/main.go's cast, and system/host.ray's json decoding and how it
+# and system/host.ray's json decoding and how it
 # calls serve.ray (what makes data of unknown shape).
 #
 # The type checker (node host/typecheck.mjs --print) on every Starlark and
 # raisin source file in the repository (git ls-files '*.ray' '*.star', but
 # for repl/, the web REPL's sessions: web/github/), each
 # checked as it is run:
-#   --starlarkcompat  for the tools run by starlark-go (the compiler, the
+#   --starlarkcompat  for the tools that are plain Starlark (the compiler, the
 #                     libraries, the checker, the template language, the
 #                     unit tests); and for
-#                     starlark-go's programs (tests/compile, compile_errors,
+#                     plain Starlark programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"

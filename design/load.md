@@ -1,8 +1,8 @@
 # Taking more load
 
-**This is the plan for `bin/raisin serve`, which has none of it yet** but the backups of one group: [clusters.md](clusters.md) says in which order it comes. "Built" below is about the server written in Go that had it, whose last version has the tag [go-server](https://github.com/raisinlang/raisin/tree/go-server).
+**This is the plan for `bin/raisin serve`, which has none of it yet** but the backups of one group: [clusters.md](clusters.md) says in which order it comes. "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
 
-**Status: built** ([its reference](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md), "Several cores", "Backups", "Groups"
+**Status: built** ([its reference](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md), "Several cores", "Backups", "Groups"
 and "Groups on several servers"), but for what [is left](#what-is-left). Servers that go on when a
 machine fails run copies of the program: what those are, and what they cost, is in [failover.md](failover.md).
 
@@ -268,7 +268,7 @@ groups, can take about six times the orders of one group (worked out, not measur
   `--spread=1,ACME=4` gives only the busy ACME four groups, so that a quiet
   symbol's prices aren't kept in every group for nothing. The numbers are
   what a cluster begins with: it gives a busy symbol more groups by itself
-  ([Dividing a group](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#dividing-a-group)).
+  ([Dividing a group](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#dividing-a-group)).
 
 ### Servers that come and go
 
@@ -364,7 +364,7 @@ the cancel is refused: that group doesn't know the order.
 
 **One group for each core** is best on one server: on two cores, two groups took 517 orders
 a second and one 352, and more groups than cores took fewer
-("Groups" in [its reference](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#groups)). Finding the group of an order costs about 6%.
+("Groups" in [its reference](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#groups)). Finding the group of an order costs about 6%.
 
 Three servers with three groups, all on one machine of four cores, took 166 orders a second:
 six programs share the cores there. What more machines gain hasn't been measured:

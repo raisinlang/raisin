@@ -4,7 +4,7 @@
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
-The last version with that server has the tag [go-server](https://github.com/raisinlang/raisin/tree/go-server): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Several cores"
+The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Several cores"
 to "Trying groups on several machines"), and the tests that come back with it. Servers whose events are in groups stay with that version until step 7.
 
 ## What there was in Go
