@@ -47,6 +47,9 @@ load("options.ray", "compile_args")
 
 def main():
     m, output = compile_args("raisinhost compiler/main.ray")
-    write_file(output, encode(m))
+    wasm = encode(m)
+    if type(wasm) == "NoneType":
+        fail("encoding failed")  # (as in options.ray: with contagious None)
+    write_file(output, wasm)
 
 main()
