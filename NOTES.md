@@ -2402,8 +2402,8 @@ decides by Wasm locals or blocks would have to be raised first, for nothing gain
 - **It works for** all 54 programs of tests/compile and 120 of the 122 of
   tests/extensions tried, reactive ones too, output compared (tests/interp.sh). The other two print
   the positions of errors, which are the interpreter's own yet.
-- **Speed**: a loop with a closure call, `%`, `==` and `+=` takes 7.5 µs a turn;
-  compiled 0.05, starlark-go 0.5. Nothing was done for speed yet.
+- **Speed**: a loop with a closure call, `%`, `==` and `+=` takes 6 µs a turn;
+  compiled 0.04, starlark-go 0.3. Nothing was done for speed yet.
 - **What a REPL would gain.** Of a small input's compile, about 100 ms (on a busy
   machine), 72 are parsing the prelude and 17 making the runtime; encoding takes 15-25 more
   and V8 8. An interpreter that lives on between inputs needs none of these
