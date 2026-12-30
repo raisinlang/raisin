@@ -16,6 +16,8 @@ const Tools = @import("engine.zig").Tools;
 const Raisin = @import("system.zig").Raisin;
 const Keepers = @import("system.zig").Keepers;
 const apart = @import("apart.zig");
+const Cluster = @import("cluster.zig").Cluster;
+const Proposal = @import("copies.zig").Proposal;
 const Lines = apart.Lines;
 const Reads = apart.Reads;
 const Recorded = apart.Recorded;
@@ -226,8 +228,18 @@ pub const Journal = struct {
     /// before anything leaves that may come of them.
     late: bool = false,
     settled: bool = true, // are they?
+    /// The copies that are to agree on its lines (cluster.zig), once it has replayed them.
+    cluster: ?*Cluster = null,
+    leads: bool = false, // are they this copy's to propose? Else they are those that count
+    proposed: std.ArrayList(Waiting) = .empty, // and not agreed on yet
+    waiting: u64 = 0, // their bytes
+    unsaid: std.ArrayList([]const u8) = .empty, // what was sent, which the other copies hear of with the next event (or say)
+    lost: bool = false, // did this copy cease to lead, with lines that its program had? Then that has gone too far
     snapshots: ?*Snapshots = null,
     states: ?*States = null,
+
+    // An event, or (second: "") what was sent for those before it.
+    const Waiting = struct { p: ?*Proposal, second: []const u8, text: []const u8 };
 
     /// seconds: a saved state is due after the program worked that long; null: none are made.
     pub fn init(k: *Keepers, run: Run, releases: ?*Releases, seconds: ?u64) !*Journal {
@@ -309,8 +321,9 @@ pub const Journal = struct {
         const j = of(l);
         j.record() catch |e| return j.failed(e, "");
         // (a saved state never has more than the journal)
-        if (j.snapshots == null) if (j.states) |s| if (s.wants(j.size)) {
+        if (j.snapshots == null) if (j.states) |s| if (s.wants(j.size + j.waiting)) {
             try j.settle();
+            if (j.cluster != null) _ = j.r.tell("settle", "", "") catch |e| return j.failed(e, "");
             s.save(j.size, j.seq);
         };
     }
@@ -319,8 +332,65 @@ pub const Journal = struct {
     /// for them. error.Refused: link.why.
     pub fn settle(j: *Journal) !void {
         if (j.settled) return;
+        if (j.cluster) |k| {
+            defer j.settled = true;
+            return j.agree(k);
+        }
         j.settled = true;
         _ = j.r.tell("settle", "", "") catch |e| return j.failed(e, "its last lines are not kept, and were not answered");
+    }
+
+    // Returns once the copies agree on the lines proposed, which the journal has then. Only
+    // their log is synced for each.
+    fn agree(j: *Journal, k: *Cluster) !void {
+        for (j.proposed.items) |x| {
+            defer {
+                gpa.free(x.second);
+                gpa.free(x.text);
+            }
+            const p = x.p orelse {
+                if (!j.lost) try j.note(x.text);
+                continue;
+            };
+            const n = k.copies.?.agree(p);
+            if (n == null) j.lost = true;
+            if (j.lost) continue;
+            try j.keep(x.second, x.text);
+            k.given.store(n.?, .release);
+        }
+        j.proposed.clearRetainingCapacity();
+        j.waiting = 0;
+        if (j.lost) {
+            j.link.why = "this copy of the server doesn't lead any more: that may have been taken, or not";
+            return error.Refused;
+        }
+        _ = j.r.tell("settle_sent", "", "") catch |e| return j.failed(e, "what is to be sent is not noted");
+    }
+
+    fn wait(j: *Journal, p: ?*Proposal, second: []const u8, text: []const u8) !void {
+        try j.proposed.append(gpa, .{ .p = p, .second = try gpa.dupe(u8, second), .text = try gpa.dupe(u8, text) });
+        j.waiting += text.len + 1;
+        j.settled = false;
+    }
+
+    /// Tells the other copies what this one sent for the last events.
+    pub fn say(j: *Journal) !void {
+        for (j.unsaid.items) |x| {
+            defer gpa.free(x);
+            if (j.leads) _ = try j.cluster.?.copies.?.propose(.sent, x, false);
+        }
+        j.unsaid.clearRetainingCapacity();
+    }
+
+    // What was sent for the events that the journal has.
+    fn note(j: *Journal, said: []const u8) !void {
+        _ = j.r.tell("sent", j.releases.?.dir, said) catch |e| return j.failed(e, "it was not noted as sent");
+        j.settled = false;
+    }
+
+    fn keep(j: *Journal, second: []const u8, line: []const u8) !void {
+        const size = j.r.tell("add_kept", second, line) catch |e| return j.failed(e, "the line was not kept");
+        j.size = try std.fmt.parseInt(u64, size, 10);
     }
 
     /// Returns once line is on disk (late: or once settle does).
@@ -328,6 +398,14 @@ pub const Journal = struct {
         const j = of(l);
         var buf: [24]u8 = undefined;
         const second = std.fmt.bufPrint(&buf, "{d}", .{@divFloor(files.now(), std.time.ns_per_s)}) catch unreachable;
+        if (j.cluster) |k| {
+            if (j.leads) {
+                try j.say();
+                try j.wait(try k.copies.?.propose(.line, line, true), second, line);
+            } else try j.keep(second, line);
+            if (j.states) |s| s.given();
+            return;
+        }
         const size = j.r.tell(if (j.late) "add_waits" else "add", second, line) catch |e| return j.failed(e, "the line was not applied");
         j.size = try std.fmt.parseInt(u64, size, 10);
         j.settled = !j.late;
@@ -357,9 +435,11 @@ pub const Journal = struct {
     /// What was sent to other systems for the last event. false: that isn't recorded.
     fn sent(l: *plain.Journal, said: []const u8) anyerror!bool {
         const j = of(l);
-        const x = j.releases orelse return false;
-        _ = j.r.tell("sent", x.dir, said) catch |e| return j.failed(e, "it was not noted as sent");
-        j.settled = false;
+        if (j.releases == null) return false;
+        if (j.cluster != null and j.leads) {
+            try j.wait(null, "", said);
+            try j.unsaid.append(gpa, try gpa.dupe(u8, said));
+        } else try j.note(said);
         if (!j.late) try j.settle();
         return true;
     }

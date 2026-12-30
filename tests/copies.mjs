@@ -21,7 +21,7 @@
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
 // program that is rolled back while clients place orders; and one that is upgraded, also while a copy is away or killed.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import tls from "node:tls";
@@ -49,6 +49,9 @@ for (const cmd of ["copiesclient", "healthclient"]) {
   execFileSync("go", ["build", "-o", join(root, "out", cmd), `./serve/${cmd}`], { cwd: "host", stdio: "inherit" });
 }
 
+// raisinserve, or "bin/raisin serve", which has no copies that only keep the journal, and no list of servers but the log's
+const [command, ...first_] = (process.env.RAISINSERVE ?? "bin/raisinserve").split(" ");
+const zig = first_.length > 0;
 const only = process.argv[2]; // (a part's name)
 const options = process.argv.slice(3); // (raisinserve's, for ledger)
 const running = new Set();
@@ -67,10 +70,10 @@ class Copies {
   }
   start(i, extra = [], env = {}) {
     const log = openSync(`${dir}/${this.name}${i}.log`, "a");
-    const p = spawn("bin/raisinserve", [
+    const p = spawn(command, [...first_,
       `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
       `--join=localhost:${this.peers[0]}`, `--address=localhost:${this.peers[i]}`, `--cluster=${this.cluster}`,
-      ...this.args(this, i), ...extra,
+      ...extra, ...this.args(this, i),
     ], { stdio: ["ignore", log, log], env: { ...process.env, ...env } });
     // (this.args ends with the program)
     p.from = this.log(i).length; // (what it says is after that)
@@ -92,6 +95,13 @@ class Copies {
   // where the servers' list says that the copies are: the one that is to lead, the
   // one that backs it up, and the one that only keeps the journal
   places() {
+    if (zig) {
+      const { stdout } = spawnSync(command, [...first_, "--servers", `--cluster=${this.cluster}`, "x.ray"], { encoding: "utf8" });
+      const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
+      if (at.length !== 3 || !at.some((x) => x[1] === "leads")) return null;
+      const [backup, keeper] = at.filter((x) => x[1] !== "leads").map((x) => x[0]);
+      return { settled: true, first: at.find((x) => x[1] === "leads")[0], backup, keeper };
+    }
     const all = [0, 1, 2].map((i) => {
       try {
         return JSON.parse(readFileSync(`${this.journal(i)}.cluster/state.json`, "utf8"));
@@ -166,7 +176,7 @@ class Copies {
   // runs raisinserve beside copy i, for a rollback or an upgrade
   ask(i, ...options) {
     return new Promise((done) => {
-      const p = spawn("bin/raisinserve", [`--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
+      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
       let text = "";
       p.stdout.on("data", (d) => (text += d));
       p.stderr.on("data", (d) => (text += d));
@@ -182,6 +192,7 @@ class Copies {
   // as the others
   async settled() {
     await this.up();
+    if (zig) await until(() => this.places(), `${this.name}: three copies with a vote`);
     let texts;
     for (const end = Date.now() + patience; Date.now() < end; ) {
       texts = [0, 1, 2].map((i) => readFileSync(this.journal(i), "utf8"));
@@ -218,6 +229,7 @@ const until = async (what, name) => {
 const lines = (c, i) => readFileSync(c.journal(i), "utf8").split("\n").length - 1;
 // how many of the lines are in what copy i's log begins after
 const snapshot = (c, i) => {
+  if (zig) return Number(readFileSync(`${c.journal(i)}.copies/log`, "utf8").split(" ")[2]);
   const at = `${c.journal(i)}.copies/snapshots`;
   return Math.max(0, ...readdirSync(at).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(`${at}/${f}`, "utf8")).lines));
 };
@@ -363,7 +375,7 @@ async function caller() {
   // (its answers wait for a form)
   const [http, grpc] = [base + 20, base + 21];
   const log = openSync(`${dir}/server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("caller", base + 10, () => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=20s", "tests/grpc/caller.ray"]);
   // the first has a journal from when it was alone
@@ -408,7 +420,7 @@ async function caller() {
 async function keeper() {
   const [http, grpc] = [base + 80, base + 81];
   const log = openSync(`${dir}/keeper-server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("keeper", base + 70, (c) => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=60s", "--backups_log=5", "tests/grpc/caller.ray"]);
   const post = (port, path, form) => fetch(`http://localhost:${port}/${path}`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
@@ -498,7 +510,7 @@ async function keeper() {
     const ext = f.startsWith("keeper2.journal") && f.slice("keeper2.journal".length);
     if (typeof ext === "string" && ![".copies", ".cluster", ".lock"].some((e) => ext.startsWith(e))) cpSync(join(dir, f), join(dir, `keeper3.journal${ext}`), { recursive: true });
   }
-  const alone = spawn("bin/raisinserve", [`--addr=localhost:${c.http[2]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${dir}/keeper3.journal`, `--grpc_target=localhost:${grpc}`, "tests/grpc/caller.ray"], { stdio: ["ignore", log, log] });
+  const alone = spawn(command, [...first_, `--addr=localhost:${c.http[2]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${dir}/keeper3.journal`, `--grpc_target=localhost:${grpc}`, "tests/grpc/caller.ray"], { stdio: ["ignore", log, log] });
   running.add(alone);
   await says("a server with its files", 2);
   same("keeper: requests made by that one", await requests(), made + 4);
@@ -529,7 +541,7 @@ async function checks() {
 // place orders: it may have worked on some that the others then never heard of
 // (host/serve/copies.go, mend), or that the next leader has too.
 async function cut() {
-  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", "--readers=1", "tests/copies/ledger.ray"]);
+  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", ...(zig ? [] : ["--readers=1"]), "tests/copies/ledger.ray"]);
   const file = (i) => `${dir}/cut${i}`;
   await c.begin([], (i) => ({ RAISINSERVE_CUT: file(i) }));
   const load = client(c, "a", 6, 20);
@@ -605,7 +617,7 @@ async function pages() {
     const i = [backup, keeper][k % 2];
     if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
     const from = performance.now();
-    same("pages: right after a post", await read(i), { by: i === keeper ? lead : i, says: "first", note });
+    same("pages: right after a post", await read(i), { by: i === keeper && !zig ? lead : i, says: "first", note });
     slow.push(performance.now() - from);
     await sleep(k % 5 * 30);
   }
@@ -672,7 +684,7 @@ async function pages() {
   await c.settled();
 
   // two of three gone: the one that is left can't know what was posted
-  await Promise.all([c.stop(lead), c.stop(keeper)]);
+  await Promise.all([0, 1, 2].filter((i) => i !== newer).map((i) => c.stop(i)));
   same("pages: with two gone", (await c.page(newer)).status, 503);
   same("pages: the exit status", await c.stop(newer, "SIGTERM"), 0);
   return `${seen.reduce((x, y) => x + y)} pages, one after a post in ${slow[15].toFixed(1)} ms`;
@@ -893,7 +905,212 @@ give a Place_response:
   return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
 }
 
-const parts = { ledger, caller, keeper, checks, cut, pages, upgrade, rollback };
+// what --servers says of each, by its place: "leads", "backs up", ... "(away)"
+const does = async (c) => {
+  const { text } = await c.ask([0, 1, 2].find((i) => c.procs[i]?.exitCode === null && c.procs[i].signalCode === null), `--cluster=${c.cluster}`, "--servers", "x.ray");
+  return c.peers.map((p) => text.match(new RegExp(`^\\S+:${p}  (.*)$`, "m"))?.[1]);
+};
+const doing = async (what, c, want) => {
+  let got;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want)) return;
+  bad(`${what}: the servers are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+};
+const failover = (c, i, ...options) => c.ask(i, `--cluster=${c.cluster}`, ...options, "x.ray");
+const orders = async (c, prefix, to, seconds = 0.5) => (await client(c, prefix, 2, seconds, to)).answers;
+const journals = async (c, what, of, had) => {
+  let texts;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (new Set((texts = of.map((i) => readFileSync(c.journal(i), "utf8")))).size === 1) break;
+  if (new Set(texts).size !== 1) bad(`${what}: the journals differ: ${texts.map((t) => t.length)} bytes`);
+  const lost = had.filter((l) => !texts[0].includes(`"${l.split(":")[0]}"`));
+  if (lost.length > 0) bad(`${what}: ${lost.length} orders that were answered are gone: ${lost.slice(0, 3)}`);
+};
+
+// Two servers: neither can tell whether the other failed, so somebody says which is to lead
+async function two() {
+  const c = new Copies("two", base + 240, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=100", "tests/copies/ledger.ray"]);
+  for (const i of [0, 1]) {
+    c.start(i);
+    await c.up([i]);
+  }
+  await doing("two", c, ["leads", "backs up", undefined]);
+  let had = await orders(c, "a", [0, 1]);
+  await journals(c, "two", [0, 1], had);
+  same("--failover when one leads", (await failover(c, 1, "--failover")).status, 1);
+  // the backup fails: the other goes on, after a while
+  let load = client(c, "b", 3, 5, [0]);
+  await sleep(500);
+  await c.stop(1);
+  let { answers, said } = await load;
+  if (answers.length < 100) bad(`two: only ${answers.length} orders without the backup: ${said}`);
+  had = had.concat(answers);
+  await doing("without the backup", c, ["leads", "backs up: on the way  (away)", undefined]);
+  // then the one that led too, with events that the other hasn't: that one is made to lead
+  await c.stop(0);
+  c.start(1);
+  await until(() => c.log(1).slice(c.procs[1].from).includes("http://"), "two: the start of the backup");
+  await sleep(1500);
+  same("two: a page while none leads", (await c.page(1)).status, 503);
+  const no = await failover(c, 1, "--failover");
+  if (no.status !== 1 || !no.text.includes("--accept-loss")) bad(`--failover without the one that led: ${no.status} ${no.text}`);
+  const yes = await failover(c, 1, "--failover", "--accept-loss");
+  if (yes.status !== 0) bad(`--failover --accept-loss: ${yes.status} ${yes.text}`);
+  const has = readFileSync(c.journal(1), "utf8");
+  const lost = had.filter((l) => !has.includes(`"${l.split(":")[0]}"`));
+  if (lost.length === 0) bad("two: the one that led had nothing that the other hasn't");
+  const kept = had.filter((l) => !lost.includes(l)).concat(await orders(c, "c", [1]));
+  c.start(0);
+  await c.up([0, 1]);
+  await doing("both again", c, ["backs up", "leads", undefined]);
+  await journals(c, "both again", [0, 1], kept);
+  const unconfirmed = readFileSync(`${c.journal(0)}.unconfirmed`, "utf8");
+  same("the orders in .unconfirmed", lost.filter((l) => !unconfirmed.includes(`"${l.split(":")[0]}"`)), []);
+  had = kept;
+  // one hands over, asked or as it is stopped: nobody notices but for a pause
+  load = client(c, "d", 3, 4, [0, 1]);
+  await sleep(500);
+  const over = await failover(c, 0, `--failover=localhost:${c.peers[1]}`);
+  if (over.status !== 0 || !over.text.includes("Nothing is lost")) bad(`--failover of one that is there: ${over.status} ${over.text}`);
+  ({ answers, said } = await load);
+  if (!said.includes(" 0 sent again")) bad(`clients while one hands over: ${said}`);
+  had = had.concat(answers);
+  await doing("handed over", c, ["leads", "backs up", undefined]);
+  load = client(c, "e", 3, 4, [1]);
+  await sleep(500);
+  same("the exit status of one that leads", await c.stop(0, "SIGTERM"), 0);
+  ({ answers, said } = await load);
+  if (!said.includes(" 0 sent again")) bad(`clients of the other while the one that leads is stopped: ${said}`);
+  had = had.concat(answers);
+  c.start(0);
+  await doing("both at the end", c, ["backs up", "leads", undefined]);
+  await journals(c, "at the end", [0, 1], had);
+  same("two: the exit statuses", await Promise.all([0, 1].map((i) => c.stop(i, "SIGTERM"))), [0, 0]);
+  return `${had.length} orders, ${lost.length} unconfirmed; ${said}`;
+}
+
+// A server that has no backup yet is upgraded, also by a start with another program, and then together with one
+async function alone() {
+  const src = `${dir}/alone`;
+  mkdirSync(src);
+  const write = (v) => {
+    writeFileSync(`${src}/p.ray`, `take a Place_request
+
+give an order:
+    id Place_request_id: Place_request.id
+    customer: Place_request.customer
+    after: ${v}
+
+give a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is 1" % Place_request.customer
+    total_qty: 1
+    skus: []
+`);
+    writeFileSync(`${src}/index.html`, `<h1>${v}</h1><p $for="order">$order.customer $order.after</p>`);
+  };
+  const c = new Copies("alone", base + 270, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=50", `${src}/p.ray`]);
+  let had = [];
+  const like = async (what, v, of) => {
+    for (const i of of) {
+      const { status, text } = await c.page(i);
+      const rows = new Map([...text.matchAll(/<p>(\S+) (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+      same(`alone: ${what}: copy ${i}`, [status, text.match(/<h1>(\d+)/)?.[1], had.filter((l) => rows.get(l.split(":")[0]) !== v).slice(0, 3)], [200, `${v}`, []]);
+    }
+  };
+  const more = async (name, of) => (had = had.concat((await client(c, name, 2, 0.5, of)).answers));
+  const again = async (signal) => {
+    await c.stop(0, signal);
+    c.start(0);
+    await c.up([0]);
+  };
+  write(1);
+  c.start(0);
+  await c.up([0]);
+  await more("a", [0]);
+  write(2);
+  const live = await c.ask(0, "--upgrade", `${src}/p.ray`);
+  if (live.status !== 0) bad(`alone: the upgrade: ${live.status} ${live.text}`);
+  await like("upgraded", 2, [0]);
+  await more("b", [0]);
+  await again("SIGKILL");
+  await like("killed", 2, [0]);
+  await more("c", [0]);
+  write(3);
+  await again("SIGTERM");
+  await like("started with another program", 3, [0]);
+  await again("SIGKILL"); // (with nothing new)
+  await like("killed again", 3, [0]);
+  await more("d", [0]);
+  await again("SIGKILL");
+  await like("and again", 3, [0]);
+  c.start(1);
+  await c.up([1]);
+  await doing("alone: two", c, ["leads", "backs up", undefined]);
+  await like("two", 3, [0, 1]);
+  await more("e", [0, 1]);
+  write(4);
+  const both = await c.ask(1, "--upgrade", `${src}/p.ray`);
+  if (both.status !== 0) bad(`alone: the upgrade of two: ${both.status} ${both.text}`);
+  await like("two upgraded", 4, [0, 1]);
+  await more("f", [1]);
+  await c.stop(1);
+  await more("g", [0]);
+  const back = await c.ask(0, "--rollback");
+  if (back.status !== 0) bad(`alone: the rollback: ${back.status} ${back.text}`);
+  c.start(1); // (which was away)
+  await doing("alone: two again", c, ["leads", "backs up", undefined]);
+  await like("rolled back", 3, [0, 1]);
+  await more("h", [1, 0]);
+  await like("at the end", 3, [0, 1]);
+  same("alone: the exit statuses", await Promise.all([0, 1].map((i) => c.stop(i, "SIGTERM"))), [0, 0]);
+  if ([0, 1].some((i) => c.log(i).includes("only this server had"))) bad(`alone: events of one copy only: ${c.log(1)}`);
+  return `${had.length} orders`;
+}
+
+// More servers than are to have a copy: the rest passes on what it is asked
+async function spare() {
+  const c = new Copies("spare", base + 260, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=100", "tests/copies/ledger.ray"]);
+  c.start(0, ["--backups=1"]);
+  await c.up([0]);
+  for (const i of [1, 2]) {
+    c.start(i);
+    await until(() => c.log(i).includes("http://"), `spare: the start of ${i}`);
+    await doing(`${i + 1} servers`, c, ["leads", "backs up", i === 1 ? undefined : "has no copy"]);
+  }
+  let had = await orders(c, "a", [2]);
+  const pages = await Promise.all([0, 1, 2].map((i) => c.page(i)));
+  same("spare: the pages", [pages[0].status, pages[1], pages[2]].map((x) => x.text ?? x), [200, pages[0].text, pages[0].text]);
+  same("spare: the health", [health(c.grpc[2]), health(c.grpc[2], "shop.Shop"), health(c.grpc[2], "raisin.leader")], ["SERVING", "SERVING", "NOT_SERVING"]);
+  // a server that is taken out makes room
+  const out = await failover(c, 2, `--remove=localhost:${c.peers[1]}`);
+  if (out.status !== 0) bad(`--remove: ${out.status} ${out.text}`);
+  same("the exit status of one that is removed", await c.procs[1].ended, 0);
+  await doing("one was removed", c, ["leads", undefined, "backs up"]);
+  had = had.concat(await orders(c, "b", [2]));
+  await journals(c, "one was removed", [0, 2], had);
+  // none is to have a backup; and all are
+  const load = client(c, "c", 3, 6, [0, 2]);
+  c.start(1, ["--backups=0"]);
+  await doing("--backups=0", c, ["leads", "has no copy", "has no copy"]);
+  await until(() => c.log(2).includes("is to have no copy any more"), "one gives its copy up");
+  const { answers, said } = await load;
+  had = had.concat(answers);
+  await until(() => c.log(2).split("http://").length === 3, "it goes on without a copy");
+  had = had.concat(await orders(c, "d", [1, 2]));
+  await c.stop(1, "SIGTERM");
+  c.start(1, ["--backups=2"]);
+  await doing("--backups=2", c, ["leads", "backs up", "backs up"]);
+  await journals(c, "--backups=2", [0, 1, 2], had);
+  await c.stop(0);
+  const next = await c.leader(0);
+  had = had.concat(await orders(c, "e", [1, 2]));
+  c.start(0);
+  await c.settled();
+  await journals(c, "at the end", [0, 1, 2], had);
+  same("spare: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+  return `${had.length} orders; ${said}`;
+}
+
+const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare, alone } : {}), upgrade, rollback };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);

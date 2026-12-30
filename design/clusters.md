@@ -1,8 +1,8 @@
 # Clusters without Go
 
-**Status: step 1 is built (cluster/raft.ray): how copies agree, but nothing uses it yet.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: steps 1 to 3 are built: one group with backups, upgraded and rolled back without a stop, by `bin/raisin serve`.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
-[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for starlark-go.
+[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it nothing needs Go.
 
 ## What there is in Go
 
@@ -17,7 +17,7 @@ work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native serve
 
 ## Raft in Raisin
 
-I found no Raft library for Zig that is widely used. The choice is between a C library ([cowsql/raft](https://github.com/cowsql/raft) calls itself production grade, and does the disk and the network too), one of our own in Zig, and one of our own in Raisin. **In Raisin is the proposal:**
+I found no Raft library for Zig that is widely used. The choice is between a C library ([cowsql/raft](https://github.com/cowsql/raft) calls itself production grade, and does the disk and the network too), one of our own in Zig, and one of our own in Raisin. **In Raisin it is:**
 
 - Raft is all decisions: given a message, a clock tick, or "this is on the disk", what to send, what to write, and what counts now. The journal is written
   this way already ([journal.md](journal.md)): Raisin decides, and the host reads, writes and syncs.
@@ -32,7 +32,7 @@ one still leads before a page is answered.
 
 **An entry's text never goes through it.** It only gets each entry's number, term and size. The host keeps the text and sends it, so a large event costs as much as a small one.
 
-**The log is a plain file,** as each copy's journal is, not a database: a line for an entry, and a small file for the term and the vote, each synced before
+**The log is a plain file,** as each copy's journal is, not a database: a line for an entry, for the term and for the vote, synced before
 anything is said that depends on it. failover.md measured a third less time for an event with a plain file than with the library's storage.
 
 **What an event costs** with it is about 16 µs of a processor, for a leader and two others together: 8 µs or so at the leader, where an exchange order takes 1.6 to 2 ms.
@@ -46,13 +46,50 @@ to win that has an older log.)
 
 ## Between servers
 
-- **Encryption.** Go uses TLS with a certificate made from the cluster's secret. Zig's library has TLS for clients only. The proposal is the
-  [Noise protocol](https://noiseprotocol.org/noise.html) with a shared key (`NNpsk0`), which WireGuard's is related to: 150 lines on top of the
-  ciphers in Zig's library, with published test vectors. The other choice is to link OpenSSL or BoringSSL, 3 to 5 MB, for one connection that only our own servers make.
-- **What is said** stays as it is now: a connection's first byte says what it is for.
+- **Encryption.** Go uses TLS with a certificate made from the cluster's secret. Zig's library has TLS for clients only. It is the
+  [Noise protocol](https://noiseprotocol.org/noise.html) with a shared key (`NNpsk0`), which WireGuard's is related to: host/zig/link.zig, on top of the
+  ciphers in Zig's library, tested with published test vectors. The other choice was to link OpenSSL or BoringSSL, 3 to 5 MB, for one connection that only our own servers make.
+- **What is said:** a connection's first byte says what it is for. All use one port.
+
+  | Byte | What for |
+  | --- | --- |
+  | `R` | what the copies' Raft says |
+  | `Q` | a question, in JSON: who leads, let me in, hand over |
+  | `J` | the whole journal, with its files |
+  | `W`, `G` | a page, or a gRPC request, passed on to the one that leads |
+  | `S` | the files that all are to go over to |
+  | `B` | an upgrade or a rollback that was asked for beside another copy |
 - **Processes.** A server starts one process for each of its groups, as now. Native ones start themselves.
 - **Not with Go's servers.** A cluster is either all Go or all Zig. Going over needs a stop: the journal's files are the same, so the server with the newest journal is started
   first with the new program, and the others join it. The Go library's own log isn't read.
+
+## One group with backups
+
+- **One log, one thread.** Each server has a thread (host/zig/copies.zig) with a V8 of its own, that runs cluster/main.ray: what came in goes into it, what is to be
+  sent, written or given to the program comes out. The program's thread takes the entries that count, and never waits for the network. While things
+  come together, they share one sync of the disk.
+- **An entry** is a line of the journal, what was sent to other systems, a call that is over, a checksum of what the program came to, who the servers are, or "all go over to these files".
+  So there is one order for all of these, and no second place that says who the servers are.
+- **Who the servers are** is an entry `{servers, backups, copies}`. A copy hears everything, or also has a vote, or is "in step":
+  - With three or more copies, all have votes, and another leads by itself when the leader is silent.
+  - With two, only the leader has a vote. An event counts once the other, in step, has it on disk too. The leader takes it out of step when it is silent
+    for 1.5 s, or says that it stops. So a leader alone goes on, and a backup never leads by itself.
+- **Failing over by hand** has the backup lead at a much later term. When the old leader is back, it finds that its log went another way, puts its own events in `FILE.unconfirmed`, and gets the
+  other's journal.
+- **Handing over** (SIGTERM, `--failover=HOST:PORT`) waits, up to 5 s, for a copy whose program runs and that has nearly everything; so an upgrade of the machines, one after another, has short pauses only.
+- **Pages** are answered by every copy that knows from the leader how far it has to be, within 250 ms; else the leader answers.
+- **The log is shortened** once the journal has its lines on disk. The leader keeps what a copy that it hears from still lacks, up to ten times `--backups_log`. A copy that lacks more gets
+  the whole journal, and starts its program again.
+
+**Upgrades and rollbacks.** The work is done once, by the leader, by the same process that does it for a server alone (host/zig/live.zig), but on a copy of the files:
+
+1. Whichever server is asked works out the new program's key, and passes that to the leader, whose machine must have the same files.
+2. The process works beside the served program, and at the switch writes a journal of its own (hard links, so nothing is copied twice).
+3. The leader sends that journal to all copies, which put it aside (`FILE.copies/staged`).
+4. Once most copies have it, and each that is in step, it proposes the entry "go over". If too few do in time, nothing happened.
+5. At that entry, each ends its program, puts the files in place, begins its log anew from there, and starts the new program. After a crash in between, a small file says how far that was.
+
+A copy that comes to that entry without the files gets another's whole journal.
 
 ## In which order
 
@@ -61,15 +98,16 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | Step | What works then | Tests | Size |
 | --- | --- | --- | --- |
 | 1. Raft, and its simulation (done) | Nothing to use yet | raft | medium |
-| 2. One group with backups: `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
-| 3. Its upgrades and rollbacks | The above, without a stop | upgrade and rollback with copies | medium |
-| 4. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
-| 5. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
-| 6. Balancing, dividing, `--load`, lost servers | All that Go does | balance, load, room, groups_divide | large |
-| 7. Without Go's server | host/serve goes, 21,000 lines, and tests/ run once instead of twice | all | small |
+| 2. One group with backups (done): `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
+| 3. Its upgrades and rollbacks (done) | The above, without a stop | upgrade and rollback with copies | medium |
+| 4. Without Go's server | host/serve goes, 21,000 lines; the servers' tests run once instead of twice; a fresh checkout is built without Go; `bin/raisinhost` goes too: the compiler loads the few functions that it needs from its host, so that the stock `starlark` can build it from source, which checks the stored one, and what tests compare with starlark-go is recorded | all but those of groups | small |
+| 5. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
+| 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
+| 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
 
-Step 2 is what most servers would want. Steps 4 to 6 are only for programs that need more than one core or one machine, so the order can stop after 3 for as long as that is
-enough, with Go kept for the rest.
+Go's server goes before there are groups (Josh, 2026-12-30), so that nothing has to be done twice meanwhile. From step 4 until step 7, `--independent-by`, `--related-by`,
+`--readers` and balancing are missing: a program that uses them runs as one group, on one core. The last version with Go's server gets a tag, for servers whose events are in groups, and to
+write the rest from. The tests of groups are set aside in step 4, and each comes back with the step that it tests.
 
 ## Guesses that can be changed
 
@@ -77,3 +115,9 @@ enough, with Go kept for the rest.
 - Noise between servers, not TLS.
 - A cluster is stopped once to go over from Go.
 - Backups before groups.
+- No server is preferred: one that comes back stays a backup. Go's first server took the lead back after five seconds, which is a pause more for nothing
+  while there is one group. With groups, balancing says who leads.
+- All copies run the program. A copy that only keeps the journal (a tenth of the work) comes with groups, where it saves something: with one group the third machine has nothing else to do.
+- With one backup, the leader goes on alone when the backup is silent, also if it was itself cut off. So `--failover` wants `--accept-loss` unless the leader hands over.
+- Copies that are away during an upgrade get the whole journal, rather than the staged files kept for them.
+- Native servers have no copies until the rest is there.

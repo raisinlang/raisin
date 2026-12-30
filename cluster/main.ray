@@ -1,0 +1,131 @@
+# main.ray — how a host asks raft.ray (design/clusters.md): several things that
+# happened in one call, and what it is to do then.
+
+load("../system/host.ray", "entry", "json_encode")
+load("raft.ray", "HEARS", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "force", "hand_over", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "tick", "written")
+load("servers.ray", "asked", "next_plan")
+
+def _random(seed):
+    """A function: a number below n. (It only has to differ between the copies.)"""
+    state = {"x": seed % 2147483646 + 1}
+
+    def random(n):
+        state["x"] = (state["x"] * 48271) % 2147483647
+        return state["x"] % n
+
+    return random
+
+def _names(members):
+    """raft.ray's, of JSON: [first entry that says so, {name: what it is}] each."""
+    return [(x[0], x[1]) for x in members]
+
+def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, last, members, commit):
+    r = new_raft(me, silence, _random(seed))
+    start(r, now, term, vote, runs, base, base_term, last, _names(members), commit)
+    # leaving: {copy that said that it ends: until when that counts}; lead: the one to lead instead of this
+    # one, until lead_by
+    state.update({"raft": r, "asks": [], "leaving": {}, "lead": "", "lead_by": 0})
+    return _said(r, None), ""
+
+def _proposes(r, what, members = None):
+    """An entry's number is told before anything about it is."""
+    before = r["out"]
+    r["out"] = []
+    n = propose(r, members)
+    r["out"] = before + [(what, "", n, r["term"], NO_MESSAGE)] + r["out"]
+
+def _away(r):
+    """Which copies haven't said anything to the one that leads for long."""
+    return [name for name, at in r["said"].items() if r["now"] - at > 5 * r["silence"]]
+
+def _least(r):
+    """Up to which entry all have the log that this copy hears from, if it leads: the
+    log is to keep what is after that."""
+    away = _away(r)
+    least = r["last"]
+    for name, n in r["match"].items():
+        if 0 < n and n < least and name not in away:
+            least = n
+    return least
+
+LEAVES = 3000  # ms
+
+def _arrange(state, r, now):
+    """The plan that the copies are to agree on now in place of the last, or None: it stays."""
+    plan = state["plan"]
+    new = plan
+    for what, text, n in state["asks"]:
+        if what == "leaves":
+            state["leaving"][text] = now + LEAVES
+        elif what == "lead":
+            state["lead"] = text
+            state["lead_by"] = now + LEAVES
+        else:
+            new = asked(new, what, text, n)
+    state["asks"] = []
+    if now > state["lead_by"]:
+        state["lead"] = ""
+    away = _away(r) + [name for name, until in state["leaving"].items() if now < until]
+    new = next_plan(new, r["me"], state["lead"], {name: r["last"] - n for name, n in r["match"].items() if n > 0}, away)
+    if json_encode(new) == json_encode(plan):
+        return None
+    _proposes(r, "plan", new["copies"])
+    return new
+
+def _go(state, now, events, plan):
+    """events: each [what, a number, a text, a message, or another text], in the order that they
+    happened. plan: the log's last, or None if it is the same as before."""
+    r = state["raft"]
+    if plan is not None:
+        state["plan"] = plan
+    forced = False
+    for i, (what, n, text, m) in enumerate(events):
+        if what == "receive":
+            r["out"].append(("message", "", i, 0, NO_MESSAGE))  # (what is appended next is of that one)
+            receive(r, now, m | {"members": _names(m["members"])})
+        elif what == "propose":
+            _proposes(r, "proposed")
+        elif what == "written":
+            written(r, n)
+        elif what == "read":
+            if not read(r, n):
+                r["out"].append(("no_read", "", n, 0, NO_MESSAGE))
+        elif what == "drop_through":
+            drop_through(r, n)
+        elif what == "force":
+            forced = r["role"] != LEADER
+        else:
+            state["asks"].append((what, text, n))
+    tick(r, now)
+    new = None
+    if forced and r["role"] != LEADER:
+        force(r)
+        new = dict(state["plan"], copies = {name: VOTES if name == r["me"] else HEARS for name in state["plan"]["copies"]})
+        _proposes(r, "plan", new["copies"])
+    elif r["role"] != LEADER:
+        state["asks"] = []  # (whoever asked asks the one that leads)
+        state["lead"] = ""
+    elif may_change(r) and r["hand_to"] == "":
+        if members_of(r).get(state["lead"], HEARS) == VOTES:
+            hand_over(r, state["lead"])
+            state["lead"] = ""
+        else:
+            new = _arrange(state, r, now)
+    return _said(r, new), ""
+
+def _said(r, new):
+    out = r["out"]
+    r["out"] = []
+    leads = r["role"] == LEADER
+    return {
+        # (a message only where there is one)
+        "out": [[what, who, n, more, m if what == "send" else None] for what, who, n, more, m in out],
+        "plan": new,
+        # (of the one that leads: who hasn't said anything for long)
+        "away": _away(r) if leads else [],
+        "least": _least(r) if leads else r["last"],
+        "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
+    }
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry({"start": _start, "go": _go}))

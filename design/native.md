@@ -59,7 +59,7 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
    - *Done*: releases of native programs, below.
 3. **Pages** (done): `bin/raisin serve [options] prog.ray` is `bin/raisinserve` in one process, without Go or Node: pages,
    forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. It has the same options, files and answers, so either
-   can take over from the other. What it doesn't have, it refuses: `--readers`, groups and clusters. It doesn't note how busy it is
+   can take over from the other. What it doesn't have, it refuses: `--readers` and groups. It doesn't note how busy it is
    (`--load`) either.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
@@ -77,9 +77,8 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
    - *Messages* are read and written in Zig (host/zig/proto.zig), straight from and to the text that the program reads and prints. lib/proto.ray does
      the same in Raisin, for programs that call it.
    - *Requests and calls* belong to the thread that runs the program (host/zig/grpc.zig). The other threads only leave it word of what came.
-5. **Clusters**: agreeing on events (Raft), groups, moving work. This is most of the Go code, 14,000
-   lines, and the hardest to test, so it comes last. Go's Raft library has no equal in Zig: the
-   choice then is a C library, or our own in Raisin, which would fit how the journal is written and tested.
+5. **Clusters**: agreeing on events (Raft, our own in Raisin), groups, moving work. One group with backups is *done*; the rest is planned in
+   [clusters.md](clusters.md).
 
 ## Native programs
 

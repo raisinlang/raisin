@@ -270,7 +270,7 @@ fn lines(journal: []const u8) !i64 {
 }
 
 // The id of the journal's current release (journal/recording.ray), or "".
-fn releaseNow(a: Allocator, journal: []const u8) ![]const u8 {
+pub fn releaseNow(a: Allocator, journal: []const u8) ![]const u8 {
     const n = std.mem.trim(u8, files.read(a, try std.fmt.allocPrint(a, "{s}.releases/current", .{journal})) catch return "", " \n");
     const data = files.read(a, try std.fmt.allocPrint(a, "{s}.releases/{s}/release.json", .{ journal, n })) catch return "";
     const x = std.json.parseFromSliceLeaky(struct { id: []const u8 = "" }, a, data, .{ .ignore_unknown_fields = true }) catch return "";
