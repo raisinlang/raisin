@@ -67,6 +67,9 @@ type clusterState struct {
 	Balance string `json:"balance,omitempty"`
 	// Evening: the servers came or went, so each is to get its share of the copies (placing.go)
 	Evening bool `json:"evening,omitempty"`
+	// Divisions are those of groups, in order (divide.go): the last of Groups are the new ones
+	Divisions []division `json:"divisions,omitempty"`
+	Undivided string     `json:"undivided,omitempty"` // why the last one that was called off was
 	// Moves is the last changes that were made for the load, or for room (balance.go)
 	Moves []move `json:"moves,omitempty"`
 }
@@ -126,7 +129,7 @@ func (s *clusterState) stay() []string {
 
 func (s *clusterState) clone() *clusterState {
 	c := *s
-	c.Servers, c.Groups, c.Moves = slices.Clone(s.Servers), slices.Clone(s.Groups), slices.Clone(s.Moves)
+	c.Servers, c.Groups, c.Moves, c.Divisions = slices.Clone(s.Servers), slices.Clone(s.Groups), slices.Clone(s.Moves), slices.Clone(s.Divisions)
 	for i, g := range c.Groups {
 		c.Groups[i].Copies, c.Groups[i].Old = slices.Clone(g.Copies), slices.Clone(g.Old)
 	}
@@ -501,6 +504,9 @@ func (c *cluster) alive() map[string]bool {
 func (c *cluster) target(k int, read bool) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if k > len(c.state.Groups) { // (its division was called off)
+		return ""
+	}
 	to := c.state.Groups[k-1].Copies
 	stays := servedBy(to, c.name) != nil
 	if c.runs[k] && (c.leads[k] || read && stays) {
@@ -604,6 +610,9 @@ func (c *cluster) heard(k int, line string) bool {
 		}
 		return false
 	}
+	if c.divideFrom(k, what) {
+		return false
+	}
 	if at, ok := strings.CutPrefix(what, "alone "); ok {
 		if n, err := strconv.Atoi(at); err == nil {
 			go func() {
@@ -646,7 +655,7 @@ func (c *cluster) up(k int, is bool) {
 // ---- what a server, or `raisinserve --servers`, asks of the others
 
 type request struct {
-	Op      string `json:"op"` // join, settled, remove, keys, backups, alone, in step, failover, state; peek, takeover
+	Op      string `json:"op"` // join, settled, remove, keys, backups, alone, in step, failover, divide, level, divided, undivided, state; peek, takeover
 	Address string `json:"address,omitempty"`
 	// join:
 	ID     string `json:"id,omitempty"` // what Raft is to know it by
@@ -664,6 +673,9 @@ type request struct {
 	Replace int    `json:"replace,omitempty"` // replace after: clusterState.Replace
 	Balance string `json:"balance,omitempty"` // balance: on, off or now
 	Accept  bool   `json:"accept,omitempty"`  // failover (of Address): though events may be lost
+
+	Halves *split `json:"halves,omitempty"` // divide (Group): how; nil: by a bit of each key
+	Why    string `json:"why,omitempty"`    // undivided
 
 	Passed bool `json:"passed,omitempty"` // another server passed it on
 }
@@ -779,6 +791,12 @@ func (c *cluster) answer(q request) (*response, error) {
 		err = c.alone(q)
 	case "in step":
 		err = c.steps(q)
+	case "divide":
+		var said string
+		said, err = c.divide(q)
+		a.Said = []string{said}
+	case "level", "divided", "undivided":
+		err = c.division(q)
 	case "failover":
 		a.Said, a.Done, err = c.failover(q.Address, q.Accept)
 	case "backups":
@@ -865,8 +883,8 @@ func (c *cluster) admit(q request) error {
 	if q.Split != "" && keysText(q.Split) != keysText(s.Split) {
 		return final{fmt.Errorf("the servers there have %s, not %s: leave that out (a key is added by starting one that is there already with it)", keysOptions(s.Split), keysOptions(q.Split))}
 	}
-	if q.Groups != 0 && q.Groups != len(s.Groups) {
-		return final{fmt.Errorf("the servers there have --groups=%d, not %d, and that can't be changed (leave it out)", len(s.Groups), q.Groups)}
+	if q.Groups != 0 && q.Groups != s.base() {
+		return final{fmt.Errorf("the servers there have --groups=%d, not %d, and that can't be changed (leave it out)", s.base(), q.Groups)}
 	}
 	h, err := c.net.greet(q.Address, c.own())
 	if err != nil || h.Run != q.Run {
@@ -960,7 +978,7 @@ func (c *cluster) govern() {
 		c.mu.Unlock()
 		err := c.change(func(s *clusterState) (bool, error) {
 			lost := c.lost(s, alive)
-			if c.awake(s, alive) || c.knows(s, alive) {
+			if c.awake(s, alive) || c.knows(s, alive) || s.cutShort(alive) {
 				return true, nil
 			}
 			servers, copies := s.without(lost)
@@ -1253,8 +1271,8 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 		if split != "" && s.Split == "" {
 			return errors.New("the servers have no --independent-by, and that can't be changed (yet)")
 		}
-		if groups != 0 && groups != len(s.Groups) {
-			return fmt.Errorf("the servers have --groups=%d, which can't be changed (yet)", len(s.Groups))
+		if groups != 0 && groups != s.base() {
+			return fmt.Errorf("the servers have --groups=%d, which can't be changed (yet)", s.base())
 		}
 		c.keeping.Lock()
 		err = c.take(s)

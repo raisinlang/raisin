@@ -46,6 +46,13 @@ type place struct {
 	Force int `json:"force,omitempty"`
 	// Forced is the server of that copy
 	Forced string `json:"forced,omitempty"`
+
+	// Only as a copy is told it (placeOf), of a program that is split: which keys the groups go by
+	// (ownsLine), the last division that the group is a half of and that is done
+	// (or 0), and the one that isn't
+	Owns  string  `json:"owns,omitempty"`
+	Epoch int     `json:"epoch,omitempty"`
+	Half  *halfOf `json:"half,omitempty"`
 }
 
 // forces says whether the copy at `server` was made to lead without the others. (One that came

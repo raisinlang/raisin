@@ -38,6 +38,7 @@ const (
 	forJoin  = 'J' // a copy that lost its files (copysnap.go)
 	forRead  = 'P' // how far the one that leads is (reads.go)
 	forAcks  = 'A' // how far another's log is on disk (instep.go)
+	forPull  = 'D' // what the journal has more, for a group that gets half (divide.go)
 	// of a cluster's servers:
 	forGroup   = 'K' // for the copy of a group; its number and what for follow
 	forCluster = 'C' // a request about the servers (cluster.go)
@@ -78,6 +79,7 @@ type copyNet struct {
 	staging func(ask stageAsk, r io.Reader, w io.Writer)
 	reading func(conn net.Conn) // answers questions on how far this copy is
 	acking  func(conn net.Conn) // says how far this copy's log is on disk
+	pulling func(conn net.Conn) // answers pullAsks (divide.go)
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
 	group   int                 // whose copy this is, or 0: a server's
 	// of a cluster's server:
@@ -208,7 +210,7 @@ func (n *copyNet) serve(conn net.Conn) {
 		return
 	}
 	switch {
-	case kind[0] == forGroup && n.socket == nil, kind[0] == forCluster && n.asked == nil, n.conns[kind[0]] == nil && (kind[0] == forGRPC || kind[0] == forWeb), kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forAcks && n.acking == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
+	case kind[0] == forGroup && n.socket == nil, kind[0] == forCluster && n.asked == nil, n.conns[kind[0]] == nil && (kind[0] == forGRPC || kind[0] == forWeb), kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forAcks && n.acking == nil, kind[0] == forPull && n.pulling == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
 		conn.Close()
 		return
 	}
@@ -275,6 +277,10 @@ func (n *copyNet) serve(conn net.Conn) {
 		defer conn.Close()
 		conn.SetDeadline(time.Time{})
 		n.acking(conn)
+	case forPull:
+		defer conn.Close()
+		conn.SetDeadline(time.Time{})
+		n.pulling(conn)
 	case forBack:
 		conn.SetDeadline(time.Time{})
 		n.back(conn)

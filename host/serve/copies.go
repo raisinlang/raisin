@@ -114,6 +114,13 @@ type copies struct {
 	kept    time.Time   // when that would have taken too long, last (under gives)
 	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
 
+	// divide.go: what is known of the group's divisions, how the program is asked whether it can be
+	// divided, and is, and what the server does then
+	halves  halves
+	tries   func(s *split) (string, error)
+	divides func(s *split) error
+	apart   func(s *split) error
+
 	mu     sync.Locker // that of the program (main's)
 	follow func(e entry) error
 	// followLines is follow for several that have a line and no more than that,
@@ -268,6 +275,12 @@ func (c *copies) open() error {
 			return err
 		}
 		if err := os.RemoveAll(c.journal + givenUp); err != nil {
+			return err
+		}
+		return c.goOn(c.state)
+	}
+	if h := c.moves.now().Half; h != nil && h.New == c.own() {
+		if err := c.halve(); err != nil {
 			return err
 		}
 		return c.goOn(c.state)
@@ -578,6 +591,7 @@ func (c *copies) start() error {
 		go c.watch()
 		go c.tellSent()
 		go c.heedBackup()
+		go c.pulls()
 	}
 	go c.observe()
 	go c.renote()
@@ -655,7 +669,7 @@ func (c *copies) reaches() bool {
 }
 
 // takes says whether this copy takes requests.
-func (c *copies) takes() bool { return c.leading.Load() && !c.handing.Load() && !c.stuck() }
+func (c *copies) takes() bool { return c.leadsNow() && !c.handing.Load() && !c.stuck() }
 
 // handOver has another copy lead, before this one stops, once what it has
 // taken is answered (quiet): it holds back new requests for that, but for a
@@ -833,6 +847,9 @@ func (c *copies) take() error {
 	// (nothing has been agreed on since that this copy didn't propose, or
 	// Apply would find that it doesn't lead)
 	c.leading.Store(true)
+	if c.shadows() { // (it only follows another group yet: divide.go)
+		return nil
+	}
 	if err := c.lead(); err != nil {
 		c.leading.Store(false)
 		return err
@@ -1206,7 +1223,7 @@ func (c *copies) mend() {
 func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, die func(error)) {
 	c.mu, c.die = mu, die
 	sv.sent, sv.agree = c.sends, func(lines []string) int {
-		if c.moves.slows.Load() { // (once the program is done too)
+		if c.moves.slows.Load() || c.slowed() { // (once the program is done too)
 			sv.pause += time.Duration(len(lines)) * slower
 		}
 		return c.agree(lines)
@@ -1258,13 +1275,23 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, die func(error
 		if len(lines) == 0 {
 			return nil
 		}
+		c.halving(lines)
 		_, _, err := sv.call("follow", lines)
 		if err == nil && g != nil {
 			err = g.follow()
 		}
+		if err == nil {
+			err = c.halved(lines)
+		}
 		return err
 	}
+	c.dividesWith(sv, g)
+	go c.heeds(sv)
+	c.net.pulling = c.pulled
 	c.lead = func() error {
+		if err := c.ownsNow(sv); err != nil {
+			return err
+		}
 		if _, _, err := sv.call("lead"); err != nil {
 			return err
 		}
