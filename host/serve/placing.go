@@ -198,7 +198,7 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 			if kind == 1 {
 				how = swapFull
 			}
-			if to, _, ok := rearranged(p.all[best], how, hi, lo, p.at); ok {
+			if to, _, ok := rearranged(p.all[best], how, hi, lo, p.at); ok && (to[0].Server == p.all[best].Copies[0].Server || !p.rests[to[0].Server]) {
 				return best, to, true
 			}
 		}
