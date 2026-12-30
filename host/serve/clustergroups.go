@@ -28,9 +28,18 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 		}
 		is := servedBy(slices.Concat(at.Copies, at.Old), c.name)
 		p := gr.here
-		if p != nil && (is == nil || is.Since != p.is.Since || is.Keeps != p.is.Keeps) {
+		// (--failover has the copy here lead without the others: it notes that when it starts)
+		forced := p != nil && at.Force != p.force && at.forces(c.name)
+		if p != nil && (is == nil || is.Since != p.is.Since || is.Keeps != p.is.Keeps || forced) {
+			if is != nil && at.Force != 0 && is.Since == at.Force && p.is.Since != is.Since {
+				// (... or another in its place: it may be waiting for that one)
+				p.stops.Store(true)
+				p.cmd.Process.Kill()
+			}
 			gr.end(p)
 			p = nil
+		} else if p != nil {
+			p.force = at.Force
 		}
 		if err := gr.files(is, at.Founded); err != nil {
 			fail(err)
@@ -49,15 +58,15 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 				}
 				fail(err)
 			}
-			p.is, said = *is, 0
+			p.is, p.force, said = *is, at.Force, 0
 			if !is.Keeps {
 				go func() {
 					select {
 					case <-up:
 						c.up(k, true)
-						gr.g.firstIsUp()
 					case <-p.ended:
 					}
+					gr.g.firstIsUp() // (or it ended first: the others wait no longer)
 				}()
 			}
 		}
@@ -79,10 +88,25 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 
 // version tells apart what a copy is told of its place.
 func version(at place) int {
+	v := 4 * at.At
 	if at.Settled {
-		return 2*at.At + 1
+		v++
 	}
-	return 2 * at.At
+	if at.Behind {
+		v += 2
+	}
+	return v
+}
+
+// goOn tells the copy of group k here that it may go on without its backup (instep.go).
+func (c *cluster) goOn(k int) {
+	gr := c.group(k)
+	gr.mu.Lock()
+	p := gr.here
+	gr.mu.Unlock()
+	if p != nil {
+		p.alive.Write([]byte(goOnAlone))
+	}
 }
 
 // end stops the copy here. Requests go elsewhere at once.
@@ -142,7 +166,7 @@ func (gr *group) files(is *copyAt, founded bool) error {
 // stays says whether a file beside a journal, by what follows its name, isn't of its
 // events: it is the server's, or was put aside.
 func stays(ext string) bool {
-	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
+	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret", ".unconfirmed"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
 }
 
 // putAside moves a journal, and what is beside it, to FILE.left, in place of
@@ -199,19 +223,22 @@ func (c *cluster) ready() error {
 // ---- raisinserve --servers, --remove
 
 // aboutServers is main() for those: it returns the exit status.
-func aboutServers(seeds []string, f *clusterFile, remove string) int {
+func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept bool) int {
 	bad := func(err error) int {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		return 1
 	}
 	if f.key == nil {
-		return bad(fmt.Errorf("--servers and --remove need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
+		return bad(fmt.Errorf("--servers, --remove and --failover need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
 	}
 	conf, err := secretTLS(f.key)
 	if err != nil {
 		return bad(err)
 	}
 	n := &copyNet{conf: conf}
+	if failsOver {
+		return failoverAt(seeds, n, failsAt, accept)
+	}
 	ask := func(q request) (*response, error) {
 		var last error
 		for limit := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
@@ -292,10 +319,14 @@ func addresses(s *clusterState) []string {
 func serversText(a *response) string {
 	var out strings.Builder
 	one := a.State.Split == ""
+	backups := fmt.Sprintf("--backups=%d", a.State.backups())
+	if n := a.State.copies() - 1; n < a.State.backups() {
+		backups += fmt.Sprintf(" (%d until there are more servers)", n)
+	}
 	if one {
-		fmt.Fprintf(&out, "%d servers\n", len(a.State.Servers))
+		fmt.Fprintf(&out, "%d servers, %s\n", len(a.State.Servers), backups)
 	} else {
-		fmt.Fprintf(&out, "%d servers, %s, %d groups\n", len(a.State.Servers), keysOptions(a.State.Split), len(a.State.Groups))
+		fmt.Fprintf(&out, "%d servers, %s, %d groups, %s\n", len(a.State.Servers), keysOptions(a.State.Split), len(a.State.Groups), backups)
 	}
 	groups := func(is func(k int, g place) bool) string {
 		var ks []string
@@ -313,6 +344,12 @@ func serversText(a *response) string {
 		how := ""
 		if slices.Contains(a.Away, m.Address) {
 			how = "  away"
+			if t := a.Since[m.Address]; t != 0 {
+				how += " since " + time.Unix(t, 0).Format("15:04:05")
+			}
+		}
+		if m.Rests != "" {
+			how += "  leads nothing until it is started again"
 		}
 		if m.Leaving {
 			how += "  leaving"
@@ -322,6 +359,8 @@ func serversText(a *response) string {
 			switch c := servedBy(a.State.Groups[0].Copies, m.Address); {
 			case a.Leads[0] == m.Address:
 				does = "  leads"
+			case a.Leads[0] == "" && a.State.Groups[0].Copies[0].Server == m.Address:
+				does = "  led"
 			case c != nil && c.Keeps:
 				does = "  keeps the journal"
 			case c != nil:
@@ -334,7 +373,7 @@ func serversText(a *response) string {
 			groups(func(k int, _ place) bool { return a.Leads[k] == m.Address }),
 			groups(func(k int, g place) bool {
 				c := servedBy(g.Copies, m.Address)
-				return c != nil && !c.Keeps && a.Leads[k] != m.Address
+				return c != nil && !c.Keeps && a.Leads[k] != m.Address && !(a.Leads[k] == "" && g.Copies[0].Server == m.Address)
 			}),
 			groups(func(_ int, g place) bool {
 				c := servedBy(g.Copies, m.Address)
@@ -351,6 +390,25 @@ func serversText(a *response) string {
 		fmt.Fprintln(&out, "a copy is on the way to another server")
 	} else if moving != nil {
 		fmt.Fprintf(&out, "on the way to other servers: groups %s\n", strings.Join(moving, ","))
+	}
+	var waits, behind []string
+	for i, g := range a.State.Groups {
+		if a.Leads[i] == "" && g.Founded {
+			waits = append(waits, strconv.Itoa(i+1))
+		}
+		if g.Behind {
+			behind = append(behind, strconv.Itoa(i+1))
+		}
+	}
+	if waits != nil && one {
+		fmt.Fprintln(&out, "no server leads: if the one that did doesn't come back, --failover has its backup lead")
+	} else if waits != nil {
+		fmt.Fprintf(&out, "no server leads groups %s: if the one that did doesn't come back, --failover has their backups lead\n", strings.Join(waits, ","))
+	}
+	if behind != nil && one {
+		fmt.Fprintln(&out, "the backup is away or behind")
+	} else if behind != nil {
+		fmt.Fprintf(&out, "the backup is away or behind: groups %s\n", strings.Join(behind, ","))
 	}
 	return out.String()
 }

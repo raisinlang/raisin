@@ -112,12 +112,22 @@ More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
 groups. For each group the whole program is run once, with that group's events only. The servers
 share the groups evenly.
 
-| Servers | Copies of each group | If one server fails |
-| --- | --- | --- |
-| 1 or 2 | one | its groups stop until it is back |
-| 3 or more | three: one leads, one runs along, one only keeps the journal | another leads within about a second |
+**Backups.** One server leads a group, and others back it up: `--backups=N` of them. The first
+backup runs the program along, and is ready to lead. The others only keep the journal.
 
-With three or more, an event is answered once two of the three copies have it on disk.
+| `--backups=` | Servers with each group | If the one that leads fails |
+| --- | --- | --- |
+| `0` | 1 | **There is no backup at all.** Its groups stop until it is back. If its disk is lost, so is everything since the last [`--backup`](#backing-up-and-restoring-a-cluster) |
+| `1` | 2 | **Failover is manual.** Its groups stop until it is back, or until you [have the backup lead](#failing-over-by-hand) |
+| `2` (default) | 3 | **Failover is automatic.** Another leads within about a second |
+| `3` | 4 | The same as with 2: two failures at once stop the group |
+| `4` | 5 | The same, and two may fail at once |
+
+- From `2` on, an event is answered once more than half of those servers have it on disk. With `1`, once both do, or
+  the leader alone if the backup is away.
+- With fewer servers than that, there are as many backups as there can be. So two servers have one each, and failover is manual.
+  `--servers` says so: `--backups=2 (1 until there are more servers)`.
+- To change it, start any one of the servers again with another `--backups=N`. The cluster adds or ends backups while it goes on.
 
 **What happens on the first server**
 
@@ -163,17 +173,17 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--address=HOST:PORT` | found out | where the others reach this server, if it finds the wrong one, or for several on one machine |
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
-| `--copies_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
-
-| `--copies_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
-| `--copies_check=N` | `1000` | after how many events the copies compare their state. The same for each |
+| `--backups=N` | `2` | how many servers back up each group, `0` to `4`. For all servers, from any one of them |
+| `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
+| `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
+| `--backups_check=N` | `1000` | after how many events the copies compare their state. The same for each server |
 
 Those of [one server](#starting-one-server) work too, but for `--secret`, as
 does `--readers`. A program with users (a form that posts to `/user`) can't be split yet.
 
 **Memory:** each group that a server leads or runs along takes about as much as the program
 alone: about 500 MB for a busy one like
-[the exchange](examples/exchange). A server with three or more in the cluster runs about two
+[the exchange](examples/exchange). A server with backups runs about two
 for each that it leads.
 
 **`--independent-by` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server, too, can
@@ -249,7 +259,7 @@ servers take no more events than one.
     10.0.0.2:7000  backs up
     10.0.0.3:7000  keeps the journal
 
-More: [Several copies](EXTENSIONS.md#several-copies).
+More: [Backups](EXTENSIONS.md#backups).
 
 ## Modes
 
@@ -352,7 +362,7 @@ event that was only half written, and so never answered, is dropped.
 
 A cluster's server takes its place again with `raisinserve order.ray`: it gets what it missed from
 the others, and leads its groups again after a few seconds. If all servers were stopped, start them
-in any order. Groups with three copies work again once two servers of theirs are there.
+in any order. A group with two backups works again once two of its three servers are there.
 
 **Stopping**
 
@@ -360,7 +370,7 @@ in any order. Groups with three copies work again once two servers of theirs are
 | --- | --- |
 | `systemctl stop`, `kill PID` (SIGTERM) | it takes no new requests, answers those it has, waits up to `--grpc_timeout` (30 s) for calls to other servers, hands the lead over to the others if there are any, and ends with status 0 |
 | Ctrl-C, or a second SIGTERM | it stops at once. Clients that wait for an answer get an error, and can't tell whether their request was taken |
-| `kill -9`, a crash | the same, and with three copies the others need about a second to notice |
+| `kill -9`, a crash | the same, and with two backups the others need about a second to notice. With one, its groups wait: [Failing over by hand](#failing-over-by-hand) |
 
 Send the signal to the server itself, the process that you started. A server with groups has a
 `raisinserve` for each of them, so don't use `pkill raisinserve`.
@@ -377,16 +387,66 @@ Send the signal to the server itself, the process that you started. A server wit
   `sudo systemctl restart order`.
 - If you raise `--grpc_timeout`, set `TimeoutStopSec` to a little more. systemd's own is 90 s.
 
-**Restarting several servers** one after another, wait until each is fully back: with
-three copies of a group, two have to be there. `raisinserve --servers order.ray` shows
-who is `away`, and which groups are `on the way to other servers`:
+**Restarting several servers** one after another, wait until each is fully back: of
+the three servers of a group, two have to be there. `raisinserve --servers order.ray` shows
+who is `away`, which groups are `on the way to other servers`, and whose `backup is away or behind`:
 
-    3 servers, --independent-by=symbol, 8 groups
+    3 servers, --independent-by=symbol, 8 groups, --backups=2
     10.0.0.1:7000  leads 4,6,8  backs up 3,5,7  keeps the journal of 1,2
     10.0.0.2:7000  leads 1,3,5  backs up 2,7  keeps the journal of 4,6,8
     10.0.0.3:7000  leads 2  backs up 1,4,6,8  keeps the journal of 3,5,7
 
-With two servers there are no second copies, so the groups of the one that restarts wait for it.
+With one backup, a server that is stopped in order (SIGTERM) hands its groups over first too, so this works with two
+servers as well.
+
+## Failing over by hand
+
+With two or more backups, another server leads by itself when one fails. By hand it is with `--backups=1`, with
+two servers, and when so many servers are lost that the rest are no majority. Then the groups that the lost server led wait:
+
+    $ raisinserve --servers order.ray
+    3 servers, --independent-by=symbol, 3 groups, --backups=1
+    10.0.0.1:7000  leads -  backs up 3  keeps the journal of -  away since 14:05:31
+    10.0.0.2:7000  leads 2  backs up -  keeps the journal of -
+    10.0.0.3:7000  leads 3  backs up 1,2  keeps the journal of -
+    no server leads groups 1: if the one that did doesn't come back, --failover has their backups lead
+    the backup is away or behind: groups 3
+
+1. If you can start the server again within the time that you can wait, do that, and nothing else. Nothing is lost.
+2. Otherwise **make sure that it is off, and stays off.** With only two servers it might still be running, and take events that nobody else sees.
+   With three or more it can't: a server that reaches neither its backup nor most of the others refuses events.
+3. On any server that is left:
+
+       $ raisinserve --failover order.ray
+       group 1: 10.0.0.3:7000 leads now. It has every answered event
+
+**What it says**
+
+| Message | What it means |
+| --- | --- |
+| `leads now. It has every answered event` | done, and nothing is lost |
+| `has the events up to 14:05:31, when it last heard from ...` | nobody knows whether the lost server answered more after that. This is always so with two servers, and when most are lost. Nothing was done yet |
+| `was behind when ... was last heard` | the leader had gone on without its backup, so events that it answered would be lost. Nothing was done yet |
+| `no server that is there has its events` | there is no backup to lead. Start one of the servers named, or [restore](#backing-up-and-restoring-a-cluster) |
+| `can't be reached from ..., but ... reaches it: it isn't off` | the network between servers is broken, not the server. Mend it, or turn that server off |
+| `are choosing which one leads` | enough servers are there. Ask again in a moment |
+
+If events would be lost, decide whether you can wait for the server after all. If not:
+
+    raisinserve --failover --accept-loss order.ray
+
+**When the lost server is back,** start it with the same command. It becomes a backup by itself. If it had events that nobody else has, they are put in
+`order.journal.group1.unconfirmed` there, one on each line as in the journal, and its log says how many. Nothing reads that
+file. Look at them, and enter again by hand what is missing. If the server never comes back,
+[remove it](#removing-or-replacing-a-server).
+
+**Before you turn a server off on purpose,** stopping it with SIGTERM is enough: it hands over first. `raisinserve --failover=10.0.0.1:7000 order.ray`
+does so while it goes on running. It then leads nothing until it is started again.
+
+**To try it out,** start three servers on one machine as in [Starting a cluster](#starting-a-cluster), each in a directory of its own, with `--backups=1` for the first,
+and `--address=localhost:7001` (7002, 7003), `--addr=:8081` (...) for each. Kill one with the processes of its groups, look at `--servers`, give `--failover`, and start it again:
+
+    P=$(pgrep -o -f address=localhost:7001); kill -9 $P $(pgrep -P $P)
 
 ## Removing or replacing a server
 
@@ -398,15 +458,15 @@ With two servers there are no second copies, so the groups of the one that resta
 2. The command says how many are left, and ends when there are none.
 3. The removed server ends by itself. It keeps its old files under names with `.left`, which nothing reads.
 
-- A server that is away can be removed too, unless it has the only copy of a group (one
-  of two servers).
-- Going from three servers to two leaves one copy of each group.
+- A server that is away can be removed too, unless it has the only copy of a group (with
+  `--backups=0`, or if its backup is behind).
+- Going from three servers to two leaves one backup of each group, so failover is manual then.
 - Started again, a removed server joins as a new one.
 
 **A server lost its disk.** Install Raisin, put the program and `raisin-cluster` there, and start it with
 the same address. It gets its data from the others. If it is the only one that the line
 `join` names, make sure that the others run first, or it would begin an empty cluster.
-In a cluster of two, its groups have to come from a [backup](#backing-up-and-restoring-a-cluster).
+In a cluster of two, [have the other lead](#failing-over-by-hand) before you start it. With `--backups=0`, its groups have to come from a [backup](#backing-up-and-restoring-a-cluster).
 
 **A server's address changed.** `--remove` the old address, move away all files that begin with `order.journal` on that server, and
 start it again: it joins as a new one, and gets its data from the others. If `raisin-cluster` names the old address, change its line `join` on every server.
@@ -598,8 +658,8 @@ backup on the first, start it with `--join`, and have the others join it as [the
     done
     cp order.journal.groups /backups/order/
 
-- With three servers, each has a copy of every group, so any one will do. With two, or more
-  than three, each has only some: run it on each, to a directory of its own.
+- With no more servers than `--backups` and one, each has every group, so any one will do. With
+  more, each has only some: run it on each, to a directory of its own.
 - `order.journal.groups` says how the events were split. It is needed to restore.
 - The groups are copied one after another, so not all at the same moment.
 - A server that is away has old copies, and one that groups are `on the way to` lacks some. Check

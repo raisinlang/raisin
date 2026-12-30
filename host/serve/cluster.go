@@ -29,6 +29,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/go-hclog"
@@ -57,11 +58,28 @@ type clusterState struct {
 	Version int      `json:"version"`
 	Servers []member `json:"servers"`
 	Groups  []place  `json:"groups"`
+	// Backups is --backups: of each group, if there are as many servers; nil: defaultBackups
+	Backups *int `json:"backups,omitempty"`
 }
+
+// defaultBackups is how many others have a group, if there are as many: then one of them can lead by itself.
+const defaultBackups = 2
+
+func (s *clusterState) backups() int {
+	if s.Backups == nil {
+		return defaultBackups
+	}
+	return *s.Backups
+}
+
+// copies is how many servers are to have each group.
+func (s *clusterState) copies() int { return max(1, min(len(s.stay()), s.backups()+1)) }
 
 type member struct {
 	Address string `json:"address"`
 	Leaving bool   `json:"leaving,omitempty"`
+	// Rests is the run (hello.Run) for which it leads nothing, as --failover said
+	Rests string `json:"rests,omitempty"`
 }
 
 func (s *clusterState) member(address string) *member {
@@ -98,12 +116,15 @@ type cluster struct {
 	dir     string // FILE.cluster
 	net     *copyNet
 	silence time.Duration
-	raft    *raft.Raft
+	raft    *raft.Raft // (list)
+	store   *raftboltdb.BoltStore
 	die     func(error)
-	keeping sync.Mutex // held while the state is taken in
+	group   func(k int) *group // this server's
+	keeping sync.Mutex         // held while the state is taken in
 
 	proposing sync.Mutex // held while the servers agree on a change
 	term      uint64     // the one in which this server, leading, has all of the log (under proposing)
+	leapt     bool       // the next version is to be far from the last (failover.go; under proposing)
 
 	mu         sync.Mutex
 	state      *clusterState // never changed: another takes its place; nil: in no cluster yet
@@ -112,9 +133,11 @@ type cluster struct {
 	leads      map[int]bool // the groups whose leader is here
 	runs       map[int]bool // those whose program is up here
 	stopping   bool
-	heardOf    []string  // servers of a cluster that asked this one for a hello, before it is in one
-	moved      time.Time // when a server came or went last (as far as the one that leads knows)
-	complained time.Time // (rarely)
+	heardOf    []string          // servers of a cluster that asked this one for a hello, before it is in one
+	moved      time.Time         // when a server came or went last (as far as the one that leads knows)
+	complained time.Time         // (rarely)
+	ledSince   time.Time         // since when this server keeps the list
+	granted    map[int]time.Time // when a group's copy was last let go on without its backup
 }
 
 // other is another server.
@@ -127,7 +150,7 @@ type other struct {
 }
 
 func newCluster(name, journal string, conf *tls.Config, silence time.Duration) (*cluster, error) {
-	c := &cluster{name: name, dir: journal + ".cluster", silence: silence, changed: make(chan struct{}), others: map[string]*other{}, leads: map[int]bool{}, runs: map[int]bool{}}
+	c := &cluster{name: name, dir: journal + ".cluster", silence: silence, changed: make(chan struct{}), others: map[string]*other{}, leads: map[int]bool{}, runs: map[int]bool{}, granted: map[int]time.Time{}}
 	var err error
 	if c.run, err = randomID(8); err != nil {
 		return nil, err
@@ -245,6 +268,22 @@ func (clusterSnapshot) Release() {}
 
 // start takes part. founds: this server is the first.
 func (c *cluster) start(id string, founds bool) error {
+	if err := c.runList(id, founds); err != nil {
+		return err
+	}
+	go c.govern()
+	go c.outside()
+	return nil
+}
+
+func (c *cluster) list() *raft.Raft {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.raft
+}
+
+// runList runs Raft for the list of the servers.
+func (c *cluster) runList(id string, founds bool) error {
 	conf := raft.DefaultConfig()
 	conf.LocalID = raft.ServerID(id)
 	conf.HeartbeatTimeout, conf.ElectionTimeout, conf.LeaderLeaseTimeout = c.silence, c.silence, c.silence/2
@@ -260,7 +299,7 @@ func (c *cluster) start(id string, founds bool) error {
 	if err != nil {
 		return err
 	}
-	transport := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
+	transport := insistent{raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger), new(atomic.Pointer[raft.Raft])}
 	if had, err := raft.HasExistingState(store, store, snapshots); err != nil {
 		return err
 	} else if founds && !had {
@@ -272,11 +311,10 @@ func (c *cluster) start(id string, founds bool) error {
 	if err != nil {
 		return err
 	}
+	transport.raft.Store(r)
 	c.mu.Lock()
-	c.raft = r
+	c.raft, c.store = r, store
 	c.mu.Unlock()
-	go c.govern()
-	go c.outside()
 	return nil
 }
 
@@ -300,15 +338,21 @@ func (c *cluster) change(how func(s *clusterState) (bool, error)) error {
 	if c.leader() != c.name {
 		return errNotLeading
 	}
-	if term := c.raft.CurrentTerm(); term != c.term {
-		if err := c.raft.Barrier(5 * time.Second).Error(); err != nil {
+	if term := c.list().CurrentTerm(); term != c.term {
+		if err := c.list().Barrier(5 * time.Second).Error(); err != nil {
 			return err
 		}
 		c.term = term
+		c.mu.Lock()
+		c.ledSince = time.Now()
+		c.mu.Unlock()
 	}
 	was, _ := c.now()
 	s := was.clone()
 	s.Version++
+	if c.leapt {
+		s.Version += leap
+	}
 	if ok, err := how(s); !ok || err != nil {
 		return err
 	}
@@ -316,7 +360,9 @@ func (c *cluster) change(how func(s *clusterState) (bool, error)) error {
 	if err != nil {
 		return err
 	}
-	return c.raft.Apply(data, 5*time.Second).Error()
+	err = c.list().Apply(data, 5*time.Second).Error()
+	c.leapt = c.leapt && err != nil
+	return err
 }
 
 // ---- who is there
@@ -332,7 +378,7 @@ func (c *cluster) greeted(asked hello) hello {
 		}
 		return h
 	}
-	h.Cluster = c.state.ID
+	h.Cluster, h.Version = c.state.ID, c.state.Version
 	if !c.stopping { // (or else: ask another)
 		for k := range c.leads {
 			h.Leads = append(h.Leads, k)
@@ -367,6 +413,9 @@ func (c *cluster) watch(name string, o *other) {
 				err = fmt.Errorf("%s is in another cluster", name)
 			}
 			h = hello{}
+		} else if err == nil && h.Version-s.Version > leap/2 {
+			c.die(fmt.Errorf("--failover had others lead while this server was cut off from them: start it again, and it is a backup (see OPERATIONS_DETAILS.md, \"Failing over by hand\")"))
+			return
 		} else if err != nil {
 			err = errNotThere
 		}
@@ -528,6 +577,22 @@ func (c *cluster) heard(k int, line string) bool {
 		}
 		return false
 	}
+	if at, ok := strings.CutPrefix(what, "alone "); ok {
+		if n, err := strconv.Atoi(at); err == nil {
+			go func() {
+				if c.allows(k, n) {
+					c.goOn(k)
+				}
+			}()
+		}
+		return false
+	}
+	if at, ok := strings.CutPrefix(what, "in step "); ok {
+		if n, err := strconv.Atoi(at); err == nil {
+			go c.answer(request{Op: "in step", Group: k, At: n})
+		}
+		return false
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch what {
@@ -554,7 +619,7 @@ func (c *cluster) up(k int, is bool) {
 // ---- what a server, or `raisinserve --servers`, asks of the others
 
 type request struct {
-	Op      string `json:"op"` // join, settled, remove, keys, state
+	Op      string `json:"op"` // join, settled, remove, keys, backups, alone, in step, failover, state; peek, takeover
 	Address string `json:"address,omitempty"`
 	// join:
 	ID     string `json:"id,omitempty"` // what Raft is to know it by
@@ -568,6 +633,9 @@ type request struct {
 	// keys (Split: with those that are added):
 	Was string `json:"was,omitempty"`
 
+	Backups int  `json:"backups,omitempty"` // backups:
+	Accept  bool `json:"accept,omitempty"`  // failover (of Address): though events may be lost
+
 	Passed bool `json:"passed,omitempty"` // another server passed it on
 }
 
@@ -577,6 +645,15 @@ type response struct {
 	State *clusterState `json:"state,omitempty"`
 	Away  []string      `json:"away,omitempty"`  // the servers that aren't there
 	Leads []string      `json:"leads,omitempty"` // which server leads each group now, or ""
+	// Since is when those were heard last, in seconds
+	Since map[string]int64 `json:"since,omitempty"`
+	// failover:
+	Said []string `json:"said,omitempty"`
+	Done bool     `json:"done,omitempty"`
+	// peek: which server keeps the list, as this one knows, and the last entry of the list's log here
+	Leader string `json:"leader,omitempty"`
+	Last   uint64 `json:"last,omitempty"`
+	Term   uint64 `json:"term,omitempty"`
 }
 
 // final is an error that stays one.
@@ -630,6 +707,12 @@ func (c *cluster) answer(q request) (*response, error) {
 	if s, _ := c.now(); s == nil {
 		return nil, fmt.Errorf("%s isn't in a cluster yet", c.name)
 	}
+	switch q.Op { // (of this server itself)
+	case "peek":
+		return c.peek(), nil
+	case "takeover":
+		return &response{}, c.takeover()
+	}
 	to := c.leader()
 	switch {
 	case to == "" || q.Passed && to != c.name:
@@ -639,6 +722,7 @@ func (c *cluster) answer(q request) (*response, error) {
 		return askOther(c.net, to, q)
 	}
 	var err error
+	a := &response{Since: c.seenLast()}
 	switch q.Op {
 	case "join":
 		err = c.admit(q)
@@ -656,6 +740,21 @@ func (c *cluster) answer(q request) (*response, error) {
 		})
 	case "remove":
 		err = c.remove(q.Address)
+	case "alone":
+		err = c.alone(q)
+	case "in step":
+		err = c.steps(q)
+	case "failover":
+		a.Said, a.Done, err = c.failover(q.Address, q.Accept)
+	case "backups":
+		err = c.change(func(s *clusterState) (bool, error) {
+			if s.backups() == q.Backups {
+				return false, nil
+			}
+			say("servers: --backups=%d from now on, where it was %d", q.Backups, s.backups())
+			s.Backups = &q.Backups
+			return true, nil
+		})
 	case "keys":
 		err = c.change(func(s *clusterState) (bool, error) {
 			if s.Split == q.Split {
@@ -671,7 +770,6 @@ func (c *cluster) answer(q request) (*response, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &response{}
 	a.State, _ = c.now()
 	alive := c.alive()
 	for _, m := range a.State.Servers {
@@ -714,7 +812,7 @@ func (c *cluster) admit(q request) error {
 	if m := s.member(q.Address); m != nil && m.Leaving {
 		return fmt.Errorf("%s is being removed", q.Address)
 	}
-	f := c.raft.GetConfiguration()
+	f := c.list().GetConfiguration()
 	if err := f.Error(); err != nil {
 		return err
 	}
@@ -724,7 +822,7 @@ func (c *cluster) admit(q request) error {
 			continue
 		}
 		if there = string(r.ID) == q.ID; !there {
-			if err := c.raft.RemoveServer(r.ID, 0, 5*time.Second).Error(); err != nil {
+			if err := c.list().RemoveServer(r.ID, 0, 5*time.Second).Error(); err != nil {
 				return err
 			}
 		}
@@ -739,7 +837,7 @@ func (c *cluster) admit(q request) error {
 		return err
 	}
 	if !there {
-		if err := c.raft.AddNonvoter(raft.ServerID(q.ID), raft.ServerAddress(q.Address), 0, 5*time.Second).Error(); err != nil {
+		if err := c.list().AddNonvoter(raft.ServerID(q.ID), raft.ServerAddress(q.Address), 0, 5*time.Second).Error(); err != nil {
 			return err
 		}
 		say("servers: %s joins", q.Address)
@@ -762,14 +860,20 @@ func (c *cluster) remove(address string) error {
 			return false, final{fmt.Errorf("%s is the only server: stop it instead", address)}
 		}
 		if !alive[address] {
-			var only []string
+			var only, led []string
 			for i, p := range s.Groups {
+				if p.oneBackup() && p.Copies[0].Server == address && c.ledBy(i+1) == "" {
+					led = append(led, strconv.Itoa(i+1))
+				}
 				if !slices.ContainsFunc(slices.Concat(p.Copies, p.Old), func(c copyAt) bool { return c.Server != address }) {
 					only = append(only, strconv.Itoa(i+1))
 				}
 			}
 			if len(only) > 0 {
 				return false, final{fmt.Errorf("%s is away, and nobody else has the events of group %s: start it again first", address, strings.Join(only, ", "))}
+			}
+			if len(led) > 0 {
+				return false, final{fmt.Errorf("%s is away, and leads group %s: have the backup lead first, with --failover", address, strings.Join(led, ", "))}
 			}
 		}
 		m.Leaving = true
@@ -783,7 +887,7 @@ func (c *cluster) remove(address string) error {
 // where they should be, and that enough servers keep the list.
 func (c *cluster) govern() {
 	for ; ; time.Sleep(200 * time.Millisecond) {
-		if c.raft.State() != raft.Leader {
+		if c.list().State() != raft.Leader {
 			continue
 		}
 		alive := c.alive()
@@ -792,7 +896,13 @@ func (c *cluster) govern() {
 		c.mu.Unlock()
 		err := c.change(func(s *clusterState) (bool, error) {
 			servers := s.stay()
-			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copiesFor(len(servers)), at: s.Version}
+			if c.awake(s, alive) {
+				return true, nil
+			}
+			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: s.copies(), at: s.Version, rests: map[string]bool{}}
+			for _, m := range s.Servers {
+				p.rests[m.Address] = m.Rests != ""
+			}
 			if len(servers) == 0 {
 				return false, nil
 			}
@@ -815,7 +925,7 @@ func (c *cluster) govern() {
 		if err == nil {
 			err = c.electorate(alive)
 		}
-		if err != nil && err != errNotLeading && c.raft.State() == raft.Leader {
+		if err != nil && err != errNotLeading && c.list().State() == raft.Leader {
 			c.rarely("servers: %v", err)
 		}
 	}
@@ -834,7 +944,7 @@ func (c *cluster) rarely(format string, args ...any) {
 // there are as many: rather to those that have one, and are there.
 func (c *cluster) electorate(alive map[string]bool) error {
 	s, _ := c.now()
-	f := c.raft.GetConfiguration()
+	f := c.list().GetConfiguration()
 	if err := f.Error(); err != nil {
 		return err
 	}
@@ -853,7 +963,9 @@ func (c *cluster) electorate(alive map[string]bool) error {
 		r, ok := there[name]
 		switch {
 		case !ok:
-			return 4
+			return 5
+		case s.member(name).Rests != "" && alive[name]:
+			return 3
 		case name == c.name:
 			return 0
 		case r.Suffrage == raft.Voter && alive[name]:
@@ -861,7 +973,7 @@ func (c *cluster) electorate(alive map[string]bool) error {
 		case alive[name]:
 			return 2
 		}
-		return 3
+		return 4
 	}
 	slices.SortStableFunc(stay, func(a, b string) int { return rank(a) - rank(b) })
 	voters := stay[:want]
@@ -876,7 +988,7 @@ func (c *cluster) electorate(alive map[string]bool) error {
 		if !alive[name] {
 			return nil
 		}
-		if err := c.raft.AddVoter(r.ID, r.Address, 0, 5*time.Second).Error(); err != nil {
+		if err := c.list().AddVoter(r.ID, r.Address, 0, 5*time.Second).Error(); err != nil {
 			return err
 		}
 	}
@@ -896,15 +1008,15 @@ func (c *cluster) electorate(alive map[string]bool) error {
 	for _, name := range append(gone, others...) {
 		r := there[name]
 		if name == c.name {
-			return c.raft.LeadershipTransfer().Error() // (the next one takes this one's vote)
+			return c.list().LeadershipTransfer().Error() // (the next one takes this one's vote)
 		}
 		if s.member(name) != nil {
-			if err := c.raft.DemoteVoter(r.ID, 0, 5*time.Second).Error(); err != nil {
+			if err := c.list().DemoteVoter(r.ID, 0, 5*time.Second).Error(); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := c.raft.RemoveServer(r.ID, 0, 5*time.Second).Error(); err != nil {
+		if err := c.list().RemoveServer(r.ID, 0, 5*time.Second).Error(); err != nil {
 			return err
 		}
 	}
@@ -944,8 +1056,24 @@ func (c *cluster) outside() {
 // enter has this server be in a cluster: the one that it was in; the one
 // that a server at one of the seeds is in; or a new one, if this server is
 // the first of the seeds.
-func (c *cluster) enter(journal string, seeds []string, split string, groups int) error {
+func (c *cluster) enter(journal string, seeds []string, split string, groups int, backups *int) error {
+	lost := false // the others went on without this server's list
 	if s, err := readState(c.statePath()); err == nil {
+		for _, m := range addresses(s) {
+			if m == c.name {
+				continue
+			}
+			if a, err := askOther(c.net, m, request{Op: "peek"}); err == nil && overtaken(s, a.State) {
+				lost = true
+				for _, m := range addresses(a.State) {
+					if !slices.Contains(seeds, m) {
+						seeds = append(seeds, m)
+					}
+				}
+			}
+		}
+	}
+	if s, err := readState(c.statePath()); err == nil && !lost {
 		id, err := os.ReadFile(filepath.Join(c.dir, "id"))
 		if err != nil {
 			return err
@@ -968,10 +1096,17 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 		}
 		// (version 1 is the first server's own: it may have ended before Raft began)
 		return c.start(strings.TrimSpace(string(id)), s.Version == 1)
-	} else if !os.IsNotExist(err) {
+	} else if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := os.RemoveAll(c.dir); err != nil { // (a beginning that was cut short)
+	if lost { // (what notes which files of the groups are here stays)
+		say("servers: --failover had others lead while %s was away: it joins them again", c.name)
+		for _, f := range []string{"log", "snapshots", "id", "state.json"} {
+			if err := os.RemoveAll(filepath.Join(c.dir, f)); err != nil {
+				return err
+			}
+		}
+	} else if err := os.RemoveAll(c.dir); err != nil { // (a beginning that was cut short)
 		return err
 	}
 	if err := os.MkdirAll(c.dir, 0o700); err != nil {
@@ -987,14 +1122,14 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 	}
 	first := seeds[0] == c.name
 	// (one that was removed knows the others, though it is the first)
-	removed := false
+	removed := lost
 	if s, err := readState(filepath.Join(c.dir+".left", "state.json")); err == nil {
 		for _, m := range s.Servers {
 			if !slices.Contains(seeds, m.Address) {
 				seeds = append(seeds, m.Address)
 			}
 		}
-		removed = len(s.Servers) > 0
+		removed = lost || len(s.Servers) > 0
 	}
 	said := ""
 	for began := time.Now(); ; time.Sleep(200 * time.Millisecond) {
@@ -1048,7 +1183,7 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 	} else if groups == 0 {
 		groups = max(defaultGroups, bestGroups()) // (more servers may come)
 	}
-	s := &clusterState{Split: split, Version: 1, Servers: []member{{Address: c.name}}}
+	s := &clusterState{Split: split, Version: 1, Backups: backups, Servers: []member{{Address: c.name}}}
 	if s.ID, err = randomID(8); err != nil {
 		return err
 	}

@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**Status: proposed; step 1 is built** ([steps](#steps); EXTENSIONS.md, "A disk that is nearly full"). It is for every cluster, and in part for
+**Status: proposed; steps 1, 3 and 5 are built** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
 Each server notes how it does, minute by minute, for the last seven days. Once a night,
@@ -155,37 +155,10 @@ a group and when to say that there is no room.
 
     raisinserve --backups=1 --independent-by=symbol --join=a.example:7000 exchange.ray
 
-`--backups=N` says how many other servers have each group. Like `--groups`, it is given to the first server, and the others learn it. The default is 2.
+`--backups=N` says how many other servers have each group. It is given to any one server, holds for all of them, and can be changed later. The default is 2.
 
-| `--backups=` | Servers with each group | If the leader's server fails | If its disk is lost too |
-| --- | --- | --- | --- |
-| 0 | 1 | **No backup at all.** Its groups stop until it is back | All events since the last `--backup` are lost |
-| 1 | 2 | **Failover is manual.** Its groups stop until it is back, or until you give [`--failover`](#manual-failover) | Nothing is lost if the backup was in step |
-| 2 (default) | 3 | **Failover is automatic,** within about a second with a full backup | Nothing is lost |
-| 3 | 4 | The same. An answered event is on three disks, but two failures at once still stop the group | Nothing is lost |
-| 4 | 5 | The same, and two may fail at once | Nothing is lost |
-
-- **Why one backup can't lead by itself:** when it hears nothing from the leader, it can't tell a dead leader from a cut cable. If both led, each would answer orders that
-  the other doesn't know. With two backups, two of three decide.
-- **More than half** of a group's servers have to have an event before it is answered. So an odd number of backups above 1 costs one more disk and survives no more failures.
-- **A cluster with fewer servers than that** has as many backups as it can, and says so in `--servers`. So two servers have one backup each, by default, where today they have none.
-- **It can be changed** in a running cluster, by starting one server with another number. The cluster adds or ends backups, two groups at a time. That is what a third
-  server that joins does already.
-- `--backups=0` is [#252](https://github.com/raisinlang/raisin/issues/252): all cores for the work, for data that can be made again.
-
-### With one backup
-
-The leader answers an event once the backup has it on disk too. If the backup is away for over 2 seconds, there are two possibilities, and neither is good: to refuse events, so that a second server makes
-the cluster *less* available than one alone, as [PostgreSQL does with one synchronous standby](https://www.postgresql.org/docs/current/warm-standby.html#SYNCHRONOUS-REPLICATION), or to go on alone. Here
-**the leader goes on alone, and notes first that the backup is behind:**
-
-- The note is in the list of servers, which one, three or five of them agree on. So the cluster knows of each group whether its backup is *in step*: has every
-  answered event. Kafka's in-sync replicas work so.
-- **From three servers on, a leader that can reach neither its backup nor the list refuses events.** It might have been replaced. So there are never two leaders, whatever you do.
-- **With two servers** there is no such list to ask when one is away. The one that is left goes on. So before a manual failover you have to make sure that the other is off.
-- When the backup is back it catches up, and is noted as in step again.
-
-The backup has no vote in Raft: the leader is the only voter, and waits for the backup by itself. `--failover` makes the backup the only voter.
+How many backups each group has, what an answer waits for, and failing over by hand are built, and in
+[failover.md](failover.md#which-copies-there-are).
 
 ### Full or journal
 
@@ -217,55 +190,6 @@ The numbers 60%, 45% and 1.25 are guesses. Whether 1. alone is enough can be see
 - **After a failure** the full backup leads, so its work stays the same. But its server then also takes
   the clients' requests of that group. That is a burst of its own, so `--load` says
   how busy each server would be if another failed. The job doesn't move anything for it.
-
-## Manual failover
-
-One command, given on any server that is left:
-
-    raisinserve --failover order.ray
-
-It has the backups lead for every server that is away, and says what became of each group. `--failover=a.example:7000` takes the lead from that server alone, also
-if it is there: then it hands over first, and nothing is lost or refused. That is for maintenance.
-
-**When something may be lost, it does nothing yet:**
-
-    $ raisinserve --failover order.ray
-    a.example:7000 has been away since 14:05:31. It led groups 1, 4 and 6.
-    groups 1, 4: b.example:7000 leads now. It has every answered event.
-    group 6: b.example:7000 has the events up to 14:02:10. a.example:7000 answered more after that,
-      which would be lost. Start a.example again if you can. If not: --failover --accept-loss
-
-- **What it goes by** is the note of which backups are in step. If the server that kept the list is the one that is away, as may be with two servers, nobody knows. Then it says from when
-  the backup heard nothing, and wants `--accept-loss` too.
-- **It asks the others first.** If any server still reaches the one that you call away, that one hands over in order instead.
-- **When the old leader is back,** it finds in the list that another leads, and becomes the backup. Events that only it had are put in `order.journal.group6.unconfirmed`, with a line in the log that says how many. They
-  can be looked at, and entered again by hand.
-- **It also helps with two or more backups,** when so many servers are lost that no majority is left. Today such a group can only wait. The backup that is left can't know whether it
-  has the last answered event, so that always needs `--accept-loss`. If several are left, the one with the most events leads.
-- **With no backup** there is nothing to fail over to. It says so, and points to restoring.
-
-### What the docs will say
-
-For OPERATIONS.md, under "If something is wrong":
-
-> **A server has failed**
->
-> `raisinserve --servers order.ray`, on any other server, shows which one is `away`, and which groups wait for it.
->
-> - **No group waits:** another leads already. Replace the server when you can.
-> - **Groups wait** (with `--backups=1`, or if several servers failed):
->
->   1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.
->   2. Otherwise, **make sure that it is off, and stays off:** pull its plug, or stop the virtual machine. With only two servers it might still be running and take
->      orders that nobody else sees. With three or more, it can't.
->   3. `raisinserve --failover order.ray`. If it says that events would be lost, decide whether you can wait for the server after all. If not, add `--accept-loss`.
->   4. Check with `raisinserve --servers order.ray` that no group waits, and that your clients get through. If they name the failed server, point them to another one.
->   5. Until there is a server more, these groups have no backup. Start the old one again, or a new one as in "Several servers". It becomes the backup by itself.
->
-> Before you turn off a server on purpose: `raisinserve --failover=10.0.0.1:7000 order.ray`, and nobody notices.
-
-OPERATIONS_DETAILS.md gets the table of `--backups`, a part "Failing over by hand" with the messages above and what each means, what `.unconfirmed` is, and how to try it out: three servers on
-one machine, `kill -9`, the command, and the old one started again. EXTENSIONS.md gets the reference. Its "Several copies" and `--copies_timeout`, and the "copies" of failover.md and load.md, become "backups" with it.
 
 ## When disk or memory runs low
 
@@ -624,7 +548,7 @@ Sizes are guesses.
 
 1. **Refusing in time** (built): the critical level for the disk, for a server alone and in a cluster.
 2. **Measuring,** and `--load`, which also says what the job would do and what is low. Medium.
-3. **`--backups=N` and `--failover`,** with the docs above. Medium. `--backups=0` alone is small. The tests kill, cut off and bring back servers at each point, with one backup and with two.
+3. **`--backups=N` and `--failover`** (built): [failover.md](failover.md#with-one-backup).
 4. **Replacing lost backups,** and giving them to a server that joins. Medium. It needs no measurements: until there are any, they go
    to the server with the fewest.
 5. **Related events in batches** (built).

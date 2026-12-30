@@ -332,11 +332,12 @@ func (g *groups) fullDisk() chan struct{} {
 }
 
 // goesOnWithout says whether every group of which the server named has a copy
-// has two more of three, at servers that are there, and none is being moved.
+// can go on without that: most of the others are there, or the one backup, which isn't behind;
+// and none is being moved.
 func (c *cluster) goesOnWithout(name string) bool {
 	s, _ := c.now()
 	alive := c.alive()
-	if s == nil || copiesFor(len(s.stay())) < 3 {
+	if s == nil || s.copies() < 2 {
 		return false
 	}
 	for _, p := range s.Groups {
@@ -352,7 +353,7 @@ func (c *cluster) goesOnWithout(name string) bool {
 				n++
 			}
 		}
-		if n < 2 {
+		if 2*n <= len(p.Copies) && !(p.oneBackup() && n == 1 && !p.Behind) {
 			return false
 		}
 	}

@@ -1,6 +1,6 @@
 # Taking more load
 
-**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Several cores", "Several copies", "Groups"
+**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Several cores", "Backups", "Groups"
 and "Groups on several servers"), but for what [is left](#what-is-left). Servers that go on when a
 machine fails run copies of the program: what those are, and what they cost, is in [failover.md](failover.md).
 
@@ -70,7 +70,7 @@ orders got less.
 `raisinserve --independent-by=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
 group of its symbol. A group is like a server without groups: one program, with one
-journal and, on three servers or more, [copies](failover.md#which-copies-there-are). The groups are
+journal and, on several servers, [copies](failover.md#which-copies-there-are). The groups are
 spread over the servers, so each server leads some.
 
 - **The language doesn't change,** and nothing changes for a server without the option.
@@ -233,7 +233,7 @@ a round trip between machines, which gives back what splitting gained.
 
 ### How many servers
 
-With three servers or more each group has three copies, on different ones, so that any server can fail. With 9 servers and 9
+Each group has two backups (`--backups=N`), on different servers, so that any server can fail. With 9 servers and 9
 groups, each server has three groups and leads one. For that, an order costs about twice the CPU time
 ([failover.md](failover.md#the-third-copy-only-keeps-the-journal) says why), so a cluster takes about half of what its cores could without failover:
 
@@ -299,9 +299,7 @@ sequenceDiagram
   have caught up, hands over the lead, and takes out the old ones last. It hands over only once
   the other's program has run every event, as requests are held back meanwhile, and refused after 2 seconds. So the group
   always has as many copies as before. If a server fails halfway, the next leader goes on.
-- **Placing:** with one or two servers a group has one copy, with more three. With
-  two copies either server's failure would stop the group, so they
-  would cost work and only guard against a lost disk. Each server gets as many programs, leaders and
+- **Placing:** each group has as many backups as `--backups` says, or as there are other servers. Each server gets as many programs, leaders and
   keepers as the others, give or take one, with the fewest moves; at most two groups
   move at a time.
 - **A server that is away** keeps its place until someone removes it. [balance.md](balance.md)

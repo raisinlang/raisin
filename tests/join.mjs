@@ -139,7 +139,7 @@ for (const s of [b, c]) {
 }
 same("the events that one had", readFileSync(`${b.journal}.left/shop.journal`, "utf8").includes('"other"'), true);
 const about = () => run("--servers", b.program).text;
-await until("three copies", () => /^3 servers\n(\S+  (leads|backs up|keeps the journal)\n){3}$/.test(about()));
+await until("three copies", () => /^3 servers, --backups=2\n(\S+  (leads|backs up|keeps the journal)\n){3}$/.test(about()));
 await have("three", a, b, c);
 await orders(b, "four");
 await orders(c, "five");

@@ -72,11 +72,11 @@
 //	                   (journal/backup.ray; EXTENSIONS.md, "Backup and restore")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
-//	--copies_timeout=DURATION  how long the others wait for one that says
+//	--backups_timeout=DURATION  how long the others wait for one that says
 //	                   nothing before another leads (default 300ms)
-//	--copies_log=N     how many events a copy may have missed and be given
+//	--backups_log=N     how many events a copy may have missed and be given
 //	                   them alone, not the whole journal (default 10000)
-//	--copies_check=N   after how many events the copies compare what came
+//	--backups_check=N   after how many events the copies compare what came
 //	                   of them (default 1000; the same for each)
 //	--addr=none        serve no HTTP (gRPC only)
 //	--readers=N        N more processes answer pages, each on a core
@@ -96,6 +96,11 @@
 //	--servers          with that file: say which servers there are, and end
 //	--remove=HOST:PORT  with that file: have the others take over what that
 //	                   server has, and end
+//	--backups=N        how many of the servers back up each group: 0 to 4 (default 2;
+//	                   EXTENSIONS.md, "Backups")
+//	--failover[=HOST:PORT] [--accept-loss]  with that file: have the backups lead
+//	                   for the servers that are away, and end (failover.go;
+//	                   EXTENSIONS.md, "Failing over by hand")
 //	--independent-by=check:FIELD  serve nothing: say what of the journal would have
 //	                   been different, split
 //	--group=K/N, --copies_socket=PATH, --copies_founds, --copies_keep
@@ -170,7 +175,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "raisinserve: %s is now %s (EXTENSIONS.md, \"Groups\")\n", name, map[string]string{"--split": "--independent-by", "--affinity": "--related-by"}[name])
 			os.Exit(2)
 		} else if slices.Contains([]string{"--copies", "--copies_cert", "--copies_key", "--copies_ca"}, name) {
-			fmt.Fprintf(os.Stderr, "raisinserve: there is no %s any more: --join=HOST:PORT has several servers keep copies (EXTENSIONS.md, \"Several copies\")\n", name)
+			fmt.Fprintf(os.Stderr, "raisinserve: there is no %s any more: --join=HOST:PORT has several servers keep copies (EXTENSIONS.md, \"Backups\")\n", name)
 			os.Exit(2)
 		}
 	}
@@ -178,7 +183,7 @@ func main() {
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
 			alone = true
-		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove"}, name) {
+		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
@@ -221,24 +226,24 @@ func main() {
 			timeout = d
 		case strings.HasPrefix(a, "--copy="):
 			copyName = strings.TrimPrefix(a, "--copy=")
-		case strings.HasPrefix(a, "--copies_timeout="):
-			d, err := time.ParseDuration(strings.TrimPrefix(a, "--copies_timeout="))
+		case strings.HasPrefix(a, "--backups_timeout="):
+			d, err := time.ParseDuration(strings.TrimPrefix(a, "--backups_timeout="))
 			if err == nil && d < 50*time.Millisecond {
-				err = fmt.Errorf("--copies_timeout: want 50ms or more")
+				err = fmt.Errorf("--backups_timeout: want 50ms or more")
 			}
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "raisinserve:", err)
 				os.Exit(2)
 			}
 			copiesTimeout = d
-		case strings.HasPrefix(a, "--copies_log="), strings.HasPrefix(a, "--copies_check="):
+		case strings.HasPrefix(a, "--backups_log="), strings.HasPrefix(a, "--backups_check="):
 			name, v, _ := strings.Cut(a, "=")
 			n, err := strconv.Atoi(v)
 			if err != nil || n < 1 {
 				fmt.Fprintf(os.Stderr, "raisinserve: %s: want a number, 1 or more\n", name)
 				os.Exit(2)
 			}
-			if name == "--copies_log" {
+			if name == "--backups_log" {
 				copiesLog = n
 			} else {
 				copiesCheck = n

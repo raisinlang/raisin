@@ -1,6 +1,6 @@
 # Failover for Raisin servers
 
-**Status: built.** The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Several copies", and "Groups on several servers" for
+**Status: built.** The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Backups", and "Groups on several servers" for
 a program that is split into groups. This is all about copies: what each does, what they cost, and what happens when one
 fails. [load.md](load.md) is about taking more load, and uses them.
 
@@ -16,7 +16,9 @@ already has the program's state in memory.
   requests with `once`, so that a retry isn't done twice.
 
 With two of the three machines down, events are refused: a copy never
-guesses which one is right.
+guesses which one is right. But you can say so: [Failing over by hand](#failing-over-by-hand).
+
+This is with two backups, the default. `--backups=N` changes how many there are.
 
 ## Which copies there are
 
@@ -26,7 +28,7 @@ guesses which one is right.
 | A full backup | Passes them on to the leader | Yes, a moment behind | Yes | Yes |
 | One that only keeps the journal | Passes them on to the leader | No | No, as it has no state | Only for a moment, to give the others what they lack |
 
-They run with `--join`, on three or more servers:
+They run with `--join`. With three or more servers, and two backups:
 
 - **Without `--independent-by`,** the whole program is one group with three copies: a leader, a full backup, and one that only keeps the
   journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
@@ -34,7 +36,18 @@ They run with `--join`, on three or more servers:
   server leads some, backs up others, and keeps the journal of the rest.
 
 Any server can be asked for any page: it gets each group's part from a copy that runs the program. With one or two servers
-a group has only one copy, and there is no failover.
+there are fewer: two servers have one backup each, and one has none.
+
+| `--backups=` | Copies of each group | If the leader's server fails |
+| --- | --- | --- |
+| 0 | 1 | Its groups wait for it. All cores are for the work, for data that can be made again |
+| 1 | 2 | Its groups wait for it, or for `--failover` |
+| 2 | 3 | Another leads |
+| 3 | 4 | Another leads. An event is on three disks, but two failures at once still stop the group |
+| 4 | 5 | Another leads, and two may fail at once |
+
+An event is answered once more than half of a group's copies have it. So an odd number of backups above 1 costs one more disk and survives
+no more failures.
 
 ## How it works
 
@@ -83,7 +96,39 @@ A copy that lost its disk joins by itself, as a new one: under another name in
 the election, after the leader has taken out the old one and sent it the
 journal. If it came back empty under its old name, it could help elect a leader
 that lacks an accepted event. A server that is away for good isn't replaced by another by itself: [balance.md](balance.md#when-a-server-is-lost)
-proposes that, and `--backups=N` with a [manual failover](balance.md#manual-failover).
+proposes that.
+
+## With one backup
+
+One backup can't lead by itself: when it hears nothing from the leader, it can't tell a dead leader from a cut cable. If both led, each would answer
+orders that the other doesn't know. With two backups, two of three decide.
+
+So the leader is then the only one with a vote in Raft, and waits for the backup by itself. The backup says how far it is
+as soon as its log is written, so an event takes as long as with a vote. If the backup is away for over 2 seconds, there are two possibilities, and neither is
+good: to refuse events, so that a second server makes the cluster *less* available than one alone, as
+[PostgreSQL does with one synchronous standby](https://www.postgresql.org/docs/current/warm-standby.html#SYNCHRONOUS-REPLICATION), or to go on alone. **The leader
+goes on alone, and has it noted first that the backup is behind.**
+
+- The note is in the list of servers, which one, three or five of them agree on. So the cluster knows of each group whether its backup is *in step*:
+  has every answered event. Kafka's in-sync replicas work so.
+- **With three servers or more, a leader that can reach neither its backup nor the list refuses events.** It may have been replaced. It asks each
+  second, and the answer holds for three. `--failover` waits for longer than that. So there are never two leaders.
+- **With two servers** there may be nobody to ask, and the one that is left goes on. So before a manual failover you have to
+  make sure that the other is off.
+
+## Failing over by hand
+
+`raisinserve --failover` has the backups lead for every server that is away.
+
+- **What it goes by** is the note of which backups are in step. If the server that kept the list is lost too, as with two servers it always may be, nobody
+  knows. Then, and if the backup was behind, it wants `--accept-loss`.
+- **If any other server still reaches the one that you call away,** it says so and does nothing.
+- **How:** the list says that the copy leads. That one starts again, and first writes in its own log that it alone has a vote, in a term that is 2^20 later than its last.
+  Nothing that the others say in an older term counts any more. If most of those that keep the list are lost, the server with the latest one goes on with it in the same way.
+- **When the old leader is back,** the list tells it that it is another copy now. Its journal is put aside, it gets the new
+  leader's, and what only the old one had is put in FILE.unconfirmed.
+- **It also helps with two or more backups,** when no majority is left. The one that is left can't know whether it has the last answered
+  event, so that always needs `--accept-loss`.
 
 ## The third copy only keeps the journal
 
@@ -199,7 +244,7 @@ datacentre. Between regions it would dominate, so the copies belong in one.
 | 300 ms (chosen) | 0.5 to 0.7 s | 5 |
 | 150 ms | 0.3 to 0.4 s | 7 |
 
-A shorter limit risks needless elections when a machine stalls for a moment. `--copies_timeout` changes it.
+A shorter limit risks needless elections when a machine stalls for a moment. `--backups_timeout` changes it.
 
 ## Alternatives
 

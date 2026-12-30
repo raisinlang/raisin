@@ -39,7 +39,7 @@ const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
 // which has another name as they have one program: tests/groups_file.mjs is about the usual one. The
 // timeout is longer than it would be, as programs start here on the same few cores
 // as those that lead)
-const options = (i) => ["--copies_timeout=1s", ...(i === 0 ? [`--join=${names[0]}`] : []), `--address=${names[i]}`, `--cluster=${dir}/cluster`];
+const options = (i) => ["--backups_timeout=1s", ...(i === 0 ? [`--join=${names[0]}`] : []), `--address=${names[i]}`, `--cluster=${dir}/cluster`];
 const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...(i < 2 ? ["--independent-by=symbol"] : []), ...(i === 0 ? [`--groups=${N}`] : []), ...options(i)));
 const log = (s) => readFileSync(s.log, "utf8");
 const until = async (what, test, ms = 40000) => {
@@ -122,7 +122,7 @@ const there = async (what, at) => {
 let under = load([0]);
 if (!(await servers[1].start())) bad(`the second server doesn't start: ${log(servers[1]).slice(-600)}`);
 under.to.at = [0, 1];
-await until("two servers share the groups", () => spread([0, 1], 1));
+await until("two servers share the groups", () => spread([0, 1], 2));
 step("two");
 if ((await Promise.all([servers[2].start(), servers[3].start()])).includes(false)) bad(`the third or the fourth doesn't start: ${log(servers[2]).slice(-600)}`);
 under.to.at = [0, 1, 2, 3];
@@ -172,7 +172,7 @@ const pause = under.refused.length > 0 ? (under.last() - killed) / 1000 : 0;
 if (pause > 4.5) bad(`orders were refused for ${pause} s after a server was killed: ${under.refused.at(-1)}`);
 if (under.refused.some((r) => !r.startsWith("14"))) bad(`orders refused: ${under.refused.find((r) => !r.startsWith("14"))}`);
 await there("after a kill", [0, 1, 3]);
-same("what is said of the killed server", (await about())[2]?.how, "away");
+same("what is said of the killed server", (await about())[2]?.how.replace(/ since [\d:]+$/, ""), "away");
 step("killed");
 
 // it comes back without its files, and gets them from the others
@@ -213,11 +213,11 @@ same("orders refused while a server is removed", under.refused, []);
 await there("without the first", [1, 2, 3]);
 step("the first is removed");
 
-// one that is away is removed: two are left, which have one copy of each group
+// one that is away is removed: two are left, each of which backs up the other's groups
 await servers[1].stop("SIGKILL");
 await sleep(1500);
 same("removing a server that is away", (await command(`--remove=${names[1]}`)).code, 0);
-await until("two servers have the groups", () => spread([2, 3], 1));
+await until("two servers have the groups", () => spread([2, 3], 2));
 await there("with two", [2, 3]);
 step("one that is away is removed");
 

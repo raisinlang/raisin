@@ -20,7 +20,9 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -35,6 +37,7 @@ const (
 	forBack  = 'B' // a request for one, passed on
 	forJoin  = 'J' // a copy that lost its files (copysnap.go)
 	forRead  = 'P' // how far the one that leads is (reads.go)
+	forAcks  = 'A' // how far another's log is on disk (instep.go)
 	// of a cluster's servers:
 	forGroup   = 'K' // for the copy of a group; its number and what for follow
 	forCluster = 'C' // a request about the servers (cluster.go)
@@ -55,6 +58,7 @@ type hello struct {
 	Cluster string `json:"cluster,omitempty"` // the cluster's id; "": it is in none yet
 	Server  string `json:"server,omitempty"`  // its address
 	Run     string `json:"run,omitempty"`     // unlike any other start's
+	Version int    `json:"version,omitempty"` // the cluster's: clusterState's
 	Leads   []int  `json:"leads,omitempty"`   // the groups whose leader it has
 	Runs    []int  `json:"runs,omitempty"`    // those whose program it runs
 }
@@ -65,11 +69,13 @@ type copyNet struct {
 	l       net.Listener
 	conns   map[byte]chan net.Conn // those accepted, by what they are for
 	closed  chan struct{}
+	stays   atomic.Bool // it isn't closed with Raft (failover.go, takeover)
 	once    sync.Once
 	answers func() hello
 	joined  func(ask joinAsk, w io.Writer) error
 	staging func(ask stageAsk, r io.Reader, w io.Writer)
 	reading func(conn net.Conn) // answers questions on how far this copy is
+	acking  func(conn net.Conn) // says how far this copy's log is on disk
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
 	group   int                 // whose copy this is, or 0: a server's
 	// of a cluster's server:
@@ -200,7 +206,7 @@ func (n *copyNet) serve(conn net.Conn) {
 		return
 	}
 	switch {
-	case kind[0] == forGroup && n.socket == nil, kind[0] == forCluster && n.asked == nil, n.conns[kind[0]] == nil && (kind[0] == forGRPC || kind[0] == forWeb), kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
+	case kind[0] == forGroup && n.socket == nil, kind[0] == forCluster && n.asked == nil, n.conns[kind[0]] == nil && (kind[0] == forGRPC || kind[0] == forWeb), kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forAcks && n.acking == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
 		conn.Close()
 		return
 	}
@@ -263,6 +269,10 @@ func (n *copyNet) serve(conn net.Conn) {
 		defer conn.Close()
 		conn.SetDeadline(time.Time{})
 		n.reading(conn)
+	case forAcks:
+		defer conn.Close()
+		conn.SetDeadline(time.Time{})
+		n.acking(conn)
 	case forBack:
 		conn.SetDeadline(time.Time{})
 		n.back(conn)
@@ -359,7 +369,7 @@ func (fromACopy) RemoteAddr() net.Addr { return copyAddr("another copy") }
 func (n *copyNet) listener(kind byte) net.Listener { return raftLayer{n, kind, make(chan struct{})} }
 
 // raftLayer is the connections that are Raft's (and the others: listener).
-func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n: n, kind: forRaft} }
+func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n, forRaft, make(chan struct{})} }
 
 type raftLayer struct {
 	n    *copyNet
@@ -379,7 +389,7 @@ func (l raftLayer) Accept() (net.Conn, error) {
 }
 
 func (l raftLayer) Close() error {
-	if l.kind != forRaft {
+	if l.kind != forRaft || l.n.stays.Load() {
 		close(l.done)
 		return nil
 	}
@@ -401,3 +411,28 @@ type copyAddr string
 
 func (copyAddr) Network() string  { return "tcp" }
 func (a copyAddr) String() string { return string(a) }
+
+// insistent is Raft's connections to the others, for the one that leads: one that was away is
+// given what it lacks as soon as it is back. Raft itself waits longer after each time that fails, for up to
+// ten seconds, and each connection that it had kept to one that was started again since fails once.
+type insistent struct {
+	*raft.NetworkTransport
+	raft *atomic.Pointer[raft.Raft]
+}
+
+func (t insistent) AppendEntries(id raft.ServerID, target raft.ServerAddress, args *raft.AppendEntriesRequest, resp *raft.AppendEntriesResponse) error {
+	for {
+		err := t.NetworkTransport.AppendEntries(id, target, args, resp)
+		if err == nil || len(args.Entries) == 0 && args.PrevLogEntry == 0 { // (only a sign of life: those aren't put off)
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+		r := t.raft.Load()
+		if r == nil || r.State() != raft.Leader || r.CurrentTerm() != args.Term {
+			return err
+		}
+		if f := r.GetConfiguration(); f.Error() != nil || !slices.ContainsFunc(f.Configuration().Servers, func(s raft.Server) bool { return s.ID == id }) {
+			return err
+		}
+	}
+}

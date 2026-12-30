@@ -531,6 +531,8 @@ type joinAsk struct {
 	// ID is what Raft knows it by, unlike the one's whose place it takes (what
 	// that one agreed to, this one doesn't know); "": it wants the journal
 	ID string `json:"id"`
+	// Since is its copyAt.Since: one that is about to be replaced isn't to take part
+	Since int `json:"since,omitempty"`
 	// Beside: it wants only what is beside the journal (keeper.go)
 	Beside bool `json:"beside,omitempty"`
 }
@@ -682,7 +684,7 @@ func (c *copies) askJoin(to string) error {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(20 * time.Second))
-	if err := json.NewEncoder(conn).Encode(joinAsk{Name: c.name, ID: c.id}); err != nil {
+	if err := json.NewEncoder(conn).Encode(joinAsk{Name: c.name, ID: c.id, Since: c.moves.since(c.name)}); err != nil {
 		return err
 	}
 	var a joinAnswer
@@ -704,6 +706,9 @@ func (c *copies) joined(ask joinAsk, w io.Writer) error {
 	}
 	if !slices.Contains(c.others(), ask.Name) {
 		return refuse(fmt.Errorf("%s isn't one of the other copies", ask.Name))
+	}
+	if is := servedBy(c.moves.now().Copies, ask.Name); ask.ID != "" && is != nil && is.Since != ask.Since {
+		return refuse(fmt.Errorf("another copy is to take the place of this one at %s", ask.Name))
 	}
 	if ask.ID != "" {
 		if err := c.replace(ask); err != nil {

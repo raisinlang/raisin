@@ -1,5 +1,5 @@
 // What a copy of the server that doesn't lead does with a request
-// (EXTENSIONS.md, "Several copies"), but for pages (reads.go): it has the one that leads answer it,
+// (EXTENSIONS.md, "Backups"), but for pages (reads.go): it has the one that leads answer it,
 // over the copies' own connections (copynet.go). While none leads, it waits a
 // little. A request that may have been taken is never sent twice: its
 // client is told UNAVAILABLE (or 503), and decides.

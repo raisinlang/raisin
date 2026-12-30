@@ -1889,6 +1889,12 @@ with about 350 lines of host/serve, and one of two ways to do the same.
 - A server's groups are processes of their own. Killing the server alone has them hand over in order, so a
   test of a failure has to kill them all.
 
+Until 30 December 2026 two servers had one copy of each group, and three had three, without a choice. `--backups=N` came then, and
+`--copies_timeout`, `--copies_log` and `--copies_check` became `--backups_timeout`, `--backups_log` and `--backups_check`. Raft waits
+up to ten seconds after each failed try before it sends to a copy again, so one that was away for a minute heard nothing for a while
+once it was back. The leader now keeps trying by itself
+(host/serve/copynet.go, `insistent`).
+
 ## Calls instead of processes (December 2026)
 
 How a server runs its program now is in design/calls.md. Before, it was three

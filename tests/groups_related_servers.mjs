@@ -25,7 +25,7 @@ const bad = (text) => {
 const N = 3; // servers, and groups
 const oms = { program: "examples/oms/oms.ray", descriptor: "examples/oms/oms.binpb", service: "oms.Oms" };
 const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
-const servers = names.map((name, i) => new Server(dir, `s${i + 1}`, base + 2 * i, oms, "--copies_timeout=1s", `--address=${name}`, `--join=${names[0]}`,
+const servers = names.map((name, i) => new Server(dir, `s${i + 1}`, base + 2 * i, oms, "--backups_timeout=1s", `--address=${name}`, `--join=${names[0]}`,
   `--cluster=${dir}/cluster`, ...(i === 0 ? ["--independent-by=order_id", "--related-by=symbol", `--groups=${N}`] : [])));
 const log = (s) => readFileSync(s.log, "utf8");
 const start = async (...at) => {
