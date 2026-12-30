@@ -196,15 +196,28 @@ pub const Tools = struct {
     /// fraction of the time: host/wasmcache.mjs's compileBased.
     pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
         const a = t.a;
+        const base = try t.baseFor(flags);
+        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
+        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
+        return .{ .bytes = bytes, .base = try t.load(base) };
+    }
+
+    /// The base (compiler/link.ray) for programs compiled with flags.
+    pub fn baseFor(t: *Tools, flags: Flags) ![]const u8 {
+        const a = t.a;
         var own: std.ArrayList([]const u8) = .empty;
         try own.append(a, "--as_base");
         for (flags) |f| if (std.mem.eql(u8, f, "--starlarkcompat")) try own.append(a, f);
         const lib = try std.fmt.allocPrint(a, "{s}/lib/base.ray", .{t.root});
         const place = try t.cachePath(lib, if (t.other) try std.mem.concat(a, []const u8, &.{ own.items, &.{"--other"} }) else own.items);
-        const base = try t.compileAt(lib, own.items, place, "");
-        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
-        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
-        return .{ .bytes = bytes, .base = try t.load(base) };
+        return t.compileAt(lib, own.items, place, "");
+    }
+
+    /// The compiler, to run as any program.
+    pub fn ownCompilerModule(t: *Tools) !*engine.Module {
+        if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
+        if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
+        return t.compiler.?;
     }
 
     // names: what the base has that flags name, if they do.
@@ -239,6 +252,13 @@ pub const Tools = struct {
         try t.readChecker();
         var r = Run{ .a = t.a, .annotations = true, .from = from };
         return t.runChecker(src, options, &r);
+    }
+
+    /// A check of file, with the checker's options (typecheck.zig).
+    pub fn checkFile(t: *Tools, file: []const u8, options: Flags) !Checked {
+        try t.readChecker();
+        var r = Run{ .a = t.a, .annotations = true };
+        return t.runChecker(file, options, &r);
     }
 
     /// raisin's own program in dir, whose functions are called by name

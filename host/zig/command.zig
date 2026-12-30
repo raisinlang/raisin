@@ -36,6 +36,9 @@ else
     \\       raisin --journal=FILE --backup=DIR
     \\       raisin --backup=check:DIR
     \\       raisin --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
+    \\       raisin repl [--check|--checkdefs|--nocheck] [--globalreassign] [--recursion] [--starlarkcompat] [--descriptor_set=FILE]
+    \\       raisin check [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR]
+    \\              [--mode=releasable|safe] [--write_release] <file.ray>...
     \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] [--mode=play|releasable|safe] <file.ray> [-o PROGRAM]
     \\       raisin build --serve [--templates=DIR] [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] [--mode=play|releasable|safe] <file.ray> [-o PROGRAM]
     \\
@@ -165,6 +168,8 @@ pub fn run(args: []const [:0]const u8) !i32 {
         return runIn(a, &shared, args);
     }
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
+    if (args.len > 0 and eql(u8, args[0], "repl") or args.len == 0 and std.c.isatty(0) != 0) return @import("repl.zig").run(a, args[@min(args.len, 1)..]);
+    if (args.len > 0 and eql(u8, args[0], "check")) return @import("typecheck.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], "serve")) return @import("serve.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], @import("question.zig").ASK)) return @import("question.zig").run(a);
     var shared = Shared{ .tools = .{ .a = a, .root = "", .engine = engine.Engine.init() } };
@@ -671,7 +676,7 @@ pub fn compileNative(a: Allocator, t: *Tools, file: []const u8, flags: []const [
 }
 
 // raisin's own directory: the one that has bin/, with this program.
-fn root(a: Allocator) ![]const u8 {
+pub fn root(a: Allocator) ![]const u8 {
     if (files.env("RAISIN_ROOT")) |r| return files.resolve(a, r);
     const bin = try std.process.executableDirPathAlloc(files.io, a);
     return std.fs.path.dirname(bin).?;

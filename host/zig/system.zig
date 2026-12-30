@@ -34,8 +34,7 @@ pub const Raisin = struct {
     arena: std.heap.ArenaAllocator = .init(gpa),
     answers: std.StringHashMapUnmanaged([]const u8) = .empty, // question -> answer, until read
     modules: std.StringHashMapUnmanaged(*engine.Module) = .empty,
-    live: std.AutoHashMapUnmanaged(u32, *Live) = .empty,
-    last: u32 = 0,
+    programs: Programs = .{ .module = module },
     why: []const u8 = "", // of error.Failed: what the program said, or its traceback
     body: []const u8 = "", // what it gives besides the response (these last as that does)
     later: bool = false, // is it to be called once more, once that was used?
@@ -168,23 +167,38 @@ pub const Raisin = struct {
                 const said = if (r.asked) |x| blk: {
                     const said = x.answer(x, a, q, f.data) catch |e| return if (e == error.Failed) x.why else files.why(e);
                     break :blk if (said) |y| try std.mem.concat(a, u8, &.{ "+", y }) else "-";
-                } else if (starts(u8, q, "file/")) try r.disk.answer(a, q["file/".len..], f.data) else try r.programs(a, q, f.data);
+                } else if (starts(u8, q, "file/")) try r.disk.answer(a, q["file/".len..], f.data) else try std.mem.concat(a, u8, if (try r.programs.answer(a, q, f.data)) |said| &.{ "+", said } else &.{"-"});
                 try r.answers.put(a, try a.dupe(u8, f.path), said);
             }
         }
         return null;
     }
 
-    // ---- the programs that it runs
+    // (of those that it runs)
+    fn module(p: *Programs, name: []const u8) anyerror!*engine.Module {
+        const r: *Raisin = @fieldParentPtr("programs", p);
+        if (r.modules.get(name)) |m| return m;
+        const m = try r.tools.reactive(name);
+        try r.modules.put(gpa, try gpa.dupe(u8, name), m);
+        return m;
+    }
+};
 
-    fn programs(r: *Raisin, a: Allocator, q: []const u8, text: []const u8) ![]const u8 {
+/// The programs that one of raisin's own keeps running (system/programs.ray).
+pub const Programs = struct {
+    module: *const fn (*Programs, name: []const u8) anyerror!*engine.Module,
+    live: std.AutoHashMapUnmanaged(u32, *Live) = .empty,
+    last: u32 = 0,
+
+    /// The answer to a question about them; null if it is about something else.
+    pub fn answer(r: *Programs, a: Allocator, q: []const u8, text: []const u8) !?[]const u8 {
         const options = std.json.ParseOptions{ .ignore_unknown_fields = true };
         if (eql(u8, q, "start")) {
             const x = try std.json.parseFromSliceLeaky(struct { program: []const u8, lines: []const Line }, a, text, options);
             const l = try gpa.create(Live);
             l.* = .{ .a = a, .lines = x.lines };
             var status: i32 = 0;
-            l.program = try engine.Program.open(try r.module(x.program), &l.client, &.{}, &status) orelse {
+            l.program = try engine.Program.open(try r.module(r, x.program), &l.client, &.{}, &status) orelse {
                 const said = try l.did(a, 0, status);
                 l.err.deinit(gpa);
                 gpa.destroy(l);
@@ -192,7 +206,7 @@ pub const Raisin = struct {
             };
             r.last += 1;
             try r.live.put(gpa, r.last, l);
-            return r.give(a, r.last, l);
+            return try r.give(a, r.last, l);
         }
         if (eql(u8, q, "send")) {
             const x = try std.json.parseFromSliceLeaky(struct { id: u32, lines: []const Line }, a, text, options);
@@ -200,34 +214,27 @@ pub const Raisin = struct {
             l.a = a;
             l.lines = x.lines;
             l.events = .empty;
-            return r.give(a, x.id, l);
+            return try r.give(a, x.id, l);
         }
         if (eql(u8, q, "stop")) {
             r.end(try std.fmt.parseInt(u32, text, 10));
-            return "+";
+            return "";
         }
-        return "-";
+        return null;
     }
 
-    fn give(r: *Raisin, a: Allocator, id: u32, l: *Live) ![]const u8 {
+    fn give(r: *Programs, a: Allocator, id: u32, l: *Live) ![]const u8 {
         const status = try l.program.again();
         const said = try l.did(a, if (status == 0) id else 0, status);
         if (status != 0) r.end(id);
         return said;
     }
 
-    fn end(r: *Raisin, id: u32) void {
+    fn end(r: *Programs, id: u32) void {
         const l = (r.live.fetchRemove(id) orelse return).value;
         l.program.close();
         l.err.deinit(gpa);
         gpa.destroy(l);
-    }
-
-    fn module(r: *Raisin, name: []const u8) !*engine.Module {
-        if (r.modules.get(name)) |m| return m;
-        const m = try r.tools.reactive(name);
-        try r.modules.put(gpa, try gpa.dupe(u8, name), m);
-        return m;
     }
 };
 
@@ -273,7 +280,7 @@ pub const Keepers = struct {
 
 const Line = struct { []const u8, i32 };
 
-// A program with reactive variables, kept for more lines.
+// A program, kept for more lines if it has reactive variables.
 const Live = struct {
     client: host.Client = .{ .vtable = &.{ .write = write, .line = line }, .keeps = .input },
     program: *engine.Program = undefined,
@@ -318,7 +325,7 @@ const Live = struct {
     fn did(l: *Live, a: Allocator, id: u32, status: i32) ![]const u8 {
         const events = try a.alloc(struct { []const u8, []const u8 }, l.events.items.len);
         for (events, l.events.items) |*to, e| to.* = .{ e.kind, e.text.items };
-        const text = try std.fmt.allocPrint(a, "+{f}", .{std.json.fmt(.{ .id = id, .status = status, .err = @as([]const u8, l.err.items), .events = events }, .{})});
+        const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .id = id, .status = status, .err = @as([]const u8, l.err.items), .events = events }, .{})});
         l.events = .empty;
         l.err.clearRetainingCapacity();
         return text;
