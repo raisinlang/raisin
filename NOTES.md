@@ -2258,6 +2258,26 @@ cluster/raft.ray (design/clusters.md), and its simulation, tests/raft.ray.
 - A copy with a log shorter than the leader's keeps is offered a snapshot, but that isn't answered at once by another offer: the two would go back and forth
   without end.
 
+## Copies of a server without Go (December 2026)
+
+`bin/raisin serve --join` against `bin/raisinserve --join`, three copies of tests/copies/ledger.ray on one machine with 4 cores, which the clients share:
+
+| Clients | Zig and Raisin | Go |
+| --- | --- | --- |
+| 1 | 290 orders a second, half within 3.0 ms, 99% within 10.5 | 305, 3.0, 7.7 |
+| 8 | 510, 15.2, 24.5 | 690, 11.2, 20.2 |
+
+With eight, all four cores are busy. In Zig, three copies run the program, in Go two; that this explains the difference is a guess. Between machines it wouldn't matter.
+
+What went wrong on the way, and was found by tests/copies.mjs only when it ran beside another test:
+
+- **A copy got the others' journal twice.** While it fetched the journal, the leader went on saying "you are behind", as its first self had asked. One of these came just after the
+  journal was in place, to the part of the program that was about to end, so that all began again, with a journal from which the last entry's note was left out. The copy had said before that it has that
+  entry. Raft never offers an entry again that a copy said it has, so this copy got nothing more, until it was so far behind that it got the whole journal.
+- **After a lost message, entries were sent hundreds of times:** a copy says no to each message that was on the way after the lost one, and each no had the leader send all again. It now sends them at the first.
+- **A server that hands the lead over** has to wait until the other's program runs, not only its log: a copy that has just started has all entries, and answers nobody for seconds.
+- **Two copies at a stop:** the leader that stops has to stay until the other leads, as neither has a majority without it.
+
 ## Faster code from the checker's types: tried and removed (December 2026)
 
 For some days the compiler had `--optimize`: the type checker wrote what it
