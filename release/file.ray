@@ -1,0 +1,159 @@
+# file.ray — PROGRAM.release, beside a program (shop.release beside
+# shop.ray): what its last release defines (typecheck/definitions.ray), for
+# checking the next one where there is no journal of it, as on another
+# machine (EXTENSIONS.md, "Checking a release"). It is written when a release
+# begins, and is to be committed with the program.
+#
+# A line of JSON {release: 1, path, marks, inputs, modules, sent: the variables
+# that are sent to other systems}, then one for each definition, so that a
+# diff shows what changed.
+
+load("../journal/journal.ray", "int_of", "record", "str_of")
+load("../journal/recording.ray", "cwd_of", "dict_of", "file_of", "key_list", "release_file", "source_files", "strings", "written_as")
+load("../system/apart.ray", "absolute", "current_dir", "relative", "run_apart", "say")
+load("../system/files.ray", "dir_of", "read", "write_whole")
+load("../system/host.ray", "json_decode", "json_encode")
+load("compare.ray", "compare")
+load("program.ray", "program")
+
+# ---- what a program defines
+
+def definitions(file, options, reads = {}):
+    """What the program at file defines, as typecheck/main.ray's
+    --definitions prints it; options: the type checker's; reads: as
+    run_apart's, in place of what is on the disk. It fails with what is wrong
+    with the program, if anything is."""
+    ran = run_apart({"named": "checker"}, ["--print", "--definitions"] + options + ["--start=*", file], [], reads = reads, disk = True, optional = [".ray_t", ".star_t"])
+    if ran.status == 0:
+        return dict_of(json_decode(ran.out))
+    # (as host/check.mjs's runChecker)
+    last = ran.why.rstrip().split("\n")[-1]
+    said = last.partition(": ")[2].removeprefix("fail: ")
+    if said.startswith("typecheck: "):
+        fail(ran.out + said[len("typecheck: "):])
+    fail((ran.out + (said if last.startswith("Error in fail: ") else ran.why)).rstrip())
+
+def definitions_of(path, rel):
+    """... that of release rel of the journal at path."""
+    cwd = cwd_of(rel)
+    sources = dict_of(rel["sources"])
+    reads = {}
+    files = {absolute(p, cwd): key for p, key in key_list(rel["files"]) + source_files(rel)}
+    for p, key in files.items():
+        reads[p] = None if key is None else {"file": file_of(path, rel, key)}
+    for p in files:
+        if (p.endswith(".ray") or p.endswith(".star")) and p + "_t" not in files:
+            reads[p + "_t"] = None
+    return definitions(absolute(str_of(sources["file"]), cwd), [_from(o, cwd) for o in strings(sources["options"])], reads)
+
+def _from(option, cwd):
+    """The option, with the path in it as it is from cwd."""
+    for start in ("--form=", "--descriptor_set="):
+        if option.startswith(start):
+            return start + absolute(option[len(start):], cwd)
+    return option
+
+def located(file, m):
+    """A message of compare's, with its place in file (as the program is
+    written: serve/serve.ray adds to its end)."""
+    own = file[:-len(".serve.ray")] + ".ray" if file.endswith(".serve.ray") else file
+    at = cast(m.at, list)
+    return "%s%s: %s" % (own, "" if at is None else ":%d:%d" % (int_of(at[0]), int_of(at[1])), m.text)
+
+# ---- the file
+
+def _plain(x):
+    """x without what means nothing here: positions, and how many parentheses
+    there were (a field that is called `at` does: its type is an object, or
+    a string)."""
+    if type(x) == "dict":
+        out = {}
+        for k, v in dict_of(x).items():
+            if not (str_of(k) in ("at", "paren", "oppos") and type(v) in ("list", "bool")):
+                out[str_of(k)] = _plain(v) ?? None
+        return out
+    if type(x) == "list":
+        return [_plain(v) ?? None for v in x]
+    return x ?? None
+
+def _text(data, sent):
+    main = absolute(str_of(data["path"]), current_dir())
+    dir = dir_of(main)
+    def at(p):
+        return relative(absolute(str_of(p), current_dir()), dir)
+    modules = {}
+    for p, m in dict_of(data["modules"]).items():
+        modules[at(p)] = dict_of(m) | {"loads": {n: [at(q), name] for n, (q, name) in dict_of(dict_of(m)["loads"]).items()}}
+    head = {"release": 1, "path": at(main), "sent": sent, "marks": data["marks"], "inputs": data["inputs"], "modules": modules}
+    return "".join([json_encode(_plain(x), False) + "\n" for x in [head] + (cast(data["defs"], list) ?? [])])
+
+def names_of(publishes):
+    """The variables that --publishes names."""
+    return sorted(list({p.partition(":")[0]: True for p in publishes}))
+
+def _put(file, text):
+    to = release_file(file)
+    if (read(to) ?? "") != text:
+        write_whole(to, text)
+
+def write_release(path, rel):
+    """Writes it for release rel of the journal at path, which has begun; says
+    why, if it can't."""
+    sources = rel.get("sources")
+    if sources is None:
+        return
+    site = dict_of(rel.get("site"))
+    file = absolute(cast(site.get("program"), str) ?? str_of(dict_of(sources)["file"]), cwd_of(rel))
+    why = test_catch(lambda: _put(file, _text(definitions_of(path, rel | {"sources": dict_of(sources) | {"file": file}}), names_of(strings(rel.get("publishes"))))))
+    if why is not None:
+        say("%s, which the next release is checked with, can't be written: %s" % (release_file(file), why.removeprefix("fail: ")))
+
+def _defined(data):
+    return [str_of(dict_of(dict_of(d)["node"])["name"]) for d in cast(data["defs"], list) ?? []]
+
+def _methods(options, names):
+    """The methods called and served among names, as serve/grpc.ray finds
+    them: those are sent to other systems."""
+    if not any([o.startswith("--descriptor_set=") for o in options]):
+        return []
+    return [n for n in names if n.endswith("_call") or n.endswith("_response")]
+
+def write_release_of(file, options):
+    """... for the program at file, as it is now."""
+    data = definitions(file, options)
+    names = _defined(data)
+    last = read_release(file)
+    sent = _methods(options, names) + [n for n in (last.sent if last is not None else []) if n in names]
+    _put(file, _text(data, sorted(list({n: True for n in sent}))))
+
+def read_release(file):
+    """The release beside the program at file: struct(data: as definitions's,
+    sent), or None."""
+    path = release_file(file)
+    text = read(path)
+    if text is None:
+        return None
+    lines = [cast(json_decode(l, default = None), dict) ?? {} for l in text.rstrip().split("\n")]
+    if any([l == {} for l in lines]) or int_of(lines[0].get("release")) != 1:
+        fail("%s isn't what this version of raisin writes when a release begins: remove it, or write it again with host/typecheck.mjs --write_release" % path)
+    head = lines[0]
+    return struct(data = dict_of(head | {"defs": lines[1:]}), sent = strings(head["sent"]))
+
+def check_release(file, options, mode, publishes):
+    """Can the program at file, checked with options, be released after the
+    one beside it? mode: "releasable" or "safe". publishes: what it sends
+    (--publishes's). Returns {errors: None, or the text that says why not,
+    warnings: the text that says what of the state the upgrade to it would
+    drop, a definition that is gone with what it held (or "")}."""
+    last = read_release(file)
+    if last is None:
+        return {"errors": None, "warnings": ""}
+    own = written_as(file)
+    data = definitions(own, options)
+    sent = last.sent + names_of(publishes) + _methods(options, _defined(data))
+    c = compare(program(last.data), program(data), {n: True for n in sent}, mode == "safe")
+    warnings = "".join([located(own, struct(at = m.at, text = "warning: %s, which the next upgrade drops" % m.text)) + "\n" for m in c.lost])
+    if not c.errors:
+        return {"errors": None, "warnings": warnings}
+    return {"errors": "%s\n%s %s after the one that %s holds (--mode=play runs it all the same)\n" % (
+        "\n".join([located(own, m) for m in c.errors]), own, "isn't a safe release" if mode == "safe" else "can't be released", release_file(file)), "warnings": warnings}

@@ -9,8 +9,8 @@
 #
 #   rotated  FILE becomes its segment, and an empty one takes the next lines,
 #            for that one: segment
-#   saved    a state, given as "state", is on disk as name (".snapshot", or
-#            ".state"), after the line head
+#   saved    the state of that hash (state), which the host has, is on disk as
+#            name (".snapshot", or ".state"), after the line head
 #   held     the segments up to one aren't needed any more: through
 
 load("../system/wanted.ray", "given", "text", "there")
@@ -28,4 +28,4 @@ a part_file on new(part) or new(rotated) or (rotated is not None and part_file i
 
 a state_file from(saved):
     id name: saved.name
-    holds: given("state", saved.head)
+    holds: given(saved.state, saved.head)

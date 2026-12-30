@@ -1,23 +1,23 @@
 # release.ray — keeping the record of a journal's releases, and switching the
-# journal to another one (host/release.mjs says what each file is, and has the
-# record's fields). The contents of files are given to the host, and only named
-# here (system/wanted.ray's given).
+# journal to another one (recording.ray says what each file is, and has the
+# record's fields). The host has the contents of files, by their hashes
+# (system/apart.ray).
 
 load("../system/files.ray", "add", "close_log", "finish", "hash", "info", "names", "open_log", "sync")
 load("../system/make.ray", "make_files", "run_files", "stop_files", "tell_files")
 load("../system/wanted.ray", "given", "gone", "text")
 load("journal.ray", "is_number", "last_segment", "segments", "snapshot_head")
 
-def begin_release(path, number, record, contents, through, date, anew):
+def begin_release(path, number, record, contents, through, date, state = ""):
     """Has release number of the journal at path begin: record is its
-    release.json, contents the names of the files that are given, its own and
-    others (what comes after path), and through the last segment that its
-    start holds. anew: a rollback or an upgrade begins it, so the journal
-    goes on empty from the state that is given as "state", and what was in it
-    is put aside. All of it is so on
+    release.json, contents its files and others, name (what comes after path)
+    -> hash, and through the last segment that its start holds. state: a
+    rollback or an upgrade begins it, so the journal goes on empty from the
+    state of that hash, and what was in it is put aside. All of it is so on
     disk, or nothing."""
+    anew = state != ""
     start = path + ".snapshot" if through > 0 and not anew else ""
-    _began(path, struct(release = number, record = record, contents = contents, start = start, through = through, is_new = True,
+    _began(path, struct(release = number, record = record, contents = _contents(contents), state = state, start = start, through = through, is_new = True,
                         head = snapshot_head(through) if anew else "", aside = _aside(number, date) if anew else ""))
 
 def finish_switch(path, number, record, through, date):
@@ -25,8 +25,11 @@ def finish_switch(path, number, record, through, date):
     short, the journal still has to go on from the release's start."""
     if last_segment(path) >= through and not [n for n in segments(path) if n <= through] and info(path) is not None:
         return
-    _began(path, struct(release = number, record = record, contents = [], start = "%s.releases/%d/start" % (path, number), through = through,
+    _began(path, struct(release = number, record = record, contents = [], state = "", start = "%s.releases/%d/start" % (path, number), through = through,
                         is_new = False, head = "", aside = _aside(number, date)))
+
+def _contents(contents):
+    return [struct(name = n, key = k) for n, k in contents.items()]
 
 def _aside(number, date):
     """The directory for the journal's lines until release number began."""
@@ -49,20 +52,20 @@ def _began(path, began):
     stop_files(files)
 
 def update_release(path, number, record, contents):
-    """Has the release's release.json be record, and its files that are given,
-    named in contents, be there."""
+    """Has the release's release.json be record, and its files in contents
+    (as begin_release's) be there."""
     dir = ".releases/%d/" % number
-    make_files(path, [(n, given(n)) for n in _missing(path, contents)] + [(dir + "release.json", text(record))])
+    make_files(path, _missing(path, contents) + [(dir + "release.json", text(record))])
 
 def _missing(path, contents):
-    return [n for n in contents if info(path + n) is None]
+    return [(n, given(k)) for n, k in contents.items() if info(path + n) is None]
 
 def add_replaced(path, number, contents, lines):
     """Notes what files held before the release wrote them: lines of its
-    `replaced`, and their contents, which are given."""
+    `replaced`, and their contents."""
     missing = _missing(path, contents)
     if missing:
-        make_files(path, [(n, given(n)) for n in missing])
+        make_files(path, missing)
     log = open_log("%s.releases/%d/replaced" % (path, number))
     add(log, lines)
     sync(log)

@@ -1,6 +1,6 @@
 # releases.ray — the files of a journal's releases, and of the journal when a
 # rollback or an upgrade begins it again: which should be there, as reactive
-# variables (system/wanted.ray). release.ray runs it, and host/release.mjs says
+# variables (system/wanted.ray). release.ray runs it, and recording.ray says
 # what each file is. It is told, first, what is there:
 #
 #   kept     a release that has a directory: number
@@ -11,9 +11,9 @@
 # and then
 #
 #   began    a release that begins: release, its number; record, its
-#            release.json; contents, the names of its files that the host was
-#            given; head, the first line of its start if the host was given that
-#            (its state, as "state"); start, else the path of what is to be its
+#            release.json; contents, its files: the name and the hash of
+#            each, whose contents the host has; head, the first line of its
+#            start if that is a state that the host has, by the hash state; start, else the path of what is to be its
 #            start, or "" if it has none; through, the last segment that its
 #            start holds; aside, the directory for the lines before that, if the
 #            journal begins again with its start, or "" if it goes on (then
@@ -38,9 +38,9 @@ a release_file on new(kept) or (began is not None and release_file is not None a
     holds: there()
     del: release_file is not None and began is not None and is_over(release_file.number, began)
 
-a content_file for name in began.contents:
-    id name: name
-    holds: given(name)
+a content_file for c in began.contents:
+    id name: c.name
+    holds: given(c.key)
 
 record_file from(began):
     name: ".releases/%d/release.json" % began.release
@@ -48,7 +48,7 @@ record_file from(began):
 
 start_file from(began):
     name: ".releases/%d/start" % began.release
-    holds: copy_of(began.start) if began.start != "" else given("state", began.head) if began.head != "" else gone()
+    holds: copy_of(began.start) if began.start != "" else given(began.state, began.head) if began.head != "" else gone()
 
 current_file from(began):
     name: ".releases/current"
@@ -72,4 +72,4 @@ journal_file from(began):
 
 snapshot_file from(began):
     name: ".snapshot"
-    holds: gone() if began.aside == "" else given("state", began.head) if began.head != "" else copy_of(began.start)
+    holds: gone() if began.aside == "" else given(began.state, began.head) if began.head != "" else copy_of(began.start)

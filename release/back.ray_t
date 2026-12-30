@@ -1,0 +1,42 @@
+# Type annotations for back.ray.
+type Release = dict[Any, Any | None]
+type Part = dict[str, Any]
+type Event = struct[line: str, segment: int, offset: int]
+type Events = struct[before: list[Part], events: list[Event], last: int]
+type Row = tuple[list[str], str]
+type Records = list[tuple[int, str, str]]
+type Step = struct[event: int, line: bool, given: str, keys: dict[str, str], repeated: str, sent: dict[str, list[int]]]
+type Ran = struct[said: list[list[str]], errors: list[str], values: dict[str, str], end: dict[str, str], state: str | None, writes: dict[str, str], crash: int, why: str]
+type Counts = dict[str, int]
+type Sent = dict[fields: dict[str, str], values: dict[str, str], seen: dict[str, bool]]
+type Value = struct[event: int, name: str, text: str]
+type Rehearsal = dict[publishes: list[str], events: list[str], dead: int, values: dict[str, str], placed: dict[str, bool], told: dict[str, bool],
+                      failures: list[Value], sent: Sent, unsent: Sent, extras: list[Value], problems: list[tuple[int, str]], notes: list[str], aside: list[int],
+                      inputs: dict[str, bool], ignored: Counts, counts: Counts, start: int, said: list[list[str]], given: list[Step], by: dict[int, dict[str, list[str]]]]
+type Result = struct[events: int, problems: list[str], notes: list[str], counts: Counts, differs: list[str], ignored: list[str], aside: list[int]]
+type Work = dict[path: str, cur: Release, prev: Release, r: Rehearsal, events: list[Event], last: int, dead: bool, ran: bool, now: str, old: str,
+                 now_end: dict[str, str], old_end: dict[str, str], now_writes: dict[str, str], old_writes: dict[str, str]]
+type Got = struct[r: Result, notes: list[str], writes: list[tuple[str, str]], aside: list[str]]
+
+def _events_of(path: str, rel: Release) -> Events
+def _events_now(path: str, rel: Release) -> Events | None
+def _last(path: str, through: int) -> int
+def _sent_by(path: str, rel: Release, events: list[Event], upto: int) -> Records
+def _is_by(e: Event, segment: int, offset: int) -> bool
+def _run_steps(path: str, rel: Release, before: list[Part], steps: list[list[str]], own: bool) -> Ran
+def _variables(rows: list[Row]) -> dict[str, str]
+def _one_line(text: str) -> str
+def _messages(s: Step, events: list[Event], sent: Records) -> list[str]
+def _rehearse(path: str, cur: Release, prev: Release) -> Work
+def _begin(w: Work) -> None
+def _step(w: Work, hold: int) -> int
+def _take(w: Work, got: Events, start: int, end: int) -> bool
+def _result(w: Work) -> Got
+def _files_of(w: Work) -> tuple[list[str], list[tuple[str, str]]]
+def _day(rel: Release) -> str
+def roll_back(path: str, mode: str, live: bool, into: str | None) -> bool
+def _go_back(path: str, cur: Release, mode: str, live: bool, into: str | None) -> bool
+def _alone(path: str, what: () -> bool) -> bool
+def _release_before(path: str, cur: Release) -> Release
+def _report(w: Work, got: Got, mode: str, going: str) -> bool
+def _change(w: Work, got: Got, path: str, cur: Release, write: bool) -> bool

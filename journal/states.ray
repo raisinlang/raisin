@@ -34,11 +34,11 @@ def rotate(path, segment):
     """The journal's lines so far become that segment, and FILE is empty."""
     _tell(path, "", ["rotated : " + repr(struct(segment = segment + 1))], segment)
 
-def take_snapshot(path, through, releases):
-    """The state after the segments up to through, given as "state", becomes
+def take_snapshot(path, through, releases, state):
+    """The state after the segments up to through, whose hash state is, becomes
     the journal's snapshot, and the segments that it holds go."""
     if snapshot_through(path) < through:
-        _tell(path, ".snapshot", ["saved : " + repr(struct(name = ".snapshot", head = snapshot_head(through)))])
+        _tell(path, ".snapshot", ["saved : " + repr(struct(name = ".snapshot", head = snapshot_head(through), state = state))])
     drop_held(path, releases)
 
 def drop_held(path, releases):
@@ -73,11 +73,11 @@ def _size(file):
     return i.size if i is not None else 0
 
 def save_state(path, offset, segment, program, reads, key):
-    """Saves the state given as "state", whose hash is key: the one after the
+    """Saves the state whose hash is key: the one after the
     first offset bytes of FILE, which comes after that segment. program:
     what tells that it is the same program; reads: [[path, hash]], what its top level read."""
     head = {"offset": offset, "journal": hash(path, offset), "segment": segment, "program": program, "reads": reads, "state": key}
-    _tell(path, ".state", ["saved : " + repr(struct(name = ".state", head = _HEAD + json_encode(head) + "\n"))])
+    _tell(path, ".state", ["saved : " + repr(struct(name = ".state", head = _HEAD + json_encode(head) + "\n", state = key))])
 
 def read_state(path, segment, program):
     """{offset, reads, start: where it starts, end}: the journal's saved

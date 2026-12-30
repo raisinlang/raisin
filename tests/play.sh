@@ -1,13 +1,13 @@
 #!/bin/bash
-# Playing (--mode=play: host/play.mjs), and what a release is checked against:
+# Playing (--mode=play: journal/copy.ray), and what a release is checked against:
 # the journal's last one, or PROGRAM.release beside the program
-# (host/releasefile.mjs). With host/run.mjs, then with bin/raisinserve.
+# (release/file.ray). With host/run.mjs, then with bin/raisinserve.
 cd "$(dirname "$0")/.."
 d=out/play
 rm -rf $d; mkdir -p $d
 fail=0
 bad() { echo "play: $*"; sed 's/^/    /' $d/out.txt; fail=1; }
-run() { node host/run.mjs "$@" > $d/out.txt 2>&1; }
+run() { ${RAISIN:-node host/run.mjs} "$@" > $d/out.txt 2>&1; }
 real() { run --journal=$d/j --releases --changes "$@" $d/shop.ray; }
 play() { real --mode=play "$@"; }
 has() { grep -qF -- "$2" $d/out.txt || bad "$1: no \"$2\""; }

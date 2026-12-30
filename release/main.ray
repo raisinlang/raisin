@@ -3,12 +3,17 @@
 # back").
 
 load("../system/host.ray", "entry")
+load("../journal/recording.ray", "key_list")
+load("back.ray", "roll_back")
+load("backup.ray", "check_backup")
 load("compare.ray", "compare")
+load("file.ray", "check_release", "write_release_of")
 load("program.ray", "program")
-load("rollback.ray", "compared", "day", "event", "rehearsal", "report", "result", "took")
+load("record.ray", "begin")
 load("safe.ray", "unsafe")
+load("upgrade.ray", "RECURSIVE", "at_start", "upgrade")
 
-# ---- comparing two (host/compare.mjs): programs, given as the lines that
+# ---- comparing two (host/compare.mjs, for tests): programs, given as the lines that
 # typecheck/main.ray --definitions prints of them, as JSON
 
 def _said(messages):
@@ -21,75 +26,32 @@ def _compare(state, old, next, sent, safe):
 def _unsafe(state, old, next, sent):
     return _said(unsafe(program(old), program(next), {n: True for n in sent})), ""
 
-# ---- rolling back (host/rollback.mjs). state["rollback"] is the rehearsal.
-# There may be many events, so what is said of them comes as text, not as
-# JSON: rows, with a "\0" between them, each of lines.
+# ---- the releases of a journal (journal/recording.ray): run is a run of a
+# program, as that has it
 
-def _rows(text):
-    return [row.split("\n") for row in text.split("\0")] if text != "" else []
-
-def _values(text):
-    """name -> value, of lines "NAME VALUE"."""
-    out = {}
-    for l in text.split("\n") if text != "" else []:
-        name, _, value = l.partition(" ")
-        out[name] = value
-    return out
-
-def _begin(state, publishes):
-    state["rollback"] = rehearsal(publishes)
+def _begin(state, run, before, reads, clock, segment, size):
+    begin(run, before, key_list(reads), clock, segment, size)
     return None, ""
 
-def _event(state, i):
-    return event(state["rollback"], i), ""
-
-def _records(state, _, text):
-    """What was sent, for the next "took": lines "EVENT NAME VALUE"."""
-    out = []
-    for l in text.split("\n") if text != "" else []:
-        i, name, value = l.split(" ", 2)
-        out.append((int(i), name, value))
-    state["records"] = out
+def _at_start(state, run, cur):
+    at_start(run, cur)
     return None, ""
 
-def _took(state, ended, text):
-    """ended: "N WHY" (took's ended and why); text: a row for each event, first "!"
-    or " " (did the program complain?) and its text. The steps: [event, line,
-    given, [name, key]s, repeated, [name, records]s] each."""
-    n, _, why = ended.partition(" ")
-    steps = took(state["rollback"], [(row[0][1:], row[0][0] == "!", row[1:]) for row in _rows(text)], int(n), why, state.pop("records"))
-    return None if steps is None else [(s.event, s.line, s.given, list(s.keys.items()), s.repeated, list(s.sent.items())) for s in steps], ""
-
-def _variables(state, when, text):
-    """The variables' values when: "first" (the old release's, before the
-    events), or "now" and "old" (each release's, after them)."""
-    if when == "first":
-        state["rollback"]["values"] = _values(text)
-    else:
-        state[when] = _values(text)
+def _upgrade(state, run, checking, into):
+    upgrade(run, checking, into)
     return None, ""
 
-def _compared(state, ends, text):
-    """ends: rows (STEP, why it ended the program); text: a row for each
-    step, first why the program complained."""
-    compared(state["rollback"], [(row[0], row[1:]) for row in _rows(text)], {int(row[0]): row[1] for row in _rows(ends)})
+def _write_release_of(state, file, options):
+    write_release_of(file, options)
     return None, ""
-
-def _result(state):
-    r = result(state["rollback"], state.pop("now"), state.pop("old"))
-    state["result"] = r
-    return {"events": r.events, "problems": r.problems, "aside": r.aside}, ""
-
-def _report(state, cur, prev, notes, writes, mode, going, id):
-    r = report(state["result"], cur, prev, notes, writes, mode, going, id)
-    return (r.passed, r.text), ""
-
-def _day(state, number, date):
-    return day(number, date), ""
 
 # (the host keeps what test_catch is given: system/host.ray's entry)
 _kept = test_catch(entry({
     "compare": _compare, "unsafe": _unsafe,
-    "begin": _begin, "event": _event, "records": _records, "took": _took, "variables": _variables, "compared": _compared,
-    "result": _result, "report": _report, "day": _day,
+    "why_recursive": lambda state: (RECURSIVE, ""),
+    "begin": _begin, "at_start": _at_start, "upgrade": _upgrade,
+    "roll_back": lambda state, *args: (roll_back(*args), ""),
+    "check_release": lambda state, *args: (check_release(*args), ""),
+    "write_release_of": _write_release_of,
+    "check_backup": lambda state, dir, tmp: (check_backup(dir, tmp), ""),
 }))

@@ -242,7 +242,7 @@ def _note(c, at, text):
 
 def _lose(c, at, text):
     """A note that what the state holds is dropped (a check without the
-    state says it as a warning: host/releasefile.mjs)."""
+    state says it as a warning: file.ray)."""
     m = struct(at = at, text = text)
     c.notes.append(m)
     c.lost.append(m)

@@ -2,7 +2,7 @@
 type Step = struct[what: str, name: str, data: str, source: str]
 type Log = dict[path: str, id: str, size: int, synced: int, error: str]
 
-def _ask(question: str, about: dict[str, Any], data: str = ...) -> str | None
+def ask_files(question: str, about: dict[str, Any], data: str = ...) -> str | None
 def read(path: str) -> str | None
 def read_part(path: str, start: int, end: int) -> str | None
 def info(path: str) -> struct[kind: str, size: int, time: str, id: str] | None
@@ -22,6 +22,9 @@ def _stored(dir: str, said: str | None) -> struct[key: str, lines: int] | None
 def sync_store(dir: str) -> None
 def stored(dir: str, key: str) -> str
 def _write(path: str, data: str) -> None
+def write_whole(path: str, data: str) -> None
+def copy_whole(source: str, path: str) -> None
+def _aside(path: str) -> str
 def _copy(parts: list[Any | None], to: str) -> str | None
 def _move(path: str, to: str) -> None
 def _remove(path: str) -> None

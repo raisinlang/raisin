@@ -1,0 +1,44 @@
+# backup.ray — checking a backup (journal/backup.ray): is it whole, and does the
+# program come to its saved state again?
+
+load("../journal/backup.ray", "check")
+load("../journal/journal.ray", "current_release", "events", "int_of", "number", "str_of")
+load("../system/apart.ray", "line", "milliseconds", "say", "take_part")
+load("again.ray", "lines_before", "lines_from", "ran_whole", "recorded", "restore", "run_release", "saved_state", "why_not")
+
+def check_backup(dir, tmp):
+    """Restores the backup in dir in the directory tmp, and runs its release
+    there. True if all is well."""
+    c = check(dir, tmp)
+    say(c.text.removesuffix("\n"))
+    rel = current_release(c.path)
+    if rel is None:
+        say("It has no release of the program (--releases), so nothing was run.")
+        return True
+    known = recorded(rel)
+    saved = saved_state(c.path, c.segment, str_of(rel["program"]), lambda p: known.get(p) ?? None)
+    began = milliseconds()
+
+    def took():
+        tenths = (milliseconds() - began + 50) // 100
+        return "%d.%d s" % (tenths // 10, tenths % 10)
+
+    name = "elease %d of the program" % int_of(rel["number"])
+    before = lines_before(c.path)
+    ran = run_release(c.path, rel, before + [lines_from(c.path, 0, saved.offset if saved is not None else -1), line("\0dump")])
+    if not ran_whole(ran) or ran.state is None:
+        say("R%s FAILED on its events: %s" % (name, why_not(ran)))
+        return False
+    count = events(sum(ran.counts) - 1 - len([p for p in before if "then" in p]))
+    if saved is None:
+        say("R%s took its %s (%s). There is no saved state yet to compare with." % (name, count, took()))
+        return True
+    if (ran.state ?? "") != take_part(saved.state):
+        say("R%s came to ANOTHER state after %s than the one that was saved." % (name, count))
+        return False
+    rest = run_release(c.path, rel, [restore(saved.state), lines_from(c.path, saved.offset), line("\0dump")])
+    if not ran_whole(rest):
+        say("R%s FAILED on the events since its saved state: %s" % (name, why_not(rest)))
+        return False
+    say("Restored apart, r%s came to its saved state again, from %s, and took the %s since (%s)." % (name, count, number(rest.counts[1]), took()))
+    return True

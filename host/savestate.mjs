@@ -4,10 +4,9 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeSync } from "node:fs";
 import { Worker, isMainThread, workerData, parentPort } from "node:worker_threads";
-import { giveJournal } from "./askjournal.mjs";
+import { askJournal, forget, give } from "./askjournal.mjs";
 import { fileKey, linesBefore, readFrom, readState, restoreLine, stateAfter, validLines } from "./journal.mjs";
-import { programKey } from "./recording.mjs";
-import { recordedInputs, recordedKey } from "./release.mjs";
+import { programKey, recordedInputs, recordedKey } from "./release.mjs";
 import { loadModule } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -137,8 +136,13 @@ function saveState(module, run, offset, seq) {
 // Write FILE.state: text (a Buffer), the state after the first offset bytes of
 // FILE, which comes after segment seq, of the program key (programKey());
 // reads: [[path, hash]], what its top level read.
-export function writeState(path, { offset, seq, key, reads, text }) {
-  giveJournal(new Map([["state", text]]), "save_state", path, offset, seq, key, reads, sha256(text));
+function writeState(path, { offset, seq, key, reads, text }) {
+  const state = give(text);
+  try {
+    askJournal("save_state", path, offset, seq, key, reads, state);
+  } finally {
+    forget(state);
+  }
 }
 
 // The worker thread: a state for each {offset, seq} it is sent.

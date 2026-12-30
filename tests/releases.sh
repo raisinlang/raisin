@@ -6,6 +6,7 @@
 # until the next release. What was sent to other systems (`.sent`) is on
 # disk before it is sent (tests/grpc_refire.sh: that raisinserve says so).
 cd "$(dirname "$0")/.."
+export RAISIN="${RAISIN:-node host/run.mjs}"
 d=out/releases
 rm -rf $d; mkdir -p $d
 fail=0
@@ -24,14 +25,14 @@ sed 's/^RATE.*/RATE = int(time.now().unix ?? 0) ?? 0/' $d/p1.ray > $d/clock.ray
 sed '1a fail("broken")' $d/p1.ray > $d/broken.ray
 echo 1 > $d/rate
 R=$d/j.releases
-start() { prog=$1; shift; cp $d/$prog.ray $d/p.ray; node host/run.mjs --replay --journal=$d/j "$@" $d/p.ray; }
+start() { prog=$1; shift; cp $d/$prog.ray $d/p.ray; $RAISIN --replay --journal=$d/j "$@" $d/p.ray; }
 run() { start "$@" --releases; }
 now() { cat $R/current 2> /dev/null; }
 get() { node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify(eval("r." + process.argv[2])))' "$R/$1/release.json" "$2"; }
 fill() { echo "fill : struct(id = $1, order_id = 1, qty = $2)"; }
 snapshot_of() { # the state after input $2 of program $1, by a snapshot of its own
   rm -f $d/k*; cp $d/$1.ray $d/p.ray
-  (cat "$2"; echo .snapshot) | node host/run.mjs --journal=$d/k $d/p.ray > /dev/null 2> $d/k.err; tail -n +2 $d/k.snapshot
+  (cat "$2"; echo .snapshot) | $RAISIN --journal=$d/k $d/p.ray > /dev/null 2> $d/k.err; tail -n +2 $d/k.snapshot
 }
 
 { echo 'request : struct(id = 1, order_id = 1)'; fill 1 5; } > $d/in1
@@ -115,6 +116,6 @@ run clock < $d/in1 > $d/out
 run p1 < /dev/null > /dev/null 2> $d/err
 rate=$(sed -n 's/^rate //p' $d/out)
 rm -f $d/c $d/c.*; { echo "raisin snapshot 1 1"; cat $R/1/state; } > $d/c.snapshot # (what it says, printed)
-node host/run.mjs --changes --journal=$d/c $d/clock.ray < /dev/null 2>&1 | grep -q "filled = $((5 * rate)), " || bad "the clock's end state: $(cat $d/err $R/1/state)"
+$RAISIN --changes --journal=$d/c $d/clock.ray < /dev/null 2>&1 | grep -q "filled = $((5 * rate)), " || bad "the clock's end state: $(cat $d/err $R/1/state)"
 [ $fail = 0 ] && echo "releases: ok"
 exit $fail

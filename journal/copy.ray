@@ -1,10 +1,15 @@
-# copy.ray — a journal's copy, for playing on (host/play.mjs).
+# copy.ray — running a program on a journal to try things out (--mode=play;
+# EXTENSIONS.md, "Trying things out"). A journal that was ever run so is marked,
+# by a file FILE.mode that says so, and no release can be made from it. A real
+# one isn't touched: the program runs on a copy beside it, FILE.play, which is
+# marked.
 
 load("../system/clock.ray", "wait")
-load("../system/files.ray", "dir_of", "finish", "info", "names", "whole_size")
+load("../system/files.ray", "dir_of", "finish", "info", "names", "read", "whole_size")
 load("../system/make.ray", "make_files")
 load("../system/wanted.ray", "copy_of", "gone", "joined", "text")
 load("journal.ray", "last_segment", "phase", "segments", "snapshot_through")
+load("running.ray", "running")
 
 def all_parts(path):
     """The files that have all the lines that ever came to the journal at
@@ -29,6 +34,46 @@ def _played(of):
 def mark_played(path, played):
     """Notes that a program played on the journal at path, or not."""
     make_files(path, [(".mode", _played("") if played else gone())])
+
+def _is_there(path):
+    return info(path) is not None or info(path + ".snapshot") is not None
+
+def was_played(path):
+    return info(path + ".mode") is not None and _is_there(path)
+
+def _copied(path):
+    """Is it a copy of another one?"""
+    return (read(path + ".mode") ?? "").strip() != "play"
+
+def play_on(path, fresh):
+    """The journal that a program given the one at path plays on: path itself if
+    it is new, or marked; else its copy, made now if there is none, or if
+    fresh. {path, copy: is it one of a real journal, said: what there is to
+    say of it}."""
+    if was_played(path):
+        if fresh:
+            fail("--fresh is for a copy of a real journal, and %s was made in play mode: remove it to begin again" % path)
+        return {"path": path, "copy": _copied(path), "said": ""}
+    if not _is_there(path):
+        mark_played(path, True)
+        return {"path": path, "copy": False, "said": ""}
+    to = path + ".play"
+    if was_played(to) and not fresh:
+        copy = _copied(to)  # (or else made before there was one to copy)
+        said = "the copy of %s that was made before (--fresh makes a new one)" if copy else "as before (--fresh makes a copy of %s)"
+        return {"path": to, "copy": copy, "said": "Playing on %s, %s\n" % (to, said % path)}
+    other = running(to) if info(to) is not None else None
+    if other is not None:
+        fail("a program plays on %s (process %d): stop it first" % (to, other["pid"] ?? 0))
+    copy_journal(path, to)
+    return {"path": to, "copy": True, "said": "Playing on %s, a copy of %s, which stays as it is\n" % (to, path)}
+
+def refuse_played(path):
+    """Refuses a journal that was run in play mode."""
+    if was_played(path):
+        fail("%s was run in play mode, and no release can be made from it: go on with --mode=play, or start with another journal" % path)
+    if info(path + ".mode") is not None:
+        mark_played(path, False)  # (of one that was removed, or never made)
 
 def copy_journal(path, to):
     """Makes the journal at to a copy of the one at path, whose program may

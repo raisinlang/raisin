@@ -2,16 +2,13 @@
 # (design/journal.md).
 
 load("../system/host.ray", "entry")
-load("backup.ray", "back_up", "check", "restore")
-load("copy.ray", "all_parts", "copy_journal", "mark_played")
-load("release.ray", "add_replaced", "begin_release", "check_at", "finish_switch", "forget_releases", "is_same_journal", "update_release")
+load("backup.ray", "back_up", "restore")
+load("copy.ray", "play_on", "refuse_played")
+load("release.ray", "begin_release", "finish_switch", "is_same_journal")
+load("recording.ray", "as_it_ran", "before_write", "begun", "close_recording", "goes_on", "made_of_run", "open_recording", "read_sources", "release_file", "site_files", "start_again", "their_release")
 load("running.ray", "add_event", "close_running", "note_running", "note_sent", "open_running", "rotate_running", "running", "settle", "stop_running")
 load("journal.ray", "segments", "snapshot_through")
 load("states.ray", "drop_held", "finish_all", "read_snapshot", "read_state", "save_state", "take_snapshot")
-
-def _check(state, dir, tmp):
-    c = check(dir, tmp)
-    return {"path": c.path, "segment": c.segment, "text": c.text}, ""
 
 def _open(state, path, releases):
     run = open_running(path, releases)
@@ -23,7 +20,6 @@ _kept = test_catch(entry({
     "finish": lambda state, path: (finish_all(path), ""),
     "back_up": lambda state, path, dir: (back_up(path, dir), ""),
     "restore": lambda state, path, dir, until: (restore(path, dir, until), ""),
-    "check": _check,
     # the journal whose program this process runs
     "open": _open,
     "add": lambda state, second, line: (add_event(state["run"], line, int(second), False), ""),
@@ -37,14 +33,23 @@ _kept = test_catch(entry({
     "note_running": lambda state, path, what: (note_running(path, what), ""),
     "running": lambda state, path: (running(path), ""),
     "stop_running": lambda state, path: (stop_running(path), ""),
-    "all_parts": lambda state, path: (all_parts(path), ""),
-    "check_at": lambda state, path, offset: (check_at(path, offset), ""),
+    # its releases
+    "release": lambda state, path: (their_release(path), ""),
+    "release_file": lambda state, file: (release_file(file), ""),
+    "read_sources": lambda state, *args: (read_sources(*args), ""),
+    "made_of": lambda state, run: (made_of_run(run), ""),
+    "as_it_ran": lambda state, *args: (as_it_ran(*args), ""),
+    "site_files": lambda state, path, rel: (site_files(path, rel), ""),
+    "open_recording": lambda state, path: (open_recording(state.setdefault("recording", {}), path), ""),
+    "goes_on": lambda state, run: (goes_on(run), ""),
+    "start_again": lambda state, *args: (start_again(*args), ""),
+    "begun": lambda state: (begun(state["recording"]), ""),
+    "before_write": lambda state, paths: (before_write(state["recording"], paths), ""),
+    "close_recording": lambda state: (close_recording(state.pop("recording", {})), ""),
     "is_same_journal": lambda state, *args: (is_same_journal(*args), ""),
+    # (for tests/journal_files.mjs: they are steps of what release/ does)
     "begin_release": lambda state, *args: (begin_release(*args), ""),
     "finish_switch": lambda state, *args: (finish_switch(*args), ""),
-    "update_release": lambda state, *args: (update_release(*args), ""),
-    "add_replaced": lambda state, *args: (add_replaced(*args), ""),
-    "forget_releases": lambda state, path: (forget_releases(path), ""),
     "segments": lambda state, path: (segments(path), ""),
     "snapshot_through": lambda state, path: (snapshot_through(path), ""),
     "take_snapshot": lambda state, *args: (take_snapshot(*args), ""),
@@ -52,6 +57,6 @@ _kept = test_catch(entry({
     "read_snapshot": lambda state, file: (read_snapshot(file), ""),
     "save_state": lambda state, *args: (save_state(*args), ""),
     "read_state": lambda state, *args: (read_state(*args), ""),
-    "mark_played": lambda state, *args: (mark_played(*args), ""),
-    "copy_journal": lambda state, path, to: (copy_journal(path, to), ""),
+    "play_on": lambda state, *args: (play_on(*args), ""),
+    "refuse_played": lambda state, path: (refuse_played(path), ""),
 }))

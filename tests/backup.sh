@@ -3,7 +3,8 @@
 # --backup, --restore and --backup=check, beside a program that runs
 # (tests/backup_serve.sh: beside a server).
 cd "$(dirname "$0")/.."
-run=$PWD/host/run.mjs
+run="node $PWD/host/run.mjs"
+[ -n "${RAISIN:-}" ] && run=$PWD/$RAISIN
 d=out/backup
 rm -rf $d; mkdir -p $d
 cd $d || exit 1
@@ -25,21 +26,21 @@ a Pay_call:
 total : (total ?? 0) + order.qty
 P
 sed 's/^    qty: ask.qty$/    qty: ask.qty + 1/' p1.ray > p2.ray
-start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --replay --savestate=0 --publishes=Pay_call "$@" p.ray; }
+start() { p=$1; shift; cp $p.ray p.ray; $run --journal=j --releases --replay --savestate=0 --publishes=Pay_call "$@" p.ray; }
 # ... until its state is saved
 saving() { rm -f j.state; (cat; for _ in $(seq 600); do [ -s j.state ] && break; sleep 0.1; done) | start "$@"; }
 ask() { echo "ask : struct(id = $1, qty = $2)"; }
-total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --replay --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
-backup() { node "$run" --journal=j --backup=b > out.txt 2>&1; }
-restore() { rm -rf r; mkdir r; node "$run" --journal=r/j --restore=b "$@" > out.txt 2>&1; }
-check() { node "$run" --backup=check:b > out.txt 2>&1; }
+total() { (cp $2.ray p.ray; $run --journal=$1 --releases --replay --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
+backup() { $run --journal=j --backup=b > out.txt 2>&1; }
+restore() { rm -rf r; mkdir r; $run --journal=r/j --restore=b "$@" > out.txt 2>&1; }
+check() { $run --backup=check:b > out.txt 2>&1; }
 lines() { wc -l < "$1" | tr -d ' '; }
 second() { date +'%Y-%m-%d %H:%M:%S'; }
 
 # ---- beside a program that runs
 backup && bad "a journal that isn't there is backed up"
 has "no journal" "there is no journal j"
-cp p1.ray p.ray; node "$run" --compile p.ray # (and the compiler, if need be)
+cp p1.ray p.ray; $run --compile p.ray # (and the compiler, if need be)
 mkfifo in
 start p1 < in > log &
 exec 3> in
@@ -69,9 +70,9 @@ is "the restored journal's lines" "$(lines r/j)" 10
 [ -e r/j.secret ] && bad "the key is restored"
 cmp r/j.times j.times
 is "restored" "$(total r/j p1)" 55
-node "$run" --journal=r/j --restore=b > out.txt 2>&1 && bad "a journal is overwritten"
+$run --journal=r/j --restore=b > out.txt 2>&1 && bad "a journal is overwritten"
 has "a journal that is there" "restoring overwrites nothing"
-rm r/j; node "$run" --journal=r/j --restore=b > out.txt 2>&1 && bad "what is beside a journal is overwritten"
+rm r/j; $run --journal=r/j --restore=b > out.txt 2>&1 && bad "what is beside a journal is overwritten"
 
 # ---- up to an event, and a time
 restore --until=4 || bad "until an event: $(cat out.txt)"
@@ -142,8 +143,8 @@ sleep 1.1
 { ask 13 13; } | start p2 > /dev/null
 sleep 1.1
 T2=$(second)
-node "$run" --journal=j --rollback=check > out.txt 2>&1 # (it has something else to say of Pay_call 11)
-node "$run" --journal=j "--rollback=accept:$(sed -n 's/.*(list \(.*\)).*/\1/p' out.txt)" > out.txt 2>&1 || bad "rolling back: $(cat out.txt)"
+$run --journal=j --rollback=check > out.txt 2>&1 # (it has something else to say of Pay_call 11)
+$run --journal=j "--rollback=accept:$(sed -n 's/.*(list \(.*\)).*/\1/p' out.txt)" > out.txt 2>&1 || bad "rolling back: $(cat out.txt)"
 sleep 1.1
 T3=$(second)
 sleep 1.1
@@ -162,9 +163,9 @@ has "after a rollback" "came to its saved state again"
 
 # ---- another journal, another directory, and two at once
 mkdir other; ask 5 5 > other/j
-node "$run" --journal=other/j --backup=b > out.txt 2>&1 && bad "a backup of another journal is added to"
+$run --journal=other/j --backup=b > out.txt 2>&1 && bad "a backup of another journal is added to"
 has "another journal" "is a backup of another journal"
-node "$run" --journal=j --backup=. > out.txt 2>&1 && bad "a directory with files is taken for a backup"
+$run --journal=j --backup=. > out.txt 2>&1 && bad "a directory with files is taken for a backup"
 has "another directory" "but isn't a backup"
 echo "$(hostname) $$ $(cut -d' ' -f22 /proc/$$/stat 2> /dev/null)" > b/lock
 backup && bad "two backups at once"
@@ -186,7 +187,7 @@ sleep 1.1
 T2=$(second)
 sleep 1.1
 sed 's/^    qty: ask.qty$/&\n    twice: order.qty * 2/' p1.ray > p4.ray
-upgraded() { cp p4.ray p.ray; node "$run" --journal=j --releases --publishes=Pay_call "$@" p.ray; }
+upgraded() { cp p4.ray p.ray; $run --journal=j --releases --publishes=Pay_call "$@" p.ray; }
 ask 4 4 | upgraded > out.txt 2>&1; has "an upgrade" "release 1"
 ls -d j.releases/events-1-* > /dev/null || bad "the events before the upgrade are gone"
 is "the journal goes on empty" "$(lines j)" 1
@@ -198,8 +199,8 @@ check || bad "after an upgrade: $(cat out.txt)"
 restore --until=3; has "until an event before the upgrade" "for one before that, give a time"
 restore --until="$T2"; is "before the upgrade" "$(total r/j p1) $(cat r/j.releases/current)" "6 1"
 restore --until="$T1"; is "long before the upgrade" "$(total r/j p1)" 3
-node "$run" --journal=j --rollback=check > out.txt 2>&1
-node "$run" --journal=j --rollback > out.txt 2>&1 || bad "rolling back an upgrade: $(cat out.txt)"
+$run --journal=j --rollback=check > out.txt 2>&1
+$run --journal=j --rollback > out.txt 2>&1 || bad "rolling back an upgrade: $(cat out.txt)"
 backup || bad "after rolling back an upgrade: $(cat out.txt)"
 restore; is "after rolling back an upgrade" "$(total r/j p1)" 10
 

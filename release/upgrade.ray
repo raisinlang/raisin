@@ -1,0 +1,368 @@
+# upgrade.ray — another program in place of the one that a journal was made
+# with (a start with --releases; EXTENSIONS.md, "Upgrading a server"), at a
+# start (at_start), or without a stop (upgrade: --upgrade --live, which
+# bin/raisinserve --upgrade has its server run: host/serve/rollback.go).
+#
+# The new program goes on from the state that the old one ended with, as
+# it was: what the two define is compared (compare.ray), which gives a plan
+# of what to keep and what to work out again, and the new program carries the
+# state over by it ("\0upgrade" in compiler/ext/reactive.ray). The
+# events aren't needed. The journal then goes on, empty, from that state, and
+# what was in it is put aside (record.ray's switch_to, as for a rollback).
+#
+# With --replay (and --mode=play) the new program is given all events that
+# ever came instead. So is a program that is the same but for its
+# compilation, or whose old release was recorded without its source.
+#
+# Without a stop, all that is done apart first, while the old program goes on.
+# It is paused for the lines that came meanwhile, and to carry the state over
+# once more. Then it is stopped, and all that a start would have made is
+# written: the new release, with the state that the old one ended with, the
+# files that the new program wrote, and its state. Until the old one is
+# stopped nothing is changed, and nothing the new one does is seen.
+#
+# run is journal/recording.ray's, with: bytes, the hash of the compiled
+# program; file, its path; mode; replay; anew (--release); recursion
+# (--recursion was given).
+
+load("../journal/copy.ray", "all_parts")
+load("../journal/journal.ray", "current_release", "events", "int_of", "last_segment", "number", "snapshot_through", "str_of")
+load("../journal/recording.ray", "contents_now", "dict_of", "hash_files", "id_of", "is_current", "is_program", "is_sharded", "key_list", "read_replaced", "replaced_line", "start_again", "strings")
+load("../journal/release.ray", "add_replaced")
+load("../journal/running.ray", "note_running", "running", "stop_running")
+load("../journal/states.ray", "save_state")
+load("../system/apart.ray", "line", "lines_of", "milliseconds", "put_out", "run_apart", "say", "state_of", "take_in", "take_part", "tell_server")
+load("../system/files.ray", "read_part", "whole_size")
+load("../system/host.ray", "json_encode")
+load("again.ray", "dump", "end_state", "lines_before", "lines_from", "ran_whole", "restore", "saved_state", "why_not")
+load("compare.ray", "compare")
+load("file.ray", "definitions", "definitions_of", "located", "names_of")
+load("program.ray", "program")
+load("record.ray", "announce", "begin", "new_record", "switch_to")
+
+_HELD_BACK = 100  # lines: few enough to be left for the pause
+
+RECURSIVE = "no release is made of a program that is compiled with --recursion: a function that calls itself may never end, and an upgrade works out values of the state (--mode=play runs it)"
+_PLAY = "(--mode=play tries it on a copy of the journal, and --replay works out again what would have happened if it had always run)"
+
+def refused(text):
+    """The upgrade isn't made, and text has a line for each reason: the caller
+    says it as it is."""
+    fail("refused: " + text)
+
+def _plan(up):
+    """What the current release defines, and the program to come, compared:
+    the plan by which the state is carried over."""
+    cur, run = up["cur"], up["run"]
+    n = int_of(cur["number"])
+    if is_sharded(cur):
+        refused("Release %d ran with --shards, which there is no more, and no program can go on from its state %s" % (n, _PLAY))
+    sources = dict_of(run["sources"])
+    file = str_of(sources["file"])
+    old = definitions_of(up["path"], cur)
+    next = definitions(file, strings(sources["options"]))
+    sent = names_of(strings(cur.get("publishes"))) + names_of(strings(run.get("publishes")))
+    c = compare(program(old), program(next), {s: True for s in sent}, str_of(run["mode"]) == "safe")
+    if c.errors:
+        refused("\n".join([located(file, m) for m in c.errors] + ["The program can't take the place of release %d %s" % (n, _PLAY)]))
+    up["said"].extend([located(file, m) for m in c.notes])
+    up["defaults"] = {"%s.%s" % (d[0], d[1]): d[2] for d in c.plan["defaults"]}
+    return json_encode(c.plan)
+
+def _upgrade_of(run, cur):
+    """An upgrade of what runs, or ran, on the journal to run's program, cur
+    being the current release."""
+    path = str_of(run["path"])
+    same = is_program(cur, str_of(run["program"]))
+    if not same and (run["recursion"] ?? False) == True and str_of(run["mode"]) != "play":
+        refused("The program isn't released: " + RECURSIVE)
+    up = {
+        "path": path, "run": run, "cur": cur,
+        "segment": last_segment(path),
+        "size": 0, "state": "",  # the old release's: how much of the journal it had, and the hash of its state then
+        "how": "carry",  # or "replay" (all that ever came), or "go on" (the same program has a state already)
+        "plan": "", "defaults": {}, "said": [], "counts": [],
+        # the new program's: the state's hash, what it wrote (path -> hash) and
+        # read, as run_apart's, None until it ran; and how much of the journal it had
+        "next": "", "writes": {}, "reads": None, "upto": 0,
+    }
+    if same:
+        up["how"] = "go on"
+    elif (run["replay"] ?? False) == True:
+        up["how"] = "replay"
+    elif cur.get("sources") is None or run["sources"] is None:
+        up["said"].append("Release %d was recorded without its source, so the new version works out all events again." % int_of(cur["number"]))
+        up["how"] = "replay"
+    else:
+        up["plan"] = _plan(up)
+    if up["how"] != "carry":
+        # (the same program, with other pages, has a state already)
+        saved = saved_state(path, up["segment"], str_of(run["program"]), take_in)
+        if saved is not None:
+            up["upto"] = saved.offset
+            up["next"] = take_part(saved.state)
+    return up
+
+def _follow(up):
+    """The state of the old release, at the journal's end now. Returns how many
+    lines came since the last time."""
+    path, cur = up["path"], up["cur"]
+    size = whole_size(path)
+    before = up["size"]
+    if is_sharded(cur):  # (it can't be rolled back to: its state isn't needed)
+        up["size"] = size
+        return _lines(path, before, size)
+    if up["state"] != "" and size == before:
+        return 0
+
+    def go_on():
+        if up["state"] != "":
+            up["state"] = dump(path, cur, [restore({"given": up["state"]}), lines_from(path, before, size)])
+        else:
+            up["state"] = end_state(path, cur, up["segment"], size)
+
+    why = test_catch(go_on)
+    if why is not None:
+        fail("release %d couldn't be rolled back to: the state it ended with can't be saved: %s (to run the program all the same, remove %s.releases)" % (int_of(cur["number"]), why.removeprefix("fail: "), path))
+    up["size"] = size
+    return _lines(path, before, size)
+
+def _lines(path, start, end):
+    return (read_part(path, start, end) ?? "").count("\n")
+
+def _step(up):
+    """Goes on to what the journal has now. Returns how many lines came."""
+    before = up["size"]
+    n = _follow(up)
+    if up["how"] != "carry":
+        return _replay(up)
+    if up["reads"] is None or before != up["size"]:
+        _carry(up)
+    return n
+
+def _run(up, parts, text = ""):
+    """Runs the new program on parts: the first time on the files as they are
+    now, and then as they were."""
+    run = up["run"]
+    reads = up["reads"]
+    first = reads is None
+    ran = run_apart({"given": str_of(run["bytes"])}, strings(run["args"]), parts, text,
+                    reads = {p: None if key is None else {"given": key} for p, key in reads ?? []}, disk = first, capture = first)
+    if first:
+        up["reads"] = key_list(ran.reads)
+    return ran, first
+
+def _carry(up):
+    """The old release's state is carried over to the new program."""
+    ran, first = _run(up, [state_of("\0upgrade %s\0" % up["plan"], {"given": up["state"]}) | {"quiet": False}, line("\0dump")])
+    state = ran.state ?? ""
+    if not ran_whole(ran) or state == "":
+        start = "not upgraded: "
+        why = [l[len(start):] for l in ran.why.strip().split("\n") if l.startswith(start)]
+        fail("\n".join(why) if why else why_not(ran))
+    if first:
+        if ran.clock:
+            refused("the program reads the clock when it starts, and so would come to other values at each start: give it a source `time` (or start it with --replay)")
+        # (it can go on from there: a start will)
+        again, _ = _run(up, [restore({"given": state}), line("\0dump")])
+        if (again.state ?? "") != state:
+            fail("the state carried over isn't the same once it is restored" if ran_whole(again) else why_not(again))
+    up["next"] = state
+    up["writes"] = {p: key for p, key, when in ran.writes if when == "later"}
+    up["counts"] = []
+    for said, _ in ran.rows:
+        for l in said:
+            words = l.split(" ")
+            if words[0] == "count" and words[2] != "0":
+                up["counts"].append("%s: %s in %s of %s rows" % (words[1], up["defaults"].get(words[1], ""), number(int(words[2])), number(int(words[3]))))
+            elif words[0] == "unmatched" and words[2] != "0":
+                up["counts"].append("%s: its `on` takes none of %s of the rows that are there" % (words[1], number(int(words[2]))))
+
+def _replay(up):
+    """The new program is given the lines up to where the old one is: all that
+    ever came, at first (or the same program, those since the journal's
+    snapshot). Returns how many those were."""
+    path, size = up["path"], up["size"]
+    if up["reads"] is not None and size == up["upto"]:
+        return 0
+    if up["next"] != "":
+        parts = [restore({"given": up["next"]})]
+    elif up["how"] == "go on":
+        parts = lines_before(path)
+    else:
+        files = all_parts(path)
+        if files is None:
+            fail("not all events that came are there any more to work them out again (a `.snapshot` took them out, or %s was restored from a backup)" % path)
+        parts = [lines_of({"file": f}, quiet = True) for f in files[:-1]]
+    is_restored = parts != [] and "then" in parts[0]
+    parts.append(lines_from(path, up["upto"], size))
+    ran, first = _run(up, parts + [line("\0dump")])
+    if not ran_whole(ran) or ran.state is None:
+        fail(why_not(ran))
+    if first and ran.clock:
+        fail("the program reads the clock when it starts, and so would come to another state at each start: stop the server, and start it with this program and --replay (or give it a source `time`)")
+    up["next"] = ran.state ?? ""
+    # (what it writes at startup is older than what it wrote on the way to a state of its own)
+    up["writes"].update({p: key for p, key, when in ran.writes if not (is_restored and when == "startup")})
+    up["upto"] = size
+    return sum(ran.counts[1:] if is_restored else ran.counts) - 1
+
+def _check(up):
+    """Would a start read what the program was run with?"""
+    for p, key in up["reads"] ?? []:
+        own = up["writes"].get(p)
+        if (own ?? (take_in(p) ?? "")) != (key ?? ""):
+            fail("%s, which the program reads when it starts, %s" % (p, "is written by it: start it with --replay" if own is not None else "was changed meanwhile: try again"))
+
+def _finish(up, into = None):
+    """The switch, once nothing else uses the journal. into: it is made there
+    instead (upgrade)."""
+    run, segment = up["run"], up["segment"]
+    path = into ?? up["path"]
+    cur = current_release(path) ?? {} if into is not None else up["cur"]
+    reads = up["reads"] ?? []
+    if into is None and (up["how"] == "go on" or up["how"] == "replay" and snapshot_through(path) == 0):
+        # (its state is that of a replay of the journal, as it is)
+        rel = current_release(path) ?? {} if start_again(run, reads, []) else begin(run, cur, reads, [], segment, up["size"], up["state"])
+        _settle(up, rel)
+        return rel
+    writes = []
+    for p, key in up["writes"].items():
+        there, have = contents_now(p)
+        if there and (have ?? "") != key:
+            writes.append((p, key))
+    rel, why = switch_to(path, cur, new_record(run, reads, []) | {"upgraded": True}, str_of(run["bytes"]), segment, up["next"], up["state"], writes, write = into is None)
+    announce(path, run, cur, rel)
+    if why is not None:
+        say("Files not written: " + why)
+    return rel
+
+def _settle(up, rel):
+    """What a start would do of itself. What fails now costs its start a
+    replay, or a file."""
+    path, run = up["path"], up["run"]
+    reads = up["reads"] ?? []
+    why = test_catch(lambda: save_state(path, up["size"], up["segment"], str_of(run["program"]), reads, up["next"]))
+    if why is not None:
+        say("The state wasn't saved, so the journal is replayed: " + why.removeprefix("fail: "))
+    why = test_catch(lambda: _write_files(up, rel))
+    if why is not None:
+        say("Files not written: " + why.removeprefix("fail: "))
+
+def _write_files(up, rel):
+    path = up["path"]
+    n = int_of(rel["number"])
+    known = read_replaced(path, rel)
+    files, held = [], []
+    for p, key in up["writes"].items():
+        there, have = contents_now(p)
+        if (have ?? "") == key:
+            continue
+        files.append((p, {"given": key}))
+        if there and p not in known:
+            held.append((p, have))
+    if held:
+        add_replaced(path, n, {".releases/%d/files/%s" % (n, k): k for _, k in held if k is not None}, [replaced_line(p, k) for p, k in held])
+    why = put_out(files) if files else None
+    if why is not None:
+        fail(why)
+
+def _tell(up):
+    for t in up["said"] + up["counts"]:
+        say(t)
+
+def upgrade(run, checking, into):
+    """Upgrades what runs on the journal; its server pauses and stops it when
+    asked. checking: only says how it would go. into: the
+    switch is made in the journal at that path instead, a copy of this one
+    which the server made as it stopped the program."""
+    path = str_of(run["path"])
+    cur = current_release(path)
+    if cur is None or (cur.get("pending") ?? False) == True:
+        fail("%s.releases has no current release" % path)
+    n = int_of(cur["number"])
+    files = hash_files(strings(run["files"]))
+    if is_current(cur, run, files):
+        say("Release %d is this program already. Nothing was changed." % n)
+        return
+    back = dict_of(cur.get("rolledBack"))
+    if str_of(back.get("id")) == id_of(str_of(run["program"]), files) and (run["anew"] ?? False) != True:
+        fail("this is release %d, which was rolled back: change it, or give --release too" % int_of(back["number"]))
+
+    began = milliseconds()
+    up = _upgrade_of(run, cur)
+    count = _step(up)
+    tenths = (milliseconds() - began + 50) // 100
+    took = "%d.%d" % (tenths // 10, tenths % 10)
+    if up["how"] == "carry":
+        say("The new version has the state of release %d, after %s s." % (n, took))
+    else:
+        say("The new version is through %s, after %s s." % (events(count), took))
+    _check(up)
+    if checking:
+        _tell(up)
+        say("It can take the place of release %d. Nothing was changed." % n)
+        return
+    # (until a step leaves few, or as many as the one before it: a step takes a
+    # while, whatever came)
+    last = -1
+    for _ in range(1000):
+        came = _step(up)
+        if came <= _HELD_BACK or (last >= 0 and came * 2 >= last):
+            break
+        last = came
+    tell_server("pause")
+    _step(up)
+    _check(up)
+    tell_server("stop")
+    done = {}
+
+    def switch():
+        if whole_size(into ?? path) != up["size"]:
+            fail("the program took an event while it was paused")
+        done.update(_finish(up, into))
+
+    why = _alone(path, switch) if into is None else test_catch(switch)
+    if why is not None:
+        fail(why.removeprefix("fail: "))
+    _tell(up)
+    say("Upgraded: release %d takes the place of release %d.%s" % (int_of(done["number"]), n, "" if is_sharded(cur) else " --rollback goes back to it."))
+
+def _alone(path, what):
+    """Does what() while no program may start on the journal: None, or what
+    went wrong."""
+    note_running(path, "rollback")
+    why = test_catch(what)
+    stop_running(path)
+    return why
+
+def at_start(run, cur):
+    """At a start, with no program running on the journal: is the program
+    another one than its current release, cur, so that it has to go on from its
+    state? Then it does (or, with replay, from all events, if the journal alone
+    hasn't them)."""
+    path = str_of(run["path"])
+    whole = snapshot_through(path) == 0
+    program = str_of(run["program"])
+    if is_program(cur, program) or is_current(cur, run, hash_files(strings(run["files"]))):
+        return
+    # (the journal is replayed as it starts, then)
+    if whole and ((run["replay"] ?? False) == True or program == str_of(cur["program"]) or cur.get("sources") is None or run["sources"] is None):
+        return
+    other = running(path)
+    if other is not None:
+        fail("journal %s: another process (%d) runs its program" % (path, int_of(other["pid"])))
+
+    def switch():
+        up = _upgrade_of(run, cur)
+        _step(up)
+        _check(up)
+        rel = _finish(up)
+        _tell(up)
+        n = int_of(cur["number"])
+        say("Release %d goes on from %s.%s" % (int_of(rel["number"]), "the state of release %d" % n if up["how"] == "carry" else "all the events",
+                                              "" if is_sharded(cur) else " --rollback goes back to release %d." % n))
+
+    why = _alone(path, switch)
+    if why is not None:
+        fail(why.removeprefix("fail: "))

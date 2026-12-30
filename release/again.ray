@@ -1,0 +1,135 @@
+# again.ray — running a release's program again, apart from the journal
+# (system/apart.ray), with what its top level read then: for the state that it
+# ends with, what becomes of events, or what it takes.
+
+load("../journal/journal.ray", "int_of", "segments", "str_of")
+load("../journal/recording.ray", "dir_of_release", "file_of", "is_sharded", "key_list", "strings")
+load("../journal/states.ray", "read_snapshot", "read_state")
+load("../system/apart.ray", "line", "lines_of", "run_apart", "state_of")
+
+def reason(text):
+    """What went wrong, of what a program wrote on standard error."""
+    last = text.strip().split("\n")[-1]
+    if last.startswith("<stdin>:"):
+        at, sep, rest = last.partition(": ")
+        if sep != "" and all([p.isdigit() for p in at.split(":")[1:]]):
+            last = rest
+    return last[len("update not applied: "):] if last.startswith("update not applied: ") else last
+
+def ran_whole(ran):
+    return ran.ended and ran.status == 0
+
+def why_not(ran):
+    """Why it stopped before its end."""
+    why = reason(ran.why)
+    return why if why != "" else "it ended with status %d" % ran.status
+
+def run_release(path, rel, parts, text = ""):
+    """run_apart of release rel of the journal at path."""
+    return run_apart({"file": dir_of_release(path, rel) + "/program.wasm"}, strings(rel["args"]), parts, text,
+                     reads = {p: None if key is None else {"file": file_of(path, rel, key)} for p, key in key_list(rel["reads"])},
+                     clock = strings(rel["clock"]))
+
+def restore(ref):
+    return state_of("\0restore ", ref)
+
+def recorded(rel):
+    """path -> hash, of the files that the release's top level read."""
+    return dict(key_list(rel["reads"]))
+
+def saved_state(path, segment, program, keys):
+    """struct(offset, state: a ref) of the journal's saved state, if it is
+    program's, and the files that it read have now what they had: keys(path)
+    is that hash; else None."""
+    s = read_state(path, segment, program)
+    if s is None or any([(keys(p) ?? "") != (key ?? "") for p, key in key_list(s["reads"])]):
+        return None
+    return struct(offset = s["offset"], state = {"file": path + ".state", "start": s["start"], "end": s["end"]})
+
+def lines_before(path):
+    """What gives the state that the journal's file FILE goes on from: its
+    snapshot, and the lines of the segments after it."""
+    s = read_snapshot(path + ".snapshot")
+    out = [restore({"file": path + ".snapshot", "start": s["start"], "end": s["end"]})] if s is not None else []
+    through = s["through"] if s is not None else 0
+    return out + [lines_of({"file": "%s.%d" % (path, n)}, quiet = True) for n in segments(path) if n > through]
+
+def lines_from(path, start, end = -1):
+    """The lines of FILE from byte start up to end."""
+    return lines_of({"file": path, "start": start} if end < 0 else {"file": path, "start": start, "end": end}, quiet = True)
+
+def check_ran(rel, ran):
+    """Fails unless the program got through all, and said what its state is."""
+    number = int_of(rel["number"])
+    if "unknown command from the host" in ran.why:
+        fail("release %d was recorded by a raisin that couldn't roll back yet" % number)
+    if not ran_whole(ran):
+        fail("release %d's program can't be run on its own state: %s" % (number, why_not(ran)))
+    if ran.state is None:
+        fail("release %d's state can't be written: %s" % (number, why_not(ran)))
+
+def dump(path, rel, parts):
+    """The hash of the state that the release has after parts."""
+    ran = run_release(path, rel, parts + [line("\0dump")])
+    check_ran(rel, ran)
+    return ran.state ?? ""
+
+def end_state(path, rel, segment, size):
+    """The hash of the state that the release has at the journal's end, size
+    bytes into the file after that segment, which the host keeps."""
+    known = recorded(rel)
+    saved = saved_state(path, segment, str_of(rel["program"]), lambda p: known.get(p) ?? None)
+    before = [restore(saved.state)] if saved is not None else lines_before(path)
+    state = dump(path, rel, before + [lines_from(path, saved.offset if saved is not None else 0, size)])
+    # (and it can be restored: a rollback will)
+    if dump(path, rel, [restore({"given": state})]) != state:
+        fail("restoring it gives another state")
+    return state
+
+def inputs_of(path, rel):
+    """The events that the release's program takes: struct(ids: the fields
+    that say which member an event is for, inputs: a variable's name ->
+    struct(needs: the fields it must have, reads: those that the program reads,
+    or None if that may be any)); None if the program can't say ("\0inputs" in
+    compiler/ext/reactive.ray: one recorded before that was there)."""
+    ran = run_release(path, rel, [line("\0inputs")])
+    if ran.status != 0:
+        return None
+    ids, inputs = {}, {}
+    for said, _ in ran.rows:
+        for l in said:
+            words = l.split(" ")
+            if words[0] == "ids":
+                ids.update({f: True for f in words[1:]})
+            elif words[0] == "input":
+                inputs[words[1]] = struct(needs = _names(words[2]), reads = None if words[3] == "*" else _names(words[3]))
+    return struct(ids = ids, inputs = inputs) if ids else None
+
+def _names(s):
+    return s.split(",") if s != "" else []
+
+def would_lose(path, before, now):
+    """What events release now takes that the release before it, which it could
+    be rolled back to, wouldn't take whole: [text], or [] if either can't
+    say."""
+    if str_of(before["program"]) == str_of(now["program"]) or is_sharded(before):
+        return []
+    was = inputs_of(path, before)
+    takes = inputs_of(path, now) if was is not None else None
+    if was is None or takes is None:
+        return []
+    out, n = [], int_of(before["number"])
+    for name, i in takes.inputs.items():
+        old = was.inputs.get(name)
+        if old is None:
+            out.append("%s: release %d takes no events of it, so they would be set aside" % (name, n))
+            continue
+        for f in old.needs:
+            if f not in i.needs:
+                out.append("%s.%s: release %d needs it, so events without it would be set aside" % (name, f, n))
+        read = old.reads
+        if read is not None:
+            for f in i.reads ?? []:
+                if f not in read and f not in was.ids:
+                    out.append("%s.%s: release %d doesn't read it, so it would be ignored" % (name, f, n))
+    return out

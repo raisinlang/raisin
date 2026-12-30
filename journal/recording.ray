@@ -1,0 +1,413 @@
+# recording.ray — the releases of a program that a journal has seen (a start
+# with --releases): what going back to the release before the current one
+# needs, kept beside the journal, and what a program that runs adds to it.
+#
+# FILE.releases/current        the current release's number, <n>
+# FILE.releases/<n>/release.json  what release n is (below)
+# FILE.releases/<n>/program.wasm  the program, as compiled
+# FILE.releases/<n>/files/<sha256>  the contents of the files it is made
+#                              of (--release_with: a server's templates),
+#                              of those its top level read, and of its source
+# FILE.releases/<n>/start      FILE.snapshot as it was when release n
+#                              began, if there was one
+# FILE.releases/<n>/sent       what Raisin sent to other systems from the
+#                              program's state in release n, a JSON object
+#                              a line (`.sent`: running.ray's note_sent)
+# FILE.releases/<n>/state      the state release n ended with, once the
+#                              next one has begun (as FILE.snapshot, but
+#                              without its first line)
+# FILE.releases/<n>/replaced   what the files that release n wrote held
+#                              before it first did, a JSON object a line:
+#                              {path, key: the sha256 of the contents (in
+#                              files/), or null if there was no such file}
+# FILE.releases/<n>/writes     of a release that a rollback or an upgrade
+#                              began: the files that are to be written then,
+#                              [[path, sha256]]
+# FILE.releases/<n>/aside      of a release that a rollback began: the
+#                              events it couldn't apply, as the journal had
+#                              them
+# FILE.releases/<n>/site/      of such a release: the files a server serves
+#                              it from (site_files)
+# FILE.releases/events-<n>-<date>/  the journal's segments up to when release
+#                              n was rolled back, or upgraded from its state,
+#                              and their FILE.times (`times`): only a backup
+#                              (backup.ray) and a replay of all that ever came
+#                              (copy.ray's all_parts) read them, and nothing
+#                              removes them
+# FILE.releases/server         where the server that runs it can be asked for
+#                              a rollback: a Unix socket's path
+#                              (host/serve/rollback.go)
+# FILE.releases/running        the process that runs the journal's program,
+#                              or rolls it back, now (running.ray's
+#                              note_running)
+#
+# The current release and the one before it are kept. release.ray writes them,
+# and has the journal begin again (releases.ray says which files there are
+# then), all at once: a crash leaves all of that, or none.
+# release.json:
+#   number, date   (when it was first run)
+#   id             tells releases apart: a hash of the program, its
+#                  arguments and the files of --release_with
+#   program, args  a hash of the program as compiled (not of how) and its
+#                  arguments, which the host makes; and those
+#   shards         only if it ran with --shards, which there was once: its
+#                  state is no program's now
+#   files, reads   [[path, sha256 or null if it couldn't be read]]: those
+#                  of --release_with, and those the top level read, as of
+#                  the release's last start (another content of the latter
+#                  makes no new release: a program may read what it wrote)
+#   clock          what the clock said when the top level read it, then
+#   start          where the release's events begin: {segment, offset,
+#                  check: a hash of what is just before it, by which a
+#                  journal put in place of this one is known}: after
+#                  offset bytes of FILE's segment `segment` + 1 (which is
+#                  FILE itself until the next `.snapshot`)
+#   through        the last segment that `start` (the snapshot) holds
+#   cwd            the directory that relative paths are from
+#   publishes      the variables whose members Raisin sends to other
+#                  systems: "M_call", and "M_response:FIELD", FIELD being
+#                  the one that names the request answered
+#   site           what bin/raisinserve serves it from: {program,
+#                  templates, descriptor}, paths among files (or null)
+#   rolledBack     of a release that a rollback began: the release that was
+#                  rolled back, {number, id}, whose program isn't run again by
+#                  itself; as is that this one runs the program of release `of`
+#   upgraded       true if an upgrade began it, with the state that the
+#                  release before it had, carried over (release/upgrade.ray)
+#   pending        true until the files that a rollback, or an upgrade, is to
+#                  write (`writes`) are written (finish_pending)
+#   sources        the program's source, which the next upgrade compares with
+#                  the new one: {file, options: the type checker's, files:
+#                  [[path, sha256]]}, or null (it was run compiled)
+#
+# A run of a program is told of by its host as a dict: path, the journal's;
+# program and args, as release.json's; files, the paths of --release_with;
+# publishes and site; sources (read_sources), or None; and more for
+# release/upgrade.ray.
+
+load("../system/apart.ray", "absolute", "current_dir", "give", "put_out", "relative", "take_in")
+load("../system/files.ray", "copy_whole", "dir_of", "info", "make_dirs", "read")
+load("../system/host.ray", "json_decode", "json_encode")
+load("journal.ray", "current_release", "int_of", "record", "str_of")
+load("release.ray", "add_replaced", "finish_switch", "forget_releases", "is_same_journal", "update_release")
+load("running.ray", "note_running", "running", "stop_running")
+
+# ---- a release's record, rel
+
+def release_at(path, n):
+    """Release n of the journal at path, or None if it isn't kept."""
+    text = read("%s.releases/%d/release.json" % (path, n))
+    return record(text) if text is not None else None
+
+def dir_of_release(path, rel):
+    return "%s.releases/%d" % (path, int_of(rel["number"]))
+
+def file_of(path, rel, key):
+    """The file that has contents of the release."""
+    return "%s/files/%s" % (dir_of_release(path, rel), key)
+
+def text_of(rel):
+    """Its release.json: a line for each field, for people that read it."""
+    return "{\n" + ",\n".join([" %s: %s" % (json_encode(k), json_encode(v, False)) for k, v in rel.items()]) + "\n}\n"
+
+def key_list(x):
+    """[(path, hash or None)], of a record (as read, or as made here)."""
+    return [(str_of(p), cast(key, str)) for p, key in [list(f) ?? ["", None] for f in cast(x, list) ?? []]]
+
+def strings(x):
+    return [str_of(s) for s in cast(x, list) ?? []]
+
+def dict_of(x):
+    return cast(x, dict) ?? {}
+
+def cwd_of(rel):
+    return cast(rel.get("cwd"), str) ?? current_dir()
+
+def source_files(rel):
+    """The files of the release's source, [] if that isn't known."""
+    return key_list(dict_of(rel.get("sources")).get("files"))
+
+def same_journal(path, rel):
+    """Is the journal at path the one that the release began in?"""
+    start = dict_of(rel["start"])
+    return is_same_journal(path, int_of(start["segment"]), int_of(start["offset"]), str_of(start["check"]))
+
+def hash_files(paths):
+    """The files at paths, which the host keeps: [(path, hash or None)]."""
+    return [(p, take_in(p)) for p in paths]
+
+def id_of(program, files):
+    return give(json_encode((program, files), False))
+
+def is_program(rel, program):
+    """Is that program the one that the release runs? (One that ran with
+    --shards, which there was once, is another: its state is no program's
+    now.)"""
+    return str_of(rel["program"]) == program and not is_sharded(rel)
+
+def is_sharded(rel):
+    return rel.get("shards") is not None
+
+def made_of(sources, files, args):
+    """Tells whether two programs were made of the same files, wherever those
+    are: sources, or None, and files are as key_list's. Also those of two
+    groups of keys (--keys). (host/serve/groupupgrade.go's madeOf does it, too.)"""
+    return give(json_encode((_keys(sources) if sources is not None else None, _keys(files), [a for a in args if not a.startswith("%keys=")]), False))
+
+def _keys(files):
+    return sorted([k ?? "" for _, k in files])
+
+def made_of_run(run):
+    sources = run["sources"]
+    return made_of(key_list(dict_of(sources)["files"]) if sources is not None else None, hash_files(strings(run["files"])), strings(run["args"]))
+
+def made_of_release(rel):
+    return made_of(source_files(rel) if rel.get("sources") is not None else None, key_list(rel["files"]), strings(rel["args"]))
+
+def read_sources(file, options, deps):
+    """The source of the program at file, which the type checker is run on
+    with options: all .ray files that it is made of (deps: those that the
+    compiler read), and what is beside them for the checker."""
+    paths = list(deps)
+    for o in options:
+        for start in ("--form=", "--descriptor_set="):
+            if o.startswith(start) and len(o) > len(start):
+                paths.append(o[len(start):])
+    paths += [p + "_t" for p in deps if info(p + "_t") is not None]
+    return {"file": file, "options": options, "files": hash_files(list({p: True for p in paths}))}
+
+# ---- before the program runs
+
+def their_release(path):
+    """The journal at path's current release: (it, or None if there is none,
+    or it isn't of this journal; what there is to say). If a rollback or an
+    upgrade was cut short, it is done first."""
+    rel = current_release(path)
+    said = ""
+    if rel is not None and (rel.get("pending") ?? False) == True:
+        why = finish_pending(path, rel)
+        if why is not None:
+            said = "%s %s: %s\n" % ("rolling back" if rel.get("rolledBack") is not None else "upgrading", path, why)
+        rel = current_release(path)
+    return (rel if rel is not None and same_journal(path, rel) else None), said
+
+def finish_pending(path, rel):
+    """The last step of a rollback or an upgrade, once the journal goes on
+    from release rel: the files that it is to have written are written. It can
+    be done again, so a crash meanwhile does no harm: the next start (or
+    rollback, or upgrade) does it. Returns why files couldn't be written, or
+    None."""
+    number = int_of(rel["number"])
+    finish_switch(path, number, text_of(rel), int_of(rel["through"]), str_of(rel["date"]))  # (if an older raisin began it)
+    files = key_list(json_decode(read(dir_of_release(path, rel) + "/writes") ?? "[]"))
+    cwd = cwd_of(rel)
+    why = put_out([(absolute(p, cwd), {"file": file_of(path, rel, key ?? "")}) for p, key in files]) if files else None
+    update(path, rel, {"pending": False}, {})
+    return why
+
+def update(path, rel, fields, keys):
+    """Has the release's record have those fields; keys: the hashes of
+    contents that its files are to have, as a dict."""
+    number = int_of(rel["number"])
+    for k, v in fields.items():
+        rel[k] = v
+    update_release(path, number, text_of(rel), {".releases/%d/files/%s" % (number, k): k for k in keys})
+
+def as_it_ran(run, rel, is_copy, forced, resuming):
+    """Is the journal's current release to be run, as recorded, in place of
+    the program of run (None: there is none)? (That; what there is to say.)
+    is_copy: --copy; forced: --release."""
+    if run is None or resuming:
+        chosen, other = True, False
+    else:
+        program = str_of(run["program"])
+        # (several copies go over to another program together: --upgrade)
+        other = is_copy and not is_program(rel, program)
+        back = rel.get("rolledBack")
+        chosen = other or (not forced and back is not None and id_of(program, hash_files(strings(run["files"]))) == str_of(dict_of(back)["id"]))
+    if not chosen:
+        return False, ""
+    if is_sharded(rel):
+        fail("release %d ran with --shards, which there is no more: start a program with --replay" % int_of(rel["number"]))
+    if other and run is not None and made_of_release(rel) != made_of_run(run):
+        return True, "the copies run release %d, not the program given: `raisinserve %s`, beside one of them, has all go over to it\n" % (int_of(rel["number"]), _upgrade_of(run))
+    return True, ""
+
+def _upgrade_of(run):
+    """What to give bin/raisinserve to upgrade the server on the journal to the
+    program: the journal too, if it isn't the program's own
+    (host/serve/journal.go)."""
+    path = str_of(run["path"])
+    base, _, group = path.rpartition(".group")
+    if [a for a in strings(run["args"]) if a.startswith("%keys=")] and group.isdigit():
+        path = base
+    program = cast(dict_of(run["site"]).get("program"), str) ?? written_as(str_of(run["file"]))
+    own = program[:-len(".ray")] if program.endswith(".ray") else program
+    return ("" if path == own + ".journal" else "--journal=%s " % path) + "--upgrade " + program
+
+def written_as(file):
+    """The program as it was written, of the one that serve/serve.ray made of
+    it to run."""
+    if file.endswith(".serve.ray"):
+        own = file[:-len(".serve.ray")] + ".ray"
+        if info(own) is not None:
+            return own
+    return file
+
+def release_file(file):
+    """PROGRAM.release, of the program at file (release/file.ray)."""
+    base = written_as(file)
+    for end in (".ray", ".star"):
+        base = base.removesuffix(end)
+    return base + ".release"
+
+def site_files(path, rel):
+    """The files that a server serves the release from (its site), put where
+    it can read them: {program, templates, descriptor}, their paths."""
+    site = dict_of(rel["site"])
+    program, templates, descriptor = str_of(site["program"]), str_of(site["templates"]), cast(site.get("descriptor"), str) ?? ""
+    root = dir_of_release(path, rel) + "/site"
+    out = {"program": root + "/program/" + program[program.rfind("/") + 1:], "templates": root + "/templates",
+           "descriptor": root + "/descriptor.binpb" if descriptor != "" else None}
+    make_dirs(root + "/templates")
+    cwd = current_dir()
+    for p, key in key_list(rel["files"]):
+        if key is None:
+            continue
+        to = []
+        if p == program:
+            to.append(str_of(out["program"]))
+        if descriptor != "" and p == descriptor:
+            to.append(root + "/descriptor.binpb")
+        under = relative(absolute(p, cwd), absolute(templates, cwd))
+        if not under.startswith(".."):
+            to.append(root + "/templates/" + under)
+        for t in to:
+            # (another process may be reading it: raisinserve's groups are several)
+            if (take_in(t) ?? "") == key:
+                continue
+            make_dirs(dir_of(t))
+            copy_whole(file_of(path, rel, key), t)
+    return out
+
+# ---- while the program runs: state is a dict, of one run
+
+def open_recording(state, path):
+    """The journal at path is about to be read, by a run with --releases.
+    Returns (its current release, or None; what there is to say)."""
+    other = running(path)
+    if other is not None and (other["what"] ?? "") == "rollback":
+        fail("journal %s: it is being rolled back, or upgraded (process %d)" % (path, int_of(other["pid"])))
+    rel = current_release(path)
+    said = ""
+    if rel is not None and not same_journal(path, rel):
+        said = "%s isn't the journal that %s.releases was made for: its releases are forgotten\n" % (path, path)
+        forget_releases(path)
+        rel = None
+    if rel is not None:
+        note_running(path, "run")
+    state.update({"path": path, "held": {}, "noted": None})
+    return rel, said
+
+def is_current(rel, run, files):
+    """Is the program of run, made of files too, that release? The same files
+    by other names (from another directory, say) make no other release."""
+    if rel is None or is_sharded(rel):
+        return False
+    program = str_of(run["program"])
+    if str_of(rel["id"]) == id_of(program, files):
+        return True
+    return str_of(rel["program"]) == program and _whole(key_list(rel["files"]), cwd_of(rel)) == _whole(files, current_dir())
+
+def _whole(files, cwd):
+    return sorted([(absolute(p, cwd), key ?? "") for p, key in files])
+
+def goes_on(run):
+    """Does the program go on from a state of the journal's, as its own?"""
+    return is_current(current_release(str_of(run["path"])), run, hash_files(strings(run["files"])))
+
+def fields_of(run, reads, clock):
+    """What a release's record has as of its last start: reads and clock, what
+    the top level read."""
+    return {"reads": reads, "clock": clock, "cwd": current_dir(), "publishes": run["publishes"], "site": run["site"], "sources": run["sources"]}
+
+def keys_of(*lists):
+    """The hashes of files, [(path, hash or None)] each, as a dict."""
+    return {k: True for list in lists for _, k in list if k is not None}
+
+def start_again(run, reads, clock):
+    """The journal was replayed. False if the program isn't its current release:
+    then another begins here (release/record.ray). If it is, what changed
+    since its last start is noted."""
+    path = str_of(run["path"])
+    rel = current_release(path)
+    files = hash_files(strings(run["files"]))
+    if rel is None or not is_current(rel, run, files):
+        return False
+    now = fields_of(run, reads, clock) | {"files": files, "id": id_of(str_of(run["program"]), files)}
+    if any([json_encode(rel.get(k)) != json_encode(v) for k, v in now.items()]):
+        update(path, rel, now, keys_of(files, key_list(reads), key_list(dict_of(run["sources"]).get("files"))))
+    return True
+
+def begun(state):
+    """The release that runs is recorded: what the files that were written
+    until now held is noted. Returns the release."""
+    path = state["path"]
+    note_running(path, "run")
+    rel = current_release(path) ?? {}
+    noted = read_replaced(path, rel)
+    _note_replaced(path, rel, [(p, key) for p, key in state["held"].items() if p not in noted])
+    state["noted"] = {p: True for p in list(noted) + list(state["held"])}
+    state["held"] = {}
+    return rel
+
+def before_write(state, paths):
+    """What the files at paths hold is noted, before the program writes them,
+    if its release didn't write them yet."""
+    noted = state["noted"]
+    now = []
+    for p in paths:
+        if p in state["held"] or (noted is not None and p in noted):
+            continue
+        there, key = contents_now(p)
+        if not there:
+            continue  # (no plain file)
+        if noted is not None:
+            noted[p] = True
+            now.append((p, key))
+        else:
+            state["held"][p] = key
+    if now:
+        path = state["path"]
+        rel = current_release(path) ?? {}
+        why = test_catch(lambda: _note_replaced(path, rel, now))
+        if why is not None:
+            fail("%s/replaced: %s (the files were not written)" % (dir_of_release(path, rel), why))
+
+def contents_now(path):
+    """What a file that is about to be written holds: (True, its hash, or None
+    if there is none), or (False, None) if it isn't a plain file."""
+    i = info(path)
+    if i is None:
+        return True, None
+    key = take_in(path) if i.kind == "file" else None
+    return key is not None, key
+
+def _note_replaced(path, rel, files):
+    if files:
+        number = int_of(rel["number"])
+        add_replaced(path, number, {".releases/%d/files/%s" % (number, k): k for k in keys_of(files)}, [replaced_line(p, key) for p, key in files])
+
+def replaced_line(path, key):
+    return json_encode({"path": path, "key": key})
+
+def read_replaced(path, rel):
+    """What the files that the release writes held before: path -> hash, or
+    None if there was none."""
+    text = read(dir_of_release(path, rel) + "/replaced") ?? ""
+    lines = [record(l) for l in text.split("\n")[:-1]]
+    return {str_of(r["path"]): cast(r["key"], str) for r in lines}
+
+def close_recording(state):
+    if "path" in state:
+        stop_running(state["path"])

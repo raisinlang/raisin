@@ -26,12 +26,13 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           ("Host code in raisin"); host/system.mjs answers,
                           and host/diskfiles.mjs for its files
     journal/              what keeps the files of a journal: backups,
-                          restoring, copies to play on (design/journal.md);
+                          restoring, copies to play on, the record of its releases
+                          (design/journal.md);
                           host/askjournal.mjs calls it
-    release/              what changed between two releases of a program, and
+    release/              releases of a program: what changed between two, and
                           whether the new one can go on from the old one's
-                          state, or is safe; what a rollback comes to;
-                          host/compare.mjs and host/rollback.mjs run it
+                          state, or is safe; upgrades, rollbacks, checking a
+                          backup; host/askjournal.mjs calls it
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
@@ -589,6 +590,13 @@ serve/, session/, release/ and journal/.
   of adding events, on the same pretend disk. It also finishes switches that a raisin from before
   that left half done. A lock that a process made just before the power was cut
   may be there and empty: it counts as nobody's.
+- Releases, upgrades, rollbacks and checking a backup were about 1,700 lines of
+  JavaScript, and are now Raisin too (journal/recording.ray, release/), so that
+  each host has them. A host only runs a program apart when asked
+  (system/apart.ray), and keeps contents by their hash: states can have many
+  megabytes, which a program wouldn't read quickly. With 20,000 events, a rollback takes
+  4.1 s as before, an upgrade 1.8 s; a start with --releases takes
+  0.1 s more (1.25 s). release/ is only loaded when it is asked.
 - A call's arguments are JSON, which the program reads at about 3 MB a
   second; as text (Raisin's tell) it splits them at 25. So release/ is given
   a rollback's events as text: 30,000 of them take about 1.5 s more than

@@ -1,0 +1,23 @@
+# Type annotations for again.ray.
+type Release = dict[Any, Any | None]
+type Ref = dict[str, Any]
+type Part = dict[str, Any]
+type Row = tuple[list[str], str]
+type Apart = struct[status: int, ended: bool, part: int, n: int, why: str, rows: list[Row], counts: list[int], state: str | None,
+                    writes: list[tuple[str, str, str]], reads: list[list[str | None]], clock: list[str], out: str]
+
+def reason(text: str) -> str
+def ran_whole(ran: Apart) -> bool
+def why_not(ran: Apart) -> str
+def run_release(path: str, rel: Release, parts: list[Part], text: str) -> Apart
+def restore(ref: Ref) -> Part
+def recorded(rel: Release) -> dict[str, str | None]
+def saved_state(path: str, segment: int, program: str, keys: (str) -> str | None) -> struct[offset: int, state: Ref] | None
+def lines_before(path: str) -> list[Part]
+def lines_from(path: str, start: int, end: int) -> Part
+def check_ran(rel: Release, ran: Apart) -> None
+def dump(path: str, rel: Release, parts: list[Part]) -> str
+def end_state(path: str, rel: Release, segment: int, size: int) -> str
+def inputs_of(path: str, rel: Release) -> struct[ids: dict[str, bool], inputs: dict[str, struct[needs: list[str], reads: list[str] | None]]] | None
+def _names(s: str) -> list[str]
+def would_lose(path: str, before: Release, now: Release) -> list[str]

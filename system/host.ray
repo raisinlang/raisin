@@ -49,10 +49,10 @@ def ask_str(question, arg = ""):
 _ESCAPES = {"\"": "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 _HEX = "0123456789abcdef"
 
-def _quote(s):
+def _quote(s, html):
     """s as a JSON string, as starlark-go writes it: printable ASCII with
     only " and \\ escaped (strconv.Quote), anything else as Go's
-    encoding/json (which also escapes <, > and &)."""
+    encoding/json (which also escapes <, > and &, if html)."""
     plain = True
     for c in s.elems():
         if ord(c) < 32 or ord(c) > 126:
@@ -64,7 +64,7 @@ def _quote(s):
     for c in s.codepoints():
         n = ord(c)
         e = _ESCAPES.get(c)
-        if e is not None:
+        if e is not None and (html or c not in "<>&"):
             out.append(e)
         elif n < 32 or n == 0x2028 or n == 0x2029:
             out.append("\\u%s%s%s%s" % (_HEX[n >> 12], _HEX[(n >> 8) & 15], _HEX[(n >> 4) & 15], _HEX[n & 15]))
@@ -72,7 +72,7 @@ def _quote(s):
             out.append(c)
     return "\"" + "".join(out) + "\""
 
-def _encode(x, out, depth):
+def _encode(x, out, depth, html):
     if depth > 1000:
         fail("json.encode: cycle in JSON structure")
     t = type(x)
@@ -87,7 +87,7 @@ def _encode(x, out, depth):
             fail("json.encode: cannot encode non-finite float %s" % x)
         out.append(str(x))
     elif t == "string":
-        out.append(_quote(x))
+        out.append(_quote(x, html))
     elif t == "dict":
         keys = []
         for k in x:
@@ -98,37 +98,38 @@ def _encode(x, out, depth):
         for i, k in enumerate(sorted(keys)):
             if i > 0:
                 out.append(",")
-            out.append(_quote(k))
+            out.append(_quote(k, html))
             out.append(":")
-            _encode(x[k], out, depth + 1)
+            _encode(x[k], out, depth + 1, html)
         out.append("}")
     elif t in ("list", "tuple", "set"):
         out.append("[")
         for i, e in enumerate(x):
             if i > 0:
                 out.append(",")
-            _encode(e, out, depth + 1)
+            _encode(e, out, depth + 1, html)
         out.append("]")
     elif t == "struct" and dir(x) == ["case", "values"]:
         # (a case value, as reflect.ray reads one: the server's own JSON)
-        out.append("{\"\":" + _quote(str(x.case)) + ",\"values\":")
-        _encode(x.values, out, depth + 1)
+        out.append("{\"\":" + _quote(str(x.case), html) + ",\"values\":")
+        _encode(x.values, out, depth + 1, html)
         out.append("}")
     elif t == "struct":
         out.append("{")
         for i, k in enumerate(sorted(dir(x))):
             if i > 0:
                 out.append(",")
-            out.append(_quote(k))
+            out.append(_quote(k, html))
             out.append(":")
-            _encode(getattr(x, k), out, depth + 1)
+            _encode(getattr(x, k), out, depth + 1, html)
         out.append("}")
     else:
         fail("json.encode: cannot encode %s as JSON" % t)
 
-def json_encode(x):
+def json_encode(x, html = True):
+    """x as JSON. html: <, > and & are escaped, as starlark-go does."""
     out = []
-    _encode(x, out, 0)
+    _encode(x, out, 0, html)
     return "".join(out)
 
 _WS = " \t\r\n"

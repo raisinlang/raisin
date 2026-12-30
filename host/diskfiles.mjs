@@ -8,7 +8,9 @@ import {
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
+import { contentsOf, runApart, sha256 } from "./apart.mjs";
 import { Syncer } from "./syncer.mjs";
+import { callable, loadModule, writeFiles } from "./wasmhost.mjs";
 
 const encoder = new TextEncoder();
 const BLOCK = 1 << 20;
@@ -59,9 +61,16 @@ function startOf(pid) {
   }
 }
 
-/** The disk, for a Raisin program (system.mjs's Raisin's files). */
+/**
+ * The disk, for a Raisin program (system.mjs's Raisin's files). named(name):
+ * the module of one of raisin's own programs, for system/apart.ray. server:
+ * {pause(), stop()}, of what runs a journal's program; print(text).
+ */
 export class DiskFiles {
-  constructor() {
+  constructor(named = () => null) {
+    this.named = named;
+    this.server = null;
+    this.print = () => {};
     this.logs = new Map(); // id -> {fd, syncer}
     this.last = 0;
     this.given = new Map(); // key -> contents that a program may have put in a file without seeing them
@@ -289,8 +298,62 @@ export class DiskFiles {
     return startOf(pid) === start ? "" : null;
   }
 
+  // ---- system/apart.ray's: contents that are given by their hash
+
+  _take_in({ path }) {
+    let data;
+    try {
+      data = readFileSync(path);
+    } catch {
+      return null;
+    }
+    return this._give({}, data);
+  }
+
+  _take_part(ref) {
+    return this._give({}, contentsOf(ref, this.given));
+  }
+
+  _give(_, data) {
+    const key = sha256(data);
+    this.given.set(key, Buffer.from(data));
+    return key;
+  }
+
+  _put_out({ files }) {
+    return writeFiles(files.map(([path, ref]) => [path, contentsOf(ref, this.given)]));
+  }
+
+  _apart(about, text) {
+    return runApart(about, text, this.given, this.named);
+  }
+
+  _callable({ program }) {
+    return callable(loadModule(contentsOf(program, this.given))) ? "" : null;
+  }
+
+  _cwd() {
+    return process.cwd();
+  }
+
+  _ms() {
+    return String(Math.round(performance.now()));
+  }
+
+  _say(_, text) {
+    this.print(Buffer.from(text).toString());
+  }
+
+  _server({ what }) {
+    this.server[what]();
+  }
+
   _now() {
     return String(Math.floor(Date.now() / 1000));
+  }
+
+  _utc() {
+    return new Date().toISOString();
   }
 
   _wait({ ms }) {

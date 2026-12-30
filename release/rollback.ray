@@ -1,5 +1,5 @@
 # rollback.ray — what going back to the release before the current one comes
-# to (host/rollback.mjs; EXTENSIONS.md, "Rolling back"). The host runs both
+# to (EXTENSIONS.md, "Rolling back"). back.ray runs both
 # releases' programs again, a part of the events at a time, and tells here
 # what they said ("\0results": compiler/ext/reactive.ray, "snapshots"): what
 # became of each event and what was sent to other systems for it, by which
