@@ -351,6 +351,14 @@ pub const Tools = struct {
         return .{ .status = .failed, .text = try std.mem.concat(a, u8, &.{ out, deps.err.items }) };
     }
 
+    /// What program file, which passed the check, defines (typecheck/definitions.ray): JSON.
+    pub fn definitions(t: *Tools, file: []const u8, options: Flags) ![]const u8 {
+        try t.readChecker();
+        var r = Run{ .a = t.a, .annotations = true };
+        const got = try t.runChecker(file, try std.mem.concat(t.a, []const u8, &.{ &.{ "--print", "--definitions" }, options }), &r);
+        return if (got.status == .fine) got.text else t.failed("{s}", .{got.text});
+    }
+
     // "file:12: ..." or "file:12:3: ..."
     fn isPlace(s: []const u8) bool {
         const file = std.mem.indexOfScalar(u8, s, ':') orelse return false;

@@ -55,7 +55,7 @@ fill 2 7 | run p2 > /dev/null
 cmp -s $R/1/state $d/want || bad "the first release's end state"
 [ -e $R/2/state ] && bad "a leftover of a crash wasn't removed"
 [ "$(get 2 start.offset)" = "$(wc -c < $d/in1 | tr -d ' ')" ] || bad "where the second release begins"
-cmp -s $R/2/program.wasm $R/1/program.wasm && bad "the programs are the same"
+cmp -s $R/2/program* $R/1/program* && bad "the programs are the same"
 # (the file changed, and the journal is replayed with it: no other release)
 echo 20 > $d/rate
 run p2 < /dev/null > /dev/null
@@ -99,7 +99,7 @@ run p3 --release_with=$d/page.html < /dev/null
 [ "$(now)" = 5 ] || bad "another file of the release: release $(now), want 5"
 cat $R/4/files/* | grep -q '^a$' || bad "the release's file wasn't kept"
 # a state that can't be saved: the new release isn't run, and takes no event
-rm $R/5/program.wasm; cp $d/j $d/all
+rm $R/5/program*; cp $d/j $d/all
 fill 8 1 | run p2 > /dev/null 2> $d/err && bad "a release that can't be rolled back ran"
 grep -q "couldn't be rolled back to" $d/err || bad "nothing says that the release can't be rolled back: $(cat $d/err)"
 [ "$(now)" = 5 ] && [ ! -e $R/6 ] && cmp -s $d/j $d/all || bad "after a state that can't be saved"

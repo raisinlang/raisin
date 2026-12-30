@@ -27,7 +27,7 @@ const Passing = union(enum) {
 
 // ---- the units: which there are, build.sh decides
 
-const NAMES = [_][]const u8{ "journal", "parts", "releases", "main" };
+const NAMES = [_][]const u8{ "journal", "parts", "releases", "release", "main" };
 
 pub const Module = struct {
     unit: *const common.Unit,
@@ -95,7 +95,7 @@ pub const Tools = struct {
     }
 
     pub fn load(t: *Tools, _: []const u8) !*Module {
-        return t.failed("raisin: a native program runs no others yet", .{});
+        return t.failed("the program of that release runs in V8, which a native program hasn't. `bin/raisin --journal=FILE --releases PROGRAM` has the journal go over from it to a native one", .{});
     }
 
     pub fn ownChecker(t: *Tools) !*Module {
@@ -141,7 +141,6 @@ pub const Program = struct {
         const i = for (programs, 0..) |x, i| {
             if (x == null) break i;
         } else return error.TooManyPrograms;
-        if (m.vars().len > aside[i].len) return error.TooManyVariables;
         programs[i] = .{ .module = m, .debug = &m.debug, .index = i, .host = undefined };
         const p = &programs[i].?;
         p.host = .{ .engine = p, .client = client, .args = args };
@@ -171,6 +170,8 @@ pub const Program = struct {
         if (m.in_place == p) return;
         const vars = m.vars();
         if (m.in_place) |other| {
+            // (release/main.ray's are more, but it never runs twice at once)
+            if (vars.len > aside[other.index].len) return error.TooManyVariables;
             if (other.mem.len == 0) other.mem = try gpa.alloc(u8, m.mem().len);
             @memcpy(other.mem, m.mem());
             @memcpy(aside[other.index][0..vars.len], vars);

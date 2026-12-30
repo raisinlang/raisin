@@ -24,7 +24,7 @@
 # works out from what they said what it comes to.
 
 load("../journal/journal.ray", "current_release", "int_of", "last_segment", "record", "str_of")
-load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "file_of", "finish_pending", "is_sharded", "key_list", "read_replaced", "release_at", "source_files", "strings")
+load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "file_of", "finish_pending", "is_sharded", "key_list", "program_file", "read_replaced", "release_at", "source_files", "strings")
 load("../journal/running.ray", "note_running", "running", "stop_running")
 load("../journal/states.ray", "read_snapshot")
 load("../system/apart.ray", "absolute", "give", "is_callable", "line", "lines_here", "lines_of", "say", "take_in", "tell_server")
@@ -412,7 +412,7 @@ def _release_before(path, cur):
     if info(dir + "/state") is None:
         fail("%s has no saved state to go back to" % _day(prev))
     if cur.get("site") is not None:
-        if not is_callable({"file": dir + "/program.wasm"}):
+        if not is_callable({"file": program_file(path, prev)}):
             fail("%s was compiled before December 25, 2026: bin/raisinserve can't serve it any more" % _day(prev))
         if prev.get("site") is None:
             fail("%s was recorded without what bin/raisinserve serves it from" % _day(prev))
@@ -437,7 +437,7 @@ def _change(w, got, path, cur, write):
     for _, key in key_list(prev["files"]) + key_list(prev["reads"]) + source_files(prev):
         if key is not None:
             take_in(file_of(w["path"], prev, key))
-    program = take_in(dir_of_release(w["path"], prev) + "/program.wasm") ?? ""
+    program = take_in(program_file(w["path"], prev)) ?? ""
     was = cur.get("number")
     of = dict_of(prev.get("rolledBack")).get("of")
     rec = {k: v for k, v in prev.items() if k not in ("number", "start", "through", "rolledBack", "upgraded", "pending")} | {

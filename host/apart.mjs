@@ -23,7 +23,11 @@ export function contentsOf(ref, given) {
 /** The answer to the question. named(name): the module of one of raisin's own programs. */
 export function runApart({ program, args, parts, reads, disk, capture, optional, clock }, text, given, named) {
   const id = JSON.stringify(program);
-  if (!modules.has(id)) modules.set(id, program.named ? named(program.named) : loadModule(contentsOf(program, given)));
+  if (!modules.has(id)) {
+    const bytes = program.named ? null : contentsOf(program, given);
+    if (bytes?.subarray(0, 4).equals(Buffer.from("\x7fELF", "latin1"))) throw new Error("that release is a native program (raisin build), which bin/raisin runs");
+    modules.set(id, bytes ? loadModule(bytes) : named(program.named));
+  }
   const keep = (data) => {
     const key = sha256(data);
     given.set(key, Buffer.from(data));

@@ -3,7 +3,7 @@
 # ends with, what becomes of events, or what it takes.
 
 load("../journal/journal.ray", "int_of", "segments", "str_of")
-load("../journal/recording.ray", "dir_of_release", "file_of", "is_sharded", "key_list", "strings")
+load("../journal/recording.ray", "file_of", "is_sharded", "key_list", "program_file", "strings")
 load("../journal/states.ray", "read_snapshot", "read_state")
 load("../system/apart.ray", "line", "lines_of", "run_apart", "state_of")
 
@@ -26,7 +26,7 @@ def why_not(ran):
 
 def run_release(path, rel, parts, text = ""):
     """run_apart of release rel of the journal at path."""
-    return run_apart({"file": dir_of_release(path, rel) + "/program.wasm"}, strings(rel["args"]), parts, text,
+    return run_apart({"file": program_file(path, rel)}, strings(rel["args"]), parts, text,
                      reads = {p: None if key is None else {"file": file_of(path, rel, key)} for p, key in key_list(rel["reads"])},
                      clock = strings(rel["clock"]))
 
