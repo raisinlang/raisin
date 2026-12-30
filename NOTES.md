@@ -2160,6 +2160,9 @@ output, and as fast as Node, ms an event:
   of that one (host/zig/wasm.zig, `tagAt`). Between two calls of the same function it can't tell.
 - V8 goes by its flag `--stack-size` too where Wasm calls the host, not only by the isolate's
   stack limit: without it "Maximum call stack size exceeded" came far too early.
+- `bin/raisin` with `--releases`, against Node (10,000 orders and 10,000 fills): the first run 5.8 s (7.1),
+  a restart 1.25-1.35 s (the same), a rollback 4.5 s (4.2). Most of these is the program itself, in the same V8.
+- /proc/PID/stat says that it is empty: a reader that goes by a file's size gets nothing.
 
 ## Hints: faster code from the checker's types (December 2026)
 

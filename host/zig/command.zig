@@ -1,5 +1,4 @@
-//! The command line: host/run.mjs's, which says what each option does. What
-//! this can't do yet (releases, upgrades, backups) it refuses.
+//! The command line: host/run.mjs's, which says what each option does.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
@@ -7,17 +6,24 @@ const engine = @import("engine_v8.zig");
 const native = @import("native.zig");
 const plain = @import("plain.zig");
 const journals = @import("journal.zig");
-const Raisin = @import("system.zig").Raisin;
+const apart = @import("apart.zig");
+const Keepers = @import("system.zig").Keepers;
+const sourcesOf = @import("tools.zig").sourcesOf;
 const Tools = @import("tools.zig").Tools;
 
 const Allocator = std.mem.Allocator;
+const Value = std.json.Value;
 
 const USAGE =
     \\usage: raisin <file.wasm> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
     \\              [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] [--mode=play|releasable|safe]
-    \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh]]
+    \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh] [--releases [--release_with=FILE]... [--replay]]]
     \\              [--changes[=live] [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
+    \\       raisin --journal=FILE --rollback[=check|accept:LIST]
+    \\       raisin --journal=FILE --backup=DIR
+    \\       raisin --backup=check:DIR
+    \\       raisin --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
     \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] <file.ray> [-o PROGRAM]
     \\
 ;
@@ -39,10 +45,29 @@ const Options = struct {
     native: bool = false, // raisin build
     output: []const u8 = "",
     forms: ?[]const u8 = null,
-    play: bool = false,
+    mode: []const u8 = "releasable",
     journal: ?[]const u8 = null,
     save: ?u64 = null, // saved states, once the program worked for so many seconds
     fresh: bool = false,
+    play_on: bool = false, // only say where
+    releases: bool = false,
+    release_with: std.ArrayList([]const u8) = .empty,
+    publishes: std.ArrayList([]const u8) = .empty,
+    site: Value = .null,
+    copy: bool = false,
+    replay: bool = false,
+    anew: bool = false,
+    @"resume": bool = false,
+    which: bool = false,
+    finish: bool = false,
+    rollback: ?[]const u8 = null, // "", check or accept:LIST
+    upgrade: enum { no, yes, check, key } = .no,
+    expect: ?struct { key: []const u8, leads: []const u8, asked: []const u8 } = null,
+    live: bool = false,
+    into: ?[]const u8 = null,
+    backup: ?[]const u8 = null,
+    restore: ?[]const u8 = null,
+    until: ?[]const u8 = null,
     run: plain.Options = .{},
 
     // false: that isn't one of them
@@ -58,8 +83,8 @@ const Options = struct {
         } else if (after(x, "--forms=")) |v| {
             o.forms = v;
         } else if (after(x, "--mode=")) |v| {
-            o.play = eql(u8, v, "play");
-            if (!o.play and !eql(u8, v, "releasable") and !eql(u8, v, "safe")) return false;
+            o.mode = v;
+            if (!eql(u8, v, "play") and !eql(u8, v, "releasable") and !eql(u8, v, "safe")) return false;
         } else if (after(x, "--journal=")) |v| {
             o.journal = v;
         } else if (eql(u8, x, "--savestate")) {
@@ -68,6 +93,36 @@ const Options = struct {
             o.save = std.fmt.parseInt(u64, v, 10) catch return false;
         } else if (eql(u8, x, "--fresh")) {
             o.fresh = true;
+        } else if (after(x, "--release_with=")) |v| {
+            try o.release_with.append(a, v);
+        } else if (after(x, "--publishes=")) |v| {
+            try o.publishes.append(a, v);
+        } else if (after(x, "--release_site=")) |v| {
+            o.site = std.json.parseFromSliceLeaky(Value, a, v, .{}) catch return false;
+        } else if (after(x, "--expect=")) |v| {
+            o.expect = std.json.parseFromSliceLeaky(@typeInfo(@FieldType(Options, "expect")).optional.child, a, v, .{ .ignore_unknown_fields = true }) catch return false;
+        } else if (eql(u8, x, "--rollback")) {
+            o.rollback = "";
+        } else if (after(x, "--rollback=")) |v| {
+            if (!eql(u8, v, "check")) for (after(v, "accept:") orelse return false) |c| if (!std.ascii.isHex(c)) return false;
+            o.rollback = v;
+        } else if (eql(u8, x, "--upgrade")) {
+            o.upgrade = .yes;
+        } else if (after(x, "--upgrade=")) |v| {
+            o.upgrade = if (eql(u8, v, "check")) .check else if (eql(u8, v, "key")) .key else return false;
+        } else if (after(x, "--into=")) |v| {
+            o.into = v;
+        } else if (after(x, "--backup=")) |v| {
+            o.backup = v;
+        } else if (after(x, "--restore=")) |v| {
+            o.restore = v;
+        } else if (starts(u8, x, "--until=")) {
+            o.until = x["--until=".len..];
+        } else inline for (.{ .{ "--releases", "releases" }, .{ "--copy", "copy" }, .{ "--replay", "replay" }, .{ "--release", "anew" }, .{ "--resume", "resume" }, .{ "--which", "which" }, .{ "--finish", "finish" }, .{ "--live", "live" }, .{ "--play_on", "play_on" } }) |f| {
+            if (eql(u8, x, f[0])) {
+                @field(o, f[1]) = true;
+                break;
+            }
         } else return o.run.take(x);
         return true;
     }
@@ -84,98 +139,319 @@ pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
     const a = arena.allocator();
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
-    var o = Options{};
-    var program_args: std.ArrayList([]const u8) = .empty;
-    const dash = for (args, 0..) |x, i| {
-        if (eql(u8, x, "--")) break i;
-    } else args.len;
-    if (dash < args.len) for (args[dash + 1 ..]) |x| try program_args.append(a, x);
-    const before = args[0..dash];
-    var i: usize = 0;
-    while (i < before.len and starts(u8, before[i], "--")) : (i += 1) {
-        if (try o.take(a, before[i])) continue;
-        try say(a, "raisin: unknown option {s} (releases, upgrades and backups need node host/run.mjs still)\n{s}", .{ before[i], USAGE });
-        return 2;
-    }
-    if (o.run.keys == null) for (program_args.items) |x| if (after(x, "%keys=")) |k| {
-        o.run.keys = k;
+    var c = Command{ .a = a };
+    return c.run(args) catch |e| {
+        if (e != error.Failed) return e;
+        files.put(2, c.why);
+        return 1;
     };
-    const file: []const u8 = if (i < before.len) before[i] else {
-        files.put(2, USAGE);
-        return 2;
-    };
-    const name: []const u8 = if (i + 1 < before.len) before[i + 1] else "main";
-    var ints: std.ArrayList(i64) = .empty;
-    for (before[@min(i + 2, before.len)..]) |x| try ints.append(a, std.fmt.parseInt(i64, x, 10) catch {
-        try say(a, "raisin: {s} isn't a whole number, for {s}\n", .{ x, name });
-        return 2;
-    });
-    // (plain Starlark's .star too, e.g. starlark-go's own test files)
-    const star = ends(u8, file, ".ray") or ends(u8, file, ".star");
-    if (!star and (o.flags.items.len > 0 or o.compiler != null or o.compile_only or o.optimize or o.forms != null)) {
-        try say(a, "raisin: options are for .ray (or .star) files\n{s}", .{USAGE});
+}
+
+const Command = struct {
+    a: Allocator,
+    o: Options = .{},
+    args: std.ArrayList([]const u8) = .empty, // the program's
+    tools: Tools = undefined,
+    keepers: ?*Keepers = null,
+    why: []const u8 = "", // of error.Failed: all that is to be said
+
+    // How it ends, when it can't go on.
+    fn failed(c: *Command, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
+        c.why = try std.fmt.allocPrint(c.a, "raisin: " ++ f ++ "\n", args);
+        return error.Failed;
+    }
+
+    fn wrong(c: *Command, comptime f: []const u8, args: anytype) !i32 {
+        try say(c.a, "raisin: " ++ f ++ "\n{s}", args ++ .{USAGE});
         return 2;
     }
-    if (o.fresh and !(o.journal != null and o.play)) {
-        try say(a, "raisin: --fresh is for --mode=play on a journal (--journal=FILE)\n{s}", .{USAGE});
-        return 2;
+
+    fn own(c: *Command) !*Keepers {
+        if (c.keepers) |k| return k;
+        c.keepers = Keepers.start(&c.tools) catch |e| {
+            c.why = c.tools.why;
+            return e;
+        };
+        return c.keepers.?;
     }
-    const e = engine.Engine.init();
-    var t = Tools{ .a = a, .root = if (star or o.journal != null) try root(a) else "", .engine = e };
-    var keeper: ?*Raisin = null;
-    if (o.journal) |path| {
-        if (files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path}))) {
-            try say(a, "raisin: {s} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies and {s}.cluster\n", .{ path, path, path });
-            return 1;
+
+    // Why the last question to them failed.
+    fn reason(c: *Command, e: anyerror) []const u8 {
+        return if (e == error.Failed) (c.keepers orelse return std.mem.trimEnd(u8, c.why, "\n")).why else files.why(e);
+    }
+
+    fn ask(c: *Command, comptime T: type, name: []const u8, args: anytype) !T {
+        const k = try c.own();
+        return k.ask(T, c.a, name, args) catch |e| c.failed("{s}", .{c.reason(e)});
+    }
+
+    fn askRelease(c: *Command, comptime T: type, name: []const u8, args: anytype) !T {
+        const k = try c.own();
+        return k.askRelease(T, c.a, journals.warn, name, args) catch |e| c.failed("{s}", .{c.reason(e)});
+    }
+
+    fn run(c: *Command, args: []const [:0]const u8) !i32 {
+        const a = c.a;
+        const o = &c.o;
+        const dash = for (args, 0..) |x, i| {
+            if (eql(u8, x, "--")) break i;
+        } else args.len;
+        if (dash < args.len) for (args[dash + 1 ..]) |x| try c.args.append(a, x);
+        const before = args[0..dash];
+        var i: usize = 0;
+        while (i < before.len and starts(u8, before[i], "--")) : (i += 1) {
+            if (!try o.take(a, before[i])) return c.wrong("unknown option {s}", .{before[i]});
         }
-        keeper = Raisin.start(&t, "journal") catch |x| {
-            if (x != error.Failed) return x;
-            files.put(2, t.why);
-            return 1;
+        const rest = before[i..];
+        const file: ?[]const u8 = if (rest.len > 0) rest[0] else null;
+        c.tools = .{ .a = a, .root = "", .engine = engine.Engine.init() };
+        // (plain Starlark's .star too, e.g. starlark-go's own test files)
+        const star = if (file) |f| ends(u8, f, ".ray") or ends(u8, f, ".star") else false;
+        const backs_up = o.backup != null or o.restore != null or o.until != null;
+        if (star or o.journal != null or backs_up) c.tools.root = try root(a);
+        if (backs_up) return c.backUp(file != null);
+        if (o.journal) |path| {
+            if (!o.copy and files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path})))
+                return c.failed("{s} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies and {s}.cluster", .{ path, path, path });
+            const k = try c.own();
+            journals.finish(k.journal, a, path) catch |x| return c.failed("can't use {s}: {s}", .{ path, if (x == error.Failed) k.journal.why else files.why(x) });
+        }
+        if (o.finish) return 0;
+        if (o.rollback) |how| {
+            const path = o.journal orelse return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
+            if (file != null) return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
+            const k = try c.own();
+            if (o.live) k.disk.server = askServer;
+            const fine = k.askRelease(bool, a, print, "roll_back", .{ path, how, o.live, o.into }) catch |e| return c.failed("can't roll back {s}: {s}", .{ path, c.reason(e) });
+            return if (fine) 0 else 1;
+        }
+        const plays = eql(u8, o.mode, "play");
+        if ((o.fresh or o.play_on) and !(o.journal != null and plays)) return c.wrong("--fresh is for --mode=play on a journal (--journal=FILE)", .{});
+        if (o.journal != null and plays and o.upgrade == .no) {
+            const path = o.journal.?;
+            const k = try c.own();
+            const on = k.ask(struct { path: []const u8, copy: bool, said: []const u8 }, a, "play_on", .{ path, o.fresh }) catch |e| return c.failed("can't play on {s}: {s}", .{ path, c.reason(e) });
+            files.put(2, on.said);
+            if (o.play_on) {
+                print(try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .path = on.path, .copy = on.copy }, .{})}));
+                return 0;
+            }
+            o.journal = on.path;
+        }
+        const recording = o.journal != null and o.releases;
+        if (o.upgrade != .no and (!recording or !o.live or o.@"resume")) {
+            files.put(2, "raisin: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
+            return 2;
+        }
+        if (o.@"resume" and (!recording or file != null)) return c.wrong("--resume needs --journal=FILE and --releases, and no program", .{});
+        if (file == null and !o.@"resume") {
+            files.put(2, USAGE);
+            return 2;
+        }
+        if (file != null and !star and (o.flags.items.len > 0 or o.compiler != null or o.compile_only or o.optimize or o.forms != null))
+            return c.wrong("options are for .ray (or .star) files", .{});
+        const name: []const u8 = if (rest.len > 1) rest[1] else "main";
+        var ints: std.ArrayList(i64) = .empty;
+        for (rest[@min(2, rest.len)..]) |x| try ints.append(a, std.fmt.parseInt(i64, x, 10) catch {
+            try say(a, "raisin: {s} isn't a whole number, for {s}\n", .{ x, name });
+            return 2;
+        });
+        // (part of the program from here on)
+        if (o.run.keys) |k| try c.args.append(a, try std.fmt.allocPrint(a, "{s}{s}", .{ apart.KEYS, k }));
+        o.run.keys = null;
+
+        // ---- what is run
+        var current: Value = .null; // the journal's release
+        if (recording) {
+            const path = o.journal.?;
+            if (!plays) _ = try c.ask(Value, "refuse_played", .{path});
+            const rel, const said = try c.ask(struct { Value, []const u8 }, "release", .{path});
+            if (said.len > 0) journals.warn(said);
+            current = rel;
+            if (!plays and rel == .null) for (o.flags.items) |f| if (eql(u8, f, "--recursion"))
+                return c.failed("{s}", .{try c.askRelease([]const u8, "why_recursive", .{})});
+            if (o.@"resume" and rel == .null) return c.failed("{s}.releases has no release to run", .{path});
+        }
+        var bytes: []const u8 = "";
+        var sources: Value = .null;
+        if (star) {
+            const r = compile(a, &c.tools, file.?, o) catch |x| {
+                c.why = c.tools.why;
+                return x;
+            };
+            bytes = switch (r) {
+                .bytes => |b| b,
+                .status => |s| return s,
+            };
+            const options = try c.tools.checkOptions(o.flags.items, o.forms);
+            if (recording) {
+                var from: std.ArrayList([]const u8) = .empty;
+                for (try sourcesOf(a, bytes)) |p| if (!ends(u8, p, ".hints")) try from.append(a, p);
+                sources = try c.ask(Value, "read_sources", .{ file.?, options, from.items });
+            }
+            // (a journal's last release says more than the file; and without one
+            // there is no state to drop, so what the check warns of isn't said)
+            const known = current == .object and (current.object.get("sources") orelse .null) != .null;
+            if (!plays and !o.replay and !known and try mayBeReleased(a, file.?)) {
+                const said = try c.askRelease(struct { errors: ?[]const u8 }, "check_release", .{ file.?, options, o.mode, o.publishes.items });
+                if (said.errors) |x| {
+                    files.put(2, x);
+                    return 1;
+                }
+            }
+        } else if (file) |f| {
+            bytes = files.read(a, f) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), f });
+        }
+        var args_: []const []const u8 = c.args.items;
+        var releases: ?journals.Releases = null;
+        var recorded: ?*apart.Recorded = null; // the current release, if it is run as it was
+        if (recording) {
+            const path = o.journal.?;
+            const k = try c.own();
+            var kind: ?journals.Kind = null;
+            if (!o.@"resume") kind = .{
+                .path = path,
+                .file = file.?,
+                .program = try journals.keyOf(a, bytes, args_),
+                .bytes = try k.disk.keep(bytes),
+                .args = args_,
+                .files = o.release_with.items,
+                .publishes = o.publishes.items,
+                .site = o.site,
+                .sources = sources,
+                .mode = o.mode,
+                .replay = o.replay or plays,
+                .anew = o.anew,
+                .recursion = for (o.flags.items) |f| {
+                    if (eql(u8, f, "--recursion")) break true;
+                } else false,
+            };
+            if (current != .null and o.upgrade == .no) {
+                const as_it_was, const said = try c.ask(struct { bool, []const u8 }, "as_it_ran", .{ kind, current, o.copy, o.anew, o.@"resume" });
+                if (said.len > 0) journals.warn(said);
+                if (as_it_was) {
+                    const dir = try journals.dirOf(a, path, current);
+                    const wasm = try std.fmt.allocPrint(a, "{s}/program.wasm", .{dir});
+                    recorded = try journals.recorded(a, dir, current);
+                    bytes = files.read(a, wasm) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), wasm });
+                    args_ = (try std.json.parseFromValueLeaky(struct { args: []const []const u8 }, a, current, .{ .ignore_unknown_fields = true })).args;
+                    kind = null;
+                }
+            }
+            if (o.which) {
+                if (recorded != null) print(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
+                return 0;
+            }
+            if (recorded != null) try c.sayRolledBack(current);
+            if (try c.goesOver(kind, current)) |status| return status;
+            releases = .{ .kind = kind };
+        } else if (o.which) return 0;
+
+        var why: []const u8 = "";
+        const module = c.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
+        o.run.keys = null;
+        const its = try apart.ownArgs(a, args_, &o.run.keys);
+        var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
+        const path = o.journal orelse return engine.Program.run(module, &p.client, its, name, ints.items);
+        var r = try journals.Run.init(a, path, c.tools.root, bytes, args_);
+        r.recorded = recorded;
+        const j = try journals.Journal.init(c.keepers.?, r, if (releases) |*x| x else null, o.save);
+        p.journal = &j.link;
+        const status = try engine.Program.run(module, &p.client, its, name, ints.items);
+        j.close() catch |x| {
+            try say(a, "raisin: journal {s}\n", .{if (x == error.Failed) j.r.why else files.why(x)});
+            return 3;
         };
-        const r = keeper.?;
-        journals.finish(r, a, path) catch |x| {
-            try say(a, "raisin: can't use {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
-            return 1;
-        };
-        if (o.play) o.journal = (journals.playOn(r, a, path, o.fresh) catch |x| {
-            try say(a, "raisin: can't play on {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
-            return 1;
-        }).path;
+        return status;
     }
-    const bytes = if (star) blk: {
-        const r = compile(a, &t, file, &o) catch |x| switch (x) {
-            error.Failed => {
-                files.put(2, t.why);
-                return 1;
-            },
-            else => return x,
+
+    fn sayRolledBack(c: *Command, rel: Value) !void {
+        const back = rel.object.get("rolledBack") orelse return;
+        if (back != .object) return;
+        const x = try std.json.parseFromValueLeaky(struct { number: i64, rolledBack: struct { number: i64 }, date: []const u8 }, c.a, rel, .{ .ignore_unknown_fields = true });
+        const date = try c.a.dupe(u8, x.date[0..@min(16, x.date.len)]);
+        std.mem.replaceScalar(u8, date, 'T', ' ');
+        try say(c.a, "raisin: running release {d}{s}: release {d} was rolled back on {s} UTC (change the program, or give --release, to go on from there)\n", .{ x.number, if (c.o.@"resume") "" else ", not the program given", x.rolledBack.number, date });
+    }
+
+    // Another program than the journal's release goes on from the state of
+    // that, now, or as its server is asked to (--upgrade). An exit status, if
+    // there is nothing to run then.
+    fn goesOver(c: *Command, kind: ?journals.Kind, current: Value) !?i32 {
+        const o = &c.o;
+        const k = try c.own();
+        if (o.upgrade == .key) {
+            print(try std.fmt.allocPrint(c.a, "{s}\n", .{try c.ask([]const u8, "made_of", .{kind})}));
+            return 0;
+        }
+        const x = kind orelse return null;
+        if (o.upgrade == .no) {
+            if (current == .null or o.copy) return null;
+            _ = k.askRelease(Value, c.a, journals.warn, "at_start", .{ x, current }) catch |e| return c.refused(e);
+            return null;
+        }
+        if (o.expect) |must| if (!eql(u8, must.key, try c.ask([]const u8, "made_of", .{x}))) {
+            const site: []const u8 = if (o.site == .object) o.site.object.get("program").?.string else x.file;
+            try say(c.a, "{s} (or what it loads, or its pages) isn't the same on {s}, which leads, as on {s}: put the new version there too\n", .{ site, must.leads, must.asked });
+            return 1;
         };
-        break :blk switch (r) {
-            .bytes => |b| b,
-            .status => |s| return s,
-        };
-    } else files.read(a, file) catch |x| {
-        try say(a, "raisin: {s}, open '{s}'\n", .{ files.why(x), file });
+        k.disk.server = askServer;
+        _ = k.askRelease(Value, c.a, print, "upgrade", .{ x, o.upgrade == .check, o.into }) catch |e| return c.refused(e);
+        return 0;
+    }
+
+    fn refused(c: *Command, e: anyerror) !?i32 {
+        const why = c.reason(e);
+        if (after(why, "refused: ")) |x| try say(c.a, "{s}\n", .{x}) else try say(c.a, "raisin: not upgraded: {s}\n", .{why});
         return 1;
-    };
-    var why: []const u8 = "";
-    const module = e.load(bytes, &why) catch {
-        try say(a, "raisin: {s}\n", .{why});
-        return 1;
-    };
-    var own: std.ArrayList([]const u8) = .empty;
-    for (program_args.items) |x| if (!starts(u8, x, "%keys=")) try own.append(a, x);
-    var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
-    const path = o.journal orelse return engine.Program.run(module, &p.client, own.items, name, ints.items);
-    const j = try journals.Journal.init(keeper.?, try .init(a, path, t.root, bytes, own.items, o.run.keys), o.save);
-    p.journal = &j.link;
-    const status = try engine.Program.run(module, &p.client, own.items, name, ints.items);
-    j.close() catch |x| {
-        try say(a, "raisin: journal {s}\n", .{if (x == error.Failed) j.r.why else files.why(x)});
-        return 3;
-    };
-    return status;
+    }
+
+    fn backUp(c: *Command, has_program: bool) !i32 {
+        const a = c.a;
+        const o = &c.o;
+        const checks: ?[]const u8 = if (o.backup) |b| after(b, "check:") else null;
+        if ((o.backup == null) == (o.restore == null) or has_program or o.rollback != null or (o.until != null and o.restore == null) or (o.journal == null) != (checks != null))
+            return c.wrong("--backup=DIR and --restore=DIR [--until=...] need a journal (--journal=FILE), --backup=check:DIR none, and each no program", .{});
+        const k = try c.own();
+        if (checks) |dir| {
+            const tmp = try std.fmt.allocPrint(a, "{s}/raisin-check-{d}-{d}", .{ files.env("TMPDIR") orelse "/tmp", std.c.getpid(), files.now() });
+            try std.Io.Dir.cwd().createDirPath(files.io, tmp);
+            defer std.Io.Dir.cwd().deleteTree(files.io, tmp) catch {};
+            const fine = k.askRelease(bool, a, print, "check_backup", .{ dir, tmp }) catch |e| return c.failed("can't check {s}: {s}", .{ dir, c.reason(e) });
+            return if (fine) 0 else 1;
+        }
+        const path = o.journal.?;
+        print(if (o.backup) |dir|
+            k.ask([]const u8, a, "back_up", .{ path, dir }) catch |e| return c.failed("can't back up {s}: {s}", .{ path, c.reason(e) })
+        else
+            k.ask([]const u8, a, "restore", .{ path, o.restore.?, o.until }) catch |e| return c.failed("can't restore {s}: {s}", .{ path, c.reason(e) }));
+        return 0;
+    }
+};
+
+fn print(text: []const u8) void {
+    files.put(1, text);
+}
+
+// What runs the program, for --live: it pauses or stops it, and says when it did.
+fn askServer(what: []const u8) anyerror!void {
+    files.put(3, what);
+    files.put(3, "\n");
+    var b: [1]u8 = undefined;
+    while (true) {
+        const n = std.c.read(0, &b, 1);
+        if (n < 0 and std.posix.errno(n) == .INTR) continue;
+        if (n <= 0) return error.Gone;
+        if (b[0] == '\n') return;
+    }
+}
+
+// Can there be a PROGRAM.release (journal/recording.ray's release_file)? Most
+// programs have none, and needn't wait until what checks it is loaded.
+fn mayBeReleased(a: Allocator, file: []const u8) !bool {
+    const base = file[0..std.mem.lastIndexOfScalar(u8, file, '.').?];
+    if (files.exists(try std.fmt.allocPrint(a, "{s}.release", .{base}))) return true;
+    return ends(u8, base, ".serve") and files.exists(try std.fmt.allocPrint(a, "{s}.release", .{base[0 .. base.len - ".serve".len]}));
 }
 
 /// raisin build: a program of native code, checked as when it is run, and
@@ -266,13 +542,5 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
     const bytes = try t.compile(file, all);
     files.put(2, warnings);
     if (o.compile_only) return .{ .status = 0 };
-    if (!o.play) {
-        const written = if (ends(u8, file, ".serve.ray")) file[0 .. file.len - ".serve.ray".len] else file[0 .. std.mem.lastIndexOfScalar(u8, file, '.').?];
-        const release = try std.fmt.allocPrint(a, "{s}.release", .{written});
-        if (files.exists(release)) {
-            try say(a, "raisin: {s} is what this program was last released as, and only node host/run.mjs can check it against that yet (--mode=play runs it all the same)\n", .{release});
-            return .{ .status = 1 };
-        }
-    }
     return .{ .bytes = bytes };
 }

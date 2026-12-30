@@ -33,8 +33,9 @@ pub const Client = struct {
         read: *const fn (*Client, std.mem.Allocator, []const u8) anyerror![]u8 = readDisk,
         /// Files written by one update, all or none: null, or why not.
         save: *const fn (*Client, std.mem.Allocator, []const files.Output, Writer) anyerror!?[]const u8 = saveDisk,
-        /// The program asked for the time.
-        clock: *const fn (*Client) void = noClock,
+        /// The program asks for the time, which is now: what it is told
+        /// ("<seconds> <nanoseconds>"; it lasts until the next question).
+        clock: *const fn (*Client, now: []const u8) []const u8 = ownClock,
     };
     /// Whose files these are: written by a write_file of the program, or
     /// by an update of a reactive one (or its startup), at its end.
@@ -50,7 +51,9 @@ pub const Client = struct {
     fn noLine(_: *Client, _: i32) anyerror!?[]const u8 {
         return null;
     }
-    fn noClock(_: *Client) void {}
+    fn ownClock(_: *Client, now: []const u8) []const u8 {
+        return now;
+    }
     fn readDisk(_: *Client, a: std.mem.Allocator, path: []const u8) anyerror![]u8 {
         return files.read(a, path);
     }
@@ -153,8 +156,7 @@ pub fn Host(comptime E: type) type {
 
         /// A trap: still a traceback, but this is an internal error.
         pub fn reportTrap(h: *Self, message: []const u8, stack: []const u32) i32 {
-            var buf: [300]u8 = undefined;
-            const text = std.fmt.bufPrint(&buf, "internal error: {s}", .{message}) catch "internal error";
+            const text = std.mem.concat(gpa, u8, &.{ "internal error: ", message }) catch "internal error";
             h.printError(text, h.mine(stack), false, &.{}) catch {};
             return 3;
         }
@@ -348,8 +350,9 @@ pub fn Host(comptime E: type) type {
 
         pub fn time_query(h: *Self, ptr: i32, len: i32) i32 {
             var buf: [4096]u8 = undefined;
-            if (std.mem.eql(u8, h.mem(ptr, len), "now")) h.client.vtable.clock(h.client);
-            const s = zones.answer(&buf, h.mem(ptr, len)) orelse return -1;
+            const is_now = std.mem.eql(u8, h.mem(ptr, len), "now");
+            var s = zones.answer(&buf, h.mem(ptr, len)) orelse return -1;
+            if (is_now) s = h.client.vtable.clock(h.client, s);
             @memcpy(h.mem(0, @intCast(s.len)), s);
             return @intCast(s.len);
         }

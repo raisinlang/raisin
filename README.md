@@ -49,7 +49,7 @@ the tests), at the top of the checkout:
     node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
     printf 'qty: 3\n' | node host/run.mjs --changes examples/total.ray   # a reactive program: what each line changes
 
-    pip install ziglang==0.17.1 && host/zig/build.sh     # optional: the same without Node (no releases yet; design/native.md)
+    pip install ziglang==0.17.1 && host/zig/build.sh     # optional: the same without Node (design/native.md)
     bin/raisin examples/hello.ray
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
 

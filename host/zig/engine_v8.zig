@@ -155,6 +155,7 @@ pub const Program = struct {
         defer scope.leave();
         const p = try m.program(client, args);
         defer p.close();
+        p.host.outer = try p.depth();
         return p.begin(m, name, ints);
     }
 
