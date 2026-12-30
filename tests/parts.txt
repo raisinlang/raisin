@@ -51,6 +51,8 @@ rollback             together  tests/rollback.sh
 # against replays, and which releases are safe.
 play                 together  tests/play.sh
 upgrade_state        together  node tests/upgrade_state.mjs
+# One group's state, divided in two, against two that had their own events.
+divide_state         together  node tests/divide_state.mjs
 safe                 together  node tests/safe.mjs
 files                together  node tests/files.mjs
 journal_files        together  node tests/journal_files.mjs

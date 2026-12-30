@@ -95,6 +95,15 @@ class Rehearsal {
     ask.call("begin", [...new Set([...(this.cur.publishes ?? []), ...(this.prev.publishes ?? [])])]);
   }
 
+  // Is line one of a group's own (host/run.mjs's isOfGroup) that the old
+  // release's program, compiled before there were any, doesn't know?
+  unknown(line) {
+    if (line[0] !== 0) return false;
+    this.knows ??= releaseProgram(this.prev).includes("~owns[]");
+    if (!this.knows && line.includes("divide ")) throw new Error(`the group was divided since, which release ${this.prev.number}'s program can't be: it was compiled by an older raisin`);
+    return !this.knows;
+  }
+
   // Take in the events that came since, but the last `hold`. Returns how many.
   step(hold = 0) {
     for (;;) {
@@ -145,7 +154,7 @@ class Rehearsal {
     if (!steps) return false;
 
     const given = steps.map(([event, line, what, keys, repeated, by]) => ({
-      line: line ? all[event].line : null,
+      line: line && !this.unknown(all[event].line) ? all[event].line : null,
       given: what && { keys: Object.fromEntries(keys), repeated: repeated || null, refused: what === "refused" },
       sent: by.length > 0 ? new Map(by.map(([name, ns]) => [name, ns.map((n) => sent[n][2])])) : null,
     }));

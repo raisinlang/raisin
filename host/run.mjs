@@ -268,7 +268,7 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 // (journal/states.ray puts it there whole), so one it holds but not yet
 // removed is ignored (and removed) on start. A line of readLine's that
 // starts with a NUL byte is dropped (with a message on stderr): such lines
-// are the host's commands to the program.
+// are the host's commands to the program (but for those of isOfGroup).
 //
 // Saved states (--savestate): unlike a snapshot, FILE.state only saves
 // time. The journal keeps every line, and a restart whose program has
@@ -344,7 +344,16 @@ const NUL = 0;
 
 // `.ask orders_of(who = "ann")`: a component of the program's to ask, as
 // the command it is given, else null
-const askCommand = (line) => (line?.subarray(0, 5).equals(Buffer.from(".ask ")) ? Buffer.concat([Buffer.from("\0ask "), line.subarray(5)]) : null);
+const askCommand = (line) => (ASKS.test(line?.subarray(0, 9).toString("latin1") ?? "") ? Buffer.concat([Buffer.from("\0"), line.subarray(1)]) : null);
+const ASKS = /^\.(ask |divides |tops$)/;
+// (also `.divides {...}`, could the program be divided so, and `.tops`, the
+// largest keys that it has given: bin/raisinserve's, host/serve/divide.go)
+
+// The host's commands that are events of the program, of one group of several, and so
+// lines of the journal: which keys the groups go by, and that this one is
+// divided (compiler/ext/reactive.ray, "whose row it is"). Only bin/raisinserve
+// gives them, which calls the program.
+const isOfGroup = (line) => /^\0(owns|divide) /.test(line.subarray(0, 9).toString("latin1"));
 
 // The command that asks a program for its change feed (of the variables
 // named in of, "a,b", or all).
@@ -513,7 +522,7 @@ function journaled(path, readLine, snap, late = null) {
         if (!late) settle();
         continue;
       }
-      if (line !== null && line[0] === NUL) {
+      if (line !== null && line[0] === NUL && !(late && isOfGroup(line))) {
         snap?.stderr("run.mjs: a line of standard input starting with a NUL byte: ignored\n");
         continue;
       }
