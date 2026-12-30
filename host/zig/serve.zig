@@ -612,7 +612,9 @@ pub const Serve = struct {
 
     // Has serve.ray start the program.
     fn begin(s: *Serve, config: Config) !void {
-        if (s.readers == null and s.o.readers > 0) s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        if (!native) if (s.readers == null and s.o.readers > 0) {
+            s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        };
         s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
         if (s.readers) |r| r.starts_();
         _ = try s.call("start", .{config});
