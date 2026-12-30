@@ -200,7 +200,7 @@ await Promise.all([
   command("--remove=localhost:1").then(({ code, text }) => (same("removing one that isn't there", code, 1), text.includes("the servers are") || bad(text))),
 ]);
 await refuses("a server with another secret", ["--independent-by=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
-await refuses("a server without the secret", ["--independent-by=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
+await refuses("a server without the secret", ["--independent-by=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "has no secret: copy the file from a server that is there");
 
 // the first is removed: it ends, and the others have all
 under = load([1, 2, 3]);
