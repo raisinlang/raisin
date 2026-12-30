@@ -428,6 +428,10 @@ def _has(r, m):
     who = m["from"]
     r["said"][who] = r["now"]
     r["round_of"][who] = max(r["round_of"][who], m["round"])
+    # (when a message is lost, that copy says no to each that was on the way after it: it
+    # is to get what it lacks once, and then as the time goes on)
+    again = r["waits"][who]
+    before = r["next"][who]
     if m["ok"]:
         r["waits"][who] = False
         r["match"][who] = max(r["match"][who], m["last"])
@@ -443,7 +447,7 @@ def _has(r, m):
         r["next"][who] = max(r["match"][who], min(m["last"], most)) + 1
     if r["role"] == LEADER and who in r["next"]:
         _answer_reads(r)
-        if not m["ok"]:
+        if not m["ok"] and not (again and r["next"][who] == before):
             if r["next"][who] > r["base"]:
                 _send_entries(r, who, True)
             else:
