@@ -12,6 +12,7 @@ const apart = @import("apart.zig");
 const Keepers = @import("system.zig").Keepers;
 const sourcesOf = @import("tools.zig").sourcesOf;
 const Tools = @import("engine.zig").Tools;
+const Site = @import("site.zig").Site;
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -36,6 +37,7 @@ else
     \\       raisin --backup=check:DIR
     \\       raisin --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
     \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] [--mode=play|releasable|safe] <file.ray> [-o PROGRAM]
+    \\       raisin build --serve [--templates=DIR] [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] [--mode=play|releasable|safe] <file.ray> [-o PROGRAM]
     \\
 ;
 
@@ -55,6 +57,7 @@ const Options = struct {
     optimize: bool = false,
     native: bool = false, // raisin build
     output: []const u8 = "",
+    site_: ?Site = null, // that program's, if it is a server
     forms: ?[]const u8 = null,
     mode: []const u8 = "releasable",
     journal: ?[]const u8 = null,
@@ -183,6 +186,7 @@ pub const Shared = struct {
     keepers: ?*Keepers = null,
 
     pub fn init(a: Allocator) !Shared {
+        if (native) return .{ .tools = .{ .a = a } };
         return .{ .tools = .{ .a = a, .root = try root(a), .engine = engine.Engine.init() } };
     }
 };
@@ -205,6 +209,7 @@ pub const Command = struct {
     shared: *Shared,
     called: ?*?*Called = null, // for a program that is to be called: where it goes, if it goes on
     reader: ?Reader = null, // of that program's values
+    other: ?*?[]const u8 = null, // a native one's: the program of another release, if that is the one to run (--which)
     out: ?*std.ArrayList(u8) = null, // what it says, in place of standard output
     why: []const u8 = "", // of error.Failed: all that is to be said
 
@@ -426,7 +431,10 @@ pub const Command = struct {
                     bytes = files.read(a, program) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), program });
                     if (native and !is_native) return c.failed("release {d} is to be run, whose program runs in V8, which a native program hasn't: start it with `bin/raisin --journal={s} --releases --resume`", .{ current.object.get("number").?.integer, path });
                     if (is_native and !(native and eql(u8, bytes, own_bytes))) {
-                        if (o.which) return 0;
+                        if (o.which) {
+                            if (c.other) |to| to.* = bytes;
+                            return 0;
+                        }
                         try c.sayRolledBack(current);
                         return c.become(bytes, before[0..i], "--resume");
                     }
@@ -443,15 +451,21 @@ pub const Command = struct {
             releases = .{ .kind = kind };
         } else if (o.which) return 0;
 
-        if (!native and of != null) return c.become(bytes, before[0..i], null);
+        if (!native and of != null) {
+            if (c.other) |to| { // (serve.zig's over)
+                to.* = bytes;
+                return 0;
+            }
+            return c.become(bytes, before[0..i], null);
+        }
         var why: []const u8 = "";
         const module = if (native) engine.module("main").? else c.shared.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
         o.run.keys = null;
         const its = try apart.ownArgs(a, args_, &o.run.keys);
-        if (!native) if (c.called) |to| {
+        if (c.called) |to| {
             to.* = try c.call(module, its, bytes, args_, recorded, releases);
             return if (to.* == null) 1 else 0;
-        };
+        }
         var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
         const j = if (o.journal != null) try c.keep(bytes, args_, recorded, if (releases) |*x| x else null) else null;
         if (j) |x| p.journal = &x.link;
@@ -488,8 +502,8 @@ pub const Command = struct {
             p.journal = &x.journal.?.link;
         }
         var status: i32 = 0;
-        const gives = if (c.reader) |y| engine.Program.Values.shared(module, y.module) else false;
-        x.program = try engine.Program.openWith(module, &p.client, its, .{ .gives = if (gives) c.reader.?.values else null }, &status) orelse {
+        const gives = if (native) false else if (c.reader) |y| engine.Program.Values.shared(module, y.module) else false;
+        x.program = try (if (native) engine.Program.open(module, &p.client, its, &status) else engine.Program.openWith(module, &p.client, its, .{ .gives = if (gives) c.reader.?.values else null }, &status)) orelse {
             files.put(2, x.io.printed.items);
             if (x.journal) |j| j.close() catch {};
             return null;
@@ -499,7 +513,8 @@ pub const Command = struct {
 
     // Goes on as that native program, with those options that are for one, and more.
     fn become(c: *Command, bytes: []const u8, options: []const [:0]const u8, more: ?[]const u8) !i32 {
-        if (c.called != null) return c.failed("a native program isn't served yet: start it by itself", .{});
+        if (!native) if (try abouts.of(c.a, bytes)) |x| if (x.site != null) return c.failed("that is a server: `raisin serve PROGRAM` starts it", .{});
+        if (c.called != null) return c.failed("raisin serve doesn't run native programs: raisin build --serve makes one that is its own server", .{});
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.append(c.a, c.o.output); // (nothing looks at its name)
         for (options) |x| if (!Options.compiles(x)) try argv.append(c.a, x);
@@ -604,12 +619,18 @@ fn build(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = Options{ .optimize = true, .native = true };
     var file: ?[]const u8 = null;
     var output: ?[]const u8 = null;
+    var serves = false;
+    var more: std.ArrayList([:0]const u8) = .empty;
     var i: usize = 0;
     while (i < args.len) : (i += 1) {
         const x = args[i];
         if (eql(u8, x, "-o") and i + 1 < args.len) {
             i += 1;
             output = args[i];
+        } else if (eql(u8, x, "--serve")) {
+            serves = true;
+        } else if (serves) {
+            try more.append(a, x);
         } else if (starts(u8, x, "--") and try o.take(a, x)) {} else if (file == null and ends(u8, x, ".ray")) {
             file = x;
         } else {
@@ -617,6 +638,7 @@ fn build(a: Allocator, args: []const [:0]const u8) !i32 {
             return 2;
         }
     }
+    if (serves and file == null and o.flags.items.len == 0) return @import("serve.zig").build(a, more.items, output);
     const f = file orelse {
         files.put(2, USAGE);
         return 2;
@@ -631,6 +653,14 @@ fn build(a: Allocator, args: []const [:0]const u8) !i32 {
         else => return x,
     };
     return r.status;
+}
+
+/// The server of file, which serve.ray derived from a program (serve.zig's make), as output.
+pub fn compileNative(a: Allocator, t: *Tools, file: []const u8, flags: []const []const u8, forms: []const u8, mode: []const u8, site: Site, output: []const u8) !i32 {
+    var o = Options{ .optimize = true, .native = true, .output = output, .forms = forms, .site_ = site };
+    try o.flags.appendSlice(a, flags);
+    if (mode.len > 0) o.mode = mode;
+    return (try compile(a, t, file, &o)).status;
 }
 
 // raisin's own directory: the one that has bin/, with this program.
@@ -691,7 +721,7 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
             }
         }
         files.put(2, warnings);
-        try @import("native.zig").build(t, file, all, try t.checkOptions(o.flags.items, o.forms), o.output);
+        try @import("native.zig").build(t, file, all, try t.checkOptions(o.flags.items, o.forms), o.site_, o.output);
         return .{ .status = 0 };
     }
     const bytes = try t.compile(file, all);

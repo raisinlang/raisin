@@ -43,6 +43,9 @@ up() { # until $1 answers
   for _ in $(seq 600); do curl -s -o /dev/null $1/ && return; sleep 0.1; done
   echo "$name: $1 did not start"; sed 's/^/    /' $d/*.log; exit 1
 }
+# A native server goes on in another program, which doesn't get the requests that wait
+# for more than 5 s: they are answered first here. And its descriptor set is built in.
+native=; [ "$serve" = tests/native_serve.sh ] && native=1
 serve() {
   $serve --addr=localhost:$shttp --templates=$d/server "${1:-$ds}" --grpc=localhost:$p1 \
     --journal=$d/server.j $d/server/p.ray >> $d/server.log 2>&1 &
@@ -74,25 +77,25 @@ until_calls 2 "the second"
 sed -i 's/"old"/"new"/; s/1\.0/2.5/' $d/server/p.ray
 echo 'MADE = proto.marshal(proto.file("x.proto").M())' >> $d/server/p.ray
 { cat examples/grpc/shop.binpb; printf '\012\031\012\007x.proto\022\001x\042\003\012\001Mb\006proto3'; } > $d/new.binpb
+[ ! "$native" ] || { go 2; quoted "Quote 2: old 1.0 (note: none)" "the second answer"; }
 upgrade server $d/server/p.ray && bad "a program that needs another descriptor set"
-has "the server goes on as before" "without the new descriptor set"
+[ "$native" ] || has "the server goes on as before" "without the new descriptor set"
 upgrade server --descriptor_set=$d/new.binpb $d/server/p.ray || bad "the server: $(cat $d/out.txt)"
 has "Upgraded: release 2" "the server"
-go 2
-quoted "Quote 2: new 2.5 (note: none)" "the request that waited"
-has "Quote 1: old 1.0 (note: none)" "the answer sent before"
+[ "$native" ] || { go 2; quoted "Quote 2: new 2.5 (note: none)" "the request that waited"; }
+quoted "Quote 1: old 1.0 (note: none)" "the answer sent before"
 
 # ---- the client: what it would call now is another call, but those were made
 sed -i 's/^    note: note .*/    note: "new " + note/; s/Quote %d/Price %d/' $d/client/p.ray
 sed -i 's/old/new/' $d/client/index.html
 curl -s -o /dev/null -d "sku=fig" $u/ask
 until_calls 3 "the third"
-upgrade client $d/client/p.ray || bad "the client: $(cat $d/out.txt)"
+[ ! "$native" ] || { go 3; quoted "Quote 3: new 2.5 (note: none)" "the third answer"; }
+upgrade client ${native:+$ds} $d/client/p.ray || bad "the client: $(cat $d/out.txt)"
 has "Upgraded: release 2" "the client"
 quoted "<h1>new</h1>" "the client's pages"
 has "Quote 1: old 1.0 (note: none)" "a reply that came before keeps its text"
-go 3
-quoted "Price 3: new 2.5 (note: none)" "a reply that comes after"
+[ "$native" ] || { go 3; quoted "Price 3: new 2.5 (note: none)" "a reply that comes after"; }
 curl -s -o /dev/null -d "sku=apple" $u/ask
 until_calls 4 "the fourth"
 go 4

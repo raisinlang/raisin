@@ -4,6 +4,7 @@
 //! side doesn't take it at once.
 const std = @import("std");
 const files = @import("files.zig");
+const Bell = @import("web.zig").Bell;
 const c = std.c;
 
 const Allocator = std.mem.Allocator;
@@ -623,6 +624,7 @@ pub const Server = struct {
     mutex: std.Io.Mutex = .init,
     conns: std.AutoArrayHashMapUnmanaged(*Conn, void) = .empty,
     closing: std.atomic.Value(bool) = .init(false),
+    bell: Bell = .{},
 
     /// Takes connections, until close.
     pub fn work(s: *Server) void {
@@ -631,6 +633,7 @@ pub const Server = struct {
                 pause(5);
                 continue;
             }
+            if (!s.bell.accepts(s.fd)) continue;
             const fd = c.accept(s.fd, null, null);
             if (fd < 0) {
                 if (c.errno(fd) != .INTR and c.errno(fd) != .CONNABORTED) pause(20);
@@ -677,6 +680,11 @@ pub const Server = struct {
     pub fn close(s: *Server) void {
         s.closing.store(true, .release);
         _ = c.shutdown(s.fd, c.SHUT.RDWR);
+        s.goAway();
+    }
+
+    /// The connections end with the requests that they have: a client makes another.
+    pub fn goAway(s: *Server) void {
         s.mutex.lockUncancelable(files.io);
         defer s.mutex.unlock(files.io);
         for (s.conns.keys()) |conn| {

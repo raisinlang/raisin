@@ -102,11 +102,11 @@ pub const Grpc = struct {
 
     // ---- its start
 
-    /// The methods of a descriptor set, as serve/grpc.ray's plan takes them.
+    /// The methods of a descriptor set (its bytes), as serve/grpc.ray's plan takes them.
     pub const Shown = struct { name: []const u8, path: []const u8, service: []const u8, streaming: bool, client_streaming: bool };
 
     pub fn read(g: *Grpc, a: Allocator, set: []const u8) ![]Shown {
-        g.pool = proto.Pool.init(a, try files.read(a, set)) catch |e| return if (e == error.OutOfMemory) e else error.Failed;
+        g.pool = proto.Pool.init(a, set) catch |e| return if (e == error.OutOfMemory) e else error.Failed;
         const out = try a.alloc(Shown, g.pool.methods.len);
         for (out, g.pool.methods) |*to, m| to.* = .{ .name = m.name, .path = m.path, .service = m.service, .streaming = m.streaming, .client_streaming = m.client_streaming };
         return out;
@@ -641,6 +641,15 @@ pub const Grpc = struct {
         g.health.end();
         const last = @max(until, h2.clock() + 1000);
         if (g.server) |*x| while (x.open() > 0 and h2.clock() < last) pause(5);
+    }
+
+    /// Takes no more requests until server.bell.end, and waits as idle.
+    pub fn hold(g: *Grpc, until: i64) void {
+        if (g.server) |*x| {
+            x.bell.ring();
+            x.goAway();
+        }
+        g.idle(until);
     }
 
     /// Waits until every request has its answer, and every call its reply.

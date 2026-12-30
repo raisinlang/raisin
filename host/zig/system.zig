@@ -9,6 +9,7 @@ const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
 const Apart = @import("apart.zig").Apart;
 const Tools = @import("engine.zig").Tools;
+const Site = @import("site.zig").Site;
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
@@ -48,6 +49,7 @@ pub const Raisin = struct {
         leaves: *const fn (*Asked) bool,
         print: *const fn (*Asked, []const u8) void,
         why: []const u8 = "", // of error.Failed
+        site: ?*const Site = null, // the files that this program has in it
     };
 
     /// It stays where it is. d: what answers about files. error.Failed: tools.why says why.
@@ -130,7 +132,10 @@ pub const Raisin = struct {
 
     fn read(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
         const r = of(c);
-        if (!starts(u8, path, HOST)) return files.read(a, path);
+        if (!starts(u8, path, HOST)) {
+            if (r.asked) |x| if (x.site) |y| if (y.owns(path)) return a.dupe(u8, y.read(path) orelse return error.FileNotFound);
+            return files.read(a, path);
+        }
         if (eql(u8, path, HOST ++ "request")) return a.dupe(u8, r.request);
         const found = r.answers.fetchRemove(path) orelse return error.FileNotFound;
         return a.dupe(u8, found.value);
@@ -141,7 +146,14 @@ pub const Raisin = struct {
         const a = r.arena.allocator();
         for (all) |f| {
             if (!starts(u8, f.path, HOST)) {
-                if (r.asked) |x| if (!x.leaves(x)) return "the program has ended";
+                if (r.asked) |x| {
+                    if (!x.leaves(x)) return "the program has ended";
+                    if (x.site) |y| if (y.read(f.path)) |old| {
+                        // (the program that it derives: it is this one)
+                        if (!eql(u8, old, f.data)) return "it isn't what this program was built from";
+                        continue;
+                    };
+                }
                 if (try files.writeAll(scratch, &.{f})) |why| return why;
                 continue;
             }

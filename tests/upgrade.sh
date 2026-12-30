@@ -59,7 +59,7 @@ cp -r $d/shop $d/new
 sed -i 's/order_in.qty \* 1$/order_in.qty + "x"/' $d/new/shop.ray
 upgrade $d/new/shop.ray && bad "a type error is no problem"
 has "a type error" "the program has type errors"
-has "a type error" "the server goes on as before"
+[ "$serve" = tests/native_serve.sh ] || has "a type error" "the server goes on as before" # (else it isn't built)
 sed -i 's/order_in.qty + "x"$/order_in.qty * 3/; $a fail("broken")' $d/new/shop.ray
 upgrade $d/new/shop.ray && bad "a program that fails is no problem"
 has "a program that fails" "broken"

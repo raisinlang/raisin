@@ -119,7 +119,7 @@ pub inline fn st(comptime T: type, p: usize, comptime off: usize, v: T) void {
 pub inline fn func(comptime F: type, p: usize) *const F {
     return @ptrFromInt(p);
 }
-extern fn gc_allocate_slow(mut: [*]usize, n: usize, kind: c_int) ?*anyopaque;
+extern fn raisin_allocate(mut: [*]usize, n: usize, kind: c_int) ?*anyopaque;
 extern fn gc_write_barrier_slow(mut: [*]usize, obj: usize, n: usize, edge: usize, v: usize) void;
 const SLAB = 4 << 20;
 const LARGE = 8192;
@@ -156,7 +156,7 @@ inline fn alloc(n: usize, comptime atomic: bool) usize {
 }
 noinline fn allocSlow(n: usize, kind: c_int) usize {
     @branchHint(.cold);
-    return @intFromPtr(gc_allocate_slow(common.raisin_mut, n, kind) orelse noRoom());
+    return @intFromPtr(raisin_allocate(common.raisin_mut, n, kind) orelse noRoom());
 }
 pub inline fn stRef(p: usize, comptime off: usize, v: usize, comptime n: usize) void {
     st(usize, p, off, v);

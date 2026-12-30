@@ -27,7 +27,7 @@ const Passing = union(enum) {
 
 // ---- the units: which there are, build.sh decides
 
-const NAMES = [_][]const u8{ "journal", "parts", "releases", "release", "main" };
+const NAMES = common.UNITS;
 
 pub const Module = struct {
     unit: *const common.Unit,

@@ -7,6 +7,10 @@ const engine = @import("engine_native.zig");
 const Apart = @import("apart.zig").Apart;
 
 pub const native = true; // (for engine.zig)
+/// A server's first argument, where it is to do what another program does.
+pub const COMMAND = "--%command";
+
+pub const std_options: @import("std").Options = .{ .signal_stack_size = null }; // (engine_native.zig has its own)
 
 // Where the program starts: not in Zig's own start, which would be compiled when a
 // program is built, apart from this. (Zig's errors have other numbers in each compilation, so
@@ -49,5 +53,7 @@ fn run(args: []const [:0]const u8) !i32 {
     try engine.start();
     if (args.len > 0) if (plain.after(args[0], journals.MAKE)) |what| return journals.make(a, what, args[1..]);
     if (args.len > 0 and std.mem.eql(u8, args[0], Apart.APART)) return Apart.serve(a, engine.module("main").?);
-    return @import("command.zig").run(args);
+    const serves = @hasDecl(@import("root"), "serves");
+    if (serves and (args.len == 0 or !std.mem.eql(u8, args[0], COMMAND))) return @import("serve.zig").run(a, args);
+    return @import("command.zig").run(if (serves) args[1..] else args);
 }

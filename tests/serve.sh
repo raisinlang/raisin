@@ -510,7 +510,9 @@ else
   exit 1
 fi
 
-if cmp -s tests/serve/prompt.out out/serve_prompt.got; then
+if [ "$serve" = tests/native_serve.sh ]; then # (it has no compiler: each answer says so)
+  echo "serve prompt: skipped"
+elif cmp -s tests/serve/prompt.out out/serve_prompt.got; then
   echo "serve prompt: ok ($(grep -c '^== ' out/serve_prompt.got) requests)"
 else
   echo "serve prompt: MISMATCH (expected vs got)"

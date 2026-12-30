@@ -308,7 +308,7 @@ pub const Tools = struct {
 
     // The .ray files in dir and below it.
     fn sources(t: *Tools, dir: []const u8, out: *std.ArrayList(Stamp)) !void {
-        for (try list(t.a, dir)) |e| {
+        for (try files.list(t.a, dir)) |e| {
             const path = try std.fmt.allocPrint(t.a, "{s}/{s}", .{ dir, e.name });
             if (e.kind == .directory and !std.mem.eql(u8, e.name, CACHE_DIR)) try t.sources(path, out);
             if (e.kind == .file and std.mem.endsWith(u8, e.name, ".ray")) try out.append(t.a, .of(path));
@@ -371,7 +371,7 @@ pub const Tools = struct {
     /// The checker's options for the .html files in dir (a server's templates).
     pub fn formOptions(t: *Tools, dir: []const u8) !Flags {
         var out: std.ArrayList([]const u8) = .empty;
-        for (try list(t.a, dir)) |e| {
+        for (try files.list(t.a, dir)) |e| {
             const path = try std.fs.path.resolve(t.a, &.{ dir, e.name });
             const st = files.stat(path) orelse continue;
             if (std.mem.endsWith(u8, e.name, ".html") and st.kind == .file) try out.append(t.a, try std.fmt.allocPrint(t.a, "--form={s}", .{path}));
@@ -485,22 +485,6 @@ pub fn sourcesOf(a: Allocator, bytes: []const u8) ![]const []const u8 {
     const h = header(a, bytes) orelse return &.{};
     const deps = h.get("deps") orelse return &.{};
     for (deps.array.items) |d| try out.append(a, d.array.items[0].string);
-    return out.items;
-}
-
-const Entry = struct { name: []const u8, kind: std.Io.File.Kind };
-
-pub fn list(a: Allocator, path: []const u8) ![]Entry {
-    var dir = try std.Io.Dir.cwd().openDir(files.io, path, .{ .iterate = true });
-    defer dir.close(files.io);
-    var out: std.ArrayList(Entry) = .empty;
-    var it = dir.iterate();
-    while (try it.next(files.io)) |e| try out.append(a, .{ .name = try a.dupe(u8, e.name), .kind = e.kind });
-    std.mem.sort(Entry, out.items, {}, struct {
-        fn less(_: void, x: Entry, y: Entry) bool {
-            return std.mem.lessThan(u8, x.name, y.name);
-        }
-    }.less);
     return out.items;
 }
 

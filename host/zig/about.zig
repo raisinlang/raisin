@@ -1,8 +1,10 @@
 //! What a native program says of itself ("raisin build", native.zig), at the end of
 //! its file, for its releases (journal/recording.ray): JSON, its length and MARK. So
 //! another program, which goes on from its state, needn't run it to know what it defines.
+//! A server's has the files that it is served from before that (site.zig).
 const std = @import("std");
 const files = @import("files.zig");
+const Site = @import("site.zig").Site;
 
 const Allocator = std.mem.Allocator;
 const MARK = "\x00raisin's program";
@@ -11,10 +13,19 @@ pub const About = struct {
     file: []const u8, // that it was built from
     definitions: []const u8 = "", // typecheck/main.ray's --definitions
     recursion: bool = false, // --recursion was given
+    site: ?Site = null, // a server's
 
     /// Adds it to the end of the file at path.
     pub fn write(x: About, a: Allocator, path: []const u8) !void {
-        const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(x, .{})});
+        var said = x;
+        if (said.site) |*site| {
+            site.files = try a.dupe(@import("site.zig").File, site.files);
+            for (site.files) |*f| {
+                try files.add(path, f.data);
+                f.data = "";
+            }
+        }
+        const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(said, .{})});
         var length: [8]u8 = undefined;
         std.mem.writeInt(u64, &length, text.len, .little);
         try files.add(path, try std.mem.concat(a, u8, &.{ text, &length, MARK }));
@@ -46,7 +57,18 @@ pub fn ofSelf(a: Allocator) !?About {
     if (n > size - buf.len) return null;
     const text = try a.alloc(u8, n);
     _ = try f.readPositionalAll(files.io, text, size - buf.len - n);
-    return try std.json.parseFromSliceLeaky(About, a, text, .{ .ignore_unknown_fields = true });
+    var x = try std.json.parseFromSliceLeaky(About, a, text, .{ .ignore_unknown_fields = true });
+    if (x.site) |*site| {
+        var at = size - buf.len - n;
+        for (site.files) |y| at -= y.size;
+        for (site.files) |*y| {
+            const data = try a.alloc(u8, y.size);
+            _ = try f.readPositionalAll(files.io, data, at);
+            y.data = data;
+            at += y.size;
+        }
+    }
+    return x;
 }
 
 const linux = std.os.linux;
@@ -70,7 +92,8 @@ pub fn startable(a: Allocator, bytes: []const u8) !struct { []const u8, std.c.fd
 
 /// Goes on as that program, with args; only returns if it can't.
 pub fn become(a: Allocator, bytes: []const u8, args: []const []const u8) !noreturn {
-    const from, _ = try startable(a, bytes);
+    const from, const fd = try startable(a, bytes);
+    _ = std.c.fcntl(fd, std.c.F.SETFD, @as(c_int, std.c.FD_CLOEXEC)); // (it isn't kept twice, if it does the same)
     const path = try a.dupeSentinel(u8, from, 0);
     const argv = try a.allocSentinel(?[*:0]const u8, args.len, null);
     for (argv, args) |*to, x| to.* = try a.dupeSentinel(u8, x, 0);

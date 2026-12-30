@@ -51,8 +51,50 @@ pub const Handler = struct {
     answer: *const fn (*Handler, Allocator, *const Request) anyerror!Answer,
 };
 
+/// Has a server take nothing new for a while, without a connection refused: those
+/// that come wait in the system's queue, also for another program in this process
+/// (serve.zig's become).
+pub const Bell = struct {
+    fds: [2]c.fd_t = .{ -1, -1 },
+    rings: std.atomic.Value(bool) = .init(false),
+    still: std.atomic.Value(bool) = .init(false), // did the thread that accepts hear it?
+
+    pub fn init() !Bell {
+        var b = Bell{};
+        if (c.pipe(&b.fds) != 0) return error.InputOutput;
+        for (b.fds) |fd| _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+        return b;
+    }
+
+    /// Returns once nothing more is accepted.
+    pub fn ring(b: *Bell) void {
+        b.still.store(false, .release);
+        b.rings.store(true, .release);
+        _ = c.write(b.fds[1], "!", 1);
+        for (0..1000) |_| if (!b.still.load(.acquire)) pause(1); // (it takes none while there are too many)
+    }
+
+    pub fn end(b: *Bell) void {
+        var x: [1]u8 = undefined;
+        _ = c.read(b.fds[0], &x, 1);
+        b.rings.store(false, .release);
+    }
+
+    /// Waits until there is something at fd: false: it rings, or did.
+    pub fn accepts(b: *Bell, fd: c.fd_t) bool {
+        if (!b.rings.load(.acquire)) {
+            var p = [_]c.pollfd{ .{ .fd = fd, .events = c.POLL.IN, .revents = 0 }, .{ .fd = b.fds[0], .events = c.POLL.IN, .revents = 0 } };
+            if (c.poll(&p, if (b.fds[0] < 0) 1 else 2, -1) < 0 or p[1].revents == 0) return true;
+        }
+        b.still.store(true, .release);
+        pause(5);
+        return false;
+    }
+};
+
 pub const Server = struct {
     handler: *Handler,
+    bell: Bell = .{},
     fd: c.fd_t,
     /// http://HOST:PORT/, or where its socket is
     name: []const u8,
@@ -125,6 +167,12 @@ pub const Server = struct {
         return fd;
     }
 
+    /// One that listens already: it was given to this program.
+    pub fn has(fd: c.fd_t, name: []const u8, handler: *Handler) Server {
+        _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+        return .{ .handler = handler, .fd = fd, .name = name };
+    }
+
     /// Takes connections, until close.
     pub fn work(s: *Server) void {
         while (!s.closing.load(.acquire)) {
@@ -132,6 +180,7 @@ pub const Server = struct {
                 pause(5);
                 continue;
             }
+            if (!s.bell.accepts(s.fd)) continue;
             const fd = c.accept(s.fd, null, null);
             if (fd < 0) {
                 // (too many files open, say: others are closed meanwhile)
@@ -161,6 +210,14 @@ pub const Server = struct {
         if (std.mem.startsWith(u8, s.name, "unix:")) files.remove(s.name["unix:".len..]);
     }
 
+    /// Takes nothing new until bell.end. Returns once the requests that came are
+    /// answered, or after ms. (A connection that waits for another request ends, as any may.)
+    pub fn hold(s: *Server, ms: u32) void {
+        s.bell.ring();
+        var left = ms / 5;
+        while (left > 0 and s.busy.load(.acquire) > 0) : (left -= 1) pause(5);
+    }
+
     fn connection(s: *Server, fd: c.fd_t) void {
         defer {
             _ = c.close(fd);
@@ -168,14 +225,21 @@ pub const Server = struct {
         }
         const buf = gpa.alloc(u8, HEAD_BYTES) catch return;
         defer gpa.free(buf);
-        var conn = Connection{ .fd = fd, .buf = buf };
+        var conn = Connection{ .fd = fd, .buf = buf, .bell = s.bell.fds[0] };
+        // (nothing of a request came yet)
+        var fresh = true;
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         while (!s.closing.load(.acquire)) {
             _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
             // (with many connections, those that only wait make room)
             const idle: i64 = if (s.open.load(.monotonic) > CONNECTIONS / 2) 5 else IDLE_SECONDS;
-            if (conn.from == conn.to) conn.more(idle) catch return;
+            if (conn.from == conn.to) {
+                conn.idle = !fresh;
+                conn.more(idle) catch return;
+                conn.idle = false;
+            }
+            fresh = false;
             _ = s.busy.fetchAdd(1, .acq_rel);
             defer _ = s.busy.fetchSub(1, .acq_rel);
             if (!(s.one(&conn, arena.allocator()) catch false)) return;
@@ -194,7 +258,7 @@ pub const Server = struct {
             else => return e,
         };
         const answer = s.handler.answer(s.handler, a, &r) catch |e| try Answer.text(a, 500, files.why(e));
-        const keep = r.keep and !s.closing.load(.acquire);
+        const keep = r.keep and !s.closing.load(.acquire) and !s.bell.rings.load(.acquire);
         try conn.write(a, answer, std.mem.eql(u8, r.method, "HEAD"), keep);
         return keep;
     }
@@ -213,13 +277,16 @@ const Connection = struct {
     buf: []u8,
     from: usize = 0, // what came, and wasn't used
     to: usize = 0,
+    bell: c.fd_t = -1,
+    idle: bool = false, // had an answer, and nothing since
 
     fn ready(conn: *Connection, events: i16, until: i64) !void {
         while (true) {
-            var p = [_]c.pollfd{.{ .fd = conn.fd, .events = events, .revents = 0 }};
+            var p = [_]c.pollfd{ .{ .fd = conn.fd, .events = events, .revents = 0 }, .{ .fd = conn.bell, .events = c.POLL.IN, .revents = 0 } };
             const left = until - clock();
             if (left <= 0) return error.Timeout;
-            const n = c.poll(&p, 1, @intCast(left));
+            const n = c.poll(&p, if (conn.idle and conn.bell >= 0) 2 else 1, @intCast(left));
+            if (n > 0 and p[0].revents == 0) return error.EndOfStream;
             if (n > 0) return;
             if (n < 0 and c.errno(n) != .INTR) return error.InputOutput;
         }

@@ -57,8 +57,14 @@ pub const Bytes = extern struct {
 
 /// Of an object (raisin-embedder.h).
 pub const Type = extern struct { size: u32, array: u32, refs: u64 };
-/// The numbers of unit k's types begin at k * TYPES.
+/// The units that there can be: the numbers of the k-th's types begin at k * TYPES.
+pub const UNITS = [_][]const u8{ "journal", "parts", "releases", "release", "serve", "main" };
 pub const TYPES = 1 << 14;
+
+pub fn baseOf(unit: []const u8) usize {
+    for (UNITS, 0..) |u, k| if (@import("std").mem.eql(u8, u, unit)) return k * TYPES;
+    unreachable;
+}
 
 pub const Unit = extern struct {
     init: *const fn () callconv(.c) void,

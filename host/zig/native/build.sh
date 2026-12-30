@@ -1,13 +1,16 @@
 #!/bin/sh
 # The compiling that "raisin build" does (../native.zig). It needs what ../build.sh does.
-#   build.sh units DIR              each DIR/UNIT.zig (lib/zig.ray's) to DIR/UNIT.N.o
-#   build.sh program DIR [MORE]     those in DIR and MORE, with the host and Whippet, to DIR/program
+#   build.sh units DIR              each DIR/UNIT-N/prog.zig (lib/zig.ray's) to DIR/UNIT.N.o
+#   build.sh clean DIR              without those
+#   build.sh program DIR HOST [MORE...]  those in DIR and MOREs, with the host and Whippet, to DIR/program
+# HOST: main, or serve for a server, which has nghttp2 too.
 # The host is only compiled again when it changed, and so is Whippet, whose source it gets
 # once: both are kept in $RAISIN_CACHE.
 set -eu
 what=$1
 dir=$(cd "$2" && pwd)
-more=${3:-}
+[ "$what" != program ] || { kind=$3; shift; }
+shift 2
 cd "$(dirname "$0")/.."
 
 if [ -z "${ZIG:-}" ]; then
@@ -18,35 +21,26 @@ if [ -z "${ZIG:-}" ]; then
 fi
 flags="-fllvm -fno-omit-frame-pointer -fstrip -lc"
 
-# A unit, in as many parts as there are processors, but none tiny.
+# Each part of a unit has a directory (native.zig's compile). As many are compiled at the
+# same time as there are processors.
 if [ "$what" = units ]; then
-  pids=
-  for f in "$dir"/*.zig; do
-    unit=$(basename "$f" .zig)
-    case $unit in journal) k=0 ;; parts) k=1 ;; releases) k=2 ;; release) k=3 ;; main) k=4 ;; esac # (common.zig's TYPES)
+  for d in "$dir"/*-*/; do
+    d=${d%/}
+    part=$(basename "$d")
+    unit=${part%-*}
     opt=${OPT:-ReleaseFast}
     case $unit in # (they are kept)
       journal|parts) opt=ReleaseFast ;;
-      releases|release) opt=ReleaseSmall ;; # (large, and seldom run)
+      releases|release|serve) opt=ReleaseSmall ;; # (large, or seldom run)
     esac
-    n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-    most=$(($(wc -c < "$f") / 1000000 + 1))
-    [ "$n" -le "$most" ] || n=$most
-    n=${PARTS:-$n}
-    [ "$n" -le 32 ] || n=32
-    i=0
-    while [ $i -lt "$n" ]; do
-      mkdir -p "$dir/$unit-$i"
-      echo "pub const part = $i; pub const count = $n; pub const unit = \"$unit\"; pub const base = $((k * 16384));" > "$dir/$unit-$i/opt.zig"
-      $ZIG build-obj $flags -O$opt --dep rt --dep prog -Mroot=native/part.zig --dep prog --dep opt -Mrt=native/rt.zig \
-        --dep rt "-Mprog=$f" "-Mopt=$dir/$unit-$i/opt.zig" --name "$unit$i" -femit-bin="$dir/$unit.$i.o" &
-      pids="$pids $!"
-      i=$((i + 1))
-    done
-  done
-  failed=0
-  for p in $pids; do wait "$p" || failed=1; done
-  exit $failed
+    echo "$ZIG build-obj $flags -O$opt --dep rt --dep prog -Mroot=native/part.zig --dep prog --dep opt -Mrt=native/rt.zig" \
+      "--dep rt '-Mprog=$d/prog.zig' '-Mopt=$d/opt.zig' --name '$unit${part##*-}' '-femit-bin=$dir/$unit.${part##*-}.o'"
+  done | tr '\n' '\0' | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" sh -c
+  exit
+fi
+if [ "$what" = clean ]; then # (what they were made from)
+  rm -rf "$dir"/*-*/
+  exit
 fi
 
 COMMIT=0a8c9125a3ff4bd4aa0838ff5018936bb05b2fec
@@ -90,11 +84,15 @@ fi
 
 # The host.
 own=$(cat *.zig native/*.zig native/build.sh | cksum | tr -d ' ')
-host="$cache/host-$own.o"
+host="$cache/host-$kind-$own.o"
 if [ ! -f "$host" ]; then
   mkdir "$temp"
-  $ZIG build-obj $flags -OReleaseSafe native_main.zig --name host -femit-bin="$temp/host.o"
+  $ZIG build-obj $flags -OReleaseSafe native_$kind.zig --name host -femit-bin="$temp/host.o"
   mv "$temp/host.o" "$host"
 fi
 
-$ZIG build-exe $flags "$host" "$dir"/*.o ${more:+"$more"/*.o} "$lib"/*.o --name program -femit-bin="$dir/program"
+objects=
+for d in "$@"; do objects="$objects $d/*.o"; done
+h2=
+[ "$kind" = main ] || h2=$(ZIG="$ZIG" sh ./nghttp2.sh)
+$ZIG build-exe $flags "$host" "$dir"/*.o $objects "$lib"/*.o $h2 --name program -femit-bin="$dir/program"

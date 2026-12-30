@@ -314,3 +314,20 @@ fn ours(a: Allocator, path: []const u8) bool {
     var st: std.c.Stat = undefined;
     return std.c.stat(p, &st) != 0 or st.uid == std.c.getuid();
 }
+
+pub const Entry = struct { name: []const u8, kind: std.Io.File.Kind };
+
+/// What is in directory path, by name.
+pub fn list(a: Allocator, path: []const u8) ![]Entry {
+    var dir = try std.Io.Dir.cwd().openDir(io, path, .{ .iterate = true });
+    defer dir.close(io);
+    var out: std.ArrayList(Entry) = .empty;
+    var it = dir.iterate();
+    while (try it.next(io)) |e| try out.append(a, .{ .name = try a.dupe(u8, e.name), .kind = e.kind });
+    std.mem.sort(Entry, out.items, {}, struct {
+        fn less(_: void, x: Entry, y: Entry) bool {
+            return std.mem.lessThan(u8, x.name, y.name);
+        }
+    }.less);
+    return out.items;
+}

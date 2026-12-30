@@ -845,8 +845,8 @@ def zig_source(m, unit):
     """The Zig source of module m: a list of strings. unit: its name (rt.zig).
 
     It can be compiled in parts, at the same time (native/build.sh): each is
-    all of it, but of the functions that aren't small, each has some, and
-    calls the others'. A small one is in each part that calls it, so that it
+    all of it, but of the functions that aren't small, each has some (native.zig
+    leaves out the others' code), and calls the others'. A small one is in each part that calls it, so that it
     can be built into its callers."""
     lay = _layout(m)
     funcs = {}  # name -> (Zig's name, its signature, a pointer to it)
@@ -909,7 +909,12 @@ def zig_source(m, unit):
         if slots[i] >= 0:
             out.append(_piece(slots[i], zname))
             zname = "b" + zname
-        out.append(_function(z, lay, zname, f["params"], f["results"], f["locals"], f["body"], m["frames"].get(f["name"], False), n + i))
+        code = _function(z, lay, zname, f["params"], f["results"], f["locals"], f["body"], m["frames"].get(f["name"], False), n + i)
+        if slots[i] >= 0:
+            # (what other parts have in its place: host/zig/native.zig)
+            code = "//<%d\n%s//=fn %s(%s) callconv(.c) %s { unreachable; }\n//>\n" % (
+                slots[i], code, zname, ", ".join(["_: " + _zt(t) for _, t in f["params"]]), _zt(f["results"][0]) if f["results"] else "void")
+        out.append(code)
     out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\npub const exports = struct {\n")
     for ename, kind, i in m["exports"]:
         if kind == 0:
