@@ -618,7 +618,9 @@ pub const Serve = struct {
 
     // Has serve.ray start the program.
     fn begin(s: *Serve, config: Config) !void {
-        if (s.readers == null and s.o.readers > 0) s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        if (!native) if (s.readers == null and s.o.readers > 0) {
+            s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        };
         s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
         if (s.readers) |r| r.starts_();
         _ = try s.call("start", .{config});
@@ -780,7 +782,7 @@ pub const Serve = struct {
         const o = &s.o;
         if (o.templates.len == 0) o.templates = std.fs.path.dirname(o.program) orelse ".";
         if (!native) if (try s.nativeOne()) |x| return s.over(x);
-        const several = !native and !o.alone and !o.play and (o.among.join.len > 0 or files.exists(try clusters.fileOf(a, o.among, o.program)));
+        const several = !native and !o.alone and !o.play and try clusters.several(a, o.among, o.program, &s.why);
         if (o.now.len > 0) s.fixed = seconds(o.now);
         s.shared = try .init(a);
         const given = o.journal.len > 0;

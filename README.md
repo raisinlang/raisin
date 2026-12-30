@@ -53,10 +53,15 @@ From a checkout, on Linux or macOS, with Zig 0.17.1 (`pip install ziglang==0.17.
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
     bin/raisin build --serve examples/order/order.ray -o orders && ./orders    # ... and a web site, with its pages in it
 
-With Node 22.19+, 24.15+ or 25+ too:
-
     bin/raisin repl                                      # the REPL in a terminal (.help, .quit)
     bin/raisin check examples/hello.ray                  # check its types (writes examples/hello.ray_it)
+
+To change what is written in Zig (host/zig), on Linux on x86-64: this builds bin/raisin in about 10 seconds, and then
+again in less than one whenever a file is saved. It isn't optimized.
+
+    host/zig/build.sh --watch                            # ... until it is stopped
+
+With Node 22.19+, 24.15+ or 25+ too:
 
     ./test.sh                                            # build and test everything, several parts at a time
     ./test.sh serve grpc                                 # ... or only some parts (./test.sh --list names them)

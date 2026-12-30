@@ -135,6 +135,11 @@ groups               alone     node tests/groups.mjs
 groups_related       alone     node tests/groups_related.mjs
 # ... by two independent keys, one of them added later
 groups_keys          alone     node tests/groups_keys.mjs
+# ... shared by several servers, which are killed, stopped and removed under load
+groups_servers       alone     node tests/groups_servers.mjs
+groups_related_servers alone   node tests/groups_related_servers.mjs
+# ... whose file raisin-cluster says all that another server needs
+groups_file          alone     node tests/groups_file.mjs
 # A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.

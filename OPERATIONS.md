@@ -8,7 +8,7 @@ what happens when you run the command.
 The commands run `order.ray`, the example in [examples/order](examples/order).
 For your own program, put its name in place of `order`.
 
-**One server or a cluster?** A cluster goes on when one of its machines fails.
+**One server or a cluster?** A cluster goes on when one of its machines fails. It can share the load too, if the events can be split by a field, such as an order's symbol.
 
 ## 1. The first time
 
@@ -67,6 +67,7 @@ From now on, the first server is started with `raisin serve order.ray` too.
 
 - With three servers or more, the others go on by themselves when one fails. With two, [you have them do so](#a-server-has-failed).
 - The server that leads has two backups. `--backups=1`, `0` or more changes that. [Details](OPERATIONS_DETAILS.md#starting-a-cluster)
+- To have the servers share the work, give the field to split by on the first one: `raisin serve --independent-by=symbol --join=10.0.0.1:7000 order.ray`. [Details](OPERATIONS_DETAILS.md#sharing-the-work)
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
 - To make a server that you have the first of a cluster, stop it, and start it with `--join=10.0.0.1:7000` added.
 
@@ -228,7 +229,7 @@ Restoring takes a few more steps:
 
 ### A server has failed
 
-On any other server, `raisin serve --servers order.ray` shows which one is `away`, and which one `leads`.
+On any other server, `raisin serve --servers order.ray` shows which one is `away`, and which one `leads`, or which groups nobody does.
 
 - **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster.
 - **None leads** (with two servers, with `--backups=1`, or if several servers failed):

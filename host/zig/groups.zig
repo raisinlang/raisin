@@ -366,7 +366,7 @@ pub const Front = struct {
         }
         var keys: *const Keys = if (want.len > 0) try .of(a, want, f.methods, &f.why) else undefined;
         var n: u32 = n_said orelse 0;
-        const several = !o.alone and !o.play and (o.among.join.len > 0 or files.exists(try @import("cluster.zig").fileOf(a, o.among, o.program)));
+        const several = !o.alone and !o.play and try @import("cluster.zig").several(a, o.among, o.program, &f.why);
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
         if (several and journal.len == 0) return f.failed("several servers need a journal", .{});
