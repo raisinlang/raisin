@@ -6,17 +6,21 @@
 # it loads) and options, isn't built again.
 root=$(cd "$(dirname "$0")/.." && pwd)
 case " $* " in *" --compile "*) exec "$root/bin/raisin" "$@" ;; esac
-build= run= file=
+build= run= file= other=
 while [ $# -gt 0 ]; do
   case "$1" in
     --) shift; break ;;
-    --changes*|--keys=*|--journal=*|--savestate*) run="$run $1" ;;
-    --optimize|--mode=*) ;;
+    --changes*|--keys=*|--journal=*|--savestate*|--mode=*|--fresh|--releases|--release_with=*|--publishes=*|--replay|--release|--resume) run="$run $1" ;;
+    --optimize) ;;
+    --rollback*|--backup=*|--restore=*|--until=*) other=1; run="$run $1" ;;
     -*) build="$build $1" ;;
     *) [ -z "$file" ] || { echo "native_run.sh: no exports: $1" >&2; exit 2; }; file=$1 ;;
   esac
   shift
 done
+# (bin/raisin does what needs no program, on the native one's releases)
+[ -z "$other$( [ -n "$file" ] || echo none )" ] || exec "$root/bin/raisin" $run "$@"
+build="$build --mode=play" # (a journal's release says more than PROGRAM.release)
 export OPT="${OPT:-Debug}" PARTS="${PARTS:-1}"
 if [ -n "${NATIVE_KEEP:-}" ]; then
   kept=$NATIVE_KEEP/$({ echo "$build $file"; cat "$file"; } | cksum | tr -d ' ')

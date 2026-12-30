@@ -8,6 +8,7 @@ const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine.zig").own;
 const native = @import("engine.zig").native;
+const about = @import("about.zig");
 const disk = @import("disk.zig");
 const plain = @import("plain.zig");
 const wasm = @import("wasm.zig");
@@ -51,7 +52,7 @@ pub const Run = struct {
 
 /// The hash of a program (its Wasm but for how it was compiled, or a native one's file), and its arguments.
 pub fn keyOf(a: Allocator, bytes: []const u8, args: []const []const u8) ![]const u8 {
-    const code = try disk.hex(a, if (native) bytes else wasm.without(bytes, "raisin.cache"));
+    const code = try disk.hex(a, if (native or about.isNative(bytes)) bytes else wasm.without(bytes, "raisin.cache"));
     return disk.hex(a, try std.fmt.allocPrint(a, "{s}{f}", .{ code, std.json.fmt(args, .{}) }));
 }
 
@@ -95,6 +96,8 @@ pub const Kind = struct {
     replay: bool,
     anew: bool,
     recursion: bool,
+    native: bool = false,
+    definitions: ?[]const u8 = null, // a native one's (about.zig)
 };
 
 pub const Releases = struct {
@@ -459,7 +462,7 @@ const Own = struct {
             t.* = .{ .a = gpa };
             const d = try gpa.create(disk.Disk);
             d.* = .{};
-            return .{ .r = try Raisin.start(t, "journal", d), .module = try t.reactive("main"), .inputs = null };
+            return .{ .r = try Raisin.start(t, "journal", d), .module = try t.reactive("main"), .inputs = run.recorded };
         }
         t.* = .{ .a = gpa, .root = run.root, .engine = engine.Engine.init() };
         const d = try gpa.create(disk.Disk);
@@ -490,6 +493,7 @@ fn elsewhere(run: *const Run, what: []const u8, numbers: [2]i64, why: *[]const u
     try argv.appendSlice(a, &.{ "/proc/self/exe", try with(a, MAKE, what) });
     try argv.appendSlice(a, &.{ try std.fmt.allocPrint(a, "{d}", .{std.c.getpid()}), run.path, run.key });
     for (numbers) |n| try argv.append(a, try std.fmt.allocPrint(a, "{d}", .{n}));
+    try argv.append(a, if (run.recorded) |r| r.dir else "");
     if (run.keys) |k| try argv.append(a, try with(a, KEYS, k));
     try argv.appendSlice(a, run.args);
     const got = try std.process.run(a, files.io, .{ .argv = argv.items });
@@ -506,9 +510,10 @@ pub fn make(a: Allocator, what: []const u8, args: []const [:0]const u8) !i32 {
     _ = std.os.linux.prctl(@intFromEnum(std.os.linux.PR.SET_PDEATHSIG), @intFromEnum(std.posix.SIG.KILL), 0, 0, 0);
     if (std.c.getppid() != try std.fmt.parseInt(i32, args[0], 10)) return 1;
     var own: std.ArrayList([]const u8) = .empty;
-    for (args[5..]) |x| try own.append(a, x);
+    for (args[6..]) |x| try own.append(a, x);
     var run = try Run.init(a, args[1], "", "", own.items);
     run.key = args[2];
+    if (args[5].len > 0) run.recorded = try recorded(a, args[5], try std.json.parseFromSliceLeaky(Value, a, try files.read(a, try with(a, args[5], "/release.json")), .{}));
     const first = try std.fmt.parseInt(i64, args[3], 10);
     const second = try std.fmt.parseInt(i64, args[4], 10);
     var why: []const u8 = "";
