@@ -79,3 +79,27 @@ def triple(i):
 print([fields(pair(i)) for i in range(4)], [fields(triple(i)) for i in range(2)], [fields(pair(i)) for i in range(2)])
 print([fields(struct(**{"a": i, "b": i, ("x%d" % i): i})) for i in range(70)][-3:])  # (more layouts than are kept)
 print(pair(1) == pair(1), pair(1) == pair(3), pair(2) + triple(1), triple(2))
+
+# every operator has a version for operands of known types
+# (compiler/specialize.ray), whatever the types
+def more_ints(a, b):
+    return (a // b, a % b, a & b, a | b, a ^ b, a << 3, a >> 1, -a, ~a, +a)
+
+print(more_ints(7, 2))
+print(more_ints(-7, 2))
+print(more_ints(-1073741824, -1))
+print(more_ints(1073741823, 1073741823))
+print(more_ints(4611686018427387904, 5))
+
+def more_floats(a, b):
+    return (a / b, a // b, a % b, -a, +a)
+
+print(more_floats(7.5, 2.0))
+print(more_floats(-7.5, 2.0))
+print(more_floats(nan, 2.0))
+
+def mixed(i, f, s, l, d):
+    return (i + f, f - i, i * f, i < f, f == i, s * i, i * s, s + s, s % i, l + l, l * i, d | d, s in s, s[i], l == l, d == d, l < l, i in d)
+
+print(mixed(2, 2.0, "a%db", [1, 2, 3], {2: "two"}))
+print(mixed(1, 0.5, "%dé", ["x", "y"], {"k": 1.5}))
