@@ -391,7 +391,7 @@ pub const Serve = struct {
         s.do(&j) catch {};
     }
 
-    const AGAIN = "RAISINSERVE_AGAIN"; // what listens already, for the process that startAgain makes of this one
+    const AGAIN = "RAISIN_AGAIN"; // what listens already, for the process that startAgain makes of this one
     const Again = struct { addr: ?On.At = null, grpc: ?On.At = null };
 
     fn startAgain(s: *Serve) !noreturn {
@@ -1745,10 +1745,10 @@ pub const Serve = struct {
         return try s.answered(a, j.answer);
     }
 
-    // (for tests: RAISINSERVE_TELLS_COPY has an answer say which copy made it)
+    // (for tests: RAISIN_TELLS_COPY has an answer say which copy made it)
     fn answered(s: *Serve, a: Allocator, x: web.Answer) !web.Answer {
         const k = s.cluster orelse return x;
-        if (files.env("RAISINSERVE_TELLS_COPY") == null) return x;
+        if (files.env("RAISIN_TELLS_COPY") == null) return x;
         var out = x;
         out.headers = try std.mem.concat(a, web.Header, &.{ x.headers, &.{.{ .name = "Answered-By", .value = k.address }} });
         return out;

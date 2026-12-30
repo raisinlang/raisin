@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the hosts if needed, then runs the tests: the parts that
+# Builds bin/raisin if needed (host/zig/build.sh), then runs the tests: the parts that
 # tests/parts.txt lists, several at a time (tests/parts.mjs). Each part's
 # output is printed when it ends; at the end, which failed, and how long
 # each took.
@@ -10,14 +10,8 @@
 set -eu
 cd "$(dirname "$0")"
 
-if [ ! -x bin/raisinhost ] || [ host/main.go -nt bin/raisinhost ]; then
-  (cd host && go build -o ../bin/raisinhost .)
-fi
-if [ ! -x bin/upstreamhost ] || [ host/upstream/main.go -nt bin/upstreamhost ]; then
-  (cd host && go build -o ../bin/upstreamhost ./upstream)
-fi
-if [ ! -x bin/raisinserve ] || [ -n "$(find host/serve -maxdepth 1 -name "*.go" -newer bin/raisinserve)" ]; then
-  (cd host && go build -o ../bin/raisinserve ./serve)
+if [ ! -x bin/raisin ] || [ -n "$(find host/zig -type f -newer bin/raisin)" ]; then
+  host/zig/build.sh
 fi
 
 mkdir -p out

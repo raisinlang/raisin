@@ -1,12 +1,10 @@
 // The HTTP that `raisin serve` speaks (host/zig/web.zig): requests that are
-// split, chained or malformed, a disk that is nearly full, and how it ends. With RAISINSERVE=bin/raisinserve
-// the same is asked of the Go server, but for what "own" says.
+// split, chained or malformed, a disk that is nearly full, and how it ends.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 
-const [command, ...first] = (process.env.RAISINSERVE ?? "bin/raisin serve").split(" ");
-const own = !command.endsWith("raisinserve"); // (Go's server words some refusals otherwise)
+const [command, ...first] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 const dir = "out/http";
 fs.rmSync(dir, { recursive: true, force: true });
 fs.mkdirSync(dir, { recursive: true });
@@ -25,7 +23,7 @@ const sleep = (ms) => new Promise((f) => setTimeout(f, ms));
 let server, log;
 const start = async (addr = `localhost:${port}`) => {
   log = "";
-  server = spawn(command, [...first, `--addr=${addr}`, `${dir}/n.ray`], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, RAISINSERVE_ROOM: `${dir}/room`, RAISINSERVE_ROOM_EVERY: "100ms" } });
+  server = spawn(command, [...first, `--addr=${addr}`, `${dir}/n.ray`], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, RAISIN_ROOM: `${dir}/room`, RAISIN_ROOM_EVERY: "100ms" } });
   server.stdout.on("data", (d) => (log += d));
   server.stderr.on("data", (d) => (log += d));
   server.ended = new Promise((f) => server.on("exit", (code, signal) => f(code ?? signal)));
@@ -80,8 +78,8 @@ is("a form in pieces", statuses(await raw([post("Content-Length: 8\r\n", "te"), 
 is("chunks", statuses(await raw([post("Transfer-Encoding: chunked\r\n", "5;x=y\r\ntext="), "\r\n5\r\nthree\r", "\n0\r\n\r\n"])), "303");
 is("a client that waits to go on", statuses(await raw([post("Expect: 100-continue\r\nContent-Length: 9\r\n", ""), "text=four"])), /^100 303$/);
 is("what was posted", await texts(), "one two three four");
-is("too long", statuses(await raw(post("Content-Length: 2000000\r\n", "text=" + "x".repeat(1999995)))),  own ? "413" : "400");
-is("too long, in chunks", statuses(await raw(post("Transfer-Encoding: chunked\r\n", "1e8480\r\ntext=" + "x".repeat(1999995) + "\r\n0\r\n\r\n"))),  own ? "413" : "400");
+is("too long", statuses(await raw(post("Content-Length: 2000000\r\n", "text=" + "x".repeat(1999995)))),  "413");
+is("too long, in chunks", statuses(await raw(post("Transfer-Encoding: chunked\r\n", "1e8480\r\ntext=" + "x".repeat(1999995) + "\r\n0\r\n\r\n"))),  "413");
 is("a body cut off", statuses(await raw(post("Content-Length: 50\r\n", "text=cut"), undefined, 200)), "");
 
 // ---- malformed
@@ -97,10 +95,10 @@ const bad = {
   "two lengths": post("Content-Length: 8\r\nContent-Length: 9\r\n", "text=bad1"),
   "chunks of an odd size": post("Transfer-Encoding: chunked\r\n", "zz\r\ntext=bad\r\n0\r\n\r\n"),
   "another encoding": post("Transfer-Encoding: gzip\r\n", "text=bad"),
-  "a head that is too long": `GET / HTTP/1.1\r\nA: ${"x".repeat(own ? 100000 : 2000000)}\r\n${END}`,
-  "a path that isn't UTF-8": own ? `GET /%ff HTTP/1.1\r\n${END}` : "GET /\r\n\r\n",
+  "a head that is too long": `GET / HTTP/1.1\r\nA: ${"x".repeat(100000)}\r\n${END}`,
+  "a path that isn't UTF-8": `GET /%ff HTTP/1.1\r\n${END}`,
 };
-if (own) bad["both a length and chunks"] = post("Content-Length: 8\r\nTransfer-Encoding: chunked\r\n", "8\r\ntext=bad\r\n0\r\n\r\n");
+bad["both a length and chunks"] = post("Content-Length: 8\r\nTransfer-Encoding: chunked\r\n", "8\r\ntext=bad\r\n0\r\n\r\n");
 for (const [what, text] of Object.entries(bad)) is(what, statuses(await raw(text)), /^(4\d\d|50[15])$/);
 is("noise", statuses(await raw(Buffer.from([22, 3, 1, 2, 0, 1, 0, 1, 252, 3, 3, 10, 13, 10]))), /^(400)?$/);
 is("nothing of that was posted", await texts(), "one two three four");

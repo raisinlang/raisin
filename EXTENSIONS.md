@@ -5937,7 +5937,7 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
   events as a server alone does.
 
 So no event fails halfway, and nothing that was answered is lost. Before it comes to that, a cluster moves something away ("Moving work by itself"). Code: host/serve/room.go, host/zig/room.zig (a server alone). Test:
-tests/room.mjs, which tells the servers what is free (`RAISINSERVE_ROOM=FILE`).
+tests/room.mjs, which tells the servers what is free (`RAISIN_ROOM=FILE`).
 
 ### How busy a server is
 
@@ -6532,7 +6532,7 @@ and the same journal. This differs from raisinserve:
 - Code: host/zig/cluster.zig (one server of several: joining, reads, handing over, releases), host/zig/copies.zig (the thread that runs
   cluster/main.ray, which decides, with cluster/raft.ray), host/zig/log.zig (the log's file), host/zig/link.zig (the encrypted link),
   host/zig/checks.zig. Why it is so: [design/clusters.md](design/clusters.md). Tests: tests/copies.mjs and tests/join.mjs with
-  `RAISINSERVE="bin/raisin serve"`, which has parts for two servers (`two`), a server without a copy (`spare`), and one alone (`alone`).
+  `RAISIN_SERVE="bin/raisin serve"`, which has parts for two servers (`two`), a server without a copy (`spare`), and one alone (`alone`).
 
 ### Trying copies on three machines
 

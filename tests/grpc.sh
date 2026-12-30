@@ -9,7 +9,7 @@
 # update fails with a response made from `transaction`, and the shop with
 # tests/grpc/refused.ray, whose refusals carry the text of its fail().
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc: skipped (no curl)"; exit 0
 fi

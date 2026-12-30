@@ -1911,7 +1911,7 @@ with about 350 lines of host/serve, and one of two ways to do the same.
 - The third copy no longer runs the program, so two servers answer pages in place of three, and it costs a tenth.
 - A copy that joins gets the release of the one that leads. So its pages are those that were recorded, and a change to its own
   templates isn't seen until `--upgrade`, unless its program is at the same path. tests/copies.mjs told by the templates which
-  copy had answered; now an answer says so itself (RAISINSERVE_TELLS_COPY).
+  copy had answered; now an answer says so itself (RAISIN_TELLS_COPY).
 - A server's groups are processes of their own. Killing the server alone has them hand over in order, so a
   test of a failure has to kill them all.
 

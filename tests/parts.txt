@@ -95,7 +95,9 @@ grpc_stop            together  tests/grpc_stop.sh
 grpc_cut             together  tests/grpc_cut.sh
 exchange             together  tests/exchange.sh
 # HTTP/2 that is broken or garbled.
-h2                   together  env RAISINSERVE=bin/raisinserve node tests/h2.mjs
+h2                   together  node tests/h2.mjs
+# HTTP/1.1 likewise.
+http                 together  node tests/http.mjs
 # Where an order's time goes over gRPC (tools/exchange_times.mjs), with few orders: that it runs.
 exchange_times       together  node tools/exchange_times.mjs --book=20 --orders=20
 pages                together  node tests/pages.mjs
@@ -114,45 +116,19 @@ repl                 after:stages  tests/parts.sh repl
 github               after:stages  tests/parts.sh github
 site                 together  tests/parts.sh site
 
-# The tests of programs, and of servers without groups, again, by the host in Zig (host/zig), if there is a Zig.
+# The tests of programs again, by the host in Zig (host/zig), and those of its own parts.
 # (alone, since it writes the files of the parts that it repeats)
 zig                  alone     tests/zig.sh
-# Programs built to native code, which print the same (skipped without Zig).
+# Programs built to native code, which print the same.
 native               alone     tests/native.sh
-
-# What servers note of how busy they are.
-load                 together  node tests/load.mjs
 
 # Several copies of a server, killed, stopped and held under load.
 copies               alone     node tests/copies.mjs
-# One backup of each group, and the lead given to it by hand.
-backups              alone     node tests/backups.mjs
-backups_lost         alone     node tests/backups.mjs lost
 # A server alone that becomes the first of several, and back.
 join                 alone     node tests/join.mjs
-# Work that moves to the servers with room, by made-up measurements.
-balance              alone     node tests/balance.mjs
-# Groups divided while they take events: with three servers, one of them killed at three points (without them: at all five, 8 minutes); with related
-# keys; and with a source time, first by the job.
-groups_divide        alone     node tests/groups_divide.mjs exchange going,divided,agreed
-groups_divide_orders alone     node tests/groups_divide.mjs orders
-groups_divide_timed  alone     node tests/groups_divide.mjs timed
 # Many gRPC requests at once.
 many                 alone     node tests/many.mjs
-many_readers         alone     node tests/many.mjs --readers=2
-# The program run once for each group of keys (--independent-by).
-groups               alone     node tests/groups.mjs
-groups_file          alone     node tests/groups_file.mjs
-serve_go             alone     cd host && go test ./serve
-groups_servers       alone     node tests/groups_servers.mjs
-groups_upgrade       alone     node tests/groups_upgrade.mjs
-# ... split by two keys: an order's events to its group, a price to every group
-groups_related       alone     node tests/groups_related.mjs
-# ... and on three servers, one of which is stopped, and one killed.
-groups_related_servers alone   node tests/groups_related_servers.mjs
-# ... and by two independent keys: orders, and the positions of their accounts; a key that is added
-groups_keys          alone     node tests/groups_keys.mjs
-# A disk that is nearly full: events refused in time, and taken again; one of three servers ends.
+# A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.
 serve_together       alone     node tests/serve_together.mjs

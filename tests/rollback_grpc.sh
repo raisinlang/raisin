@@ -5,7 +5,7 @@
 # they were sent, and none is made again; the old release's pages are
 # served, though the new one's program and templates are given.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "rollback grpc: skipped (no curl)"; exit 0
 fi

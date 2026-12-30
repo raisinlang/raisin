@@ -1,4 +1,4 @@
-// What tests/groups.mjs and tests/groups_servers.mjs share: servers of the
+// What tests of the exchange share (tests/room.mjs): servers of the
 // exchange (examples/exchange), its messages, and some trading.
 import { spawn } from "node:child_process";
 import { openSync, readFileSync } from "node:fs";
@@ -60,11 +60,11 @@ export class Server {
   async start(...more) {
     const log = openSync(this.log, "a");
     const from = readFileSync(this.log, "utf8").length;
-    const p = (this.proc = spawn("bin/raisinserve", [...more, ...this.args], { stdio: ["ignore", log, log], env: { ...process.env, ...this.env } }));
+    const p = (this.proc = spawn("bin/raisin", ["serve", ...more, ...this.args], { stdio: ["ignore", log, log], env: { ...process.env, ...this.env } }));
     running.add(p);
     this.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
     for (let k = 0; k < 1200; k++) { // (the first start may compile the server)
-      if (readFileSync(this.log, "utf8").slice(from).includes(`raisinserve: http://`)) break;
+      if (readFileSync(this.log, "utf8").slice(from).includes(`raisin: http://`)) break;
       if (p.exitCode !== null) return false;
       await sleep(100);
     }

@@ -6,7 +6,7 @@
 # repeated after, it has it at once; one with the same name and other
 # content is ALREADY_EXISTS.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc once: skipped (no curl)"; exit 0
 fi

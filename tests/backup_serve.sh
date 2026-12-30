@@ -2,7 +2,7 @@
 # A server's backup, made beside it (bin/raisinserve --backup, --restore;
 # tests/backup.sh: what is in one, and going back to a time).
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 command -v curl > /dev/null || { echo "backup_serve: skipped (no curl)"; exit 0; }
 d=out/backup_serve
 rm -rf $d; mkdir -p $d/r

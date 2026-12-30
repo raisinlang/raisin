@@ -8,7 +8,7 @@
 # serve/grpc.ray has called already. Both servers have a journal: what each
 # sent must be in the record of its release (tests/releases.sh), as it was.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 if ! command -v curl > /dev/null; then
   echo "grpc refire: skipped (no curl)"; exit 0
 fi

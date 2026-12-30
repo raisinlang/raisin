@@ -5,7 +5,7 @@
 # sent, and none is made again; a request that waits is answered by the new
 # version, which may have another descriptor set.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 command -v curl > /dev/null || { echo "upgrade grpc: skipped (no curl)"; exit 0; }
 d=out/upgrade_grpc
 rm -rf $d; mkdir -p $d/client $d/server

@@ -81,7 +81,7 @@ echo "native: $n programs ok"
 
 mkdir -p "$NATIVE_OUT/kept"
 export NATIVE_KEEP=$PWD/$NATIVE_OUT/kept
-export RAISINSERVE=tests/native_serve.sh
+export RAISIN_SERVE=tests/native_serve.sh
 for t in journal.sh releases.sh native_releases.sh native_serving.sh $([ $# -eq 0 ] || echo rollback.sh backup.sh snapshot.sh savestate.sh write_failed.sh rework.mjs \
   serve.sh http.mjs grpc.sh exchange.sh grpc_refire.sh grpc_once.sh grpc_stop.sh grpc_cut.sh h2.mjs many.mjs \
   journal_serve.sh backup_serve.sh upgrade.sh upgrade_grpc.sh rollback_grpc.sh); do

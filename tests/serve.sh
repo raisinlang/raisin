@@ -1,6 +1,6 @@
 #!/bin/sh
 # Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"), or of
-# $RAISINSERVE ("bin/raisin serve": tests/zig.sh): serves
+# $RAISIN_SERVE ("bin/raisin serve": tests/zig.sh): serves
 # examples/order/order.ray, sends it the requests below with curl, and
 # compares the responses (status line, Location, body) with
 # tests/serve/order.out. Then restarts it on the same journal, and checks
@@ -13,7 +13,7 @@ if ! command -v curl > /dev/null; then
   echo "serve: skipped (no curl)"; exit 0
 fi
 mkdir -p out
-serve=${RAISINSERVE:-bin/raisinserve}
+serve=${RAISIN_SERVE:-bin/raisin serve}
 port=${SERVE_PORT:-18473}
 u=http://localhost:$port
 journal=out/serve_order.journal

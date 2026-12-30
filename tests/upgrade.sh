@@ -5,7 +5,7 @@
 # events give it), while orders come in, and the old one stays if it
 # can't.
 cd "$(dirname "$0")/.."
-serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
+serve=${RAISIN_SERVE:-bin/raisin serve}
 command -v curl > /dev/null || { echo "upgrade: skipped (no curl)"; exit 0; }
 name="upgrade${1:+ $1}"
 replay=
