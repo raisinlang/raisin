@@ -5,7 +5,8 @@
 //! same V8. This answers what serve/host.ray asks. Connections have threads of
 //! their own (web.zig), whose requests wait for that one.
 //!
-//! What host/zig/serve.zig does, for one server: no groups, copies or readers.
+//! One of several copies: cluster.zig. Pages on other cores: readers.zig. In front of groups of
+//! events, each with a server of its own: groups.zig.
 const std = @import("std");
 const files = @import("files.zig");
 const command = @import("command.zig");
@@ -29,6 +30,9 @@ const clusters = @import("cluster.zig");
 const Cluster = clusters.Cluster;
 const Passer = @import("pass.zig").Passer;
 const Checks = @import("checks.zig").Checks;
+const pages = @import("pages.zig");
+const Readers = @import("readers.zig").Readers;
+const groups = @import("groups.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -50,6 +54,7 @@ const USAGE = if (native)
 else
     \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
     \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
+    \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
     \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
     \\       raisin serve --servers|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
@@ -67,7 +72,7 @@ const MAKE = "--%upgrade";
 const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
 
-const Options = struct {
+pub const Options = struct {
     addr: []const u8 = "localhost:8080",
     program: []const u8 = "",
     templates: []const u8 = "",
@@ -84,6 +89,8 @@ const Options = struct {
     mode: []const u8 = "",
     replay: bool = false,
     calls: bool = false, // though it plays
+    readers: u32 = 0,
+    group: []const u8 = "", // K/N: it is one of those that groups.zig starts
     grpc: []const u8 = "",
     targets: std.ArrayList([]const u8) = .empty,
     timeout: []const u8 = "30s", // of requests and calls
@@ -99,7 +106,7 @@ const Options = struct {
     compiler: std.ArrayList([]const u8) = .empty, // of that, what the checker is to know
 
     // false: that isn't one of them
-    fn take(o: *Options, a: Allocator, x: []const u8) !bool {
+    pub fn take(o: *Options, a: Allocator, x: []const u8) !bool {
         if (native) {
             for ([_][]const u8{ "--templates", "--descriptor_set", "--globalreassign", "--recursion", "--starlarkcompat" }) |y| if (starts(u8, x, y)) return false; // (it is built with them)
             if (eql(u8, x, "--resume")) {
@@ -124,6 +131,14 @@ const Options = struct {
             o.fresh = true;
         } else if (eql(u8, x, "--join=none")) {
             o.alone = true;
+        } else if (after(x, "--readers=")) |v| {
+            if (native) return false;
+            o.readers = std.fmt.parseInt(u32, v, 10) catch return false;
+            if (o.readers > 1000) return false;
+        } else if (after(x, groups.GROUP)) |v| {
+            if (native) return false;
+            o.group = v;
+            try o.run.append(a, try with(a, "--keys=", v));
         } else if (!native and try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
             o.play = o.play or eql(u8, x, "--mode=play");
@@ -198,12 +213,13 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--replace-after", "--balance", "--load" } ++ (if (native) [_][]const u8{ "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
+const LACKS = [_][]const u8{ "--replace-after", "--balance", "--load", "--divide" } ++ (if (native) [_][]const u8{ "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = Options{};
     var site: ?*const sites.Site = null;
+    if (!native and groups.wanted(args)) return groups.run(a, args);
     if (native) {
         const about = try a.create(abouts.About);
         about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
@@ -243,6 +259,8 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     const s = try gpa.create(Serve);
     s.* = .{ .a = a, .o = o, .shared = undefined };
     s.asked.site = site;
+    s.began_at = files.now();
+    Serve.readersOf = s;
     return (if (beside) s.runBeside() else if (o.upgrade == .ask or o.upgrade == .check) s.askUpgrade() else if (o.upgrade != .no) s.makeUpgrade() else s.run()) catch |e| {
         if (e != error.Failed) return e;
         say("{s}", .{std.mem.trimEnd(u8, s.why, "\n")});
@@ -250,6 +268,42 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         s.end();
         return 1;
     };
+}
+
+/// Where its events are: the program's own journal, unless --journal says.
+pub fn journalOf(a: Allocator, o: *const Options) ![]const u8 {
+    if (eql(u8, o.journal, "none")) return "";
+    if (o.journal.len > 0) return o.journal;
+    const own = if (native) blk: {
+        const all = try std.fmt.allocPrint(a, "{s}.journal", .{try std.process.executablePathAlloc(files.io, a)});
+        const here = try with(a, try files.resolve(a, "."), "/");
+        break :blk after(all, here) orelse all;
+    } else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
+    // (one that only plays doesn't begin it, as no release could be made from it then)
+    return if (o.play and !try begun(a, own)) with(a, own, ".play") else own;
+}
+
+pub fn begun(a: Allocator, journal: []const u8) !bool {
+    for ([_][]const u8{ "", ".snapshot", ".groups" }) |x| if (files.exists(try with(a, journal, x))) return true;
+    return false;
+}
+
+/// Has this process be the only one that holds this file, for as long as it runs or the result is open.
+/// error.Failed: why.
+pub fn lockFile(a: Allocator, path: []const u8, why: *[]const u8) !c.fd_t {
+    const fd = c.open(try a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true }, @as(c.mode_t, 0o600));
+    if (fd < 0) {
+        why.* = try std.fmt.allocPrint(a, "{s}: it can't be opened", .{path});
+        return error.Failed;
+    }
+    for (0..100) |i| {
+        if (i == 10) say("{s}: waiting for the server that has it to end", .{path});
+        if (c.flock(fd, c.LOCK.EX | c.LOCK.NB) == 0) return fd;
+        pause(100);
+    }
+    _ = c.close(fd);
+    why.* = try std.fmt.allocPrint(a, "{s}: another server runs with this journal", .{path});
+    return error.Failed;
 }
 
 fn say(comptime f: []const u8, args: anytype) void {
@@ -288,7 +342,7 @@ pub fn build(a: Allocator, args: []const [:0]const u8, output: ?[]const u8) !i32
 
 /// What the thread of the program is to do; it is of the one who asks, who waits.
 const Job = struct {
-    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand, spare },
+    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand, spare, part, said },
     held: *live.Switch = undefined,
     a: Allocator = gpa,
     request: Page = undefined,
@@ -299,6 +353,9 @@ const Job = struct {
     status: i32 = 0, // of stop
     elsewhere: bool = false, // another copy of the server is to answer
     asks: ?[]const u8 = null, // a question at the prompt, in place of an answer
+    text: []const u8 = "", // of part and said: what is asked
+    moment: Readers.Moment = .{}, // of said: when that counts
+    got: ?[]const u8 = null, // ... and what came of it
     done: std.Io.Event = .unset,
 };
 
@@ -330,6 +387,9 @@ pub const Serve = struct {
     grpc_at: ?On.At = null, // where gRPC is served
     locked: c.fd_t = -1, // the journal's lock
     room: ?*Room = null, // on the journal's disk
+    readers: ?*Readers = null, // that make pages too
+    conf: []const u8 = "", // what serve.ray was started with
+    began_at: i64 = 0,
 
     // of several copies of the server (cluster.zig)
     cluster: ?*Cluster = null,
@@ -545,9 +605,21 @@ pub const Serve = struct {
     }
 
     fn start(s: *Serve) !void {
-        _ = try s.call("start", .{try s.prepare(.recorded)});
+        try s.begin(try s.prepare(.recorded));
         try s.attach();
         if (s.grpc) |g| try g.setup(s.plan.?, false);
+    }
+
+    // Has serve.ray start the program.
+    fn begin(s: *Serve, config: Config) !void {
+        if (s.readers == null and s.o.readers > 0) s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
+        if (s.readers) |r| r.starts_();
+        _ = try s.call("start", .{config});
+        if (s.readers) |r| {
+            s.afterwards();
+            try r.started(s.conf);
+        }
     }
 
     fn mend(s: *Serve) !void {
@@ -566,7 +638,7 @@ pub const Serve = struct {
     }
 
     fn answerAmong(s: *Serve, k: *Cluster, a: Allocator, r: *const web.Request) !web.Answer {
-        const asks = (eql(u8, r.method, "GET") or eql(u8, r.method, "HEAD")) and !eql(u8, r.path, "/admin") and !starts(u8, r.path, "/admin/");
+        const asks = reads(r);
         while (true) {
             if (if (asks) k.current(a) else k.takes()) if (try s.answerHere(a, r)) |x| return x;
             if (try k.pass(a, r)) |x| return x;
@@ -607,7 +679,7 @@ pub const Serve = struct {
         const checks = o.backup.items.len > 0 and after(o.backup.items[0], "--backup=check:") != null;
         const given = o.journal.len > 0;
         s.shared = try .init(a);
-        o.journal = if (o.program.len > 0) try s.journalOf() else if (eql(u8, o.journal, "none")) "" else o.journal;
+        o.journal = if (o.program.len > 0) try journalOf(s.a, &s.o) else if (eql(u8, o.journal, "none")) "" else o.journal;
         if (o.journal.len == 0 and !checks) {
             say("{s} needs the program, or --journal=FILE", .{if (o.backup.items.len > 0) "--backup and --restore" else "--rollback"});
             return 2;
@@ -638,7 +710,7 @@ pub const Serve = struct {
             say("{s} can't change while the server runs: restart it for that (--upgrade takes --templates, --descriptor_set, --mode, --replay and --release)", .{x});
             return 2;
         };
-        o.journal = try s.journalOf();
+        o.journal = try journalOf(s.a, &s.o);
         if (o.journal.len == 0) {
             say("--upgrade needs the new program, and a journal", .{});
             return 2;
@@ -701,7 +773,7 @@ pub const Serve = struct {
         s.shared = try .init(a);
         const given = o.journal.len > 0;
         var uncalled = false; // are calls to other systems off?
-        o.journal = try s.journalOf();
+        o.journal = try journalOf(s.a, &s.o);
         if (o.play and o.journal.len > 0) {
             // (the journal of a real server isn't touched: journal/copy.ray)
             var argv: std.ArrayList([]const u8) = .empty;
@@ -714,8 +786,8 @@ pub const Serve = struct {
         } else if (o.fresh) return s.failed("--fresh is for --mode=play with a --journal", .{});
         if (o.journal.len > 0) {
             if (files.exists(try with(a, o.journal, ".groups")))
-                return s.failed("the events of {s} are in groups, which this server has none of yet (design/clusters.md; --journal=none runs the program without them)", .{o.journal});
-            if (!given and !try s.begun(o.journal)) say("the events are kept in {s} (--journal=none: nowhere)", .{o.journal});
+                return s.failed("the events of {s} are in groups: start it with the same --independent-by (--journal=none runs the program without them)", .{o.journal});
+            if (!given and !try begun(a, o.journal)) say("the events are kept in {s} (--journal=none: nowhere)", .{o.journal});
             try s.lock(try with(a, o.journal, ".lock"));
             // (a change of its files that was cut short is finished before
             // anything reads them: system/files.ray)
@@ -768,7 +840,7 @@ pub const Serve = struct {
         const follows = s.cluster != null and s.cluster.?.follows(o.journal);
         if (follows) try s.sayOther();
         const config = try s.prepare(if (follows) .recorded else .either);
-        _ = try s.call("start", .{config});
+        try s.begin(config);
         try s.attach();
         if (s.grpc) |g| try g.setup(s.plan.?, true);
         if (!guest) try s.watch();
@@ -777,6 +849,15 @@ pub const Serve = struct {
             changed(&s.clustered);
         }
         _ = try std.Thread.spawn(.{}, tick, .{s});
+        if (o.group.len > 0) {
+            if (s.grpc) |g| {
+                g.server.?.ordered = true;
+                var all: std.ArrayList(u8) = .empty;
+                for (try g.services(a)) |x| try all.print(a, " {s}", .{x});
+                std.debug.print("{s}{s}\n", .{ std.mem.trimEnd(u8, groups.SERVES, " "), all.items });
+            }
+            (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, untilAlone, .{s})).detach();
+        }
         if (!guest) try s.serves(&server, grpc_name);
         if (o.journal.len > 0) {
             const room = try Room.init(o.journal);
@@ -831,41 +912,12 @@ pub const Serve = struct {
         s.ray = Raisin.startWith(t, "serve", &s.disk, &s.asked) catch |e| return if (e == error.Failed) s.failed("{s}", .{t.why}) else e;
     }
 
-    // Where its events are: the program's own journal, unless --journal says.
-    fn journalOf(s: *Serve) ![]const u8 {
-        const o = &s.o;
-        if (eql(u8, o.journal, "none")) return "";
-        if (o.journal.len > 0) return o.journal;
-        const own = if (native) blk: {
-            const all = try std.fmt.allocPrint(s.a, "{s}.journal", .{try std.process.executablePathAlloc(files.io, s.a)});
-            const here = try with(s.a, try files.resolve(s.a, "."), "/");
-            break :blk after(all, here) orelse all;
-        } else try with(s.a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
-        // (one that only plays doesn't begin it, as no release could be made from it then)
-        return if (o.play and !try s.begun(own)) with(s.a, own, ".play") else own;
-    }
-
-    fn begun(s: *Serve, journal: []const u8) !bool {
-        for ([_][]const u8{ "", ".snapshot", ".groups" }) |x| if (files.exists(try with(s.a, journal, x))) return true;
-        return false;
-    }
-
     // Has this server be the only one with its journal, for as long as it runs.
     fn lock(s: *Serve, path: []const u8) !void {
         if (s.o.on) |on| {
             s.locked = on.lock;
             _ = c.fcntl(on.lock, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
-            return;
-        }
-        const fd = c.open(try s.a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true }, @as(c.mode_t, 0o600));
-        if (fd < 0) return s.failed("{s}: it can't be opened", .{path});
-        for (0..100) |i| {
-            if (i == 10) say("{s}: waiting for the server that has it to end", .{path});
-            s.locked = fd;
-            if (c.flock(fd, c.LOCK.EX | c.LOCK.NB) == 0) return;
-            pause(100);
-        }
-        return s.failed("{s}: another server runs with this journal", .{path});
+        } else s.locked = try lockFile(s.a, path, &s.why);
     }
 
     // Runs raisin with args; what it says, or null if it fails, having said why.
@@ -896,6 +948,7 @@ pub const Serve = struct {
         run: []const []const u8,
         options: []const []const u8,
         releases: ?[]const []const u8,
+        keys: []const u8 = "", // K/N: (of a group)
         extra: []const Value = &.{},
         feed: []const Value = &.{}, // the variables to follow
         lazy: []const Value = &.{}, // ... while no page is asked for
@@ -928,7 +981,8 @@ pub const Serve = struct {
         };
         x.follows = s.cluster != null;
         x.proposes = x.follows;
-        x.tells = x.follows;
+        x.tells = x.follows or o.readers > 0;
+        x.keys = o.group;
         if (!recording) {
             _ = try s.planned(&x, which == .recorded);
             return x;
@@ -1076,7 +1130,7 @@ pub const Serve = struct {
         s.plan = plan;
         x.extra = get(plan, "extra");
         // (no pages: only what gRPC needs is followed; else that, while no page is asked for)
-        if (eql(u8, s.o.addr, "none")) x.feed = get(plan, "feed") else if (get(plan, "served").len > 0 and !x.follows) x.lazy = get(plan, "feed"); // (the copies are to say the same)
+        if (eql(u8, s.o.addr, "none")) x.feed = get(plan, "feed") else if (get(plan, "served").len > 0 and !x.follows and !x.tells) x.lazy = get(plan, "feed"); // (the copies, and those that make pages, are to hear the same)
         var out: std.ArrayList([]const u8) = .empty;
         for (get(plan, "served")) |m| {
             const name = m.object.get("name").?.string;
@@ -1136,11 +1190,14 @@ pub const Serve = struct {
     // What the last call left to do, now that its answer is out.
     fn afterwards(s: *Serve) void {
         s.ray.rest() catch |e| say("{s}", .{if (e == error.Failed) s.ray.why else files.why(e)});
+        if (s.readers) |r| r.owes(false);
     }
 
     fn called_(s: *Serve, answer_: anyerror![]const u8) ![]const u8 {
         const got = answer_ catch |e| return if (e == error.Failed) s.failed("{s}", .{s.ray.why}) else e;
         const body = s.ray.body;
+        // (what was printed is told once the answer is out)
+        if (s.readers) |r| if (s.ray.later) r.owes(true);
         if (!s.settled()) return s.failed("{s}", .{if (s.mends) "this copy leads no more" else "the program has ended: its journal can't be written"});
         s.ray.body = body;
         return got;
@@ -1197,6 +1254,10 @@ pub const Serve = struct {
                     if (!complained) say("{s}", .{s.reason(e)});
                     complained = true;
                 },
+                .part => s.part(j) catch |e| {
+                    j.answer = web.Answer.text(j.a, 500, s.reason(e)) catch .{ .status = 500 };
+                },
+                .said => j.got = s.saysAt(j) catch null,
                 .grpc => {
                     s.grpc.?.work();
                     s.afterwards();
@@ -1223,6 +1284,7 @@ pub const Serve = struct {
             if (j.kind == .tick and s.leading) if (s.called) |x| x.journal.?.say() catch {};
             const mends = s.mends;
             j.done.set(files.io);
+            if (s.readers != null) s.afterwards();
             if (mends) changed(&s.clustered);
         }
     }
@@ -1232,7 +1294,7 @@ pub const Serve = struct {
     }
 
     // Does it only ask for what there is? (The admin's pages note what they do.)
-    fn reads(r: Page) bool {
+    pub fn reads(r: anytype) bool {
         return (eql(u8, r.method, "GET") or eql(u8, r.method, "HEAD")) and !eql(u8, r.path, "/admin") and !starts(u8, r.path, "/admin/");
     }
 
@@ -1242,23 +1304,61 @@ pub const Serve = struct {
 
     fn page(s: *Serve, j: *Job) !void {
         const got = try if (j.kind == .page) s.call("handle", .{j.request}) else s.call("answered", .{ j.question, j.said });
-        const x = try std.json.parseFromSliceLeaky(struct { status: u16, headers: std.json.ArrayHashMap([]const u8) }, j.a, got, .{ .allocate = .alloc_always });
-        if (x.status == 0) {
-            j.asks = x.headers.map.get("ask") orelse return error.InvalidArgument;
+        var asks: []const u8 = "";
+        if (try pages.answerOf(j.a, got, s.ray.body, &asks)) |x| j.answer = x else j.asks = asks;
+    }
+
+    // ---- for those that make pages on other threads, or in front of groups
+
+    fn askProgram(r: *Readers, a: Allocator, line: []const u8, at: Readers.Moment) ?[]const u8 {
+        const s = readersOf.?;
+        std.debug.assert(s.readers == r);
+        var j = Job{ .kind = .said, .a = a, .text = line, .moment = at };
+        s.do(&j) catch return null;
+        return j.got;
+    }
+
+    var readersOf: ?*Serve = null;
+
+    fn saysAt(s: *Serve, j: *Job) !?[]const u8 {
+        if (s.cluster != null and !s.leading) return null;
+        s.afterwards();
+        if (!std.meta.eql(s.readers.?.moment(), j.moment)) return null;
+        _ = try s.call("said", .{j.text});
+        return try j.a.dupe(u8, s.ray.body);
+    }
+
+    const Want = struct { []const []const u8, []const []const u8 }; // relations, and components that are asked
+
+    // What the server in front of the groups needs of this one (groups.zig): the moment, and then what
+    // main.ray's part gives.
+    fn part(s: *Serve, j: *Job) !void {
+        if (s.cluster != null and !s.leading) {
+            j.elsewhere = true;
             return;
         }
-        var headers: std.ArrayList(web.Header) = .empty;
-        var it = x.headers.map.iterator();
-        while (it.next()) |h| {
-            var lines = std.mem.splitScalar(u8, h.value_ptr.*, '\n'); // (several headers: a line each)
-            while (lines.next()) |l| try headers.append(j.a, .{ .name = h.key_ptr.*, .value = l });
-        }
-        std.mem.sort(web.Header, headers.items, {}, struct {
-            fn less(_: void, p: web.Header, q: web.Header) bool {
-                return std.mem.lessThan(u8, p.name, q.name);
-            }
-        }.less);
-        j.answer = .{ .status = x.status, .headers = headers.items, .body = try j.a.dupe(u8, s.ray.body) };
+        s.afterwards();
+        const want = try std.json.parseFromSliceLeaky(Want, j.a, j.text, .{});
+        const events = try s.call("part", want);
+        const at: Readers.Moment = if (s.readers) |r| r.moment() else .{ .at = try std.fmt.parseInt(u64, events, 10) };
+        j.answer = .{ .body = try s.partOf(j.a, at, s.ray.body) };
+    }
+
+    fn partOf(s: *Serve, a: Allocator, at: Readers.Moment, body: []const u8) ![]const u8 {
+        return std.fmt.allocPrint(a, "{d} {d} {d}\n{s}", .{ s.began_at, at.run, at.at, body });
+    }
+
+    // At the paths of groups.zig's, which only that process asks for.
+    fn inside(s: *Serve, a: Allocator, r: *const web.Request) !?web.Answer {
+        const what = r.path[groups.INSIDE.len..];
+        if (eql(u8, what, "config")) return .{ .body = try a.dupe(u8, s.conf) };
+        if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");
+        const want = try std.json.parseFromSliceLeaky(Want, a, r.body, .{});
+        for (want[1]) |x| if (!@import("readers.zig").asks(x)) return try web.Answer.text(a, 400, "only a component can be asked");
+        if (want[1].len == 0) if (s.readers) |x| if (s.cluster == null or s.cluster.?.takes()) if (try x.call(a, "part", want)) |got| return .{ .body = try s.partOf(a, got.at, got.body) };
+        var j = Job{ .kind = .part, .a = a, .text = r.body };
+        try s.do(&j);
+        return if (j.elsewhere) null else j.answer;
     }
 
     fn next(s: *Serve) *Job {
@@ -1307,22 +1407,21 @@ pub const Serve = struct {
         };
     }
 
-    const Question = enum { now, is_file, list_dir, append_file, spawn, converse, hash_password, check_password, sign, unsign, early, told };
+    const Question = enum { is_file, list_dir, append_file, spawn, converse, early, told };
 
     fn answer(s: *Serve, a: Allocator, q: []const u8, arg: []const u8) !?[]const u8 {
         const nl = std.mem.indexOfScalar(u8, arg, '\n') orelse arg.len;
         const first = arg[0..nl];
         const rest = arg[@min(nl + 1, arg.len)..];
-        switch (std.meta.stringToEnum(Question, q) orelse return s.failed("serve/host.ray asked {s}, which raisin serve doesn't answer", .{q})) {
-            .now => return try std.fmt.allocPrint(a, "{d}", .{s.now()}),
-            .is_file => return if (s.asked.site != null and s.asked.site.?.owns(arg)) (if (s.asked.site.?.read(arg) != null) "1" else "0") else if (files.stat(arg)) |st| (if (st.kind == .file) "1" else "0") else "0",
-            .list_dir => {
-                if (s.asked.site) |x| if (x.owns(arg)) return x.list(a, arg);
-                const names = files.list(a, arg) catch return null;
-                var out: std.ArrayList(u8) = .empty;
-                for (names) |n| try out.print(a, "{s}\n", .{n.name});
-                return out.items;
-            },
+        const which = std.meta.stringToEnum(Question, q);
+        if (which == .is_file or which == .list_dir) if (s.asked.site) |x| if (x.owns(arg)) return if (which == .list_dir) x.list(a, arg) else if (x.read(arg) != null) "1" else "0";
+        switch (try pages.general(a, &s.signer, s.fixed, q, arg)) {
+            .said => |x| return x,
+            .none => return null,
+            .unknown => {},
+        }
+        switch (which orelse return s.failed("serve/host.ray asked {s}, which raisin serve doesn't answer", .{q})) {
+            .is_file, .list_dir => unreachable,
             .append_file => {
                 if (!s.settled()) return s.failed("the program has ended", .{});
                 try files.add(first, rest);
@@ -1345,26 +1444,20 @@ pub const Serve = struct {
                 return "called";
             },
             .converse => return s.converse(a, first, if (rest.len == 0) null else rest),
-            .hash_password => return try auth.hash(a, arg),
-            .check_password => return if (auth.check(a, rest, first)) "1" else "0",
-            .sign => return try s.signer.sign(a, arg),
-            .unsign => return s.signer.unsign(a, arg),
             .told => {
                 if (s.cluster) |k| if (try s.checks.told(a, arg)) |x| if (s.leading) {
                     _ = k.copies.?.propose(.check, x, false) catch {};
                 };
+                if (s.readers) |r| try r.said(rest);
                 return "";
             },
             .early => {
                 if (!s.settled()) return s.failed("the program has ended", .{});
+                if (s.readers) |r| r.owes(true);
                 try s.grpc.?.early(arg);
                 return "";
             },
         }
-    }
-
-    fn now(s: *Serve) f64 {
-        return s.fixed orelse @as(f64, @floatFromInt(files.now())) / 1e9;
     }
 
     // Gives the program lines, and returns what it printed, output and errors
@@ -1589,7 +1682,7 @@ pub const Serve = struct {
         s.end();
         s.leading = false;
         if (!try k.adopt(got.id, got.n)) return s.failed("{s} hasn't got the release that all copies agreed on", .{k.address});
-        _ = try s.call("start", .{try s.prepare(.recorded)});
+        try s.begin(try s.prepare(.recorded));
         try s.attach();
         // (it leads as before, if it still does: calls to other systems, and what clients wait for, go on)
         const now_ = k.copies.?.now();
@@ -1633,7 +1726,7 @@ pub const Serve = struct {
             x.why = s.why;
             say("{s}", .{s.why});
         }
-        _ = try s.call("start", .{try s.prepare(.recorded)});
+        try s.begin(try s.prepare(.recorded));
         if (s.grpc) |g| try g.setup(s.plan.?, false);
     }
 
@@ -1687,6 +1780,15 @@ pub const Serve = struct {
         (try std.Thread.spawn(.{}, stops, .{s})).detach();
     }
 
+    // A group ends when the server in front of it is gone, however that ended: its standard input is closed then.
+    fn untilAlone(s: *Serve) void {
+        var b: [64]u8 = undefined;
+        while (true) {
+            const n = c.read(0, &b, b.len);
+            if (n == 0 or n < 0 and c.errno(n) != .INTR) return s.stop();
+        }
+    }
+
     fn stops(s: *Serve) void {
         var b: [1]u8 = undefined;
         while (c.read(signals[0], &b, 1) != 1) {}
@@ -1730,11 +1832,12 @@ pub const Serve = struct {
 
     // null: this copy of the server doesn't lead.
     fn answerHere(s: *Serve, a: Allocator, r: *const web.Request) !?web.Answer {
-        const request = s.pageRequest(a, r) catch |e| return try web.Answer.text(a, 400, switch (e) {
-            error.Semicolon => "invalid semicolon separator in query",
-            error.Invalid => "invalid URL escape",
-            else => return e,
-        });
+        if (s.o.group.len > 0 and starts(u8, r.path, groups.INSIDE)) return s.inside(a, r);
+        const request = pageRequest(a, r, s.o.proxy, s.o.now) catch |e| return try notRead(a, e);
+        if (s.readers) |x| if (reads(request)) if (try x.call(a, "handle", .{request})) |got| {
+            var asks: []const u8 = "";
+            if (try pages.answerOf(a, got.value, got.body, &asks)) |y| return try s.answered(a, y);
+        };
         var j = Job{ .kind = .page, .a = a, .request = request };
         try s.do(&j);
         if (j.elsewhere) return null;
@@ -1754,7 +1857,17 @@ pub const Serve = struct {
         return out;
     }
 
-    fn pageRequest(s: *Serve, a: Allocator, r: *const web.Request) !Page {
+    /// What is said of a request that pageRequest can't read.
+    pub fn notRead(a: Allocator, e: anyerror) !web.Answer {
+        return web.Answer.text(a, 400, switch (e) {
+            error.Semicolon => "invalid semicolon separator in query",
+            error.Invalid => "invalid URL escape",
+            else => return e,
+        });
+    }
+
+    /// now: --now.
+    pub fn pageRequest(a: Allocator, r: *const web.Request, proxy: bool, now: []const u8) !Page {
         const query = try pairs(a, r.query);
         var form: []const Pair = &.{};
         const type_ = r.header("Content-Type") orelse "";
@@ -1763,7 +1876,7 @@ pub const Serve = struct {
             form = try pairs(a, r.body);
         var host = r.header("Host") orelse "";
         var scheme: []const u8 = "http";
-        if (s.o.proxy) {
+        if (proxy) {
             if (r.header("X-Forwarded-Host")) |x| if (x.len > 0) {
                 host = std.mem.trim(u8, x[0 .. std.mem.indexOfScalar(u8, x, ',') orelse x.len], " \t");
             };
@@ -1780,7 +1893,7 @@ pub const Serve = struct {
             .scheme = try web.utf8(a, scheme),
             .form = .{ .all = form },
             .form_all = .{ .all = form },
-            .time = if (s.o.now.len > 0) s.o.now else try timeText(a),
+            .time = if (now.len > 0) now else try timeText(a),
             .origin = try web.utf8(a, r.header("Origin") orelse ""),
             .json = if (starts(u8, type_, "application/json")) try web.utf8(a, r.body) else "",
             .accept = try web.utf8(a, r.header("Accept") orelse ""),
@@ -1806,7 +1919,7 @@ const Page = struct {
     cookies: Firsts,
 };
 
-const Pair = struct { name: []const u8, value: []const u8 };
+pub const Pair = struct { name: []const u8, value: []const u8 };
 
 // {name: its first value}
 const Firsts = struct {
@@ -1858,7 +1971,7 @@ fn sorted(all: []Pair) []const Pair {
 }
 
 // What a query or a form says, sorted by name.
-fn pairs(a: Allocator, text: []const u8) ![]const Pair {
+pub fn pairs(a: Allocator, text: []const u8) ![]const Pair {
     var out: std.ArrayList(Pair) = .empty;
     var parts = std.mem.splitScalar(u8, text, '&');
     while (parts.next()) |p| {
@@ -1905,7 +2018,7 @@ fn timeText(a: Allocator) ![]const u8 {
 }
 
 // The Unix time of such a text (or with ".123", or "+01:00" for the "Z"), or null.
-fn seconds(text: []const u8) ?f64 {
+pub fn seconds(text: []const u8) ?f64 {
     if (text.len < 20 or text[10] != 'T') return null;
     const whole = disk.Civil.parse(text[0..19]) orelse return null;
     var rest = text[19..];
@@ -1927,7 +2040,7 @@ fn seconds(text: []const u8) ?f64 {
 }
 
 // As Go has a duration: 300ms, 1.5s, 2m, 1h.
-fn milliseconds(x: []const u8) ?u64 {
+pub fn milliseconds(x: []const u8) ?u64 {
     for ([_]struct { []const u8, f64 }{ .{ "ms", 1 }, .{ "s", 1000 }, .{ "m", 60_000 }, .{ "h", 3_600_000 } }) |u| if (std.mem.endsWith(u8, x, u[0])) {
         const n = std.fmt.parseFloat(f64, x[0 .. x.len - u[0].len]) catch return null;
         return if (n > 0 and n < 1e9) @trunc(n * u[1]) else null;

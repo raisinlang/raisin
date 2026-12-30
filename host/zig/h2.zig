@@ -50,6 +50,8 @@ pub const Status = struct { code: Code = .OK, message: []const u8 = "" };
 pub const Event = union(enum) {
     /// A message came whole: of a server's stream, its request, the only one.
     message: []const u8,
+    /// Of a call: it was taken, though no message came yet.
+    taken,
     /// Nothing comes any more: of a call, how it ended; else the client left, or has all.
     /// retry: the other side didn't look at the call.
     closed: struct { status: Status, retry: bool = false },
@@ -144,6 +146,7 @@ pub const Stream = struct {
     first: usize = 0, // of those: what isn't sent yet
     at: usize = 0, // in the first
     begun: bool = false, // are its headers sent?
+    counted: bool = false, // is it among conn.partial?
     ended: ?Status = null, // nothing is sent after what out has
     closed: bool = false,
     // a call's
@@ -319,6 +322,10 @@ pub const Conn = struct {
     streams: std.AutoArrayHashMapUnmanaged(*Stream, void) = .empty, // that aren't closed
     events: std.ArrayList(struct { stream: *Stream, event: Event }) = .empty, // while it reads
     wakes: [2]c.fd_t = .{ -1, -1 },
+    /// Of a server that is to hear of requests in the order in which they were begun, whichever came
+    /// whole first (a group's: groups.zig).
+    ordered: bool = false,
+    partial: usize = 0, // (then) how many requests aren't whole yet
 
     fn create(fd: c.fd_t, serves: bool, handler: *Handler) !*Conn {
         const conn = try gpa.create(Conn);
@@ -457,6 +464,7 @@ pub const Conn = struct {
     fn tell(conn: *Conn) void {
         var events = conn.events;
         conn.events = .empty;
+        if (conn.partial > 0) conn.wait(&events);
         conn.unlock();
         defer events.deinit(gpa);
         for (events.items) |e| {
@@ -464,6 +472,29 @@ pub const Conn = struct {
             if (e.event == .message) gpa.free(e.event.message);
             e.stream.drop();
         }
+    }
+
+    // Those of requests that began after one that isn't whole wait for that. (With mutex.)
+    fn wait(conn: *Conn, events: *@FieldType(Conn, "events")) void {
+        var first: i32 = std.math.maxInt(i32);
+        for (conn.streams.keys()) |s| {
+            if (s.counted) first = @min(first, s.id);
+        }
+        var n: usize = 0;
+        for (events.items) |e| {
+            if (e.stream.id < first) {
+                events.items[n] = e;
+                n += 1;
+            } else conn.events.append(gpa, e) catch @panic("no memory");
+        }
+        events.shrinkRetainingCapacity(n);
+    }
+
+    // Request s waits for nothing any more. (With mutex.)
+    fn counts(conn: *Conn, s: *Stream) void {
+        if (!s.counted) return;
+        s.counted = false;
+        conn.partial -= 1;
     }
 
     // The connection has ended, and so have its streams.
@@ -482,6 +513,7 @@ pub const Conn = struct {
 
     fn closeStream(conn: *Conn, s: *Stream, how: @FieldType(Event, "closed")) void {
         s.closed = true;
+        conn.counts(s);
         _ = conn.streams.swapRemove(s);
         // (the connection's hold on it goes to the event)
         conn.events.append(gpa, .{ .stream = s, .event = .{ .closed = how } }) catch s.drop();
@@ -503,6 +535,8 @@ pub const Conn = struct {
         const s = gpa.create(Stream) catch return FAILED;
         s.* = .{ .conn = conn.keep(), .id = h.stream };
         conn.streams.put(gpa, s, {}) catch return FAILED;
+        s.counted = conn.ordered;
+        conn.partial += @intFromBool(conn.ordered);
         _ = nghttp2_session_set_stream_user_data(session, h.stream, s);
         return 0;
     }
@@ -544,6 +578,7 @@ pub const Conn = struct {
             if (m[0] != 0 or n > MESSAGE_BYTES) {
                 const why: Status = if (m[0] != 0) .{ .code = .UNIMPLEMENTED, .message = "the message is compressed, which isn't supported" } else .{ .code = .RESOURCE_EXHAUSTED, .message = "the message is larger than 4 MB" };
                 s.whole = true;
+                conn.counts(s);
                 if (conn.serves) {
                     s.ended = .{ .code = why.code, .message = gpa.dupe(u8, why.message) catch return FAILED };
                     s.begin();
@@ -560,6 +595,7 @@ pub const Conn = struct {
             conn.events.append(gpa, .{ .stream = s.keep(), .event = .{ .message = copy } }) catch return FAILED;
             from += 5 + n;
             s.whole = conn.serves;
+            if (s.whole) conn.counts(s);
         }
         std.mem.copyForwards(u8, s.in.items, s.in.items[from..]);
         s.in.shrinkRetainingCapacity(s.in.items.len - from);
@@ -570,14 +606,21 @@ pub const Conn = struct {
         const conn = of(x);
         if (h.type == GOAWAY and !conn.serves) conn.going = true;
         const s = at(session, h.stream) orelse return 0;
-        if (!conn.serves or s.closed) return 0;
+        if (s.closed) return 0;
+        if (!conn.serves) {
+            if (h.type == HEADERS and h.flags & END_STREAM == 0 and s.http == 200 and s.grpc and s.status == null)
+                conn.events.append(gpa, .{ .stream = s.keep(), .event = .taken }) catch return FAILED;
+            return 0;
+        }
         if (h.type == HEADERS and !s.grpc and !s.begun) {
             s.begun = true;
             s.whole = true;
+            conn.counts(s);
             const hs = [_]Header{header(":status", "415")};
             _ = nghttp2_submit_response2(session, h.stream, &hs, 1, null);
         } else if ((h.type == HEADERS or h.type == DATA) and h.flags & END_STREAM != 0 and !s.whole) {
             s.whole = true;
+            conn.counts(s);
             s.ended = .{ .code = .INTERNAL, .message = gpa.dupe(u8, "the request has no message") catch return FAILED };
             s.begin();
         }
@@ -625,6 +668,7 @@ pub const Server = struct {
     conns: std.AutoArrayHashMapUnmanaged(*Conn, void) = .empty,
     closing: std.atomic.Value(bool) = .init(false),
     bell: Bell = .{},
+    ordered: bool = false, // (Conn's)
 
     /// Takes connections, until close.
     pub fn work(s: *Server) void {
@@ -650,6 +694,7 @@ pub const Server = struct {
             _ = c.close(fd);
             return;
         };
+        conn.ordered = s.ordered;
         s.mutex.lockUncancelable(files.io);
         s.conns.put(gpa, conn, {}) catch {};
         s.mutex.unlock(files.io);

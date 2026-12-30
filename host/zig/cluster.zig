@@ -119,7 +119,7 @@ pub fn addresses(a: Allocator, text: []const u8) ![]const []const u8 {
 }
 
 // Whole, or (after a crash) as it was; for this user only.
-fn writeSynced(a: Allocator, path: []const u8, text: []const u8) !void {
+pub fn writeSynced(a: Allocator, path: []const u8, text: []const u8) !void {
     const new = try with(a, path, ".new");
     files.remove(new);
     const fd = c.open(try a.dupeSentinel(u8, new, 0), .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true }, @as(c.mode_t, 0o600));

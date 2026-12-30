@@ -78,6 +78,12 @@ pub const Raisin = struct {
         return r.ask(name, text.written());
     }
 
+    /// The same, with args written as JSON.
+    pub fn callWith(r: *Raisin, name: []const u8, args: []const u8) ![]const u8 {
+        _ = r.arena.reset(.retain_capacity);
+        return r.ask(name, try std.fmt.allocPrint(r.arena.allocator(), "{{\"fn\":\"{s}\",\"args\":{s}}}", .{ name, args }));
+    }
+
     /// The same of two texts, which may be long: much faster to read. one has
     /// no tab.
     pub fn tell(r: *Raisin, name: []const u8, one: []const u8, two: []const u8) ![]const u8 {
