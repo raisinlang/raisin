@@ -71,8 +71,11 @@ if [ ! -d "$whippet" ]; then
   rm -rf "$temp"
 fi
 
+# (Zig compiles for the processor that it runs on, and a home may move to another machine)
+cpu=$(grep -m1 "^flags\|^Features" /proc/cpuinfo 2>/dev/null || uname -m)
+
 # The collector: compiled again when what connects it changes.
-own=$(cat native/build.sh native/raisin-embedder.h native/whippet.c | cksum | tr -d ' ')
+own=$( (echo "$cpu"; cat native/build.sh native/raisin-embedder.h native/whippet.c) | cksum | tr -d ' ')
 lib="$cache/whippet-$own"
 if [ ! -d "$lib" ]; then
   mkdir "$temp"
@@ -90,7 +93,7 @@ if [ ! -d "$lib" ]; then
 fi
 
 # The host.
-own=$(cat *.zig native/*.zig native/build.sh | cksum | tr -d ' ')
+own=$( (echo "$cpu"; cat *.zig native/*.zig native/build.sh) | cksum | tr -d ' ')
 host="$cache/host-$kind-$own.o"
 if [ ! -f "$host" ]; then
   mkdir "$temp"

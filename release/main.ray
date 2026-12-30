@@ -11,6 +11,7 @@ load("file.ray", "check_release", "write_release_of")
 load("program.ray", "program")
 load("record.ray", "begin")
 load("safe.ray", "unsafe")
+load("split.ray", "check_split")
 load("upgrade.ray", "RECURSIVE", "at_start", "upgrade")
 
 # ---- comparing two (tests/check.mjs, for tests): programs, given as the lines that
@@ -54,4 +55,5 @@ _kept = test_catch(entry({
     "check_release": lambda state, *args: (check_release(*args), ""),
     "write_release_of": _write_release_of,
     "check_backup": lambda state, dir, tmp: (check_backup(dir, tmp), ""),
+    "check_split": lambda state, *args: (check_split(*args), ""),
 }))

@@ -5537,6 +5537,204 @@ reading these relations:
   stopping), tests/h2.mjs (what is malformed), tests/types/grpc.ray,
   err_grpc.ray.
 
+### Several cores
+
+A server does one thing at a time, and so uses little more than one core. Two
+options of `bin/raisin serve` change that: `--readers=N` for what only reads, and
+`--independent-by=FIELD` for events ("Groups", below). A program is the same with them and without.
+
+**Pages.** With `--readers=N`, N more threads answer pages, so that a page
+holds up no event and no other page:
+
+    raisin serve --readers=3 examples/order/order.ray
+
+- They answer `GET` (pages, `/api` and static files, but not `/admin`), each
+  one page at a time.
+- What a visitor sees doesn't change: a page shows every event that was
+  answered before it was asked for. Each of the threads has the server's
+  state, and is given what the program printed before it makes a page.
+  serve.ray writes that text (serve.ray, `_untold`) once an event's answer is out,
+  so the answer doesn't wait for it.
+- A component that a page asks ("Asking a component") is answered by the
+  program, between two events. So such pages gain less.
+- gRPC gains nothing by itself, as each request is an event, also one that only
+  asks. But events no longer wait for pages.
+- Each takes the memory that the server's state takes, and some time for each
+  event, to take it in. One less than the machine's cores is a good number if
+  most of what is asked for is pages.
+- Should one of them fail, the server says so, and goes on with the others, or
+  makes the pages itself.
+- With several copies, each copy can have its own.
+- Speed, on 4 cores that 12 clients share, a page of 200 rows: 267 a second without,
+  507 with 2, 727 with 3. A page that asks a component: 1799, 2470 and 2944.
+- Code: host/zig/readers.zig and pages.zig, serve/main.ray (`_hear`). Test:
+  `node tests/many.mjs --readers=2`.
+
+### Groups
+
+A program can often be run once for each
+group of keys. An exchange is one: its book reads all orders, but no order trades
+with one for another symbol. With `--independent-by=FIELD`, `bin/raisin serve`
+runs the whole program several times, each on a core of its own, and gives each
+event to the group of its FIELD:
+
+    raisin serve --independent-by=symbol \
+      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
+      examples/exchange/exchange.ray
+
+- `--groups=N` says how many times. Without it, or with `--groups=auto`, it is one for each
+  core that the server may use, and no more than fit in the free memory at 700 MB
+  each (what one of the exchange takes under load). One group's work keeps about one
+  core busy. The exchange took the most orders so, or close to it, with the clients
+  on another core (orders a second, one run of 6 s each, with the server written in Go that had groups before):
+
+  | Cores | 1 group | 2 | 3 | 4 | 5 |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | 269 | 293 | | | |
+  | 2 | 352 | 517 | 442 | | |
+  | 3 | | 596 | 660 | 622 | 526 |
+
+  A journal keeps the number that it began with, also on a machine with more cores.
+- **You have to know that the program can handle each symbol on its own,** without looking
+  at any other. The server doesn't check it. Each
+  group has only its own events, so what the program counts, adds up, or keeps
+  unique over everything (`report.id + 1`, a `sum` over all orders,
+  `id cl_ord_id`) it does for its group.
+- To see what a split would have changed, run the journal of a server without
+  `--independent-by` both ways. It is only read, and nothing is served:
+
+      raisin serve --independent-by=check:symbol --groups=3 \
+        --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
+
+  It compares what each event changed, and lists each field that differs, with
+  the first event at which it did. Ids, and what is made of them (`"ACME-12"`),
+  are listed apart, as are the variables that no page could show. The exit status
+  is 1 if anything else differs. It finds only what those events show, and two
+  keys in one group aren't told apart, so more groups find more.
+- A gRPC request goes to the group that its field's value hashes to. Where the
+  field has another name in a method's request, say so:
+  `--independent-by=symbol,Cancel.instrument`. So for a form or a component:
+  `NAME.FIELD`.
+- A request for a stream without the field goes to every group, and the client
+  gets what they all send, as one stream. The messages for one key come in
+  order, those for keys of different groups in any order.
+- Any other request without the field is refused, with `UNIMPLEMENTED`, but
+  for one with the field of `--related-by` (below).
+- FIELD is the *independent key*: events with other values of it are handled
+  independently. A *related key*, `--related-by=FIELD2`, says what data they share:
+  an event that has no FIELD, but FIELD2, goes to every group. Only the events of one order of an order management system
+  (examples/oms) have to be taken one after another; a price only names its
+  symbol, and every group can have it:
+
+      raisin serve --independent-by=order_id --related-by=symbol --groups=4 \
+        --descriptor_set=examples/oms/oms.binpb --grpc=:50081 examples/oms/oms.ray
+
+  So a busy symbol's orders are taken on several cores, which `--independent-by=symbol`
+  can't do, and each group keeps every symbol's prices, which is the work that
+  is done again. The independent key says where an event has to be, as Kafka's
+  partition key does; the related key says only what is worth keeping
+  together, as Apache Ignite's affinity key.
+  - A gRPC request with FIELD2 and without FIELD (of a method whose message has
+    no FIELD) is taken by each group,
+    which journals it for itself, and all groups get them in the same order. It is answered once all have, with the first
+    group's answer, or with the first error that one of them gave. Those that
+    took it have it then: one sent again is taken twice by them, unless the
+    program says `unique` ("Repeated events").
+  - A call that the program makes because of such an event is made by each
+    group: right for one about an order, not for one about the symbol.
+  - What looks at several orders of a symbol at once (an exchange's book)
+    can't be split so: each group sees only its own orders.
+  - A form or a `POST` that names FIELD2 and not FIELD (in its address, its
+    form or its JSON) goes to every group too, and is answered with the first
+    group's answer, or the first that failed: the OMS's form that halts a
+    symbol.
+  - A page shows a relation that every group has a copy of once, the first
+    group's: one made only of such events (read through the program's
+    variables), as the OMS's `price` and `halted`. A relation made of no
+    event, or also of others, has the rows of all groups.
+  - A component is asked of the group of FIELD, and refused without it, as
+    before: one asked by FIELD2 alone would see only one group's orders.
+  - `--spread=S` gives each symbol's data to S groups only, from the one that
+    the symbol hashes to: an order goes to one of its symbol's S groups,
+    chosen by its order_id, and a price to those S. `--spread=1,ACME=4` gives
+    the busy ACME 4 groups and each other symbol 1, so that a quiet symbol's
+    data isn't kept again for nothing. Then every request with FIELD needs
+    FIELD2 too (a fill names its order's symbol, as FIX's do), or it is
+    refused; so does a form, and a component asked of a group. A page shows
+    a copied relation from all groups, each member once, by its key: one
+    whose keys each group makes itself (no `id` field, or an event's own id,
+    as `Price_response`'s) can't be shown once, and is refused. The number
+    of groups of a symbol is fixed at the start, as `--groups` is.
+  - `--independent-by=check:FIELD --related-by=FIELD2` gives such an event to every group
+    too (with `--spread`, to its symbol's). Test: tests/groups_related.mjs.
+- Several independent keys: `--independent-by=order_id,account`. An event goes by the first
+  of them that it has, so the orders are taken by their groups, and what names
+  only an account by the account's. That is for data about several orders, such as the
+  positions of an account: the order's group passes on each fill, by calling a method of
+  its own server.
+
+      give a Book_call on Book_call is None and Fill_request is not None:
+          id id: Fill_request.id
+          account: order.account
+          ref: "fill-%d" % Fill_request.id    # (ids are no other group's)
+          qty: Fill_request.qty
+
+      raisin serve --independent-by=order_id,account --grpc=:50081 \
+        --grpc_target=localhost:50081 ... positions.ray
+
+  - **A call that is cut off isn't made again.** If the server is killed between
+    the fill and the call, the position misses that fill. The program is told, as of any call
+    (`Book_failure`), but nothing sends it again by itself. So don't rely on it yet for what has to be exact.
+  - A position is behind the fills by the time of a call.
+  - Another name for a key comes after that key, and before the next:
+    `--independent-by=order_id,Cancel.clordid,account,Book.acct`. It also sends a
+    method that has both fields by the second key: `order_id,account,Move.account`.
+  - A form, and a component that a page asks, go the same way:
+    `position_of(query.account)` is asked of the account's group.
+  - With `--spread`, what goes by the first key needs FIELD2 too. What goes by another key doesn't:
+    all of an account's events are in one group, which has the prices of some symbols only.
+  - Test: tests/groups_keys.mjs.
+- **Keys can be added** to a server that has events, after those that it has, and a related key
+  where there was none: start it with the longer list. What was taken stays where it is, so it is refused if it would have
+  a method or a page's form go elsewhere than before (one that was refused has no events), and so are any other change of the
+  keys and of `--spread`.
+- A page shows what it would without `--independent-by`, or is refused (400, with the
+  reason). `/api` is the same:
+  - A relation has the rows of all groups, in the order of their ids (without
+    `--independent-by`, a row that changes moves to the end).
+  - A component is asked of the group of the parameter named as the field:
+    `book(query.symbol)`. Without that parameter, or if it is empty, the page is
+    refused.
+  - A lone variable (`$count`) has another value in each group, so a page that
+    reads one is refused.
+- A page has everything that was answered before it was asked for, and shows each
+  group at one moment. Two groups may be shown at moments a little apart: of two
+  events in different groups that come while the page is made, it may show the
+  second and not the first.
+- A form, or a `POST` to `/api`, names the key with a field, or in its address,
+  and goes to its group. Without it the answer is 400. If the form is
+  refused, the page that says why has the rows of that group only. `/admin`
+  is one group's too: `/admin?symbol=ACME`. A server with users can't be split
+  yet.
+- `--readers=N` starts N threads for the pages, and N more for each group.
+- Ids that raisin gives are no other group's: of three groups, the first gives
+  1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
+- Each group is a server as any: its journal is FILE.group1, FILE.group2, and so on, and its lines in the log begin with `group 1: `. FILE.groups says how
+  the events were split, which can't be changed afterwards but for keys that are added, nor can the journal
+  of a server without `--independent-by` be used.
+- If one group ends, all do, so that whatever watches the server starts it again.
+- Not with it yet: several servers, and what changes a server while it runs or goes back (`--upgrade`, `--rollback`, `--backup`,
+  `--restore`): [design/clusters.md](design/clusters.md). For a new version of the program, stop the server and start it with that one.
+- Speed, on 4 cores that the 12 clients share: the exchange takes 900 orders a second whole, 1390 in 2 groups and 1400 in 3.
+  Pages gain nothing from groups: 160 a second with 200 rows of 3 groups, and 267 whole; 877 that ask a component, and 1799 whole. With `--readers=2`: 288 and 1766.
+  Each group takes the memory of a server: for the exchange about 450 MB at the start.
+- Each group is a process, which the one in front starts, and which ends with it, however that ended.
+- Code: host/zig/groups.zig, and the keys, host/zig/keys.zig; the check, release/split.ray; the ids, host/zig/apart.zig (`%keys=`) and
+  serve/grpc.ray (`_next_id`); pages, host/zig/pages.zig and serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
+  in which the exchange gives each symbol the same reports whole and split, and is
+  then stopped and killed under load, and a shop shows the same
+  pages. Where it is going: [design/load.md](design/load.md).
+
 ### A disk that is nearly full
 
 A server looks at the free space on its journal's disk every ten seconds (design/balance.md,

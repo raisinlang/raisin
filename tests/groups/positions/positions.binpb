@@ -1,0 +1,25 @@
+
+®
+positions.proto	positions"T
+Order
+order_id (	RorderId
+symbol (	Rsymbol
+account (	Raccount"
+Taken
+id_of (	RidOf"5
+Quote
+symbol (	Rsymbol
+price (Rprice"P
+	Execution
+order_id (	RorderId
+symbol (	Rsymbol
+qty (Rqty"F
+Change
+account (	Raccount
+ref (	Rref
+qty (Rqty2Â
+	Positions+
+Place.positions.Order.positions.Taken+
+Price.positions.Quote.positions.Taken.
+Fill.positions.Execution.positions.Taken+
+Book.positions.Change.positions.Takenbproto3

@@ -125,6 +125,10 @@ fn keptAt(t: *Tools, what: []const u8, of: []const u8) ![]const u8 {
     try all.appendSlice(a, of);
     for ([_][]const u8{ "lib/zig.ray", "compiler/native.ray", "host/zig/native/build.sh", "host/zig/native/rt.zig", "host/zig/native/own.zig", "host/zig/native/common.zig", "host/zig/native/part.zig" }) |f|
         try all.appendSlice(a, try files.read(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, f })));
+    // (Zig compiles for the processor that it runs on, and a home may move to another machine)
+    const cpu = files.read(a, "/proc/cpuinfo") catch "";
+    const flags = cpu[std.mem.indexOf(u8, cpu, "\nflags") orelse cpu.len ..];
+    try all.appendSlice(a, flags[0..@min(std.mem.indexOfScalarPos(u8, flags, @min(1, flags.len), '\n') orelse flags.len, flags.len)]);
     const cache = files.env("RAISIN_CACHE") orelse try std.fmt.allocPrint(a, "{s}/.cache/raisin", .{files.env("HOME") orelse "."});
     return std.fmt.allocPrint(a, "{s}/{s}-{s}", .{ cache, what, try Tools.hash(a, all.items) });
 }

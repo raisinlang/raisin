@@ -1,11 +1,11 @@
 # Clusters without Go
 
-**Status: steps 1 to 4 are built: one group with backups, upgraded and rolled back without a stop, by `bin/raisin serve`. Groups are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: steps 1 to 5 are built: one group with backups, upgraded and rolled back without a stop, and groups on one server, by `bin/raisin serve`. Groups on several servers are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
-The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Several cores"
-to "Trying groups on several machines"), and the tests that come back with it. Servers whose events are in groups stay with that version until step 7.
+The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Groups on several servers"
+to "Trying groups on several machines"), and the tests that come back with it. A cluster whose events are in groups stays with that version until step 7.
 
 ## What there was in Go
 
@@ -94,6 +94,23 @@ to win that has an older log.)
 
 A copy that comes to that entry without the files gets another's whole journal.
 
+## Groups on several servers
+
+(Not built yet.) **Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
+as for the groups of a server alone. So all that is said above, from the lead given by hand to a copy that lacks too much, is there for each group already. What is new is in the process in front:
+
+- **The list.** The fronts agree on one more log, without a program: which servers there are, `--backups`, the keys, how many groups, and for each group which servers are to have a copy, the one that
+  should lead first. The front that leads that log works it out, in Raisin, from who is there: as Go's placing.go did.
+- **Each front does what the list says for its own server:** it starts a process for a group that it is to have, which joins the group's others. It tells a group's leader which servers its copies
+  are to be on. That changes one copy at a time (servers.ray), so nothing is refused meanwhile. A process whose server isn't among them any more ends, and its files are put aside.
+- **One port.** A connection says first which group it is for. The front hands the connection itself to that group's process (a file descriptor, over a unix socket), so it reads and copies nothing of it, and is not
+  in the way of what the copies say to each other.
+- **A request** goes to the process of its group, if there is one here, which passes it on to the one that leads if it doesn't. If there is none here, the front asks a server that has a copy.
+- **A related request** goes to all groups, and all have to take it in one order. The server that keeps the list gives that order: others send it theirs.
+- **Pages** ask each group here, or on a server that has it, for its part of the state, as in front of a server's own groups.
+- **Upgrades and rollbacks** go to each group in turn. The new program is checked against all of them first.
+- **A backup that only keeps the journal** comes after that: a copy whose Raft takes part, and whose program doesn't run.
+
 ## In which order
 
 Each step is a pull request, and ends with the tests that Go's server passes for the same thing.
@@ -105,12 +122,12 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 3. Its upgrades and rollbacks (done) | The above, without a stop | upgrade and rollback with copies | medium |
 | 4. Without Go's server (done) | A checkout is built with Zig alone, from a stored compiler (compiler/stored.wasm), which the stock `starlark` command can build from source too | all but those of groups | small |
 | Without Node's host (done; [native.md](native.md), step 6) | The REPL and the type checker in `bin/raisin` | repl, types | medium |
-| 5. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
-| 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
+| 5. Groups on one server, `--readers` (done) | More cores for one program | groups, groups_keys, groups_related, many_readers | large |
+| 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_file, groups_upgrade, and what groups_keys did with a cluster | large |
 | 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
 
-Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7, `--independent-by`, `--related-by`,
-`--readers`, `--load` and balancing are missing: a program runs as one group, on one core.
+Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7, a program in groups runs on one server, without backups,
+and is stopped for a new version. `--load` and balancing are missing.
 
 ## Guesses that can be changed
 

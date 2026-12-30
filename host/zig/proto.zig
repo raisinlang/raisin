@@ -377,6 +377,29 @@ pub fn fields(a: Allocator, m: *const Message, data: []const u8) ![]Pair {
     return out.items;
 }
 
+/// What these fields of a message are, as text that a form would have ("" or 0 if one isn't set).
+/// None of them is repeated, or a message.
+pub fn plain(a: Allocator, m: *const Message, data: []const u8, which: []const *const Field) ![]const []const u8 {
+    const p = try Parsed.init(a, m);
+    try p.read(a, data, 0);
+    const out = try a.alloc([]const u8, which.len);
+    for (out, which) |*to, f| {
+        const has = p.has[(@intFromPtr(f) - @intFromPtr(m.fields.ptr)) / @sizeOf(Field)].items;
+        const x = if (has.len > 0) has[0] else try byDefault(a, f);
+        to.* = switch (f.kind) {
+            .string, .bytes => x.bytes,
+            .bool => if (x.n != 0) "true" else "false",
+            .@"enum" => try std.fmt.allocPrint(a, "{d}", .{@as(i32, @truncate(@as(i64, @bitCast(x.n))))}),
+            else => blk: {
+                var text: std.Io.Writer.Allocating = .init(a);
+                try source(a, f, m, x, &text.writer);
+                break :blk text.written();
+            },
+        };
+    }
+    return out;
+}
+
 fn eachField(a: Allocator, p: *const Parsed, top: bool, out: *std.ArrayList(Pair)) error{OutOfMemory}!void {
     const all = p.of.fields;
     for (all, 0..) |*f, i| {

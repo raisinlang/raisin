@@ -40,12 +40,11 @@ def _follow(state, lines):
     follow(state["server"], lines)
     return None, ""
 
-def _hear(state, texts):
-    """Takes in what the program printed for another process that has this
-    state too."""
+def _hear(state, _, text):
+    """Takes in what the program printed for another thread that has this
+    state too (host/zig/readers.zig)."""
     server = state["server"]
-    for text in texts:
-        taken(server, [l for l in text.split("\n") if not l.startswith("%serve sync ")])
+    taken(server, [l for l in text.split("\n") if not l.startswith("%serve sync ")])
     server["changed"] = {}  # (grpc.ray's, which looks at it, isn't used here)
     return None, ""
 

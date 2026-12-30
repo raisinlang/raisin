@@ -135,6 +135,7 @@ pub const Passer = struct {
                     if (!(x.s.send(data) catch false)) x.s.end(null, .{ .code = .RESOURCE_EXHAUSTED, .message = "too many messages behind" }) catch {};
                 } else if (x.reply == null) x.reply = gpa.dupe(u8, data) catch null;
             },
+            .taken => if (x.streaming) x.s.open(),
             .closed => |how| {
                 if (!x.said and (how.retry or eql(u8, how.status.message, NOT_TAKEN))) return p.hold(x);
                 p.finish(x, x.reply, how.status);

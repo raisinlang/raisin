@@ -9,6 +9,9 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Starting a cluster](#starting-a-cluster)
 - [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
+- [Using more cores](#using-more-cores)
+  - [Choosing the field to split by](#choosing-the-field-to-split-by)
+  - [Adding a key](#adding-a-key)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
 - [Failing over by hand](#failing-over-by-hand)
 - [Removing or replacing a server](#removing-or-replacing-a-server)
@@ -254,6 +257,61 @@ Give them at every start: they aren't remembered. For example, the stock exchang
 
 More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs), with examples for
 nginx and Caddy, and [gRPC](EXTENSIONS.md#grpc).
+
+## Using more cores
+
+One server uses little more than one core, unless told otherwise.
+
+| Option | For |
+| --- | --- |
+| `--readers=N` | pages: N more threads answer them. One less than the machine's cores is a good number if most requests are for pages |
+| `--independent-by=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by). The whole program is run once for each group of the field's values, with that group's events only |
+
+- `--groups=N` says how many groups there are, one for each core otherwise. It can't change later.
+- **Memory:** each group takes about as much as the program alone: about 500 MB for a busy one like
+  [the exchange](examples/exchange).
+- The events of a server that began without `--independent-by` can't be split later.
+- A program with users (a form that posts to `/user`) can't be split yet.
+- `--upgrade`, `--rollback`, `--backup`, `--restore` and `--join` don't work with groups yet.
+
+More: [Several cores](EXTENSIONS.md#several-cores), [Groups](EXTENSIONS.md#groups).
+
+### Choosing the field to split by
+
+It has to be a field that requests have, such as `symbol` for an exchange or `customer_id` for a shop, and
+the program must be able to handle each of its values without looking at any other.
+
+- Totals over everything, and values that must be unique over everything, are then
+  worked out for each group on its own.
+- A page can list a relation of all groups. One that shows a single variable, such as
+  `$count`, is refused, as each group has its own.
+- A form or a gRPC request without the field is refused.
+- If only some events have to be taken one after another, such as each order's,
+  and others are data that every group can have, such as a symbol's prices,
+  split by the first and give the second to every group:
+  `--independent-by=order_id --related-by=symbol`. Then one busy symbol's orders are taken on
+  several cores, and each group keeps all of the prices. A form or request that
+  names only the symbol goes to every group, and a page shows the prices once.
+  `--spread=1,ACME=4` keeps a symbol's data in fewer groups: 4 for the busy
+  ACME, 1 for each other symbol. Each request then has to name the symbol too.
+
+If you have a journal of the program from a server without groups, this says what splitting would have changed. It
+changes nothing, and serves nothing:
+
+    raisin serve --independent-by=check:symbol order.ray
+
+### Adding a key
+
+Data about several orders, such as an account's positions, needs a key of its own beside the order's:
+`--independent-by=order_id,account`. [Groups](EXTENSIONS.md#groups) says how the program
+passes it on, and what a crash can lose.
+
+A server that has data can get such a key later. Stop it, and start it with the longer list:
+
+    raisin serve --independent-by=order_id,account order.ray
+
+- The keys that there are stay first, in the same order.
+- It is refused, with the reason, if events that may be there already would now belong to another group.
 
 ## Starting, stopping and restarting
 
@@ -522,7 +580,8 @@ backup on the first, start it with `--join`, and have the others join it as [the
 
 ## The files beside a program
 
-For `order.ray` with the journal `order.journal`.
+For `order.ray` with the journal `order.journal`. With `--independent-by`, each group has its own, beginning with
+`order.journal.group1` and so on.
 
 | File | What it is |
 | --- | --- |
@@ -536,6 +595,7 @@ For `order.ray` with the journal `order.journal`.
 | `order.journal.secret` | the key that signs logins |
 | `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
 | `order.journal.lock` | keeps a second server away. It is empty |
+| `order.journal.groups` | how the events are split into groups |
 | `order.journal.copies/` | what the servers of a cluster agreed on |
 | `raisin-cluster` | where the servers are, and their secret |
 | `order.release` | what the last version was like. Commit it |

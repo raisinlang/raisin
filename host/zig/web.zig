@@ -23,6 +23,7 @@ pub const Request = struct {
     method: []const u8,
     path: []const u8, // decoded
     query: []const u8 = "",
+    target: []const u8 = "", // both, as they came
     headers: []const Header,
     body: []const u8 = "",
     keep: bool = true, // may another come on this connection?
@@ -279,6 +280,7 @@ const Connection = struct {
     to: usize = 0,
     bell: c.fd_t = -1,
     idle: bool = false, // had an answer, and nothing since
+    since: i64 = 0, // (Near's)
 
     fn ready(conn: *Connection, events: i16, until: i64) !void {
         while (true) {
@@ -403,12 +405,44 @@ const Connection = struct {
         if (rest[0] != '/' and !std.mem.eql(u8, rest, "*")) return refuse(why, 400, "Bad Request");
         const mark = std.mem.indexOfScalar(u8, rest, '?') orelse rest.len;
         const path = unescape(a, rest[0..mark], false) catch return refuse(why, 400, "Bad Request: the URL's path");
-        var r = Request{ .method = method, .path = path, .query = rest[@min(mark + 1, rest.len)..], .headers = headers.items, .keep = keep };
+        var r = Request{ .method = method, .path = path, .target = rest, .query = rest[@min(mark + 1, rest.len)..], .headers = headers.items, .keep = keep };
         if (length == null and !chunked) return r;
         if (expects and conn.from == conn.to) try conn.send("HTTP/1.1 100 Continue\r\n\r\n", clock() + WRITE_SECONDS * 1000);
         const end = clock() + BODY_SECONDS * 1000;
         r.body = if (length) |n| try conn.take(a, n, end) else try conn.chunks(a, end, why);
         return r;
+    }
+
+    // What a process of ours answers (Near): it always says how long that is.
+    fn answer(conn: *Connection, a: Allocator, no_body: bool, until: i64, keep: *bool) !Answer {
+        var searched: usize = 0;
+        const head = while (true) {
+            const have = conn.buf[conn.from..conn.to];
+            if (std.mem.indexOfPos(u8, have, searched -| 3, "\r\n\r\n")) |end| {
+                conn.from += end + 4;
+                break try a.dupe(u8, have[0 .. end + 2]);
+            }
+            searched = have.len;
+            try conn.moreUntil(until);
+        };
+        var lines = std.mem.splitSequence(u8, head, "\r\n");
+        const first = lines.first();
+        if (first.len < 12) return error.Invalid;
+        var out = Answer{ .status = std.fmt.parseInt(u16, first[9..12], 10) catch return error.Invalid };
+        var headers: std.ArrayList(Header) = .empty;
+        var length: usize = 0;
+        while (lines.next()) |l| {
+            const colon = std.mem.indexOfScalar(u8, l, ':') orelse continue;
+            const h = Header{ .name = l[0..colon], .value = std.mem.trim(u8, l[colon + 1 ..], " ") };
+            if (eqlNoCase(h.name, "Content-Length")) {
+                length = std.fmt.parseInt(usize, h.value, 10) catch return error.Invalid;
+            } else if (eqlNoCase(h.name, "Connection")) {
+                keep.* = false;
+            } else if (!eqlNoCase(h.name, "Date")) try headers.append(a, h);
+        }
+        out.headers = headers.items;
+        if (!no_body and out.status != 204 and out.status != 304) out.body = try conn.take(a, length, until);
+        return out;
     }
 
     // The next n bytes.
@@ -499,6 +533,92 @@ const Connection = struct {
         }
     }
 };
+
+/// Another process of this server's, which listens at a socket (groups.zig).
+pub const Near = struct {
+    path: []const u8,
+    mutex: std.Io.Mutex = .init,
+    idle: std.ArrayList(*Connection) = .empty, // those without a request, which had one last
+
+    const ANSWER_SECONDS = 600;
+
+    /// Has it answer a request. error.Gone: it isn't there, or it ended before it had.
+    pub fn ask(n: *Near, a: Allocator, r: *const Request) !Answer {
+        const conn = n.free() orelse try n.begin();
+        errdefer end(conn);
+        var out: std.Io.Writer.Allocating = .init(a);
+        const w = &out.writer;
+        try w.print("{s} {s} HTTP/1.1\r\n", .{ r.method, r.target });
+        var host = false;
+        for (r.headers) |h| {
+            // (those that are about the connection)
+            const own = for ([_][]const u8{ "Connection", "Keep-Alive", "Transfer-Encoding", "Content-Length", "Expect", "Upgrade", "TE", "Trailer" }) |x| {
+                if (eqlNoCase(h.name, x)) break true;
+            } else false;
+            if (!own) try w.print("{s}: {s}\r\n", .{ h.name, h.value });
+            host = host or eqlNoCase(h.name, "Host");
+        }
+        if (!host) try w.writeAll("Host: group\r\n");
+        if (r.body.len > 0 or !std.mem.eql(u8, r.method, "GET") and !std.mem.eql(u8, r.method, "HEAD")) try w.print("Content-Length: {d}\r\n", .{r.body.len});
+        try w.writeAll("\r\n");
+        try w.writeAll(r.body);
+        conn.send(out.written(), clock() + WRITE_SECONDS * 1000) catch return error.Gone;
+        var keep = true;
+        const got = conn.answer(a, std.mem.eql(u8, r.method, "HEAD"), clock() + ANSWER_SECONDS * 1000, &keep) catch |e| return if (e == error.OutOfMemory) e else error.Gone;
+        if (keep) n.give(conn) else end(conn);
+        return got;
+    }
+
+    // One that is still there.
+    fn free(n: *Near) ?*Connection {
+        n.mutex.lockUncancelable(files.io);
+        defer n.mutex.unlock(files.io);
+        while (n.idle.pop()) |conn| {
+            var p = [_]c.pollfd{.{ .fd = conn.fd, .events = c.POLL.IN, .revents = 0 }};
+            // (the other side ends those that wait for long)
+            if (clock() - conn.since < IDLE_SECONDS * 500 and c.poll(&p, 1, 0) == 0) return conn;
+            end(conn);
+        }
+        return null;
+    }
+
+    fn give(n: *Near, conn: *Connection) void {
+        conn.since = clock();
+        n.mutex.lockUncancelable(files.io);
+        defer n.mutex.unlock(files.io);
+        if (n.idle.items.len < 64) if (n.idle.append(gpa, conn)) |_| return else |_| {};
+        end(conn);
+    }
+
+    fn begin(n: *Near) !*Connection {
+        const fd = reach(n.path) orelse return error.Gone;
+        errdefer _ = c.close(fd);
+        const buf = try gpa.alloc(u8, HEAD_BYTES);
+        errdefer gpa.free(buf);
+        const conn = try gpa.create(Connection);
+        conn.* = .{ .fd = fd, .buf = buf };
+        return conn;
+    }
+
+    fn end(conn: *Connection) void {
+        _ = c.close(conn.fd);
+        gpa.free(conn.buf);
+        gpa.destroy(conn);
+    }
+};
+
+/// A connection to the socket at path, or null.
+pub fn reach(path: []const u8) ?c.fd_t {
+    var at: c.sockaddr.un = .{ .path = @splat(0) };
+    if (path.len >= at.path.len) return null;
+    @memcpy(at.path[0..path.len], path);
+    const fd = c.socket(c.AF.UNIX, c.SOCK.STREAM, 0);
+    if (fd < 0) return null;
+    _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+    if (c.connect(fd, @ptrCast(&at), @sizeOf(c.sockaddr.un)) == 0) return fd;
+    _ = c.close(fd);
+    return null;
+}
 
 fn token(s: []const u8) bool {
     for (s) |b| if (!std.ascii.isAlphanumeric(b) and std.mem.indexOfScalar(u8, "!#$%&'*+-.^_`|~", b) == null) return false;

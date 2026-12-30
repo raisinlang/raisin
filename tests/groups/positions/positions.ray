@@ -1,0 +1,67 @@
+# descriptor_set: tests/groups/positions/positions.binpb
+# Orders, and the positions of their accounts: two independent keys
+# (tests/groups_keys.mjs; EXTENSIONS.md, "Groups"). An order's events are taken
+# by its group, which tells the account's group of each fill by calling its own
+# server (Book).
+
+positions = proto.file("positions.proto")
+
+take a Price_request
+take a Place_request
+take a Fill_request
+take a Book_request on unique ref
+
+give a price:
+    id symbol: Price_request.symbol
+    price: Price_request.price
+
+give a Price_response:
+    id Price_request_id: Price_request.id
+    id_of: Price_request.symbol
+
+give an order on new(Place_request) or matching(Fill_request):
+    id order_id: order.order_id ?? Place_request.order_id
+    account: order.account ?? Place_request.account
+    filled: (order.filled ?? 0) + (Fill_request.qty if Fill_request is not None else 0)
+
+give a Place_response:
+    id Place_request_id: Place_request.id
+    id_of: order.order_id
+
+give a Fill_response:
+    id Fill_request_id: Fill_request.id
+    id_of: order.order_id
+
+give a Book_call on Book_call is None and Fill_request is not None:
+    id id: Fill_request.id
+    account: order.account
+    ref: "fill-%d" % Fill_request.id
+    qty: Fill_request.qty
+
+# ---- by account
+
+give a position on new(Book_request) or matching(Book_request):
+    id account: Book_request.account
+    qty: (position.qty ?? 0) + Book_request.qty
+
+give a Book_response:
+    id Book_request_id: Book_request.id
+    id_of: Book_request.account
+
+# the form on /, by account too
+take a note on held id:
+    account: ""
+    text: ""
+
+a noted:
+    id account: note.account
+    text: note.text
+
+give def position_of(account):
+    return:
+        rows: [p for p in position if p.account == account]
+
+# (which calls the account something else)
+give def notes_of(acct):
+    return:
+        rows: [n for n in noted if n.account == acct]

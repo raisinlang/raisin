@@ -20,7 +20,7 @@ const gpa = std.heap.c_allocator;
 const eql = std.mem.eql;
 const Status = h2.Status;
 
-const HEALTH = "/grpc.health.v1.Health/";
+pub const HEALTH = "/grpc.health.v1.Health/";
 
 // How many requests one call of the program is for at most, and about how long it
 // may take: their answers all wait for its end.
@@ -137,6 +137,14 @@ pub const Grpc = struct {
         }
     }
 
+    /// The services that the program has.
+    pub fn services(g: *Grpc, a: Allocator) ![]const []const u8 {
+        var all: std.ArrayList([]const u8) = .empty;
+        var it = g.served.valueIterator();
+        while (it.next()) |m| try all.append(a, m.*.service);
+        return all.items;
+    }
+
     /// The program has started. first: not after a rollback, or an upgrade.
     pub fn setup(g: *Grpc, plan: Value, first: bool) !void {
         var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -158,10 +166,7 @@ pub const Grpc = struct {
                 try g.reply(a, c, &.{}, why, true);
             };
         }
-        var services: std.ArrayList([]const u8) = .empty;
-        var it = g.served.valueIterator();
-        while (it.next()) |m| try services.append(a, m.*.service);
-        g.health.knows(services.items, true);
+        g.health.knows(try g.services(a), true);
         if (g.passer == null or g.s.leading) g.after(); // (calls startup makes)
     }
 
@@ -230,6 +235,7 @@ pub const Grpc = struct {
     fn requestEvent(h: *h2.Handler, s: *h2.Stream, e: h2.Event) void {
         const g: *Grpc = @alignCast(@fieldParentPtr("handler", h));
         switch (e) {
+            .taken => unreachable, // (of calls)
             .closed => if (std.mem.startsWith(u8, s.path.items, HEALTH)) g.health.left(s) else if (s.owner != null) g.passer.?.left(s) else if (s.ended == null) g.tell(.{ .left = s.keep() }),
             .message => |data| g.came(s, data) catch |why| s.end(null, .{ .code = .INTERNAL, .message = files.why(why) }) catch {},
         }
@@ -636,6 +642,7 @@ pub const Grpc = struct {
                 arena.deinit();
                 x.reply = fields;
             },
+            .taken => arena.deinit(),
             .closed => |c| {
                 if (c.retry and !x.again) {
                     x.again = true;
@@ -769,7 +776,7 @@ fn copy(a: Allocator, v: Value) !Value {
 
 // ---- health checks, for load balancers (the standard service grpc.health.v1.Health)
 
-const Health = struct {
+pub const Health = struct {
     mutex: std.Io.Mutex = .init,
     services: std.StringArrayHashMapUnmanaged(bool) = .empty, // those there were: is it served?
     watches: std.ArrayList(struct { stream: *h2.Stream, service: []const u8, told: u8 }) = .empty,
@@ -834,7 +841,7 @@ const Health = struct {
         }
     }
 
-    fn answer(h: *Health, s: *h2.Stream, name: []const u8, data: []const u8) !void {
+    pub fn answer(h: *Health, s: *h2.Stream, name: []const u8, data: []const u8) !void {
         // (HealthCheckRequest: service = 1)
         const service = if (data.len == 0) "" else if (data.len >= 2 and data[0] == 10 and data[1] == data.len - 2 and data[1] < 128) data[2..] else return s.end(null, .{ .code = .INVALID_ARGUMENT, .message = "not a health check" });
         const check = eql(u8, name, "Check");
@@ -847,7 +854,7 @@ const Health = struct {
         _ = try s.send(&.{ 8, is });
     }
 
-    fn left(h: *Health, s: *h2.Stream) void {
+    pub fn left(h: *Health, s: *h2.Stream) void {
         h.lock();
         defer h.mutex.unlock(files.io);
         for (h.watches.items, 0..) |w, i| if (w.stream == s) {
@@ -858,7 +865,7 @@ const Health = struct {
     }
 
     // The server ends.
-    fn end(h: *Health) void {
+    pub fn end(h: *Health) void {
         h.lock();
         defer h.mutex.unlock(files.io);
         for (h.watches.items) |w| w.stream.end(null, .{ .code = .CANCELED, .message = "Stream has ended." }) catch {};

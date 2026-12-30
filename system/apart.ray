@@ -48,13 +48,13 @@ def state_of(text, ref):
     """A line: text, and then ref, a state (without its "\\n")."""
     return {"text": text, "then": ref, "quiet": True}
 
-def run_apart(program, args, parts, text = "", reads = {}, disk = False, capture = False, optional = [], clock = []):
+def run_apart(program, args, parts, text = "", reads = {}, disk = False, capture = False, optional = [], clock = [], prints = False):
     """Runs program, a ref or {"named": one of raisin's own}, on what parts
     are. reads: path -> ref, the files that it can read, or None for one that
     isn't there; disk: the others are read from the disk; optional: endings of
     names that read as empty if they aren't there. capture: tell what it read
     (and keep that). clock: what the clock says, one time after the other ([]:
-    the time). Returns struct(
+    the time). prints: rows have what it printed too. Returns struct(
       status  its exit status
       ended   did it take all that it was given?
       part    if not, of which part its last line was (-1: it took none),
@@ -69,7 +69,7 @@ def run_apart(program, args, parts, text = "", reads = {}, disk = False, capture
       clock   what the clock said
       out     what it printed, of one of raisin's own)"""
     answer = ask_files("apart", {"program": program, "args": args, "parts": parts, "reads": reads, "disk": disk,
-                                 "capture": capture, "optional": optional, "clock": clock}, text) ?? ""
+                                 "capture": capture, "optional": optional, "clock": clock, "prints": prints}, text) ?? ""
     head, _, rest = answer.partition("\0")
     a = cast(json_decode(head), dict) ?? {}
     size = cast(a["out"], int) ?? 0
