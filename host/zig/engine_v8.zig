@@ -130,6 +130,12 @@ pub const Module = struct {
     bytes: []const u8,
     compiled: *const Value,
     debug: wasm.Debug,
+
+    fn program(m: *Module, client: *host.Client, args: []const []const u8) !*Program {
+        const p = try gpa.create(Program);
+        p.* = .{ .engine = m.engine, .debug = m.debug, .host = .{ .engine = p, .client = client, .args = args } };
+        return p;
+    }
 };
 
 pub const Program = struct {
@@ -137,28 +143,71 @@ pub const Program = struct {
 
     engine: *Engine,
     debug: wasm.Debug,
-    exports: *const Value = undefined,
-    mem: *const Value = undefined,
+    exports: ?*const Value = null, // (a global, as mem is, and what host.zig holds)
+    mem: ?*const Value = null,
     host: Host,
 
     /// Run an export of a module: the exit status. 0: ok; 1: a Starlark
     /// error, or exit(1); 3: an internal error (a Wasm trap); 2: there is no
     /// such export.
     pub fn run(m: *Module, client: *host.Client, args: []const []const u8, name: []const u8, ints: []const i64) !i32 {
-        const e = m.engine;
+        const scope = Scope.enter(m.engine.isolate);
+        defer scope.leave();
+        const p = try m.program(client, args);
+        defer p.close();
+        return p.begin(m, name, ints);
+    }
+
+    /// A program that is kept, for again (client.keeps); status: what its top
+    /// level ended with. null: it can't be called.
+    pub fn open(m: *Module, client: *host.Client, args: []const []const u8, status: *i32) !?*Program {
+        const scope = Scope.enter(m.engine.isolate);
+        defer scope.leave();
+        const p = try m.program(client, args);
+        p.host.outer = try p.depth();
+        status.* = try p.begin(m, "main", &.{});
+        if (status.* == 0 and p.host.kept_call != null) return p;
+        p.close();
+        return null;
+    }
+
+    pub fn close(p: *Program) void {
+        for ([_]?*const Value{ p.exports, p.mem, p.host.kept_call }) |g| if (g) |x| v8.v8__Global__Reset(x);
+        p.host.deinit();
+        gpa.destroy(p);
+    }
+
+    /// Calls what the program gave to be called; the exit status.
+    pub fn again(p: *Program) !i32 {
+        const e = p.engine;
         const scope = Scope.enter(e.isolate);
         defer scope.leave();
-        const p = try gpa.create(Program);
-        defer gpa.destroy(p);
-        p.* = .{ .engine = e, .debug = m.debug, .host = .{ .engine = p, .client = client, .args = args } };
+        var t = Try.enter(e.isolate);
+        defer t.leave();
+        p.host.outer = try p.depth();
+        const f = e.get(p.exports.?, if (p.host.client.keeps == .entry) "test_call0" else "reactive_call0").?;
+        if (v8.v8__Function__Call(f, e.context, e.undef, 1, &.{p.host.kept_call.?}) == null) return p.stopped(&t);
+        return 0;
+    }
+
+    // How many calls of programs there are on the stack (this one's are the next).
+    fn depth(p: *Program) !usize {
+        const all = try p.stack(gpa, 200000);
+        defer gpa.free(all);
+        return all.len;
+    }
+
+    fn begin(p: *Program, m: *Module, name: []const u8, ints: []const i64) !i32 {
+        const e = p.engine;
+        const client = p.host.client;
         var t = Try.enter(e.isolate);
         defer t.leave();
         const given = p.imports();
         const wa = e.get(v8.v8__Context__Global(e.context), "WebAssembly").?;
         const instance = v8.v8__Function__NewInstance(e.get(wa, "Instance").?, e.context, 2, &.{ m.compiled, given }) orelse return p.stopped(&t);
-        p.exports = e.get(instance, "exports").?;
-        p.mem = e.get(p.exports, "memory") orelse e.undef;
-        const f = e.get(p.exports, name) orelse {
+        p.exports = v8.v8__Global__New(e.isolate, e.get(instance, "exports").?);
+        if (e.get(p.exports.?, "memory")) |x| p.mem = v8.v8__Global__New(e.isolate, x);
+        const f = e.get(p.exports.?, name) orelse {
             client.vtable.write(client, .err, try std.fmt.allocPrint(gpa, "no exported function \"{s}\"\n", .{name}));
             return 2;
         };
@@ -208,8 +257,12 @@ pub const Program = struct {
 
     // ---- for host.zig
 
+    pub fn hold(p: *Program, f: Ref) Ref {
+        return v8.v8__Global__New(p.engine.isolate, f);
+    }
+
     pub fn memory(p: *Program) []u8 {
-        const b = v8.v8__WasmMemoryObject__Buffer(p.mem);
+        const b = v8.v8__WasmMemoryObject__Buffer(p.mem.?);
         return v8.v8__ArrayBuffer__Data(b)[0..v8.v8__ArrayBuffer__ByteLength(b)];
     }
 
@@ -220,11 +273,11 @@ pub const Program = struct {
 
     pub fn callnames(p: *Program, a: std.mem.Allocator) ![]const []const u8 {
         const e = p.engine;
-        const count = e.get(p.exports, "callname_count") orelse return &.{};
+        const count = e.get(p.exports.?, "callname_count") orelse return &.{};
         const n = v8.v8__Function__Call(count, e.context, e.undef, 0, &.{}) orelse return &.{};
         const names = try a.alloc([]const u8, @intCast(v8.v8__Int32__Value(n)));
         if (names.len == 0) return names;
-        const name = e.get(p.exports, "callname_get").?;
+        const name = e.get(p.exports.?, "callname_get").?;
         for (names, 0..) |*out, i| {
             const len = v8.v8__Function__Call(name, e.context, e.undef, 1, &.{v8.v8__Integer__New(e.isolate, @intCast(i))}) orelse return &.{};
             out.* = try a.dupe(u8, p.memory()[0..@intCast(v8.v8__Int32__Value(len))]);
@@ -236,11 +289,11 @@ pub const Program = struct {
         const e = p.engine;
         var t = Try.enter(e.isolate);
         defer t.leave();
-        if (v8.v8__Function__Call(e.get(p.exports, name).?, e.context, e.undef, 1, &.{f}) != null) return null;
+        if (v8.v8__Function__Call(e.get(p.exports.?, name).?, e.context, e.undef, 1, &.{f}) != null) return null;
         const x = t.exception() orelse return error.Passing;
         if (v8.v8__Value__IsExternal(x)) {
             const r: *const host.Raised = @ptrCast(@alignCast(v8.v8__External__Value(x)));
-            if (r.exit == null) return r;
+            if (host.caught(r)) return r;
         }
         _ = v8.v8__TryCatch__ReThrow(t.room);
         return error.Passing;
@@ -321,6 +374,7 @@ fn wrapped(comptime name: []const u8) v8.Callback {
                 i32 => v8.v8__ReturnValue__Value__Set__Int32(&out, result),
                 f64 => v8.v8__ReturnValue__Value__Set__Double(&out, result),
                 void => {},
+                Program.Ref => unreachable, // (none of those gives one yet)
                 else => @compileError("a host function gives " ++ @typeName(@TypeOf(result))),
             }
         }

@@ -4,17 +4,16 @@
 //! has
 //!   Ref                 a function or value of the program's
 //!   memory()            its memory
-//!   stack(a, limit)     where each of its functions being called is in the
-//!                       module, innermost first
+//!   stack(a, limit)     where each of its functions being called is, innermost
+//!                       first (in the module, or as native code)
 //!   callnames(a)        the library objects being called ("%dyn" frames)
 //!   call(name, f)       calls an export with f: what came of it. Any stop
 //!                       that isn't a program's error goes on up: error.Passing
-//!   debug               the module's wasm.Debug
+//!   debug               what trace.zig asks where each of those is
 const std = @import("std");
 const files = @import("files.zig");
 const floats = @import("floats.zig");
 const trace = @import("trace.zig");
-const wasm = @import("wasm.zig");
 const zones = @import("zones.zig");
 
 const gpa = std.heap.c_allocator;
@@ -29,20 +28,33 @@ pub const Client = struct {
         write: *const fn (*Client, Stream, []const u8) void,
         /// The next line of input; null: none is due. before: 0, or at a sync
         /// point the source line that it is before.
-        line: *const fn (*Client, before: i32) ?[]const u8 = noLine,
+        /// error.Refused: the client's why says why the program can't go on.
+        line: *const fn (*Client, before: i32) anyerror!?[]const u8 = noLine,
         read: *const fn (*Client, std.mem.Allocator, []const u8) anyerror![]u8 = readDisk,
         /// Files written by one update, all or none: null, or why not.
-        save: *const fn (*Client, std.mem.Allocator, []const files.Output) anyerror!?[]const u8 = saveDisk,
+        save: *const fn (*Client, std.mem.Allocator, []const files.Output, Writer) anyerror!?[]const u8 = saveDisk,
+        /// The program asked for the time.
+        clock: *const fn (*Client) void = noClock,
     };
-    vtable: *const VTable,
+    /// Whose files these are: written by a write_file of the program, or
+    /// by an update of a reactive one (or its startup), at its end.
+    pub const Writer = enum { call, update };
 
-    fn noLine(_: *Client, _: i32) ?[]const u8 {
+    vtable: *const VTable,
+    why: []const u8 = "", // of error.Refused
+    /// The program lives on after its last line, or its top level, for
+    /// Program.again: a reactive one (.input), or one of raisin's own whose
+    /// functions are called (.entry: system/host.ray).
+    keeps: enum { no, input, entry } = .no,
+
+    fn noLine(_: *Client, _: i32) anyerror!?[]const u8 {
         return null;
     }
+    fn noClock(_: *Client) void {}
     fn readDisk(_: *Client, a: std.mem.Allocator, path: []const u8) anyerror![]u8 {
         return files.read(a, path);
     }
-    fn saveDisk(_: *Client, a: std.mem.Allocator, all: []const files.Output) anyerror!?[]const u8 {
+    fn saveDisk(_: *Client, a: std.mem.Allocator, all: []const files.Output, _: Writer) anyerror!?[]const u8 {
         return files.writeAll(a, all);
     }
 };
@@ -52,9 +64,15 @@ pub const Raised = struct {
     exit: ?i32 = null,
     message: []const u8 = "",
     plain: bool = false, // no "Error in <builtin>" prefix
+    internal: bool = false, // the host itself can't go on
     stack: []const u32 = &.{},
     callnames: []const []const u8 = &.{},
 };
+
+/// Is it the program's own error, which it can catch?
+pub fn caught(r: *const Raised) bool {
+    return r.exit == null and !r.internal;
+}
 
 pub const Stop = error{
     Raised, // h.raised says why
@@ -81,13 +99,26 @@ pub fn Host(comptime E: type) type {
         out_path: []const u8 = "",
         out: std.ArrayList(u8) = .empty,
         held: ?std.ArrayList(files.Output) = null, // files written during a transaction
-        outer: usize = 0, // of the program's calls, those outside the innermost try_call
+        // of the calls on the stack, those outside the innermost try_call, or
+        // of another program, which had this one called
+        outer: usize = 0,
+        kept_call: ?E.Ref = null, // what Client.keeps is about
         tries: usize = 0,
         kept: std.StringHashMapUnmanaged(Kept) = .empty, // "file:line:col: message" -> its traceback
         kept_arena: std.heap.ArenaAllocator = .init(gpa),
         caught_at: struct { file: []const u8 = "", col: i32 = 0 } = .{},
 
         const Kept = struct { message: []const u8, plain: bool, stack: []const u32, callnames: []const []const u8 };
+
+        pub fn deinit(h: *Self) void {
+            for (&h.errors) |*x| x.deinit();
+            h.scratch.deinit();
+            h.kept_arena.deinit();
+            h.kept.deinit(gpa);
+            h.out.deinit(gpa);
+            gpa.free(h.loaded);
+            gpa.free(h.out_path);
+        }
 
         fn mem(h: *Self, ptr: i32, len: i32) []u8 {
             return h.engine.memory()[@intCast(ptr)..][0..@intCast(len)];
@@ -103,8 +134,13 @@ pub fn Host(comptime E: type) type {
         /// Says what went wrong, on standard error; the exit status.
         pub fn report(h: *Self, r: *const Raised) i32 {
             if (r.exit) |code| return code;
-            h.printError(r.message, r.stack, r.plain, r.callnames) catch {};
+            if (r.internal) return h.reportTrap(r.message, r.stack);
+            h.printError(r.message, h.mine(r.stack), r.plain, r.callnames) catch {};
             return 1;
+        }
+
+        fn mine(h: *Self, stack: []const u32) []const u32 {
+            return stack[0 .. stack.len - @min(h.outer, stack.len)];
         }
 
         fn printError(h: *Self, message: []const u8, stack: []const u32, plain: bool, callnames: []const []const u8) error{OutOfMemory}!void {
@@ -119,7 +155,7 @@ pub fn Host(comptime E: type) type {
         pub fn reportTrap(h: *Self, message: []const u8, stack: []const u32) i32 {
             var buf: [300]u8 = undefined;
             const text = std.fmt.bufPrint(&buf, "internal error: {s}", .{message}) catch "internal error";
-            h.printError(text, stack, false, &.{}) catch {};
+            h.printError(text, h.mine(stack), false, &.{}) catch {};
             return 3;
         }
 
@@ -161,7 +197,7 @@ pub fn Host(comptime E: type) type {
 
         /// The host itself can't go on.
         pub fn broken(h: *Self, message: []const u8) Stop {
-            return h.raise(.{ .message = message, .plain = true });
+            return h.raise(.{ .message = message, .internal = true });
         }
 
         /// An error that the program is about to catch (contagious None):
@@ -176,7 +212,7 @@ pub fn Host(comptime E: type) type {
             var all = try trace.frames(a, &h.engine.debug, stack, plain != 0, names);
             if (all.len == 0 or report_ != 0) {
                 stack = try h.engine.stack(a, ALL);
-                stack = stack[0 .. stack.len - @min(h.outer, stack.len)];
+                stack = @constCast(h.mine(stack));
                 if (all.len == 0) all = try trace.frames(a, &h.engine.debug, stack, plain != 0, names);
             }
             const at: trace.Frame = if (all.len > 0) all[all.len - 1] else .{ .file = "", .line = 0, .col = 0, .name = "", .builtin = null };
@@ -236,7 +272,7 @@ pub fn Host(comptime E: type) type {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const a = arena.allocator();
-            const reason = (h.client.vtable.save(h.client, a, held.items) catch |e| files.why(e)) orelse return -1;
+            const reason = (h.client.vtable.save(h.client, a, held.items, .update) catch |e| files.why(e)) orelse return -1;
             var text: std.ArrayList(u8) = .empty;
             try text.appendSlice(a, reason);
             var seen: std.StringHashMapUnmanaged(void) = .empty;
@@ -277,7 +313,7 @@ pub fn Host(comptime E: type) type {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const one = [_]files.Output{.{ .path = h.out_path, .data = h.out.items }};
-            const reason = (h.client.vtable.save(h.client, arena.allocator(), &one) catch |e| files.why(e)) orelse return -1;
+            const reason = (h.client.vtable.save(h.client, arena.allocator(), &one, .call) catch |e| files.why(e)) orelse return -1;
             return h.load(reason);
         }
 
@@ -312,13 +348,15 @@ pub fn Host(comptime E: type) type {
 
         pub fn time_query(h: *Self, ptr: i32, len: i32) i32 {
             var buf: [4096]u8 = undefined;
+            if (std.mem.eql(u8, h.mem(ptr, len), "now")) h.client.vtable.clock(h.client);
             const s = zones.answer(&buf, h.mem(ptr, len)) orelse return -1;
             @memcpy(h.mem(0, @intCast(s.len)), s);
             return @intCast(s.len);
         }
 
         pub fn read_line(h: *Self, before: i32) !i32 {
-            return h.load(h.client.vtable.line(h.client, before) orelse return -1);
+            const l = h.client.vtable.line(h.client, before) catch |e| return h.broken(if (e == error.Refused) h.client.why else files.why(e));
+            return h.load(l orelse return -1);
         }
 
         /// Call f(); on a Starlark error print its traceback (only the frames
@@ -331,12 +369,16 @@ pub fn Host(comptime E: type) type {
             h.outer = (try h.engine.stack(arena.allocator(), ALL)).len;
             defer h.outer = outer;
             const r = try h.engine.call("reactive_call0", f) orelse return 0;
-            try h.printError(r.message, r.stack[0 .. r.stack.len - @min(h.outer, r.stack.len)], r.plain, r.callnames);
+            try h.printError(r.message, h.mine(r.stack), r.plain, r.callnames);
             return 1;
         }
 
         /// (--test) Call f(): -1, or the length of its error message (at 0).
         pub fn @"catch"(h: *Self, f: E.Ref) Stop!i32 {
+            if (h.client.keeps == .entry and h.kept_call == null) {
+                h.kept_call = h.engine.hold(f);
+                return -1;
+            }
             const r = try h.engine.call("test_call0", f) orelse return -1;
             const n: i32 = @intCast(@min(r.message.len, 65536));
             @memcpy(h.mem(0, n), r.message[0..@intCast(n)]);
@@ -372,17 +414,21 @@ pub fn Host(comptime E: type) type {
             h.client.vtable.write(h.client, .out, std.fmt.bufPrint(&buf, "{d}\n", .{x}) catch unreachable);
         }
 
-        // (a server's: it keeps the program, and calls it: not yet here)
-        pub fn keep(_: *Self, _: E.Ref) i32 {
-            return 0;
+        /// Will the host call f() when there is input? Else the program waits
+        /// for it itself.
+        pub fn keep(h: *Self, f: E.Ref) i32 {
+            if (h.client.keeps != .input or h.kept_call != null) return 0;
+            h.kept_call = h.engine.hold(f);
+            return 1;
         }
+        // (a server's: not yet here)
         pub fn told(_: *Self, _: E.Ref) i32 {
             return -1;
         }
-        pub fn value(h: *Self, _: i32) Stop!i32 {
+        pub fn value(h: *Self, _: i32) Stop!E.Ref {
             return h.broken("there is no program whose values these are");
         }
-        pub fn value_text(h: *Self, _: E.Ref) Stop!i32 {
+        pub fn value_text(h: *Self, _: E.Ref) Stop!E.Ref {
             return h.broken("there is no program whose values these are");
         }
     };

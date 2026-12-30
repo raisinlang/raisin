@@ -57,6 +57,17 @@ pub fn custom(bytes: []const u8, name: []const u8) ?[]const u8 {
     return null;
 }
 
+/// bytes up to its custom section of that name, or all.
+pub fn without(bytes: []const u8, name: []const u8) []const u8 {
+    var all = sections(bytes);
+    var from: usize = 8;
+    while (all.next()) |s| {
+        if (s.id == 0 and std.mem.eql(u8, s.name, name)) return bytes[0..from];
+        from = @intFromPtr(s.body.ptr) - @intFromPtr(bytes.ptr) + s.body.len;
+    }
+    return bytes;
+}
+
 pub const Kind = enum { none, star, hidden, dyn };
 pub const Func = struct { kind: Kind = .none, name: []const u8 = "", entry: usize = 0 };
 pub const Mark = struct { at: usize, tag: usize };
@@ -112,20 +123,27 @@ pub const Debug = struct {
                 }.less);
                 d.marks = marks.items;
             } else if (s.id == 0 and std.mem.eql(u8, s.name, "raisin.pos")) {
-                d.pos = try a.alloc(Pos, r.uint());
-                for (d.pos) |*p| {
-                    p.* = .{ .file = r.uint(), .line = r.uint(), .col = r.uint(), .builtin = null, .dot_line = 0, .dot_col = 0 };
-                    const b = r.uint();
-                    p.builtin = if (b == 0) null else b - 1;
-                    p.dot_line = r.uint();
-                    p.dot_col = r.uint();
-                }
+                try d.places(a, s.body);
             }
         }
         return d;
     }
 
-    fn names(d: *Debug, a: std.mem.Allocator, json: []const u8) !void {
+    /// What raisin.pos says.
+    pub fn places(d: *Debug, a: std.mem.Allocator, bytes: []const u8) !void {
+        var r = Reader{ .bytes = bytes };
+        d.pos = try a.alloc(Pos, r.uint());
+        for (d.pos) |*p| {
+            p.* = .{ .file = r.uint(), .line = r.uint(), .col = r.uint(), .builtin = null, .dot_line = 0, .dot_col = 0 };
+            const b = r.uint();
+            p.builtin = if (b == 0) null else b - 1;
+            p.dot_line = r.uint();
+            p.dot_col = r.uint();
+        }
+    }
+
+    /// What raisin.debug says.
+    pub fn names(d: *Debug, a: std.mem.Allocator, json: []const u8) !void {
         const v = try std.json.parseFromSliceLeaky(std.json.Value, a, json, .{});
         d.files = try strings(a, v.object.get("files").?.array.items);
         d.builtins = try strings(a, v.object.get("builtins").?.array.items);

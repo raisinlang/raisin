@@ -306,6 +306,8 @@ def start(config):
     the server itself (_untold).
     config["keys"] (optional): "k/n" if the server is group k of n, which
     gives the keys k, k + n, k + 2n...;
+    config["divided"] (optional): it is one half of a group, which others were
+    given keys of too (host/serve/divide.go);
     config["split"] (optional): the server is in front of groups
     (host/serve/groups.go): it runs no program, and its pages show what the
     groups have (_from_groups). The keys that they are split by (_keys_of;
@@ -378,6 +380,7 @@ def start(config):
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
         "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
+        "divided": config.get("divided", False),
         "split": split,  # the independent keys, to be read, or ""
         "split_by": keys,
         # what the program printed that others are to be told of (_untold): not if
@@ -545,6 +548,13 @@ CUT = MARK + "cut"  # ends what is printed for one event (printed_each)
 
 def _printed(server, lines, whole, each):
     events = len([line for line in lines if not line.startswith(".")])
+    for line in lines:
+        if line.startswith("\x00divide "):  # (this group is one half of it from now on)
+            k, n = server["keys"]
+            server["keys"] = [k + n if json_decode(line[len("\x00divide "):])["mine"] == 1 else k, 2 * n]
+            server["divided"] = True
+            if "grpc" in server:
+                server["grpc"]["next"] = {}  # (_next_id)
     server["seq"] += 1
     server["idle"] += max(events, 1)
     if events > 0:
@@ -608,10 +618,13 @@ def _agree(lines):
 # mustn't hold up, or before the program is given another line, as the values are gone
 # then.
 
+def _only_asks(line):
+    return line.startswith(".ask ") or line.startswith(".divides ") or line == ".tops"
+
 def _untold(server, lines, events, got, ends):
     """Notes what the program printed for lines, of which that many are
     events (that weren't noted yet). ends: it is all."""
-    if events == 0 and (lines and lines[0].startswith(".ask ") or len(got) == 1 and ends and not server["untold"]):
+    if events == 0 and (lines and _only_asks(lines[0]) or len(got) == 1 and ends and not server["untold"]):
         return
     server["untold"].append((events, not ends, got))
     if events == 0:  # (startup: it may be long)
@@ -1154,9 +1167,9 @@ def came_other(errors):
     come before, with another content (_r_once)?"""
     return len([l for l in errors if " has come before, with " in l]) > 0
 
-def exchange(server, lines):
-    """_exchange, for serve/grpc.ray."""
-    return _exchange(server, lines)
+def exchange(server, lines, whole = False):
+    """_exchange, for serve/grpc.ray and serve/main.ray."""
+    return _exchange(server, lines, whole)
 
 def source(v):
     """_source, for serve/grpc.ray."""

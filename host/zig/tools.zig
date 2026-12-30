@@ -111,7 +111,7 @@ const Run = struct {
         try r.deps.put(r.a, full, s);
         return data;
     }
-    fn save(c: *host.Client, a: Allocator, all: []const files.Output) anyerror!?[]const u8 {
+    fn save(c: *host.Client, a: Allocator, all: []const files.Output, _: host.Client.Writer) anyerror!?[]const u8 {
         const r = of(c);
         if (r.annotations) return files.writeAll(a, all); // (its --hints=FILE)
         r.result = try r.a.dupe(u8, all[0].data);
@@ -131,7 +131,7 @@ pub const Tools = struct {
     checker_id: []const u8 = "",
     why: []const u8 = "", // of error.Failed: all that is to be said
 
-    fn failed(t: *Tools, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
+    pub fn failed(t: *Tools, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
         t.why = try std.fmt.allocPrint(t.a, f ++ "\n", args);
         return error.Failed;
     }
@@ -183,7 +183,22 @@ pub const Tools = struct {
         }
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
         var r = Run{ .a = a };
-        const status = try engine.Program.run(t.compiler.?, &r.client, try std.mem.concat(a, []const u8, &.{ flags, &.{ src, "<output>" } }), "main", &.{});
+        try t.compileWith(t.compiler.?, &r, src, flags);
+        const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = t.compiler_id, .name = src, .flags = flags, .deps = r.deps.values() });
+        _ = files.replace(a, path, bytes); // (if it can't be kept, it is compiled again next time)
+        return bytes;
+    }
+
+    /// raisin's own program in dir, whose functions are called by name
+    /// (system/host.ray). In raisin's own dialect, with --test for
+    /// test_catch, which gives them.
+    pub fn system(t: *Tools, dir: []const u8) !*engine.Module {
+        return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/main.ray", .{ t.root, dir }), &.{ "--test", "--recursion" }));
+    }
+
+    /// Runs the compiler (or compiler/native.ray): what it makes is r.result.
+    fn compileWith(t: *Tools, compiler: *engine.Module, r: *Run, src: []const u8, flags: Flags) !void {
+        const status = try engine.Program.run(compiler, &r.client, try std.mem.concat(t.a, []const u8, &.{ flags, &.{ src, "<output>" } }), "main", &.{});
         if (status != 0 or r.result == null) {
             // "Error in fail: fail: <file>:L:C: msg" after a traceback through the
             // compiler's own source: keep just the message
@@ -193,12 +208,18 @@ pub const Tools = struct {
             if (text.len > 0) return t.failed("{s}", .{text});
             return t.failed("compiler exited with status {d}", .{status});
         }
-        const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = t.compiler_id, .name = src, .flags = flags, .deps = r.deps.values() });
-        _ = files.replace(a, path, bytes); // (if it can't be kept, it is compiled again next time)
-        return bytes;
     }
 
-    fn load(t: *Tools, bytes: []const u8) !*engine.Module {
+    /// src as Zig, for native.zig.
+    pub fn translate(t: *Tools, src: []const u8, flags: Flags) ![]const u8 {
+        const own = try std.fmt.allocPrint(t.a, "{s}/compiler/native.ray", .{t.root});
+        const translator = try t.load(try t.compile(own, &TOOL_FLAGS));
+        var r = Run{ .a = t.a };
+        try t.compileWith(translator, &r, src, flags);
+        return r.result.?;
+    }
+
+    pub fn load(t: *Tools, bytes: []const u8) !*engine.Module {
         var why: []const u8 = "";
         return t.engine.load(bytes, &why) catch return t.failed("raisin: {s}", .{why});
     }

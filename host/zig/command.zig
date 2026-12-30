@@ -1,9 +1,13 @@
 //! The command line: host/run.mjs's, which says what each option does. What
-//! this can't do yet (a journal, releases) it refuses.
+//! this can't do yet (releases, upgrades, backups) it refuses.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine_v8.zig");
+const native = @import("native.zig");
+const plain = @import("plain.zig");
+const journals = @import("journal.zig");
+const Raisin = @import("system.zig").Raisin;
 const Tools = @import("tools.zig").Tools;
 
 const Allocator = std.mem.Allocator;
@@ -12,17 +16,16 @@ const USAGE =
     \\usage: raisin <file.wasm> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
     \\              [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] [--mode=play|releasable|safe]
-    \\              [--changes [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
+    \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh]]
+    \\              [--changes[=live] [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
+    \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] <file.ray> [-o PROGRAM]
     \\
 ;
 
 const starts = std.mem.startsWith;
 const ends = std.mem.endsWith;
 const eql = std.mem.eql;
-
-fn after(a: []const u8, prefix: []const u8) ?[]const u8 {
-    return if (starts(u8, a, prefix) and a.len > prefix.len) a[prefix.len..] else null;
-}
+const after = plain.after;
 
 fn say(a: Allocator, comptime f: []const u8, args: anytype) !void {
     files.put(2, try std.fmt.allocPrint(a, f, args));
@@ -33,11 +36,14 @@ const Options = struct {
     compiler: ?[]const u8 = null,
     compile_only: bool = false,
     optimize: bool = false,
+    native: bool = false, // raisin build
+    output: []const u8 = "",
     forms: ?[]const u8 = null,
     play: bool = false,
-    changes: bool = false,
-    changes_of: []const u8 = "",
-    keys: ?[]const u8 = null,
+    journal: ?[]const u8 = null,
+    save: ?u64 = null, // saved states, once the program worked for so many seconds
+    fresh: bool = false,
+    run: plain.Options = .{},
 
     // false: that isn't one of them
     fn take(o: *Options, a: Allocator, x: []const u8) !bool {
@@ -51,20 +57,18 @@ const Options = struct {
             o.optimize = true;
         } else if (after(x, "--forms=")) |v| {
             o.forms = v;
-        } else if (eql(u8, x, "--changes") or eql(u8, x, "--changes=live")) {
-            o.changes = true; // (live: without a journal it is the same)
-        } else if (after(x, "--changes_of=")) |v| {
-            for (v) |c| if (!nameList(c)) return false;
-            o.changes_of = v;
         } else if (after(x, "--mode=")) |v| {
             o.play = eql(u8, v, "play");
             if (!o.play and !eql(u8, v, "releasable") and !eql(u8, v, "safe")) return false;
-        } else if (after(x, "--keys=")) |v| {
-            const slash = std.mem.indexOfScalar(u8, v, '/') orelse return false;
-            _ = std.fmt.parseInt(u64, v[0..slash], 10) catch return false;
-            if ((std.fmt.parseInt(u64, v[slash + 1 ..], 10) catch return false) == 0) return false;
-            o.keys = v;
-        } else return false;
+        } else if (after(x, "--journal=")) |v| {
+            o.journal = v;
+        } else if (eql(u8, x, "--savestate")) {
+            o.save = journals.SAVE_SECONDS;
+        } else if (after(x, "--savestate=")) |v| {
+            o.save = std.fmt.parseInt(u64, v, 10) catch return false;
+        } else if (eql(u8, x, "--fresh")) {
+            o.fresh = true;
+        } else return o.run.take(x);
         return true;
     }
 
@@ -75,14 +79,11 @@ const Options = struct {
     }
 };
 
-fn nameList(c: u8) bool {
-    return std.ascii.isAlphanumeric(c) or c == '_' or c == ',' or c == '*';
-}
-
 /// The exit status.
 pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
     const a = arena.allocator();
+    if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
     var o = Options{};
     var program_args: std.ArrayList([]const u8) = .empty;
     const dash = for (args, 0..) |x, i| {
@@ -93,11 +94,11 @@ pub fn run(args: []const [:0]const u8) !i32 {
     var i: usize = 0;
     while (i < before.len and starts(u8, before[i], "--")) : (i += 1) {
         if (try o.take(a, before[i])) continue;
-        try say(a, "raisin: unknown option {s} (a journal and releases need node host/run.mjs still)\n{s}", .{ before[i], USAGE });
+        try say(a, "raisin: unknown option {s} (releases, upgrades and backups need node host/run.mjs still)\n{s}", .{ before[i], USAGE });
         return 2;
     }
-    if (o.keys == null) for (program_args.items) |x| if (after(x, "%keys=")) |k| {
-        o.keys = k;
+    if (o.run.keys == null) for (program_args.items) |x| if (after(x, "%keys=")) |k| {
+        o.run.keys = k;
     };
     const file: []const u8 = if (i < before.len) before[i] else {
         files.put(2, USAGE);
@@ -115,9 +116,34 @@ pub fn run(args: []const [:0]const u8) !i32 {
         try say(a, "raisin: options are for .ray (or .star) files\n{s}", .{USAGE});
         return 2;
     }
+    if (o.fresh and !(o.journal != null and o.play)) {
+        try say(a, "raisin: --fresh is for --mode=play on a journal (--journal=FILE)\n{s}", .{USAGE});
+        return 2;
+    }
     const e = engine.Engine.init();
+    var t = Tools{ .a = a, .root = if (star or o.journal != null) try root(a) else "", .engine = e };
+    var keeper: ?*Raisin = null;
+    if (o.journal) |path| {
+        if (files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path}))) {
+            try say(a, "raisin: {s} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies and {s}.cluster\n", .{ path, path, path });
+            return 1;
+        }
+        keeper = Raisin.start(&t, "journal") catch |x| {
+            if (x != error.Failed) return x;
+            files.put(2, t.why);
+            return 1;
+        };
+        const r = keeper.?;
+        journals.finish(r, a, path) catch |x| {
+            try say(a, "raisin: can't use {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
+            return 1;
+        };
+        if (o.play) o.journal = (journals.playOn(r, a, path, o.fresh) catch |x| {
+            try say(a, "raisin: can't play on {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
+            return 1;
+        }).path;
+    }
     const bytes = if (star) blk: {
-        var t = Tools{ .a = a, .root = try root(a), .engine = e };
         const r = compile(a, &t, file, &o) catch |x| switch (x) {
             error.Failed => {
                 files.put(2, t.why);
@@ -140,8 +166,51 @@ pub fn run(args: []const [:0]const u8) !i32 {
     };
     var own: std.ArrayList([]const u8) = .empty;
     for (program_args.items) |x| if (!starts(u8, x, "%keys=")) try own.append(a, x);
-    var p = Plain{ .a = std.heap.c_allocator, .keys = o.keys, .changes = o.changes, .changes_of = o.changes_of };
-    return engine.Program.run(module, &p.client, own.items, name, ints.items);
+    var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
+    const path = o.journal orelse return engine.Program.run(module, &p.client, own.items, name, ints.items);
+    const j = try journals.Journal.init(keeper.?, try .init(a, path, t.root, bytes, own.items, o.run.keys), o.save);
+    p.journal = &j.link;
+    const status = try engine.Program.run(module, &p.client, own.items, name, ints.items);
+    j.close() catch |x| {
+        try say(a, "raisin: journal {s}\n", .{if (x == error.Failed) j.r.why else files.why(x)});
+        return 3;
+    };
+    return status;
+}
+
+/// raisin build: a program of native code, checked as when it is run, and
+/// with the checker's hints, as --optimize.
+fn build(a: Allocator, args: []const [:0]const u8) !i32 {
+    var o = Options{ .optimize = true, .native = true };
+    var file: ?[]const u8 = null;
+    var output: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const x = args[i];
+        if (eql(u8, x, "-o") and i + 1 < args.len) {
+            i += 1;
+            output = args[i];
+        } else if (starts(u8, x, "--") and try o.take(a, x)) {} else if (file == null and ends(u8, x, ".ray")) {
+            file = x;
+        } else {
+            try say(a, "raisin build: what is {s}?\n{s}", .{ x, USAGE });
+            return 2;
+        }
+    }
+    const f = file orelse {
+        files.put(2, USAGE);
+        return 2;
+    };
+    var t = Tools{ .a = a, .root = try root(a), .engine = engine.Engine.init() };
+    o.output = output orelse f[0 .. f.len - ".ray".len];
+    const r = compile(a, &t, f, &o) catch |x| switch (x) {
+        error.Failed => {
+            files.put(2, t.why);
+            return 1;
+        },
+        else => return x,
+    };
+    return r.status;
 }
 
 // raisin's own directory: the one that has bin/, with this program.
@@ -188,7 +257,13 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
             if (o.optimize and files.exists(h)) hinted = try std.fmt.allocPrint(a, "--hints={s}", .{h});
         }
     }
-    const bytes = try t.compile(file, if (hinted) |h| try std.mem.concat(a, []const u8, &.{ flags, &.{h} }) else flags);
+    const all = if (hinted) |h| try std.mem.concat(a, []const u8, &.{ flags, &.{h} }) else flags;
+    if (o.native) {
+        files.put(2, warnings);
+        try native.build(t, file, all, o.output);
+        return .{ .status = 0 };
+    }
+    const bytes = try t.compile(file, all);
     files.put(2, warnings);
     if (o.compile_only) return .{ .status = 0 };
     if (!o.play) {
@@ -201,162 +276,3 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
     }
     return .{ .bytes = bytes };
 }
-
-/// A program on its own: its input is standard input, a line at a time.
-const Plain = struct {
-    client: host.Client = .{ .vtable = &.{ .write = write, .line = line } },
-    a: Allocator,
-    keys: ?[]const u8, // K/N: it is to give only the keys K, K + N, K + 2N... to new members
-    changes: bool, // print what each update changed
-    changes_of: []const u8,
-    asked: bool = false,
-    names: enum { no, wanted, asked } = .no, // files that it takes the names of
-    told: std.ArrayList([]u8) = .empty, // lines that its own updates gave it
-    given: []u8 = "", // a line that was made here, until the next is asked for
-    pending: std.ArrayList(u8) = .empty, // of what it tells its host: a line's beginning
-    at_start: bool = true, // of a line of its output
-    input: std.ArrayList(u8) = .empty,
-    from: usize = 0, // where what isn't given yet begins in input
-    end: bool = false, // of standard input
-
-    fn of(c: *host.Client) *Plain {
-        return @fieldParentPtr("client", c);
-    }
-
-    fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
-        const p = of(c);
-        switch (to) {
-            .err => files.put(2, b),
-            .out => if (p.changes) p.marked(b) else files.put(1, b),
-            .feed => p.feed(b) catch @panic("no memory"),
-        }
-    }
-
-    // The program's own lines that start with "%" get another "%" in front, so
-    // that a reader can tell them from the changes.
-    fn marked(p: *Plain, b: []const u8) void {
-        var rest = b;
-        while (rest.len > 0) {
-            if (p.at_start and rest[0] == '%') files.put(1, "%");
-            const n = if (std.mem.indexOfScalar(u8, rest, '\n')) |i| i + 1 else rest.len;
-            files.put(1, rest[0..n]);
-            p.at_start = rest[n - 1] == '\n';
-            rest = rest[n..];
-        }
-    }
-
-    fn feed(p: *Plain, b: []const u8) !void {
-        var rest = b;
-        while (std.mem.indexOfScalar(u8, rest, '\n')) |i| {
-            try p.pending.appendSlice(p.a, rest[0 .. i + 1]);
-            rest = rest[i + 1 ..];
-            const l = p.pending.items;
-            if (after(l, "write_failed ")) |x| {
-                try p.told.append(p.a, try std.fmt.allocPrint(p.a, "write_failed : {s}", .{x[0 .. x.len - 1]}));
-            } else if (eql(u8, l, "files\n")) {
-                if (p.names == .no) p.names = .wanted;
-            } else if (after(l, "give ")) |x| {
-                try p.told.append(p.a, try p.a.dupe(u8, x[0 .. x.len - 1]));
-            } else if (after(l, "answer ")) |x| {
-                files.put(1, "%");
-                files.put(1, x);
-            } else if (p.changes and l[0] == '%') files.put(1, l);
-            p.pending.clearRetainingCapacity();
-        }
-        try p.pending.appendSlice(p.a, rest);
-    }
-
-    fn give(p: *Plain, l: []u8) !void {
-        p.a.free(p.given);
-        p.given = l;
-    }
-
-    fn line(c: *host.Client, before: i32) ?[]const u8 {
-        const p = of(c);
-        return p.nextLine(before) catch @panic("no memory");
-    }
-
-    // Input applies after the program's top level: none at sync points.
-    fn nextLine(p: *Plain, before: i32) !?[]const u8 {
-        if (p.keys) |k| {
-            p.keys = null;
-            const slash = std.mem.indexOfScalar(u8, k, '/').?;
-            try p.give(try std.fmt.allocPrint(p.a, "\x00keys {s} {s}", .{ k[0..slash], k[slash + 1 ..] }));
-            return p.given;
-        }
-        if (before != 0) return null;
-        if (p.changes and !p.asked) {
-            p.asked = true;
-            try p.give(try changesCommand(p.a, p.changes_of));
-            return p.given;
-        }
-        if (p.names == .wanted) {
-            p.names = .asked;
-            return "\x00files";
-        }
-        while (true) {
-            const own = p.told.items.len > 0;
-            if (own) try p.give(p.told.orderedRemove(0));
-            const l: []const u8 = if (own) p.given else (p.read() catch return null) orelse return null;
-            if (!own and (starts(u8, l, ".echo ") or eql(u8, l, ".echo"))) {
-                // (printed once the lines before it are done with: a caller can
-                // tell from it where a line's output ends)
-                files.put(1, l[@min(6, l.len)..]);
-                files.put(1, "\n");
-            } else if (starts(u8, l, ".ask ")) {
-                try p.give(try std.fmt.allocPrint(p.a, "\x00ask {s}", .{l[5..]}));
-                return p.given;
-            } else if (try changesLine(p.a, l)) |x| {
-                try p.give(x);
-                return p.given;
-            } else if (eql(u8, std.mem.trim(u8, l, " \t\r"), ".snapshot")) {
-                files.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
-            } else if (l.len > 0 and l[0] == 0) {
-                files.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
-            } else return l;
-        }
-    }
-
-    // `.changes a,b`: from now on the changes of those variables only
-    // (`.changes`: of all), after their values.
-    fn changesLine(a: Allocator, l: []const u8) !?[]u8 {
-        if (eql(u8, l, ".changes")) return try changesCommand(a, "");
-        const names = after(l, ".changes ") orelse return null;
-        for (names) |c| if (!nameList(c)) return null;
-        return try changesCommand(a, names);
-    }
-
-    fn changesCommand(a: Allocator, names: []const u8) ![]u8 {
-        return std.fmt.allocPrint(a, "\x00changes{s}{s}", .{ if (names.len > 0) " " else "", names });
-    }
-
-    // Standard input's next line, without "\n" or "\r\n"; null at its end.
-    fn read(p: *Plain) !?[]const u8 {
-        var searched = p.from;
-        while (true) {
-            const have = p.input.items;
-            const nl = std.mem.indexOfScalarPos(u8, have, searched, '\n');
-            if (nl != null or (p.end and have.len > p.from)) {
-                const l = have[p.from .. nl orelse have.len];
-                p.from = if (nl) |n| n + 1 else have.len;
-                return if (l.len > 0 and l[l.len - 1] == '\r') l[0 .. l.len - 1] else l;
-            }
-            if (p.end) return null;
-            if (p.from > 0) {
-                std.mem.copyForwards(u8, p.input.items, have[p.from..]);
-                p.input.shrinkRetainingCapacity(have.len - p.from);
-                p.from = 0;
-            }
-            searched = p.input.items.len;
-            const room = try p.input.addManyAsSlice(p.a, 65536);
-            const n = std.c.read(0, room.ptr, room.len);
-            p.input.shrinkRetainingCapacity(searched + @as(usize, @intCast(@max(n, 0))));
-            if (n == 0) p.end = true;
-            if (n < 0) switch (std.posix.errno(n)) {
-                .INTR => {},
-                .AGAIN => files.wait(0, std.posix.POLL.IN), // non-blocking stdin with nothing yet
-                else => return error.InputOutput,
-            };
-        }
-    }
-};

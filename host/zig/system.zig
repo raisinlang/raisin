@@ -1,0 +1,234 @@
+//! The host of the parts of raisin that are raisin programs (NOTES.md,
+//! "Host code in raisin"): it calls their functions by name (system/host.ray's
+//! entry), and answers what they ask: about files (disk.zig), and to run
+//! compiled programs (system/programs.ray). As host/system.mjs.
+const std = @import("std");
+const files = @import("files.zig");
+const host = @import("host.zig");
+const engine = @import("engine_v8.zig");
+const disk = @import("disk.zig");
+const Tools = @import("tools.zig").Tools;
+
+const Allocator = std.mem.Allocator;
+const gpa = std.heap.c_allocator;
+const starts = std.mem.startsWith;
+const eql = std.mem.eql;
+
+const HOST = "/%host/";
+
+/// Raisin's program in one directory, dir/main.ray, and the programs that it
+/// runs, dir/NAME.ray.
+pub const Raisin = struct {
+    client: host.Client = .{ .vtable = &.{ .write = write, .read = read, .save = save }, .keeps = .entry },
+    tools: *Tools,
+    dir: []const u8,
+    program: *engine.Program = undefined,
+    disk: disk.Disk = .{},
+    request: []const u8 = "",
+    response: ?[]const u8 = null, // these last until the next call, as why does
+    err: std.ArrayList(u8) = .empty,
+    arena: std.heap.ArenaAllocator = .init(gpa),
+    answers: std.StringHashMapUnmanaged([]const u8) = .empty, // question -> answer, until read
+    modules: std.StringHashMapUnmanaged(*engine.Module) = .empty,
+    live: std.AutoHashMapUnmanaged(u32, *Live) = .empty,
+    last: u32 = 0,
+    why: []const u8 = "", // of error.Failed: what the program said, or its traceback
+
+    /// It stays where it is. error.Failed: tools.why says why.
+    pub fn start(t: *Tools, dir: []const u8) !*Raisin {
+        const r = try gpa.create(Raisin);
+        r.* = .{ .tools = t, .dir = dir };
+        const m = try t.system(dir);
+        var status: i32 = 0;
+        r.program = try engine.Program.open(m, &r.client, &.{}, &status) orelse
+            return t.failed("raisin: {s}/main.ray: its top level failed (exit status {d}) {s}", .{ dir, status, r.err.items });
+        return r;
+    }
+
+    /// functions[name](state, *args)'s value, as JSON.
+    pub fn call(r: *Raisin, name: []const u8, args: anytype) ![]const u8 {
+        _ = r.arena.reset(.retain_capacity);
+        var text: std.Io.Writer.Allocating = .init(r.arena.allocator());
+        std.json.Stringify.value(.{ .@"fn" = name, .args = args }, .{ .emit_strings_as_arrays = false }, &text.writer) catch return error.OutOfMemory;
+        return r.ask(name, text.written());
+    }
+
+    /// The same of two texts, which may be long: much faster to read. one has
+    /// no tab.
+    pub fn tell(r: *Raisin, name: []const u8, one: []const u8, two: []const u8) ![]const u8 {
+        _ = r.arena.reset(.retain_capacity);
+        return r.ask(name, try std.mem.concat(r.arena.allocator(), u8, &.{ "!", name, "\t", one, "\t", two }));
+    }
+
+    fn ask(r: *Raisin, name: []const u8, request: []const u8) ![]const u8 {
+        r.request = request;
+        r.response = null;
+        r.err.clearRetainingCapacity();
+        r.answers = .empty;
+        const status = try r.program.again();
+        if (status == 0) if (r.response) |x| return x;
+        const said = std.mem.trim(u8, r.err.items, " \n");
+        // (what went wrong, if the program says so itself)
+        const mark = "\nError in fail: fail: ";
+        const own = if (files.env("RAISIN_TRACE") == null) std.mem.indexOf(u8, said, mark) else null;
+        r.why = if (own) |i| said[i + mark.len ..] else if (said.len > 0) said else try std.fmt.allocPrint(r.arena.allocator(), "{s} failed (exit status {d})", .{ name, status });
+        return error.Failed;
+    }
+
+    /// The answer as a T, in memory of a's.
+    pub fn get(r: *Raisin, comptime T: type, a: Allocator, name: []const u8, args: anytype) !T {
+        const text = try r.call(name, args);
+        return std.json.parseFromSliceLeaky(T, a, text, .{ .allocate = .alloc_always, .ignore_unknown_fields = true }) catch |e| {
+            r.why = try std.fmt.allocPrint(r.arena.allocator(), "{s}: an answer that isn't understood ({s})", .{ name, @errorName(e) });
+            return error.Failed;
+        };
+    }
+
+    // ---- what it asks
+
+    fn of(c: *host.Client) *Raisin {
+        return @fieldParentPtr("client", c);
+    }
+
+    fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
+        const r = of(c);
+        if (to == .err) r.err.appendSlice(gpa, b) catch @panic("no memory");
+    }
+
+    fn read(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
+        const r = of(c);
+        if (!starts(u8, path, HOST)) return files.read(a, path);
+        if (eql(u8, path, HOST ++ "request")) return a.dupe(u8, r.request);
+        const found = r.answers.fetchRemove(path) orelse return error.FileNotFound;
+        return a.dupe(u8, found.value);
+    }
+
+    fn save(c: *host.Client, scratch: Allocator, all: []const files.Output, _: host.Client.Writer) anyerror!?[]const u8 {
+        const r = of(c);
+        const a = r.arena.allocator();
+        for (all) |f| {
+            if (!starts(u8, f.path, HOST)) {
+                if (try files.writeAll(scratch, &.{f})) |why| return why;
+                continue;
+            }
+            const q = f.path[HOST.len..];
+            if (eql(u8, q, "response")) {
+                r.response = try a.dupe(u8, f.data);
+            } else if (!eql(u8, q, "body")) {
+                const said = if (starts(u8, q, "file/")) try r.disk.answer(a, q["file/".len..], f.data) else try r.programs(a, q, f.data);
+                try r.answers.put(a, try a.dupe(u8, f.path), said);
+            }
+        }
+        return null;
+    }
+
+    // ---- the programs that it runs
+
+    fn programs(r: *Raisin, a: Allocator, q: []const u8, text: []const u8) ![]const u8 {
+        const options = std.json.ParseOptions{ .ignore_unknown_fields = true };
+        if (eql(u8, q, "start")) {
+            const x = try std.json.parseFromSliceLeaky(struct { program: []const u8, lines: []const Line }, a, text, options);
+            const l = try gpa.create(Live);
+            l.* = .{ .a = a, .lines = x.lines };
+            var status: i32 = 0;
+            l.program = try engine.Program.open(try r.module(x.program), &l.client, &.{}, &status) orelse {
+                const said = try l.did(a, 0, status);
+                l.err.deinit(gpa);
+                gpa.destroy(l);
+                return said;
+            };
+            r.last += 1;
+            try r.live.put(gpa, r.last, l);
+            return r.give(a, r.last, l);
+        }
+        if (eql(u8, q, "send")) {
+            const x = try std.json.parseFromSliceLeaky(struct { id: u32, lines: []const Line }, a, text, options);
+            const l = r.live.get(x.id) orelse return error.InvalidArgument;
+            l.a = a;
+            l.lines = x.lines;
+            l.events = .empty;
+            return r.give(a, x.id, l);
+        }
+        if (eql(u8, q, "stop")) {
+            r.end(try std.fmt.parseInt(u32, text, 10));
+            return "+";
+        }
+        return "-";
+    }
+
+    fn give(r: *Raisin, a: Allocator, id: u32, l: *Live) ![]const u8 {
+        const status = try l.program.again();
+        const said = try l.did(a, if (status == 0) id else 0, status);
+        if (status != 0) r.end(id);
+        return said;
+    }
+
+    fn end(r: *Raisin, id: u32) void {
+        const l = (r.live.fetchRemove(id) orelse return).value;
+        l.program.close();
+        l.err.deinit(gpa);
+        gpa.destroy(l);
+    }
+
+    fn module(r: *Raisin, name: []const u8) !*engine.Module {
+        if (r.modules.get(name)) |m| return m;
+        const t = r.tools;
+        const m = try t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/{s}.ray", .{ t.root, r.dir, name }), &.{}));
+        try r.modules.put(gpa, try gpa.dupe(u8, name), m);
+        return m;
+    }
+};
+
+const Line = struct { []const u8, i32 };
+
+// A program with reactive variables, kept for more lines.
+const Live = struct {
+    client: host.Client = .{ .vtable = &.{ .write = write, .line = line }, .keeps = .input },
+    program: *engine.Program = undefined,
+    a: Allocator, // for what it does
+    lines: []const Line,
+    events: std.ArrayList(Event) = .empty,
+    err: std.ArrayList(u8) = .empty,
+
+    const Event = struct { kind: []const u8, text: std.ArrayList(u8) = .empty };
+
+    fn of(c: *host.Client) *Live {
+        return @fieldParentPtr("client", c);
+    }
+
+    fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
+        const l = of(c);
+        (switch (to) {
+            .err => l.err.appendSlice(gpa, b),
+            .out => l.note("out", b),
+            .feed => l.note("host", b),
+        }) catch @panic("no memory");
+    }
+
+    fn note(l: *Live, kind: []const u8, b: []const u8) !void {
+        const n = l.events.items.len;
+        if (n == 0 or b.len == 0 or !eql(u8, l.events.items[n - 1].kind, kind)) try l.events.append(l.a, .{ .kind = kind });
+        try l.events.items[l.events.items.len - 1].text.appendSlice(l.a, b);
+    }
+
+    fn line(c: *host.Client, before: i32) anyerror!?[]const u8 {
+        const l = of(c);
+        if (l.lines.len == 0 or (before != 0 and l.lines[0][1] >= before)) {
+            try l.note("none", "");
+            return null;
+        }
+        try l.note("line", "");
+        defer l.lines = l.lines[1..];
+        return l.lines[0][0];
+    }
+
+    // What it did since the last time.
+    fn did(l: *Live, a: Allocator, id: u32, status: i32) ![]const u8 {
+        const events = try a.alloc(struct { []const u8, []const u8 }, l.events.items.len);
+        for (events, l.events.items) |*to, e| to.* = .{ e.kind, e.text.items };
+        const text = try std.fmt.allocPrint(a, "+{f}", .{std.json.fmt(.{ .id = id, .status = status, .err = @as([]const u8, l.err.items), .events = events }, .{})});
+        l.events = .empty;
+        l.err.clearRetainingCapacity();
+        return text;
+    }
+};

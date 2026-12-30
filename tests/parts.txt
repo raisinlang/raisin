@@ -51,6 +51,8 @@ rollback             together  tests/rollback.sh
 # against replays, and which releases are safe.
 play                 together  tests/play.sh
 upgrade_state        together  node tests/upgrade_state.mjs
+# One group's state, divided in two, against two that had their own events.
+divide_state         together  node tests/divide_state.mjs
 safe                 together  node tests/safe.mjs
 files                together  node tests/files.mjs
 journal_files        together  node tests/journal_files.mjs
@@ -122,6 +124,8 @@ site                 together  tests/parts.sh site
 # The tests of programs again, by the host in Zig (host/zig), if there is a Zig.
 # (alone, since it writes the files of the parts that it repeats)
 zig                  alone     tests/zig.sh
+# Programs built to native code, which print the same (skipped without Zig).
+native               alone     tests/native.sh
 
 # What servers note of how busy they are.
 load                 together  node tests/load.mjs

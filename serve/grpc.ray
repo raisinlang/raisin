@@ -51,7 +51,7 @@
 load("../compiler/reflect.ray", "parse_value", "program")
 load("../template/template.ray", "page_reads")
 load("host.ray", "answer_early", "is_file", "list_dir")
-load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_each", "printed_for", "read", "rest", "sending", "sending_text", "sending_texts", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
+load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_each", "printed_for", "read", "rest", "said_text", "sending", "sending_text", "sending_texts", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
 def plan(path, methods, targets, templates = ""):
     """Which of methods (each {name, path, service, streaming: is the answer
@@ -452,6 +452,10 @@ def _next_id(server, m):
     answer's so far (the program's own rule, but for requests that
     failed, which are no members of M_request)."""
     g = server["grpc"]
+    if server["divided"] and not g["next"]:  # (the rows with the largest keys may be the other half's)
+        said = said_text(server, ".tops").strip()
+        tops = {t.partition("=")[0]: int(t.partition("=")[2]) for t in said.split(" ")[1:]}
+        g["next"] = {s: max(tops.get(s + "_request", 0), tops.get(s + "_response", 0)) for s in g["served"]}
     top = g["next"].get(m, 0)
     for name, f in ((m + "_request", "id"), (m + "_response", g["keys"][m])):
         top = max(top, top_of(server, name, f))

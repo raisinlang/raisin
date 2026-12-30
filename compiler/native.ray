@@ -1,0 +1,13 @@
+# Compiles a program to Zig source (lib/zig.ray), for "raisin build"
+# (design/native.md). The options are main.ray's:
+#
+#   bin/raisin compiler/native.ray -- [options] input.ray output.zig
+
+load("../lib/zig.ray", "zig_source")
+load("options.ray", "compile_args")
+
+def main():
+    m, output = compile_args("raisin compiler/native.ray --")
+    write_file(output, "".join(zig_source(m)))
+
+main()
