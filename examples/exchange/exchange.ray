@@ -26,7 +26,7 @@
 #
 # An order never meets one for another symbol, so the exchange can run in
 # several groups of symbols at once, on a core each (EXTENSIONS.md, "Groups"):
-# add `--split=symbol --groups=3`. The number in a report's exec_id is then
+# add `--independent-by=symbol --groups=3`. The number in a report's exec_id is then
 # its group's, which is why it has the symbol too.
 #
 # Kept simple: a client is who it says it is, what happens while it isn't

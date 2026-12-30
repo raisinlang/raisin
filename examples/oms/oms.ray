@@ -16,7 +16,7 @@
 # the OMS can be split by the order, with a symbol's prices given to every
 # group (EXTENSIONS.md, "Groups"):
 #
-#   bin/raisinserve --split=order_id --affinity=symbol --groups=4 ...
+#   bin/raisinserve --independent-by=order_id --related-by=symbol --groups=4 ...
 #
 # Then a busy symbol's orders are taken on several cores, and each group
 # keeps every symbol's prices and halts: that is the work that is done
@@ -24,8 +24,8 @@
 # well, only the busy ACME's data is kept in 4 groups, and each other
 # symbol's in 1; a fill then has to name its order's symbol. What
 # looks at several orders at once couldn't be split so, as each group sees
-# only its own: an exchange's book (examples/exchange), an account's
-# limits, positions.
+# only its own: an exchange's book (examples/exchange). An account's
+# positions need a key of their own (--independent-by=order_id,account).
 
 oms = proto.file("oms.proto")
 

@@ -1,4 +1,4 @@
-// Test of groups on several servers, which join and leave (--split with
+// Test of groups on several servers, which join and leave (--independent-by with
 // --join; EXTENSIONS.md, "Groups on several servers"; host/serve/cluster.go):
 //
 //   node tests/groups_servers.mjs
@@ -40,7 +40,7 @@ const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
 // timeout is longer than it would be, as programs start here on the same few cores
 // as those that lead)
 const options = (i) => ["--copies_timeout=1s", ...(i === 0 ? [`--join=${names[0]}`] : []), `--address=${names[i]}`, `--cluster=${dir}/cluster`];
-const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...(i < 2 ? ["--split=symbol"] : []), ...(i === 0 ? [`--groups=${N}`] : []), ...options(i)));
+const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...(i < 2 ? ["--independent-by=symbol"] : []), ...(i === 0 ? [`--groups=${N}`] : []), ...options(i)));
 const log = (s) => readFileSync(s.log, "utf8");
 const until = async (what, test, ms = 40000) => {
   for (const end = Date.now() + ms; !(await test()); await sleep(200)) if (Date.now() > end) {
@@ -196,11 +196,11 @@ const refuses = async (what, args, why) => {
 writeFileSync(`${dir}/cluster2`, `join = ${names[0]}\nsecret = ${"5e".repeat(32)}\n`);
 const fifth = `--address=localhost:${base + 25}`;
 await Promise.all([
-  refuses("a server with another number of groups", ["--split=symbol", "--groups=5", fifth, `--cluster=${dir}/cluster`], "that can't be changed"),
+  refuses("a server with another number of groups", ["--independent-by=symbol", "--groups=5", fifth, `--cluster=${dir}/cluster`], "that can't be changed"),
   command("--remove=localhost:1").then(({ code, text }) => (same("removing one that isn't there", code, 1), text.includes("the servers are") || bad(text))),
 ]);
-await refuses("a server with another secret", ["--split=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
-await refuses("a server without the secret", ["--split=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
+await refuses("a server with another secret", ["--independent-by=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
+await refuses("a server without the secret", ["--independent-by=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
 
 // the first is removed: it ends, and the others have all
 under = load([1, 2, 3]);

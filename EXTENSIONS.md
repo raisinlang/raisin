@@ -4952,7 +4952,7 @@ reads no other becomes a line of the program's standard input.
   host/serve/journal.go; test: tests/journal_serve.sh)
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
-  back"), `--readers=N` ("Several cores"), `--split=FIELD --groups=N`
+  back"), `--readers=N` ("Several cores"), `--independent-by=FIELD --groups=N`
   ("Groups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
@@ -5570,7 +5570,7 @@ reading these relations:
 
 A server does one thing at a time, and so uses little more than one core. Two
 options of bin/raisinserve change that: `--readers=N` for what only reads, and
-`--split=FIELD` for events ("Groups", below). A program is the same with them and without.
+`--independent-by=FIELD` for events ("Groups", below). A program is the same with them and without.
 
 **Pages.** With `--readers=N`, N more processes answer pages, so that a page
 holds up no event and no other page:
@@ -5607,11 +5607,11 @@ holds up no event and no other page:
 
 A program can often be run once for each
 group of keys. An exchange is one: its book reads all orders, but no order trades
-with one for another symbol. With `--split=FIELD`, bin/raisinserve
+with one for another symbol. With `--independent-by=FIELD`, bin/raisinserve
 runs the whole program several times, each on a core of its own, and gives each
 event to the group of its FIELD:
 
-    raisinserve --split=symbol \
+    raisinserve --independent-by=symbol \
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
@@ -5634,9 +5634,9 @@ event to the group of its FIELD:
   unique over everything (`report.id + 1`, a `sum` over all orders,
   `id cl_ord_id`) it does for its group.
 - To see what a split would have changed, run the journal of a server without
-  `--split` both ways. It is only read, and nothing is served:
+  `--independent-by` both ways. It is only read, and nothing is served:
 
-      raisinserve --split=check:symbol --groups=3 \
+      raisinserve --independent-by=check:symbol --groups=3 \
         --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
 
   It compares what each event changed, and lists each field that differs, with
@@ -5646,25 +5646,27 @@ event to the group of its FIELD:
   keys in one group aren't told apart, so more groups find more.
 - A gRPC request goes to the group that its field's value hashes to. Where the
   field has another name in a method's request, say so:
-  `--split=symbol,Cancel.instrument`.
+  `--independent-by=symbol,Cancel.instrument`. So for a form or a component:
+  `NAME.FIELD`.
 - A request for a stream without the field goes to every group, and the client
   gets what they all send, as one stream. The messages for one key come in
   order, those for keys of different groups in any order.
 - Any other request without the field is refused, with `UNIMPLEMENTED`, but
-  for one with the field of `--affinity` (below).
-- Two keys: `--affinity=FIELD2` gives an event that has no FIELD, but FIELD2,
-  to every group. Only the events of one order of an order management system
+  for one with the field of `--related-by` (below).
+- FIELD is the *independent key*: events with other values of it are handled
+  independently. A *related key*, `--related-by=FIELD2`, says what data they share:
+  an event that has no FIELD, but FIELD2, goes to every group. Only the events of one order of an order management system
   (examples/oms) have to be taken one after another; a price only names its
   symbol, and every group can have it:
 
-      raisinserve --split=order_id --affinity=symbol --groups=4 \
+      raisinserve --independent-by=order_id --related-by=symbol --groups=4 \
         --descriptor_set=examples/oms/oms.binpb --grpc=:50081 examples/oms/oms.ray
 
-  So a busy symbol's orders are taken on several cores, which `--split=symbol`
+  So a busy symbol's orders are taken on several cores, which `--independent-by=symbol`
   can't do, and each group keeps every symbol's prices, which is the work that
-  is done again. FIELD is the partition key, which says where an event has to
-  be, and FIELD2 the affinity key, which says only what is worth keeping
-  together (as Kafka's partition key, and Apache Ignite's affinity key).
+  is done again. The independent key says where an event has to be, as Kafka's
+  partition key does; the related key says only what is worth keeping
+  together, as Apache Ignite's affinity key.
   - A gRPC request with FIELD2 and without FIELD (of a method whose message has
     no FIELD) is taken by each group,
     which journals it for itself, and answered once all have, with the first
@@ -5673,9 +5675,8 @@ event to the group of its FIELD:
     program says `unique` ("Repeated events").
   - A call that the program makes because of such an event is made by each
     group: right for one about an order, not for one about the symbol.
-  - What looks at several orders of a symbol at once (an exchange's book, an
-    account's limits, positions) can't be split so: each group sees only its
-    own orders.
+  - What looks at several orders of a symbol at once (an exchange's book)
+    can't be split so: each group sees only its own orders.
   - A form or a `POST` that names FIELD2 and not FIELD (in its address, its
     form or its JSON) goes to every group too, and is answered with the first
     group's answer, or the first that failed: the OMS's form that halts a
@@ -5696,15 +5697,46 @@ event to the group of its FIELD:
     a copied relation from all groups, each member once, by its key: one
     whose keys each group makes itself (no `id` field, or an event's own id,
     as `Price_response`'s) can't be shown once, and is refused. The number
-    of groups of a symbol is fixed at the start, as `--groups` is: it is kept
-    in `--split`'s value (`order_id,affinity=symbol,spread=1,spread=ACME=4`).
-  - `--split=check:FIELD --affinity=FIELD2` gives such an event to every group
-    too (with `--spread`, to its symbol's). The two are kept as one value, `--split=order_id,affinity=symbol`, which
-    can't be changed afterwards either. Test: tests/groups_affinity.mjs.
-- A page shows what it would without `--split`, or is refused (400, with the
+    of groups of a symbol is fixed at the start, as `--groups` is.
+  - `--independent-by=check:FIELD --related-by=FIELD2` gives such an event to every group
+    too (with `--spread`, to its symbol's). Test: tests/groups_related.mjs.
+- Several independent keys: `--independent-by=order_id,account`. An event goes by the first
+  of them that it has, so the orders are taken by their groups, and what names
+  only an account by the account's. That is for data about several orders, such as the
+  positions of an account: the order's group passes on each fill, by calling a method of
+  its own server.
+
+      give a Book_call on Book_call is None and Fill_request is not None:
+          id id: Fill_request.id
+          account: order.account
+          ref: "fill-%d" % Fill_request.id    # (ids are no other group's)
+          qty: Fill_request.qty
+
+      raisinserve --independent-by=order_id,account --grpc=:50081 \
+        --grpc_target=localhost:50081 ... positions.ray
+
+  - **A call that is cut off isn't made again.** If the server is killed between
+    the fill and the call, the position misses that fill. The program is told, as of any call
+    (`Book_failure`), but nothing sends it again by itself. So don't rely on it yet for what has to be exact.
+  - A position is behind the fills by the time of a call.
+  - Another name for a key comes after that key, and before the next:
+    `--independent-by=order_id,Cancel.clordid,account,Book.acct`. It also sends a
+    method that has both fields by the second key: `order_id,account,Move.account`.
+  - A form, and a component that a page asks, go the same way:
+    `position_of(query.account)` is asked of the account's group.
+  - With `--spread`, what goes by the first key needs FIELD2 too. What goes by another key doesn't:
+    all of an account's events are in one group, which has the prices of some symbols only.
+  - Test: tests/groups_keys.mjs.
+- **Keys can be added** to a server that has events, after those that it has, and a related key
+  where there was none: start it with the longer list. In a cluster, start one of its servers so, and the
+  others take it in while they run. What was taken stays where it is, so it is refused if it would have
+  a method or a page's form go elsewhere than before (one that was refused has no events), and so are any other change of the
+  keys and of `--spread`. `--upgrade` is refused too if a method that both versions have would go elsewhere, as its message got a field
+  that is a key. For a new method whose key is new too, add the key first, then the version that has it.
+- A page shows what it would without `--independent-by`, or is refused (400, with the
   reason). `/api` is the same:
   - A relation has the rows of all groups, in the order of their ids (without
-    `--split`, a row that changes moves to the end).
+    `--independent-by`, a row that changes moves to the end).
   - A component is asked of the group of the parameter named as the field:
     `book(query.symbol)`. Without that parameter, or if it is empty, the page is
     refused.
@@ -5722,20 +5754,19 @@ event to the group of its FIELD:
 - `--readers=N` starts N processes for the pages, and N more for each group.
 - Ids that raisin gives are no other group's: of three groups, the first gives
   1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
-- Each group is a server as any: its journal is FILE.group1, FILE.group2, and
-  so on, and its lines in the log begin with `group 1: `. FILE.groups says how
-  the events were split, which can't be changed afterwards, nor can the journal
-  of a server without `--split` be used.
+- Each group is a server as any: its journal is FILE.group1, FILE.group2, and so on, and its lines in the log begin with `group 1: `. FILE.groups says how
+  the events were split, which can't be changed afterwards but for keys that are added, nor can the journal
+  of a server without `--independent-by` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
 - A new version of the program: "Upgrading a server", and back: "Rolling back".
   Not with it yet: `--backup`.
 - Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
-  without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
+  without `--independent-by`; 677 that ask a component, and 910 without. With `--readers=2`:
   143 and 1086.
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
   second with 3 groups, and 217 without, when the groups' programs were still processes of their own; calling them took it from 527 to 661 on another day. Each group takes the memory of a
   server: for the exchange about 450 MB at the start, and 550 under full load.
-- Code: host/serve/groups.go; the check, host/splitcheck.mjs; the keys, host/wasmhost.mjs (`%keys=`) and
+- Code: host/serve/groups.go, and the keys, host/serve/keys.go; the check, host/splitcheck.mjs; the ids, host/wasmhost.mjs (`%keys=`) and
   serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
   in which the exchange gives each symbol the same reports whole and split, and is
   then stopped and killed under load, and a shop shows the same
@@ -5745,11 +5776,11 @@ event to the group of its FIELD:
 
 Servers share the groups when they know of each other. Start the first:
 
-    raisinserve --split=symbol --join=a.example:7000 --grpc=:50071 \
+    raisinserve --independent-by=symbol --join=a.example:7000 --grpc=:50071 \
       --descriptor_set=fix.binpb exchange.ray
 
 That one makes the file `raisin-cluster` beside the program. Copy the file to each other
-server, also beside the program, and `--split` and `--join` can be left out there, and
+server, also beside the program, and `--independent-by` and `--join` can be left out there, and
 from then on on the first too:
 
     raisinserve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
@@ -5785,7 +5816,7 @@ it on to the group's. A client may use one, or all.
   remove it and let it join again.
 - `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be changed, and is how
   many servers can lead at most, so choose two or three for each that there
-  may one day be. `--split` too is known to those that join.
+  may one day be. `--independent-by` too is known to those that join.
 
 **How the groups are shared:**
 
@@ -5803,7 +5834,7 @@ it on to the group's. A client may use one, or all.
 **Which servers there are,** and which groups each has:
 
     $ raisinserve --servers exchange.ray
-    3 servers, --split=symbol, 8 groups
+    3 servers, --independent-by=symbol, 8 groups
     a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
     10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
     10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
@@ -5846,9 +5877,9 @@ The program only says where raisin-cluster is; without one, it is in the current
 - A server that lost its disk is started with the same command, and gets its files from the
   others. If it is the first one of `--join` and all others are away, it
   begins anew, without events. So start the others first.
-- A server that ran alone with `--split` can be the first of several: start it with
+- A server that ran alone with `--independent-by` can be the first of several: start it with
   `--join`, and the same `--journal`, and it goes on from there.
-- A server that finds that it was given another `--split`, `--groups` or secret
+- A server that finds that it was given another `--independent-by`, `--groups` or secret
   than the others stops, and says so. One that was given another program runs
   what the others do, with their pages, until `--upgrade` ("Upgrading a server").
 - If both servers that run a group's program lose their disks, the third still has the
@@ -5874,7 +5905,7 @@ A server looks at the free space on its journal's disk every ten seconds (design
 "When disk or memory runs low"). When less is free than 200 MB, or than what the journal and the
 files beside it grew by in the fastest 20 minutes that it has seen this week:
 
-- **A server alone,** with `--split` or without, refuses events before the program gets them:
+- **A server alone,** with `--independent-by` or without, refuses events before the program gets them:
   503 for a form, `RESOURCE_EXHAUSTED` for gRPC, both with "the disk is nearly full". Pages go on, and
   alarms wait. It takes events again by itself once there is room, with no restart. It says so
   on standard error each time:
@@ -6190,7 +6221,7 @@ from then on the first too:
     raisinserve --grpc=:50051 shop.ray
 
 The file, addresses, `--servers` and `--remove` are as in "Groups on several servers". The difference
-is `--split`: without it there is one group, which has all events and so any program will do, also one that
+is `--independent-by`: without it there is one group, which has all events and so any program will do, also one that
 has users or shows lone variables. More servers then take no more events than one.
 
 - **How many servers:** with one or two, one of them has the only copy, and the other passes requests on

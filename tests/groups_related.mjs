@@ -1,14 +1,14 @@
-// Test of a server split by two keys (--split=order_id --affinity=symbol;
+// Test of a server split by two keys (--independent-by=order_id --related-by=symbol;
 // EXTENSIONS.md, "Groups", #259): the order management system
 // (examples/oms), whole and in 3 groups. An order's events go to one group,
 // a price, which only names its symbol, to every group: each group checks
 // its orders against the same prices; so does a form that halts a symbol.
 // A page shows the orders, prices and halts once. The answers must be those
-// of the whole server, and --split=check must find nothing that differs.
+// of the whole server, and --independent-by=check must find nothing that differs.
 // With --spread=1,ACME=2 too, only 2 groups have ACME's prices, and 1 each
 // other symbol's.
 //
-//   node tests/groups_affinity.mjs
+//   node tests/groups_related.mjs
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
@@ -16,19 +16,13 @@ import { fileURLToPath } from "node:url";
 import { Server } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
-const dir = "out/groups_affinity";
+const dir = "out/groups_related";
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
-const base = Number(process.env.GROUPS_AFFINITY_PORT ?? 18980);
+const base = Number(process.env.GROUPS_RELATED_PORT ?? 18980);
 let failed = false;
 const bad = (text) => {
-  const spreadCheck = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
-  "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
-if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 3 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
-  bad(`--split=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
-}
-
-if (!failed) console.log(`groups_affinity: FAIL: ${text}`);
+  console.log(`groups_related: FAIL: ${text}`);
   failed = true;
 };
 const same = (what, got, want) => {
@@ -37,12 +31,12 @@ const same = (what, got, want) => {
 
 const oms = { program: "examples/oms/oms.ray", descriptor: "examples/oms/oms.binpb", service: "oms.Oms" };
 const whole = new Server(dir, "whole", base, oms);
-const split = new Server(dir, "split", base + 2, oms, "--split=order_id", "--affinity=symbol", "--groups=3");
+const split = new Server(dir, "split", base + 2, oms, "--independent-by=order_id", "--related-by=symbol", "--groups=3");
 // ... and with ACME's data in 2 of the groups, and each other symbol's in 1
-const spread = new Server(dir, "spread", base + 4, oms, "--split=order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3");
+const spread = new Server(dir, "spread", base + 4, oms, "--independent-by=order_id", "--related-by=symbol", "--spread=1,ACME=2", "--groups=3");
 for (const s of [whole, split, spread]) {
   if (!(await s.start())) {
-    console.log(`groups_affinity: a server didn't start: ${readFileSync(s.log, "utf8").slice(-1000)}`);
+    console.log(`groups_related: a server didn't start: ${readFileSync(s.log, "utf8").slice(-1000)}`);
     process.exit(1);
   }
 }
@@ -137,17 +131,17 @@ await whole.stop("SIGTERM");
 await split.stop("SIGTERM");
 await spread.stop("SIGTERM");
 
-// --split=check: the whole server's journal, split so, does the same
-const check = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--groups=3", `--journal=${whole.journal}`,
+// --independent-by=check: the whole server's journal, split so, does the same
+const check = spawnSync("bin/raisinserve", ["--independent-by=check:order_id", "--related-by=symbol", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
-if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--split=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
-else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--split=check doesn't say that the prices went to every group: ${check.stdout}`);
+if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--independent-by=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
+else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--independent-by=check doesn't say that the prices went to every group: ${check.stdout}`);
 
-const spreadCheck = spawnSync("bin/raisinserve", ["--split=check:order_id", "--affinity=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
+const spreadCheck = spawnSync("bin/raisinserve", ["--independent-by=check:order_id", "--related-by=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
 if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 3 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
-  bad(`--split=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
+  bad(`--independent-by=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
 }
 
-if (!failed) console.log(`groups_affinity: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each; with --spread, ACME's in 2 groups)`);
+if (!failed) console.log(`groups_related: ok (${requests.length} requests, the orders in groups of ${orders.join(", ")}, the prices in each; with --spread, ACME's in 2 groups)`);
 process.exit(failed ? 1 : 0);

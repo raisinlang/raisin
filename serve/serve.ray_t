@@ -39,7 +39,10 @@ def analyze(src: str, filename: str, forms: Targets = ...) -> dict[str, Reactive
 
 def _reactives(server) -> dict[str, Reactive]          # server["reactives"]
 def _copied(server) -> dict[str, tuple[str, str]]      # server["copied"]
-def _affinity(server) -> str                           # server["affinity"]
+type Keys = dict[independent: list[str], other: dict[str, tuple[int, str]], related: str, spread: bool, unknown: list[str], broadcast: list[str]]
+def _keys_of(conf: Any | None) -> Keys
+def _key_for(keys: Keys, name: str, fields: list[str]) -> tuple[int, str]
+def _split_by(server) -> Keys                          # server["split_by"]
 
 # the program's values (server["values"]) are data of any shape: these
 # are the ways in, each with a type that doesn't depend on the value's

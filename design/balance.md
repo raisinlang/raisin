@@ -348,6 +348,8 @@ What that needs:
 - **Which key goes where:** a key's hash says its group as now. A divided group's keys go by one
   more bit of the hash, but for the busy ones, which are named in the list, so that the two
   halves get about the same.
+- **Several independent keys** ([load.md](load.md#several-independent-keys)): the list names a busy one with its field,
+  `account=ann` and not just `ann`, as an order may be called the same. `--load` does too. All keys are divided by the same bit.
 - **New ids:** both halves went on from the same last id. Group 3 of 8 gives 3, 11, 19, ...; after
   it is divided, the halves give every second one each.
 - **Pages:** a row from before is in both. The page shows it once, as the half has it that has

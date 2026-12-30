@@ -1,4 +1,4 @@
-// Test of several servers whose program isn't split (--join without --split;
+// Test of several servers whose program isn't split (--join without --independent-by;
 // EXTENSIONS.md, "Several servers"; host/serve/groups.go, one):
 //
 //   node tests/join.mjs

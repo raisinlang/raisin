@@ -1,5 +1,5 @@
 // Several servers that share the groups of a split program (groups.go), and
-// that others can join, and leave (--split with --join; EXTENSIONS.md,
+// that others can join, and leave (--independent-by with --join; EXTENSIONS.md,
 // "Groups on several servers"; design/load.md).
 //
 // The servers agree on one short list with Raft: who they are, and which of
@@ -53,7 +53,7 @@ const (
 // clusterState is what the servers agree on.
 type clusterState struct {
 	ID      string   `json:"id"`
-	Split   string   `json:"split"` // "": there is one group, which has all events
+	Split   string   `json:"split"` // keys.go's text; "": there is one group, which has all events
 	Version int      `json:"version"`
 	Servers []member `json:"servers"`
 	Groups  []place  `json:"groups"`
@@ -554,7 +554,7 @@ func (c *cluster) up(k int, is bool) {
 // ---- what a server, or `raisinserve --servers`, asks of the others
 
 type request struct {
-	Op      string `json:"op"` // join, settled, remove, state
+	Op      string `json:"op"` // join, settled, remove, keys, state
 	Address string `json:"address,omitempty"`
 	// join:
 	ID     string `json:"id,omitempty"` // what Raft is to know it by
@@ -564,6 +564,9 @@ type request struct {
 	// settled:
 	Group int `json:"group,omitempty"`
 	At    int `json:"at,omitempty"`
+
+	// keys (Split: with those that are added):
+	Was string `json:"was,omitempty"`
 
 	Passed bool `json:"passed,omitempty"` // another server passed it on
 }
@@ -653,6 +656,17 @@ func (c *cluster) answer(q request) (*response, error) {
 		})
 	case "remove":
 		err = c.remove(q.Address)
+	case "keys":
+		err = c.change(func(s *clusterState) (bool, error) {
+			if s.Split == q.Split {
+				return false, nil
+			}
+			if keysText(s.Split) != q.Was {
+				return false, final{fmt.Errorf("the servers have %s by now", keysOptions(s.Split))}
+			}
+			s.Split = q.Split
+			return true, nil
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -686,10 +700,10 @@ func (c *cluster) answer(q request) (*response, error) {
 func (c *cluster) admit(q request) error {
 	s, _ := c.now()
 	if q.Split != "" && s.Split == "" {
-		return final{fmt.Errorf("the servers there have no --split, and that can't be changed (yet)")}
+		return final{fmt.Errorf("the servers there have no --independent-by, and that can't be changed (yet)")}
 	}
-	if q.Split != "" && q.Split != s.Split {
-		return final{fmt.Errorf("the servers there split by --split=%s, not %s", s.Split, q.Split)}
+	if q.Split != "" && keysText(q.Split) != keysText(s.Split) {
+		return final{fmt.Errorf("the servers there have %s, not %s: leave that out (a key is added by starting one that is there already with it)", keysOptions(s.Split), keysOptions(q.Split))}
 	}
 	if q.Groups != 0 && q.Groups != len(s.Groups) {
 		return final{fmt.Errorf("the servers there have --groups=%d, not %d, and that can't be changed (leave it out)", len(s.Groups), q.Groups)}
@@ -941,10 +955,10 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 			return fmt.Errorf("this server was at %s, and is now at %s: start it with --address=%s, or, to have it join as a new one, --remove=%s and remove %s", own, c.name, own, own, c.dir)
 		}
 		if split != "" && s.Split == "" {
-			return errors.New("the servers have no --split, and that can't be changed (yet)")
+			return errors.New("the servers have no --independent-by, and that can't be changed (yet)")
 		}
-		if split != "" && split != s.Split || groups != 0 && groups != len(s.Groups) {
-			return fmt.Errorf("the servers have --split=%s --groups=%d, which can't be changed (yet)", s.Split, len(s.Groups))
+		if groups != 0 && groups != len(s.Groups) {
+			return fmt.Errorf("the servers have --groups=%d, which can't be changed (yet)", len(s.Groups))
 		}
 		c.keeping.Lock()
 		err = c.take(s)
@@ -1024,13 +1038,13 @@ func (c *cluster) enter(journal string, seeds []string, split string, groups int
 	}
 	if split == "" {
 		if groups > 1 {
-			return errors.New("--groups=N needs --split=FIELD")
+			return errors.New("--groups=N needs --independent-by=FIELD")
 		}
 		groups = 1
 		if _, err := os.Stat(journal + ".copies"); err == nil {
 			return fmt.Errorf("%s was one of several copies, of servers that this one doesn't know. To begin with it: stop them all, take the one whose journal is the longest, and remove its %s.copies", journal, journal)
 		}
-		say("servers: one of them takes all events, and another takes its place if it fails (--split=FIELD would have them share the events)")
+		say("servers: one of them takes all events, and another takes its place if it fails (--independent-by=FIELD would have them share the events)")
 	} else if groups == 0 {
 		groups = max(defaultGroups, bestGroups()) // (more servers may come)
 	}

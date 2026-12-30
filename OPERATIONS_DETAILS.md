@@ -8,6 +8,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Starting one server](#starting-one-server)
 - [Starting a cluster](#starting-a-cluster)
   - [Choosing the field to split by](#choosing-the-field-to-split-by)
+  - [Adding a key](#adding-a-key)
   - [Without a field to split by](#without-a-field-to-split-by)
 - [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
@@ -104,7 +105,7 @@ More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
 
 ## Starting a cluster
 
-    raisinserve --split=symbol --join=10.0.0.1:7000 order.ray      # the first server
+    raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray      # the first server
     raisinserve order.ray                                          # any other, with raisin-cluster
 
 **How the work is divided.** Each value of the field belongs to one of a fixed number of
@@ -156,7 +157,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--split=FIELD` | what the cluster has | only on the first server, the first time. Without it, [nothing is split](#without-a-field-to-split-by). `--split=symbol,Cancel.instrument` if a gRPC method calls the field something else |
+| `--independent-by=FIELD` | what the cluster has | only on the first server, the first time, or to [add a key](#adding-a-key). Without it, [nothing is split](#without-a-field-to-split-by). `--independent-by=symbol,Cancel.instrument` if a gRPC method calls the field something else |
 | `--join=HOST:PORT,...` | the file's line `join` | where the servers are. The first server is the one that finds itself first in the list. `--join=none` runs without the others |
 | `--groups=N` | the first server's cores, at least 8 | only on the first server, the first time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be |
 | `--address=HOST:PORT` | found out | where the others reach this server, if it finds the wrong one, or for several on one machine |
@@ -175,8 +176,8 @@ alone: about 500 MB for a busy one like
 [the exchange](examples/exchange). A server with three or more in the cluster runs about two
 for each that it leads.
 
-**`--split` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server, too, can
-become the first of a cluster later: start it again with `--join` added. The events of a server without `--split` can't be split later.
+**`--independent-by` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server, too, can
+become the first of a cluster later: start it again with `--join` added. The events of a server without `--independent-by` can't be split later.
 
 More: [Groups](EXTENSIONS.md#groups), [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
 
@@ -193,7 +194,7 @@ the program must be able to handle each of its values without looking at any oth
 - If only some events have to be taken one after another, such as each order's,
   and others are data that every group can have, such as a symbol's prices,
   split by the first and give the second to every group:
-  `--split=order_id --affinity=symbol`. Then one busy symbol's orders are taken on
+  `--independent-by=order_id --related-by=symbol`. Then one busy symbol's orders are taken on
   several cores, and each group keeps all of the prices. A form or request that
   names only the symbol goes to every group, and a page shows the prices once.
   `--spread=1,ACME=4` keeps a symbol's data in fewer groups: 4 for the busy
@@ -202,7 +203,22 @@ the program must be able to handle each of its values without looking at any oth
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:
 
-    raisinserve --split=check:symbol order.ray
+    raisinserve --independent-by=check:symbol order.ray
+
+### Adding a key
+
+Data about several orders, such as an account's positions, needs a key of its own beside the order's:
+`--independent-by=order_id,account`. [Groups](EXTENSIONS.md#groups) says how the program
+passes it on, and what a crash can lose.
+
+A server that has data can get such a key later. Stop it, and start it with the longer list. In a
+cluster, do so with one server, and the others take it in while they run:
+
+    raisinserve --independent-by=order_id,account order.ray
+
+- The keys that there are stay first, in the same order.
+- It is refused, with the reason, if events that may be there already would now belong to another group.
+- If a new version of the program needs the key, add the key first, and then upgrade.
 
 ### Without a field to split by
 
@@ -324,7 +340,7 @@ One server uses little more than one core, unless told otherwise.
 | Option | For |
 | --- | --- |
 | `--readers=N` | pages: N more processes answer them. One less than the machine's cores is a good number if most requests are for pages |
-| `--split=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by) |
+| `--independent-by=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by) |
 
 More: [Several cores](EXTENSIONS.md#several-cores).
 
@@ -365,7 +381,7 @@ Send the signal to the server itself, the process that you started. A server wit
 three copies of a group, two have to be there. `raisinserve --servers order.ray` shows
 who is `away`, and which groups are `on the way to other servers`:
 
-    3 servers, --split=symbol, 8 groups
+    3 servers, --independent-by=symbol, 8 groups
     10.0.0.1:7000  leads 4,6,8  backs up 3,5,7  keeps the journal of 1,2
     10.0.0.2:7000  leads 1,3,5  backs up 2,7  keeps the journal of 4,6,8
     10.0.0.3:7000  leads 2  backs up 1,4,6,8  keeps the journal of 3,5,7
@@ -566,11 +582,11 @@ More: "Backup and restore" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring a cluster
 
-**Without `--split`,** a server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
+**Without `--independent-by`,** a server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
 To restore, stop all servers, and move away `raisin-cluster` and all files that begin with `order.journal` on each. Restore the
 backup on the first, start it with `--join`, and have the others join it as [the first time](#starting-a-cluster).
 
-**With `--split`,** `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
+**With `--independent-by`,** `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
 `--backup=DIR order.ray` finds none. So each group is backed up on its own, as in
 [one server's](#backing-up-and-restoring-one-server).
 
@@ -602,9 +618,9 @@ backup on the first, start it with `--join`, and have the others join it as [the
 
    If the servers were backed up to several directories, restore each group once, from the newest
    backup of it. `--until="2026-12-24 14:05"` works here too: give the same time for all.
-3. Start it as [the first server](#starting-a-cluster), with the same `--split` as before:
+3. Start it as [the first server](#starting-a-cluster), with the same `--independent-by` as before:
 
-       raisinserve --split=symbol --join=10.0.0.1:7000 order.ray
+       raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray
 
 4. Copy the new `raisin-cluster` to the other servers, and start them. They get their data from
    the first.
@@ -613,7 +629,7 @@ Every group has to be there: one that is missing would begin empty.
 
 ## The files beside a program
 
-For `order.ray` with the journal `order.journal`. With `--split`, each group has its own, beginning with
+For `order.ray` with the journal `order.journal`. With `--independent-by`, each group has its own, beginning with
 `order.journal.group1` and so on.
 
 | File | What it is |

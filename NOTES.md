@@ -1869,6 +1869,10 @@ The third copy of a group ran the program too at first. A full backup of the exc
 three servers with three full copies would take no more orders than one leader (3.1 times with 9 servers, where it is 4.4 now that the third copy only
 keeps the journal; worked out from those times). On one machine of four cores, three servers with three groups took 89 orders a second, and 166 with it.
 
+Those options are now `--independent-by` and `--related-by` (`--split` and `--affinity` until 30 December 2026, and journals of
+before have `affinity=` in FILE.groups). `METHOD.FIELD` could then be another name of the key or another key, and the server couldn't tell
+which. There can now be several keys, and it is a name of the one before it.
+
 ## `--copies` (December 2026)
 
 Several copies of a server began as a fixed list: `--copies=HOST:PORT,...` with three or five addresses,

@@ -28,9 +28,9 @@ guesses which one is right.
 
 They run with `--join`, on three or more servers:
 
-- **Without `--split`,** the whole program is one group with three copies: a leader, a full backup, and one that only keeps the
+- **Without `--independent-by`,** the whole program is one group with three copies: a leader, a full backup, and one that only keeps the
   journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
-- **With `--split=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each
+- **With `--independent-by=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each
   server leads some, backs up others, and keeps the journal of the rest.
 
 Any server can be asked for any page: it gets each group's part from a copy that runs the program. With one or two servers

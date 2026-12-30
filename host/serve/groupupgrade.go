@@ -88,7 +88,12 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 		if !filepath.IsAbs(at) {
 			at = filepath.Join(up.Dir, at)
 		}
-		if _, err := routesOf(g.split, at); err != nil {
+		was := g.routes.Load()
+		now, err := routesOf(was.split, at)
+		if err == nil {
+			err = moved(was, now)
+		}
+		if err != nil {
 			return refuse("raisinserve: " + err.Error())
 		}
 	}
@@ -445,10 +450,12 @@ func madeOf(journal string, n int) string {
 
 // shown says which release the server shows.
 type shown struct {
-	id      string       // whose methods and pages it has
-	pages   string       // whose pages: another, if that was as far as it got
-	far     atomic.Value // (string) what a group ran that was asked last, for a server that has no copy of any
-	again   func() error // makes the pages those of the one that runs, and says so in pages; nil: there are none
+	id    string       // whose methods and pages it has
+	pages string       // whose pages: another, if that was as far as it got
+	far   atomic.Value // (string) what a group ran that was asked last, for a server that has no copy of any
+	// makes ready the pages of the one that runs, for these keys (newFronts), and
+	// returns what puts them in place, and says so in pages; nil: there are none
+	again   func(rt, was *routes) (func(), error)
 	changed chan struct{}
 }
 
@@ -498,6 +505,8 @@ func (g *groups) running() string {
 // show has gRPC's methods and the pages be those of the release that runs. It
 // says whether they are.
 func (g *groups) show() bool {
+	g.routing.Lock()
+	defer g.routing.Unlock()
 	id := g.running()
 	if id == "" || id == g.shown.id {
 		return true // (or: some groups have yet to go over)
@@ -522,7 +531,7 @@ func (g *groups) show() bool {
 			return bad(err)
 		}
 		if at, _ := conf["descriptor"].(string); at != "" {
-			rt, err := routesOf(g.split, at)
+			rt, err := routesOf(g.routes.Load().split, at)
 			if err != nil {
 				return bad(err)
 			}
@@ -531,9 +540,11 @@ func (g *groups) show() bool {
 		break
 	}
 	if g.shown.again != nil && g.shown.pages != id {
-		if err := g.shown.again(); err != nil {
+		show, err := g.shown.again(g.routes.Load(), nil)
+		if err != nil {
 			return bad(err)
 		}
+		show()
 		if g.shown.pages != id {
 			return false // (the group that was asked has yet to go over, or this server's have)
 		}

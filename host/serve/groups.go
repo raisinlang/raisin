@@ -1,4 +1,4 @@
-// The program run once for each group of keys (--split=FIELD --groups=N;
+// The program run once for each group of keys (--independent-by=FIELD --groups=N;
 // EXTENSIONS.md, "Groups"; design/load.md).
 //
 // Each group is a server of its own, a raisinserve that this one starts, with
@@ -10,17 +10,17 @@
 // A group is told which one it is (--group=K/N), so that the keys that it gives
 // are no other's: K, K + N, K + 2N, ...
 //
-// With --affinity=FIELD2 as well (#259), a gRPC request that has no FIELD
-// but has FIELD2 goes to every group: --split=order_id --affinity=symbol has each
-// group take some of the orders, and all of them the prices, which only name
-// the symbol. It is answered once every group has taken it, with the first
-// group's answer. (The value is kept as part of --split's:
-// order_id,affinity=symbol.) So is a form that names only FIELD2.
+// With --related-by=FIELD2 as well (#259), a gRPC request that has no
+// independent key but has FIELD2 goes to every group: --independent-by=order_id
+// --related-by=symbol has each group take some of the orders, and all of them the
+// prices, which only name the symbol. It is answered once every group has taken
+// it, with the first group's answer. So is a form that names only FIELD2. The
+// keys, of which there may be several: keys.go.
 //
 // With --spread=S too, only S groups have the data of one value of FIELD2: an
 // event with both keys goes to one of its value's S groups, chosen by FIELD,
 // and one with only FIELD2 to those S. --spread=1,ACME=4 gives the busy ACME
-// 4 groups, and each other symbol 1. (Kept as ,spread=1,spread=ACME=4.)
+// 4 groups, and each other symbol 1.
 package main
 
 import (
@@ -62,7 +62,6 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
@@ -144,8 +143,8 @@ const leaving = 200 * time.Millisecond
 
 // groups is the server in front of the groups.
 type groups struct {
-	field   string // the field whose value says which group
-	split   string // --split's value; "": one group has all events (one)
+	parted  bool       // the events are split by keys; else one group has all (one)
+	routing sync.Mutex // held while routes, or what makes the pages, is replaced
 	routes  atomic.Pointer[routes]
 	all     []*group
 	health  *health.Server
@@ -164,17 +163,6 @@ type groups struct {
 	shown   shown         // which release the pages are of (groupupgrade.go)
 	asked   sync.Mutex    // held while the groups are upgraded
 	room    *room         // the disk and memory here (room.go), or nil
-}
-
-// routes says which group a gRPC request is for. Another release may have
-// others.
-type routes struct {
-	field    string
-	affinity string             // --affinity's field, or ""
-	spread   int                // --spread: how many groups have the data of one of its values; 0: all
-	spreads  map[string]int     // ... of these values, instead
-	fields   map[string]string  // the field in the messages of a method, by its name, where it is another
-	methods  map[string]*method // by path
 }
 
 type group struct {
@@ -228,15 +216,15 @@ type state struct {
 
 // groupsOf is what a journal's FILE.groups says: how its events were split.
 type groupsOf struct {
-	Split  string `json:"split"`
+	Split  string `json:"split"` // keys.go's text
 	Groups int    `json:"groups"`
 }
 
-// runGroups is main() for a server with --split. It doesn't return.
+// runGroups is main() for a server with --independent-by. It doesn't return.
 func runGroups(args []string) {
 	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
-	n, fronts, root, affinity, spread := 0, 1, "", "", ""
+	n, fronts, root, related, spread := 0, 1, "", "", ""
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
@@ -246,10 +234,10 @@ func runGroups(args []string) {
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		name, v, _ := strings.Cut(args[0], "=")
 		switch name {
-		case "--split":
+		case "--independent-by":
 			split = v
-		case "--affinity":
-			affinity = v
+		case "--related-by":
+			related = v
 		case "--spread":
 			spread = v
 		case "--groups":
@@ -288,7 +276,7 @@ func runGroups(args []string) {
 		case "--remove":
 			remove = v
 		case "--rollback", "--upgrade", "--backup", "--restore", "--until":
-			die(fmt.Errorf("%s can't be used with --split (yet)", name))
+			die(fmt.Errorf("%s can't be used with --independent-by (yet)", name))
 		default:
 			if name == "--descriptor_set" {
 				descriptorSet = v
@@ -313,15 +301,15 @@ func runGroups(args []string) {
 		}
 	}
 	split, check := strings.CutPrefix(split, "check:")
-	if affinity != "" {
+	if related != "" {
 		if split == "" {
-			die(errors.New("--affinity=FIELD needs --split=FIELD"))
+			die(errors.New("--related-by=FIELD needs --independent-by=FIELD"))
 		}
-		split += ",affinity=" + affinity
+		split += ",related=" + related
 	}
 	if spread != "" {
-		if affinity == "" {
-			die(errors.New("--spread=N needs --affinity=FIELD"))
+		if related == "" {
+			die(errors.New("--spread=N needs --related-by=FIELD"))
 		}
 		for _, s := range strings.Split(spread, ",") {
 			split += ",spread=" + s
@@ -353,10 +341,10 @@ func runGroups(args []string) {
 		if plays {
 			die(errors.New("--mode=play is for one server: leave --join out (it plays on a copy of the journal)"))
 		}
-		die(errors.New("--groups=N needs --split=FIELD"))
+		die(errors.New("--groups=N needs --independent-by=FIELD"))
 	}
 	if split == "" && n > 1 && len(seeds) == 0 {
-		die(errors.New("--groups=N needs --split=FIELD"))
+		die(errors.New("--groups=N needs --independent-by=FIELD"))
 	}
 	if len(args) != 1 {
 		die(errors.New("want one program"))
@@ -371,12 +359,14 @@ func runGroups(args []string) {
 			die(err)
 		}
 	}
+	split = keysText(split)
+	want := split // (the journal, or the cluster, may have been split with fewer keys)
 	journalGiven := journal
 	journal = journalOf(journal, args[0], plays)
 	g.journal = journal
 	if check {
 		if journal == "" {
-			die(errors.New("--split=check:FIELD needs the journal of a server without --split"))
+			die(errors.New("--independent-by=check:FIELD needs the journal of a server without --independent-by"))
 		}
 		os.Exit(checkSplit(root, args[0], split, cmp.Or(n, defaultGroups), journal, pass))
 	}
@@ -399,6 +389,11 @@ func runGroups(args []string) {
 			os.Exit(1)
 		}
 		sayJournal(journalGiven, journal)
+		if split != "" && split != want {
+			if err := g.splitBy(split, descriptorSet); err != nil {
+				die(err)
+			}
+		}
 	}
 	if file != nil {
 		if secret != "" {
@@ -480,7 +475,7 @@ func runGroups(args []string) {
 		if err := g.splitBy(split, descriptorSet); err != nil {
 			fail(err)
 		}
-		if split != "" && !g.one() && begunWhole(journal) {
+		if !g.one() && begunWhole(journal) {
 			fail(errWhole(journal))
 		}
 	}
@@ -491,7 +486,7 @@ func runGroups(args []string) {
 		}
 	}
 	n = cmp.Or(n, bestGroups())
-	if journal != "" && !g.one() {
+	if journal != "" && !plays && !g.one() {
 		if err := noteSplit(journal, groupsOf{split, n}); err != nil {
 			fail(err)
 		}
@@ -598,6 +593,11 @@ func runGroups(args []string) {
 	case err := <-started:
 		if err == nil && listener != nil && !g.one() {
 			err = g.startFronts(root, fronts, sig, args[0], pass)
+		} else if rt := g.routes.Load(); err == nil && !g.one() && len(rt.unknown) > 0 {
+			err = errUnknown(rt)
+		}
+		if err == nil && want != "" && !g.one() {
+			err = g.grow(want, journal != "" && !plays)
 		}
 		if err != nil {
 			fail(err)
@@ -618,6 +618,8 @@ func runGroups(args []string) {
 	go g.shows()
 	if g.one() {
 		go g.tellsHealth()
+	} else if g.cluster != nil {
+		go g.follows()
 	}
 
 	var gs *grpc.Server
@@ -717,9 +719,9 @@ func listen(addr string) (net.Listener, error) {
 	return l, err
 }
 
-// checkSplit is main() for --split=check:FIELD: it returns the exit status.
+// checkSplit is main() for --independent-by=check:FIELD: it returns the exit status.
 func checkSplit(root, program, split string, n int, journal string, given []string) int {
-	argv := []string{filepath.Join(root, "host", "splitcheck.mjs"), "--split=" + split, fmt.Sprintf("--groups=%d", n), "--journal=" + journal}
+	argv := []string{filepath.Join(root, "host", "splitcheck.mjs"), "--keys=" + split, fmt.Sprintf("--groups=%d", n), "--journal=" + journal}
 	forms := filepath.Dir(program)
 	for _, a := range given {
 		name, v, _ := strings.Cut(a, "=")
@@ -745,8 +747,8 @@ func checkSplit(root, program, split string, n int, journal string, given []stri
 }
 
 // one says whether the servers have one group, which has all events (--join
-// without --split): this process passes on every request to it.
-func (g *groups) one() bool { return g.split == "" }
+// without --independent-by): this process passes on every request to it.
+func (g *groups) one() bool { return !g.parted }
 
 // journalOf is the journal of group k; if there is no other, the server's own,
 // so that one that was alone, or is again, goes on from it.
@@ -767,11 +769,12 @@ func begunWhole(journal string) bool {
 }
 
 func errWhole(journal string) error {
-	return fmt.Errorf("%s was made by a server without --split, and its events can't be split (yet)", journal)
+	return fmt.Errorf("%s was made by a server without --independent-by, and its events can't be split (yet)", journal)
 }
 
 // splitJournal makes sure that journal's events were split as they are to be,
-// and returns how, as far as that is known. (split "": as they were)
+// or that keys can be added (grow, once it runs), and returns how they were, as
+// far as that is known. (split "": as they were)
 func splitJournal(journal, split string, n int) (groupsOf, error) {
 	none := groupsOf{}
 	path := journal + ".groups"
@@ -794,133 +797,35 @@ func splitJournal(journal, split string, n int) (groupsOf, error) {
 	if was.Servers != "" {
 		return none, fmt.Errorf("%s was made with --copies, which --join has replaced: remove it, and each FILE.groupK.copies, on the server that is to be the first", path)
 	}
-	if split != "" && split != was.Split || n != 0 && n != was.Groups {
-		return none, fmt.Errorf("the events of %s were split with --split=%s --groups=%d, which can't be changed (yet)", journal, was.Split, was.Groups)
+	was.Split = keysText(was.Split)
+	if n != 0 && n != was.Groups {
+		return none, fmt.Errorf("the events of %s were split with %s --groups=%d, and the number of groups can't be changed (yet)", journal, keysOptions(was.Split), was.Groups)
 	}
 	return was.groupsOf, nil
 }
 
 // noteSplit notes how journal's events are split.
 func noteSplit(journal string, is groupsOf) error {
-	if _, err := os.Stat(journal + ".groups"); err == nil {
-		return nil // (as they are: splitJournal)
-	}
 	data, err := json.Marshal(is)
 	if err != nil {
 		return err
 	}
-	return writeSynced(journal+".groups", append(data, '\n'))
+	data = append(data, '\n')
+	if had, err := os.ReadFile(journal + ".groups"); err == nil && bytes.Equal(had, data) {
+		return nil
+	}
+	return writeSynced(journal+".groups", data)
 }
 
-// splitBy reads --split's value: FIELD, then METHOD.FIELD for each method in
-// whose request it has another name.
+// splitBy has the events be split as the text of the keys says ("": not).
 func (g *groups) splitBy(split, descriptorSet string) error {
 	rt, err := routesOf(split, descriptorSet)
 	if err != nil {
 		return err
 	}
-	g.split, g.field = split, rt.field
+	g.parted = split != ""
 	g.routes.Store(rt)
 	return nil
-}
-
-func routesOf(split, descriptorSet string) (*routes, error) {
-	rt := &routes{fields: map[string]string{}, methods: map[string]*method{}, spreads: map[string]int{}}
-	names := map[string][]*method{}
-	if descriptorSet != "" {
-		files, err := readPool(descriptorSet)
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range methods(files) {
-			rt.methods[m.path] = m
-			names[m.name] = append(names[m.name], m)
-		}
-	}
-	parts := strings.Split(split, ",")
-	if split == "" {
-		parts = nil
-	}
-	for i, part := range parts {
-		name, field, of := strings.Cut(part, ".")
-		if i == 0 && !of && name != "" {
-			rt.field = name
-			continue
-		}
-		if a, ok := strings.CutPrefix(part, "affinity="); ok && i > 0 && a != "" && !strings.Contains(a, ".") {
-			rt.affinity = a
-			continue
-		}
-		if s, ok := strings.CutPrefix(part, "spread="); ok && i > 0 {
-			value, count, named := strings.Cut(s, "=")
-			if !named {
-				value, count = "", s
-			}
-			k, err := strconv.Atoi(count)
-			if err != nil || k < 1 || !named && rt.spread != 0 || named && value == "" {
-				return nil, fmt.Errorf("--spread=%s: want N, then VALUE=N for each value of the --affinity field that is to have another number of groups", strings.TrimPrefix(s, "spread="))
-			}
-			if named {
-				rt.spreads[value] = k
-			} else {
-				rt.spread = k
-			}
-			continue
-		}
-		if i == 0 || !of || field == "" {
-			return nil, fmt.Errorf("--split=%s: want FIELD, or FIELD,METHOD.FIELD,... (and ,affinity=FIELD, ,spread=N)", split)
-		}
-		if names[name] == nil {
-			return nil, fmt.Errorf("--split: %s: the descriptor set has no method %s", part, name)
-		}
-		for _, m := range names[name] {
-			if m.input.Fields().ByName(protoreflect.Name(field)) == nil {
-				return nil, fmt.Errorf("--split: %s: %s has no field %s", part, m.input.Name(), field)
-			}
-		}
-		rt.fields[name] = field
-	}
-	if (rt.spread != 0 || len(rt.spreads) > 0) && (rt.affinity == "" || rt.spread == 0) {
-		return nil, fmt.Errorf("--split=%s: --spread needs --affinity, and a number for every value first", split)
-	}
-	for _, m := range rt.methods {
-		for _, fd := range []protoreflect.FieldDescriptor{rt.keyField(m), rt.affinityOf(m)} {
-			if fd != nil && (fd.IsList() || fd.IsMap() || fd.Message() != nil) {
-				return nil, fmt.Errorf("--split: %s.%s isn't one value", m.input.Name(), fd.Name())
-			}
-		}
-	}
-	return rt, nil
-}
-
-// affinityField is the field of m's requests that --affinity names, if they
-// have no keyField: such a request goes to every group. Else nil.
-func (g *routes) affinityField(m *method) protoreflect.FieldDescriptor {
-	if g.affinity == "" || g.keyField(m) != nil {
-		return nil
-	}
-	return m.input.Fields().ByName(protoreflect.Name(g.affinity))
-}
-
-// affinityOf is the field of m's requests that --affinity names, or nil.
-func (g *routes) affinityOf(m *method) protoreflect.FieldDescriptor {
-	if g.affinity == "" {
-		return nil
-	}
-	return m.input.Fields().ByName(protoreflect.Name(g.affinity))
-}
-
-// spreading says whether --spread was given: then an event with the key needs
-// the --affinity field too.
-func (g *routes) spreading() bool { return g.spread != 0 }
-
-// keyField is the field of m's requests that says which group, or nil.
-func (g *routes) keyField(m *method) protoreflect.FieldDescriptor {
-	name := g.field
-	if other, ok := g.fields[m.name]; ok {
-		name = other
-	}
-	return m.input.Fields().ByName(protoreflect.Name(name))
 }
 
 // of is the group of key, the field's value as text.
@@ -934,7 +839,7 @@ func hashOf(key string) uint32 {
 	return h.Sum32()
 }
 
-// withData are the groups that have the data of a, a value of the --affinity
+// withData are the groups that have the data of a, a value of the --related-by
 // field: with --spread, as many as it says, from the one that a hashes to;
 // else every group.
 func (g *groups) withData(rt *routes, a string) []*group {
@@ -948,16 +853,6 @@ func (g *groups) withData(rt *routes, a string) []*group {
 		out[j] = g.all[(hashOf(a)%n+j)%n]
 	}
 	return out
-}
-
-// ofBoth is the group of an event with key and a, the value of the --affinity
-// field: with --spread, one of withData's, by key; else of's.
-func (g *groups) ofBoth(rt *routes, key, a string) *group {
-	if !rt.spreading() {
-		return g.of(key)
-	}
-	some := g.withData(rt, a)
-	return some[hashOf(key)%uint32(len(some))]
 }
 
 // socket is where the copy of group k that is here listens: for a client's
@@ -1080,34 +975,35 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 		return err
 	}
 	to := g.all
-	if fd := rt.keyField(m); fd != nil {
+	if fd, i := rt.keyField(m); fd != nil {
 		req := dynamicpb.NewMessage(m.input)
 		if err := proto.Unmarshal(in, req); err != nil {
 			return status.Error(codes.InvalidArgument, err.Error())
 		}
-		if !rt.spreading() {
-			to = []*group{g.of(req.Get(fd).String())}
-		} else if af := rt.affinityOf(m); af == nil {
-			return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, which this server, with --spread, needs as well as %s to tell which group it is for", path, rt.affinity, fd.Name())
-		} else if a := req.Get(af).String(); a == "" {
-			return status.Errorf(codes.InvalidArgument, "%s: its request names no %s, which this server, with --spread, needs as well as %s to tell which group it is for", path, rt.affinity, fd.Name())
-		} else {
-			to = []*group{g.ofBoth(rt, req.Get(fd).String(), a)}
+		a := ""
+		if rt.needsRelated(i) {
+			by := rt.relatedOf(m)
+			if by == nil {
+				return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, which this server, with --spread, needs as well as %s to tell which group it is for", path, rt.related, fd.Name())
+			} else if a = req.Get(by).String(); a == "" {
+				return status.Errorf(codes.InvalidArgument, "%s: its request names no %s, which this server, with --spread, needs as well as %s to tell which group it is for", path, rt.related, fd.Name())
+			}
 		}
-	} else if af := rt.affinityField(m); !m.streaming && !g.one() && af != nil {
+		to = []*group{g.ofKey(rt, i, req.Get(fd).String(), a)}
+	} else if by := rt.relatedField(m); !m.streaming && !g.one() && by != nil {
 		req := dynamicpb.NewMessage(m.input)
 		if err := proto.Unmarshal(in, req); err != nil {
 			return status.Error(codes.InvalidArgument, err.Error())
 		}
-		return g.everyGroup(stream, m, in, g.withData(rt, req.Get(af).String()))
+		return g.everyGroup(stream, m, in, g.withData(rt, req.Get(by).String()))
 	} else if !m.streaming && !g.one() {
-		return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, so this server, which is split by it, can't tell which group it is for", path, g.field)
+		return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, so this server, which is split by it, can't tell which group it is for", path, rt.names())
 	}
 	return g.pass(stream, m, in, to)
 }
 
 // everyGroup has each group of to take a request for m (one answer) that
-// names only the --affinity field: it is answered once all have, with the
+// names only the --related-by field: it is answered once all have, with the
 // first group's answer, or the first error that one of them gave. (Those that took
 // it have it then: a client that sends it again has them take it twice,
 // unless the program says `once`.)
@@ -1417,34 +1313,37 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rt := g.routes.Load()
-	affinity := rt.affinity
-	var posted []byte // (read here, and again by the group)
-	if !reads && (r.URL.Query()[g.field] == nil || affinity != "") {
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
+	var body []byte // (read here, and again by the group)
+	if !reads {
+		var err error
+		if body, err = io.ReadAll(r.Body); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		posted = body
+		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
-	key, has := requestValue(r, posted, g.field)
+	key, i, has := rt.posted(r, body, postedTo(r.URL.Path))
 	a, hasA := "", false
-	if affinity != "" && !reads {
-		a, hasA = requestValue(r, posted, affinity)
+	if rt.related != "" && !reads {
+		a, hasA = requestValue(r, body, rt.related)
 	}
 	if !has && hasA {
-		g.everyGroupHTTP(w, r, posted, g.withData(rt, a))
+		g.everyGroupHTTP(w, r, body, g.withData(rt, a))
 		return
 	}
+	field := rt.keys[0].field
 	if !has {
-		http.Error(w, fmt.Sprintf("This server is split by %s: say which, as in %s?%s=...", g.field, r.URL.Path, g.field), http.StatusBadRequest)
+		if _, f := rt.other(postedTo(r.URL.Path)); f != "" {
+			field = f
+		}
+		http.Error(w, fmt.Sprintf("This server is split by %s: say which, as in %s?%s=...", rt.names(), r.URL.Path, field), http.StatusBadRequest)
 		return
 	}
-	if rt.spreading() && (!hasA || a == "") {
-		http.Error(w, fmt.Sprintf("This server is split by %s, with --spread: say %s as well, as in %s?%s=...&%s=...", g.field, affinity, r.URL.Path, g.field, affinity), http.StatusBadRequest)
+	if rt.needsRelated(i) && a == "" {
+		http.Error(w, fmt.Sprintf("This server is split by %s, with --spread: say %s as well, as in %s?%s=...&%s=...", rt.names(), rt.related, r.URL.Path, field, rt.related), http.StatusBadRequest)
 		return
 	}
-	g.ofBoth(rt, key, a).web.ServeHTTP(w, r)
+	g.ofKey(rt, i, key, a).web.ServeHTTP(w, r)
 }
 
 // requestValue is the value of field in r: in its address, or else in what it
@@ -1473,7 +1372,7 @@ func requestValue(r *http.Request, body []byte, field string) (string, bool) {
 }
 
 // everyGroupHTTP has each group of to take a form or POST that names only
-// the --affinity field, as everyGroup a gRPC request: it is
+// the --related-by field, as everyGroup a gRPC request: it is
 // answered once all have, with the first group's answer, or the first that
 // failed.
 func (g *groups) everyGroupHTTP(w http.ResponseWriter, r *http.Request, body []byte, to []*group) {
@@ -1577,50 +1476,53 @@ func (g *groups) startFronts(root string, n int, sig *signer, program string, gi
 	if err != nil {
 		return err
 	}
-	if g.fronts, err = g.newFronts(root, n, sig, conf); err != nil {
+	if g.fronts, err = g.newFronts(root, n, sig, conf, g.routes.Load(), nil); err != nil {
 		return err
 	}
 	g.shown.pages, _ = conf["release"].(string)
-	g.shown.again = func() error {
+	g.shown.again = func(rt, was *routes) (func(), error) {
 		conf, err := g.config(program, given)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		news, err := g.newFronts(root, n, sig, conf)
+		news, err := g.newFronts(root, n, sig, conf, rt, was)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		for range n {
-			old := <-g.fronts // (once it has made its page)
-			g.fronts <- <-news
-			old.sv.stop()
-		}
-		g.shown.pages, _ = conf["release"].(string)
-		return nil
+		return func() {
+			for range n {
+				old := <-g.fronts // (once it has made its page)
+				g.fronts <- <-news
+				old.sv.stop()
+			}
+			g.shown.pages, _ = conf["release"].(string)
+		}, nil
 	}
 	return nil
 }
 
-// newFronts are n such processes, started with a group's conf.
-func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any) (chan *front, error) {
+// newFronts are n such processes, started with a group's conf, for the keys of
+// rt. They don't start if a form's events would go elsewhere than with was (nil:
+// with nothing).
+func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any, rt, was *routes) (chan *front, error) {
 	// (as a group's, but that it runs nothing)
 	for _, k := range []string{"keys", "releases", "resume", "feed"} {
 		delete(conf, k)
 	}
 	conf["id"] = fmt.Sprintf("%x", time.Now().UnixNano())
 	conf["journal"] = ""
-	conf["split"] = g.field
-	if rt := g.routes.Load(); rt.affinity != "" {
-		conf["affinity"] = rt.affinity
-		every := []any{}
-		for _, m := range rt.methods {
-			if rt.affinityField(m) != nil {
-				every = append(every, m.name+"_request")
-			}
+	keys := rt.conf()
+	every := []any{}
+	for _, m := range rt.methods {
+		if rt.relatedField(m) != nil {
+			every = append(every, m.name+"_request")
 		}
-		conf["broadcast"] = every
-		conf["spread"] = rt.spreading()
 	}
+	keys["broadcast"] = every
+	if was != nil {
+		keys["was"] = was.conf()
+	}
+	conf["split"] = keys
 	nowFn := func() float64 {
 		if t, err := time.Parse(time.RFC3339, g.now); err == nil {
 			return float64(t.UnixNano()) / 1e9
@@ -1677,13 +1579,21 @@ func (f *front) answer(q, arg string) (*string, error, bool) {
 		}
 		text := strings.Join(texts, "\n")
 		return &text, nil, true
-	case "ask_group": // (KEY, or KEY\nVALUE of the --affinity field)
-		key, a, hasA := strings.Cut(arg, "\n")
+	case "ask_group": // (I\nVALUE of key I, or that and \nVALUE of the --related-by field)
+		is := strings.SplitN(arg, "\n", 3)
 		rt := f.g.routes.Load()
-		if rt.spreading() && (!hasA || a == "") {
-			return nil, fmt.Errorf("with --spread, a component is asked by %s as well as %s", rt.affinity, f.g.field), true
+		i, err := strconv.Atoi(is[0])
+		if err != nil || len(is) < 2 || i < 0 || i >= len(rt.keys) {
+			return nil, errors.New("which group is asked?"), true
 		}
-		f.next = f.g.ofBoth(rt, key, a)
+		a := ""
+		if len(is) > 2 {
+			a = is[2]
+		}
+		if rt.needsRelated(i) && a == "" {
+			return nil, fmt.Errorf("with --spread, a component is asked by %s as well as %s", rt.related, rt.keys[i].field), true
+		}
+		f.next = f.g.ofKey(rt, i, is[1], a)
 		none := ""
 		return &none, nil, true
 	case "converse": // (a component: ".ask ...", and an echo of until)

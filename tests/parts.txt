@@ -126,14 +126,16 @@ join                 alone     node tests/join.mjs
 # Many gRPC requests at once.
 many                 alone     node tests/many.mjs
 many_readers         alone     node tests/many.mjs --readers=2
-# The program run once for each group of keys (--split).
+# The program run once for each group of keys (--independent-by).
 groups               alone     node tests/groups.mjs
 groups_file          alone     node tests/groups_file.mjs
 serve_go             alone     cd host && go test ./serve
 groups_servers       alone     node tests/groups_servers.mjs
 groups_upgrade       alone     node tests/groups_upgrade.mjs
 # ... split by two keys: an order's events to its group, a price to every group
-groups_affinity      alone     node tests/groups_affinity.mjs
+groups_related       alone     node tests/groups_related.mjs
+# ... and by two independent keys: orders, and the positions of their accounts; a key that is added
+groups_keys          alone     node tests/groups_keys.mjs
 # A disk that is nearly full: events refused in time, and taken again; one of three servers ends.
 room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.
