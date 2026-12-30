@@ -153,7 +153,7 @@ What it gives up is little:
 It can't answer pages, as it has events and no state. Its server does, for the groups that it leads or backs up.
 
 It needs a fast disk rather than a fast processor. Which server has which copy goes by their number today;
-[balance.md](balance.md#which-server) proposes to go by load.
+Then the servers move them by load: [balance.md](balance.md#rearranging).
 
 ## Pages from every copy
 

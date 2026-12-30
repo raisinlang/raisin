@@ -231,13 +231,13 @@ func (c *cluster) ready() error {
 // ---- raisinserve --servers, --remove
 
 // aboutServers is main() for those: it returns the exit status.
-func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept, load bool) int {
+func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept, load, balance bool) int {
 	bad := func(err error) int {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		return 1
 	}
 	if f.key == nil {
-		return bad(fmt.Errorf("--servers, --load, --remove and --failover need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
+		return bad(fmt.Errorf("--servers, --load, --remove, --failover and --balance=now need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
 	}
 	conf, err := secretTLS(f.key)
 	if err != nil {
@@ -269,6 +269,14 @@ func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool,
 				return nil, last
 			}
 		}
+	}
+	if balance {
+		a, err := ask(request{Op: "balance", Balance: "now"})
+		if err != nil {
+			return bad(err)
+		}
+		fmt.Println(strings.Join(a.Said, "\n"))
+		return 0
 	}
 	a, err := ask(request{Op: "state"})
 	if err != nil {

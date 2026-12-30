@@ -300,8 +300,8 @@ sequenceDiagram
   the other's program has run every event, as requests are held back meanwhile, and refused after 2 seconds. So the group
   always has as many copies as before. If a server fails halfway, the next leader goes on.
 - **Placing:** each group has as many backups as `--backups` says, or as there are other servers. Each server gets as many programs, leaders and
-  keepers as the others, give or take one, with the fewest moves; at most two groups
-  move at a time.
+  keepers for its cores as the others, give or take one, with the fewest moves; at most two groups
+  move at a time. After that they move by load: [balance.md](balance.md#rearranging).
 - **A server that is away** keeps its place for five minutes. Then others get its copies, if there are enough of them:
   [balance.md](balance.md#when-a-server-is-lost).
 - **One port for each server.** A connection's first bytes say which group it is for, and

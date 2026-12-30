@@ -5,12 +5,14 @@
 // the others only keep the journal. With two backups any one server can fail; with
 // one, somebody has to have the backup lead then (failover.go).
 //
-// Each server gets as many as the others, give or take one: of the copies that
-// run the program, then of those that lead, then of the keepers. As few copies
-// as possible move for it.
+// When servers come or go, each gets as many as the others, give or take one, or, if they have more
+// or fewer cores, as many for each core: of the copies that run the program, then
+// of those that lead, then of the keepers. As few copies as possible move for
+// it. After that, work moves by what each group does (balance.go).
 package main
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 )
@@ -24,6 +26,17 @@ type places struct {
 	at      int             // the version of the state that this makes
 	rests   map[string]bool // those that are to lead nothing
 	lost    map[string]bool // those that have been away for so long that others get what they had
+	cores   map[string]int  // that each has; 0: not known
+	low     map[string]bool // those with too little disk or memory
+	evens   bool            // each server is to get its share (or else balance.go moves them)
+}
+
+// share is what of the copies a server is to have, against the others: by its cores.
+func (p *places) share(s string) int { return max(1, p.cores[s]) }
+
+// gives says whether one server is to give another a copy, by how many each has.
+func (p *places) gives(n map[string]int, hi, lo string) bool {
+	return n[hi]*p.share(lo) > (n[lo]+1)*p.share(hi)
 }
 
 // waits says whether a group has to wait for a server that is lost: the others don't have all
@@ -67,7 +80,8 @@ func keeps(_ int, c copyAt) bool { return c.Keeps }
 func (p *places) least(n map[string]int, but []copyAt) string {
 	best := ""
 	for _, s := range p.servers {
-		if p.alive[s] && servedBy(but, s) == nil && (best == "" || n[s] < n[best]) {
+		if p.alive[s] && servedBy(but, s) == nil && (best == "" || p.low[best] && !p.low[s] ||
+			p.low[best] == p.low[s] && (n[s]+1)*p.share(best) < (n[best]+1)*p.share(s)) {
 			best = s
 		}
 	}
@@ -145,29 +159,20 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 	if len(p.alive) < len(p.servers) {
 		return 0, nil, false // (the one that is away may be back soon)
 	}
-	// a server that has two more than another gives it one
-	most := func(n map[string]int) (string, string) {
-		hi, lo := p.servers[0], p.servers[0]
-		for _, s := range p.servers {
-			if n[s] > n[hi] {
-				hi = s
-			}
-			if n[s] < n[lo] {
-				lo = s
-			}
-		}
-		return hi, lo
-	}
 	for k, pl := range p.all {
-		// (the second step of what is below: three run the program for a while)
+		// (the second step of rearranged's swapFull: three run the program for a while)
 		if len(pl.Copies) > 2 && !pl.Copies[2].Keeps && free(k) {
 			to := slices.Clone(pl.Copies)
-			slices.SortStableFunc(to[:3], func(a, b copyAt) int { return run[a.Server] - run[b.Server] })
 			to[2].Keeps = true
 			return k, to, true
 		}
 	}
-	if hi, lo := most(run); run[hi]-run[lo] > 1 {
+	if !p.evens {
+		return 0, nil, false
+	}
+	// a server that has two more than another gives it one (for as many cores)
+	for _, of := range p.uneven(run) {
+		hi, lo := of[0], of[1]
 		best, kind := -1, 0
 		for k, pl := range p.all {
 			if i := slices.IndexFunc(pl.Copies, func(c copyAt) bool { return c.Server == hi && !c.Keeps }); i >= 0 && free(k) {
@@ -189,15 +194,13 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 			}
 		}
 		if best >= 0 {
-			to := slices.Clone(p.all[best].Copies)
+			how := giveAway
 			if kind == 1 {
-				i := slices.IndexFunc(to, func(c copyAt) bool { return c.Server == lo })
-				to[i].Keeps = false
-				to[2], to[i] = to[i], to[2] // (after the other two that run it)
-			} else {
-				*servedBy(to, hi) = copyAt{Server: lo, Since: p.at}
+				how = swapFull
 			}
-			return best, to, true
+			if to, _, ok := rearranged(p.all[best], how, hi, lo, p.at); ok && (to[0].Server == p.all[best].Copies[0].Server || !p.rests[to[0].Server]) {
+				return best, to, true
+			}
 		}
 	}
 	if p.copies < 2 {
@@ -217,6 +220,23 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 		}
 	}
 	return 0, nil, false
+}
+
+// uneven is the pairs of servers of which one is to give the other a copy, the most uneven first.
+func (p *places) uneven(n map[string]int) [][2]string {
+	var out [][2]string
+	for _, lo := range p.servers {
+		for _, hi := range p.servers {
+			if p.gives(n, hi, lo) && !p.low[lo] {
+				out = append(out, [2]string{hi, lo})
+			}
+		}
+	}
+	much := func(of [2]string) float64 {
+		return float64(n[of[0]])/float64(p.share(of[0])) - float64(n[of[1]]+1)/float64(p.share(of[1]))
+	}
+	slices.SortStableFunc(out, func(a, b [2]string) int { return cmp.Compare(much(b), much(a)) })
+	return out
 }
 
 // towards is for a server that has the i-th copy of too few groups, by n: a
@@ -241,7 +261,7 @@ func (p *places) towards(n map[string]int, free func(k int) bool, i int, can fun
 					first[from] = k
 				}
 				steps[from] = steps[next[0]] + 1
-				if n[from]-n[lo] > 1 && steps[from] < least {
+				if p.gives(n, from, lo) && !p.low[lo] && steps[from] < least {
 					group, to, least = first[from], lo, steps[from]
 				}
 				next = append(next, from)

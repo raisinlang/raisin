@@ -350,6 +350,7 @@ func (c *cluster) failover(address string, accept bool) (said []string, done boo
 				to = to[:len(g.Copies)]
 			}
 			*p = place{At: now.Version, Force: now.Version, Forced: first.Server, Copies: to, Founded: true, Behind: len(to) == 2}
+			now.Evening = true // (when the others are back, each gets its share again)
 			return true, nil
 		})
 		if err != nil {
@@ -467,7 +468,7 @@ func (c *cluster) awake(s *clusterState, alive map[string]bool) bool {
 			c.mu.Unlock()
 		}
 		if run != "" && run != m.Rests {
-			m.Rests, some = "", true
+			m.Rests, some, s.Evening = "", true, true
 		}
 	}
 	return some

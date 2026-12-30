@@ -233,7 +233,7 @@ func runGroups(args []string) {
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root, related, spread := 0, 1, "", "", ""
 	var backups, replace *int // (nil: not said)
-	failsOver, failsAt, accept, load := false, "", false, false
+	failsOver, failsAt, accept, load, balance := false, "", false, false, ""
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
@@ -288,6 +288,10 @@ func runGroups(args []string) {
 			failsOver, failsAt = true, v
 		case "--load":
 			load = true
+		case "--balance":
+			if balance = v; !slices.Contains([]string{"on", "off", "now"}, v) {
+				die(errors.New("--balance: want on, off or now"))
+			}
 		case "--accept-loss":
 			accept = true
 		case "--replace-after":
@@ -365,7 +369,7 @@ func runGroups(args []string) {
 	if accept && !failsOver {
 		die(errors.New("--accept-loss is for --failover"))
 	}
-	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil || replace != nil) {
+	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil || replace != nil || balance != "") {
 		die(fmt.Errorf("--address, --servers, --remove, --backups, --replace-after and --failover need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
 	}
 	if load && file == nil {
@@ -374,8 +378,8 @@ func runGroups(args []string) {
 		}
 		os.Exit(aboutLoad(nil, nil, journal))
 	}
-	if list || remove != "" || failsOver || load {
-		os.Exit(aboutServers(seeds, file, remove, failsOver, failsAt, accept, load))
+	if list || remove != "" || failsOver || load || balance == "now" {
+		os.Exit(aboutServers(seeds, file, remove, failsOver, failsAt, accept, load, balance == "now"))
 	}
 	if split == "" && file == nil {
 		if plays {
@@ -523,6 +527,14 @@ func runGroups(args []string) {
 	}
 	if journal != "" {
 		g.room = newRoom(journal, sayRoom)
+		if c := g.cluster; c != nil {
+			arrives := func() bool { return c.arrives() }
+			g.room.arriving.Store(&arrives)
+			c.mu.Lock()
+			c.room = g.room
+			c.mu.Unlock()
+			go g.clears()
+		}
 		if s := g.state(); s != nil && g.room.diskCritical() && s.copies() > 1 {
 			fail(fmt.Errorf("the disk is nearly full (%s free): make room, then start it again (the others have its groups meanwhile)", mb(g.room.diskFree.Load())))
 		}
@@ -649,6 +661,9 @@ func runGroups(args []string) {
 		}
 		if err == nil && replace != nil && g.cluster != nil {
 			err = g.cluster.replaces(*replace)
+		}
+		if err == nil && balance != "" && g.cluster != nil {
+			err = g.cluster.balanceIs(balance)
 		}
 		if err != nil {
 			fail(err)

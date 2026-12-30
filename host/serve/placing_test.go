@@ -31,7 +31,7 @@ func TestLost(t *testing.T) {
 				}
 				s.Version++
 				servers, copies := s.without(lost)
-				p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copies, at: s.Version, lost: lost}
+				p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copies, at: s.Version, lost: lost, evens: true}
 				if k, to, ok := p.next(free(s.Groups, alive, 2)); ok {
 					p.place(k, to)
 					continue
@@ -129,7 +129,7 @@ func TestPlacing(t *testing.T) {
 			for _, s := range servers {
 				alive[s] = true
 			}
-			p := &places{all: all, servers: servers, alive: alive, copies: min(len(servers), backups+1)}
+			p := &places{all: all, servers: servers, alive: alive, copies: min(len(servers), backups+1), evens: true}
 			steps := 0
 			for {
 				version++

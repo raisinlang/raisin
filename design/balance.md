@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**Status: proposed; steps 1 to 5 are built** ([steps](#steps)). It is for every cluster, and in part for
+**Status: steps 1 to 5 and 7 are built, the rest is proposed** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
 Each server notes how it does, minute by minute, for the last seven days. Once a night,
@@ -22,8 +22,8 @@ nothing to configure and nothing else to run.
     ...
     next change: divide group 3 (tonight, 3:00): room for 1.9 times
 
-(Invented numbers, to show the form. All but `next change`, which needs the job, is built:
-[How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).)
+(Invented numbers, to show the form. All but dividing is built: [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is),
+[Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).)
 
 ## Words
 
@@ -187,14 +187,14 @@ The numbers 60%, 45% and 1.25 are guesses. Whether 1. alone is enough can be see
 
 ### Which server
 
-- Chosen by load. The rule stays that a group and its backups are all on different servers, so any one can fail.
+- Chosen by cores when servers come or go, and then [by load](#rearranging). The rule stays that a group and its backups are all on different servers, so any one can fail.
 - **After a failure** the full backup leads, so its work stays the same. But its server then also takes
   the clients' requests of that group. That is a burst of its own, so `--load` says
   how busy each server would be if another failed. The job doesn't move anything for it.
 
 ## When disk or memory runs low
 
-What happens today, tried with a small disk and by killing a group's process as a system without memory does:
+What happens when nothing is done about it, tried with a small disk and by killing a group's process as a system without memory does:
 
 | | A server alone | One of three servers |
 | --- | --- | --- |
@@ -212,7 +212,7 @@ low. There are two levels:
 | Memory | Less is free than twice the week's biggest rise within ten minutes, or under 15% of all | Under 5% |
 | Disk | It would be full within three days, at the rate of the week's fastest day, or under 10% is free | Less is free than 20 minutes of the week's fastest growth, or under 200 MB |
 
-**Low memory.** The first of these that is enough:
+**Low memory.** The first of these that is enough (3 and 4 are built: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself)):
 
 1. Fewer processes for pages on that server. Nothing moves.
 2. A [reader](#readers) there ends. No order needs it.
@@ -222,9 +222,8 @@ low. There are two levels:
 
 **Low disk.** A reader ends first, and its files are deleted. For the others, swapping doesn't help, as
 a journal is as big with a journal backup as with a full one. So the group
-with the biggest files moves from there to a server that has nothing of it. What it leaves is put aside today and
-never deleted, so the move would free nothing. The job deletes it once the leader and all backups elsewhere are complete and
-agree with it. With three servers and two backups every one has a journal of all, so nothing can move. Then a server more, or a
+with the biggest files moves from there to a server that has nothing of it. What it leaves is put aside,
+and deleted while the disk is low, once the leader and all backups elsewhere are there and complete. With three servers and two backups every one has a journal of all, so nothing can move. Then a server more, or a
 bigger disk, is the only help, and it says so.
 
 **Critical.**
@@ -234,7 +233,7 @@ bigger disk, is the only help, and it says so.
   events, as a server alone does.
 - **The disk of a server alone:** it refuses events with "the disk is nearly full" (503, or `RESOURCE_EXHAUSTED` with gRPC)
   before it gives them to the program. Pages go on. It takes events again by itself when there is room.
-- **Memory:** a full backup there becomes a journal backup at once, even if no other server has room for a full one. That group then has
+- **Memory:** (built is only that what moves at "low" doesn't wait here) a full backup there becomes a journal backup at once, even if no other server has room for a full one. That group then has
   none until a server has room again, and if its leader fails, it stops for some seconds. That is better than all
   groups of the server ending. A server that has no full backups hands over a lead first.
 
@@ -245,7 +244,9 @@ For all of these:
   dividing a group. A server that was low gets nothing until it has twice the room that "low" means.
 - **One at a time,** and the next when the last is done and it is still low. These don't count as the night's one
   change, and need no two days of measurements: before there are any, only the percentages count.
-- **Copying is work too.** At "low" it waits until the leader's minute isn't one of its busiest, for an hour at most.
+- **It has to help.** What would free less than a tenth of what is missing doesn't move.
+- **What a group brings along isn't growth:** while one is on its way, what the disk and memory lose doesn't count for the levels. Otherwise a server that takes a group
+  would be low because of it.
 - **It says so,** in the log and in `--load`, with what was done, and when only you can help: "b.example's disk is full
   in 5 days, and no server has room". The journal is kept whole, so disks fill for good. Only shortening the
   journal would end that, and it is not part of this design.
@@ -264,7 +265,7 @@ copies are replaced without being asked, when there is another server to have th
 - **Why the journal backup doesn't become the full one,** which would be there sooner: it would have to start again for it, and with one of three servers
   lost already, the group would stop meanwhile.
 - **Safety goes before speed.** Replacing waits for no night and isn't the night's one change. The copy goes to the server that has the
-  fewest; once there is the job, to the one that is least busy in bursts and has disk and memory for it.
+  fewest for its cores, and rather to one whose disk and memory aren't low. The nights after that go by load.
 - **Two groups at a time,** as when a server joins.
 - **It can't go wrong if the server isn't dead but only cut off.** With two backups or more a group changes its servers only when most of them agree, and one
   that is cut off can't answer anything alone. With one, a lost *backup* is replaced, as the leader is there. A lost *leader* waits for you.
@@ -291,21 +292,25 @@ minutes have room anyway.
    - The leader and the full backup swap. That helps where something else on the machine is what is busy, or a server is too slow.
    - A full and a journal backup of the group swap. Both have the journal already, so only a program has
      to start and catch up.
-   - What a server has of the group moves to one that has nothing of it. That is what servers do already when
-     one joins; only the choice becomes one by load instead of by number.
+   - What a server has of the group moves to one that has nothing of it.
 3. Otherwise **give up a full backup,** under [the conditions above](#full-or-journal).
 4. Otherwise nothing.
 
-[Readers](#readers) are counted apart from this, also at night.
+Of these the second is built. [Readers](#readers) are counted apart from this, also at night.
+
+**When servers come or go** each gets its share by its cores, by number and not by load: what a server joins for is to be used at once, and nobody has measured it.
+That undoes the moves of earlier nights where they are in the way, and the next nights find them again. In a simulation of 60 made-up clusters (three to five servers with 2, 4 or
+8 cores, 2 to 11 groups) the busiest server was 1.8 times less busy when shared by cores instead of by number, and another 1.07 times
+by the moves (host/serve/balance_test.go).
 
 - **One change a night,** and one reader. Then the next day shows what that one did. Only low disk or memory and lost backups add more.
 - **It checks itself.** After a day it compares the bursts of that day with those of the same day a week before.
-  If 99% of clients waited over 20% longer, with no more than 10% more events, it takes a move back
+  If nothing is known of that, it takes the day before the change. If 99% of clients waited over 20% longer, with no more than 10% more events, it takes a move back
   and doesn't try it again for four weeks. A move that was for disk or memory isn't taken
   back, and a division stays, as two groups can't be joined.
 - **It is in the log,** and `--load` lists the changes of the last week with what they did.
-- **Off or by hand:** `--balance=off` for the first server; `raisinserve --divide=3 exchange.ray` does
-  one at once.
+- **Off or by hand:** `--balance=off` for any server; `raisinserve --balance=now exchange.ray` doesn't wait for the night, and `--divide=3` would divide a group
+  at once.
 - It needs two days of measurements before its first change, and looks at seven when there are.
 
 **How many cores each machine uses** follows from this. A program that runs keeps up to one core busy, so a machine uses as many as it runs programs, and some for pages.
@@ -534,13 +539,15 @@ These are guesses that nobody has confirmed:
 10. With one backup, a leader whose backup is away goes on alone, instead of refusing events.
 11. `--backups=2` is the default, and two servers then have one backup each, where today they have none.
 12. Low disk or memory is acted on at once, also by day, though the copying costs some speed then.
-13. Files that a group leaves behind are deleted when it is complete elsewhere. Today they stay.
+13. Files that a group leaves behind are deleted when it is complete elsewhere, and only while the disk is low.
 14. The levels for "low" and "critical" are guesses, and are the same for all.
 15. The number of readers is decided for each group, and they go where there is room. No server is set aside for reading.
 16. A lost server's backups are replaced after five minutes, without asking. Sooner would copy whole journals because of a restart,
     and later leaves the groups longer without a spare.
 17. Each group keeps the related events in its own journal, and takes them in batches. Threads come later, and shared rows only if measurements ask for them.
 18. A row can have an alarm of its own: `alarm` and `due(order)`.
+19. When servers come or go, their cores decide and not the measurements, and a fast core counts as much as a slow one.
+20. Nothing moves while no server is over 20% busy in bursts.
 
 ## Steps
 
@@ -552,11 +559,12 @@ Sizes are guesses.
 4. **Replacing lost backups,** and giving them to a server that joins (built): [above](#when-a-server-is-lost).
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
-7. **The job,** first for low disk and memory (`--load` then says its next change), then with moves by load (a server's cores count from when it joins), full backups that fall behind or are given up, and the processes for pages. Medium.
+7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).
 8. **Whose row it is, and `--divide=K`** by hand, with the tests that a joining server has: under load, and with
    servers killed at each point, for a program with `time` too. Large. Then the job does it, and widens `--spread`.
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.
+12. **More that the job does:** full backups that give way when they fall behind, or are given up; and more or fewer processes for pages. Medium.
 
 Step 2 shows on a real load whether the later ones are worth it.
