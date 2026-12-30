@@ -432,12 +432,14 @@ def add_func(m, fname, params, results, body, locals = [], export = "", typ = No
 def has_func(m, fname):
     return fname in m["func_index"]
 
-def add_global(m, gname, valtype, mutable, init):
-    """Define a global. init is a constant expression (code fragment)."""
+def add_global(m, gname, valtype, mutable, init, once = False):
+    """Define a global. init is a constant expression (code fragment). once:
+    it is set once, to what is the same whichever program does it: native
+    programs that share a base (lib/zig.ray) share that too."""
     if gname in m["global_index"]:
         fail("global %r declared twice" % gname)
     m["global_index"][gname] = len(m["globals"])
-    m["globals"].append({"name": gname, "type": valtype, "mutable": mutable, "init": init})
+    m["globals"].append({"name": gname, "type": valtype, "mutable": mutable, "init": init, "once": once})
 
 def add_data(m, dname, data):
     """Define a passive data segment. `data` is a list of byte values; the

@@ -15,6 +15,7 @@
 //
 // One request at a time, per site, as bin/raisin serve takes them.
 import { WebServer, rebase } from "./host/serve_web.mjs";
+import { against } from "./host/wasmhost.mjs";
 
 const ROOT = new URL("./", self.location.href); // the site's root (the REPL's)
 const SCOPE = new URL("serve/", ROOT).pathname;
@@ -126,15 +127,16 @@ async function startSite(name) {
   if (res.status === 404) throw Object.assign(new Error(`there is no site ${name}`), { status: 404 });
   if (!res.ok) throw new Error(`apps/${name}.json: HTTP ${res.status}`);
   const app = await res.json(); // {program, files: [path under apps/<name>/], serve: [admin files]}
-  const [serve, compiler, checker, store] = await Promise.all([
-    module("serve.wasm"), module("compiler.wasm"), module("typecheck.wasm"), openStore(name),
+  const [base, serve, compiler, checker, store] = await Promise.all([
+    module("base.wasm"), module("serve.wasm"), module("compiler.wasm"), module("typecheck.wasm"), openStore(name),
   ]);
+  for (const m of [serve, compiler, checker]) against(m, base);
   const files = new Map();
   await Promise.all([
     ...app.files.map(async (f) => files.set(`/app/${name}/${f}`, await bytes(`apps/${name}/${f}`))),
     ...app.serve.map(async (f) => files.set(`/raisin/serve/${f}`, await bytes(`apps/serve/${f}`))),
   ]);
-  const server = new WebServer({ serve, compiler, checker, files, store, log: (t) => console.log(`[${name}] ${t.replace(/\n$/, "")}`) });
+  const server = new WebServer({ serve, compiler, base, checker, files, store, log: (t) => console.log(`[${name}] ${t.replace(/\n$/, "")}`) });
   server.start({ program: `/app/${name}/${app.program}`, journal: `/data/${name}.journal` });
   return { server, store };
 }

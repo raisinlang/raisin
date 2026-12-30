@@ -12,7 +12,7 @@ const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const start = (descriptorSet, files = new Map()) => new Session({
   session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
-  base: loadModule(compileBase([], compilerBytes)),
+  base: loadModule(compileBase(compilerBytes)),
   descriptorSet,
   sessionPath: "session.ray",
   wasmPath: "session.wasm",

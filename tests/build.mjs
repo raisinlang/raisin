@@ -11,7 +11,7 @@ import { TOOL_FLAGS, compileBase, compileJournal, compileRelease, compileServe, 
 
 const steps = [
   ["the compiler", defaultCompiler],
-  ["the base of programs", () => ["", "--starlarkcompat"].forEach((f) => compileBase([f]))],
+  ["the base of programs", () => compileBase()],
   ["the type checker", () => compileStar(CHECKER, TOOL_FLAGS)],
   ["serve/", compileServe],
   ["session/", compileSession],

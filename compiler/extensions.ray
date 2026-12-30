@@ -47,21 +47,18 @@
 #   transform(cg, mc)
 #       after parsing (mc["mods"]: every module's statements), before
 #       anything is declared: may check and rewrite the ASTs.
-#   imports(mc, m)
+# and when it makes a base (compiler/link.ray):
+#   imports(m)
 #       the new Wasm module m, before the runtime: declare host imports.
-#   runtime(mc, m)
+#   runtime(m)
 #       after the runtime and builtins: add Wasm functions.
-#   prelude(mc) -> (statements, roots)
-#       parsed Starlark to add to the prelude module, and the names of
-#       prelude functions to keep even if no program text mentions them.
 #
 # Generated code may call any prelude function, private ones included, by
 # the name "%prelude.<name>" (codegen's lookup; "%" can't be written).
 #
 # EXT_INTRINSICS: primitives the prelude may call (names start with "_"),
 # as name -> (Wasm runtime function, min args, max args). An extension adds
-# the runtime function in its runtime hook, so it must only keep prelude
-# code calling one in programs that use the extension.
+# the runtime function in its runtime hook.
 
 load("ext/case.ray", case_transform = "transform")
 load("ext/dir.ray", dir_direct_call = "direct_call", dir_dynamic_call = "dynamic_call")
@@ -70,7 +67,7 @@ load(
     REACTIVE_INTRINSICS = "INTRINSICS",
     reactive_direct_call = "direct_call",
     reactive_imports = "imports",
-    reactive_prelude = "prelude",
+    REACTIVE_PRELUDE = "RUNTIME",
     reactive_runtime = "runtime",
     reactive_transform = "transform",
 )
@@ -81,7 +78,7 @@ load(
     none_assign = "assign",
     none_cond = "cond",
     none_expr = "expr",
-    none_prelude = "prelude",
+    NONE_PRELUDE = "RUNTIME",
     none_runtime = "runtime",
     none_stmt = "stmt",
     none_transform = "transform",
@@ -96,7 +93,9 @@ STMT = [none_stmt]
 TRANSFORM = [case_transform, reactive_transform, none_transform]  # none: on by default if reactive is in use
 IMPORTS = [reactive_imports]
 RUNTIME = [reactive_runtime, none_runtime]
-PRELUDE = [reactive_prelude, none_prelude]
+
+# What the extensions add to the prelude: (source, file).
+EXT_PRELUDE = [(REACTIVE_PRELUDE, "compiler/ext/reactive.ray"), (NONE_PRELUDE, "compiler/ext/none.ray")]
 
 EXT_INTRINSICS = dict(REACTIVE_INTRINSICS)
 EXT_INTRINSICS.update(NONE_INTRINSICS)
@@ -105,24 +104,13 @@ def ext_transform(cg, mc):
     for hook in TRANSFORM:
         hook(cg, mc)
 
-def ext_imports(mc, m):
+def ext_imports(m):
     for hook in IMPORTS:
-        hook(mc, m)
+        hook(m)
 
-def ext_runtime(mc, m):
+def ext_runtime(m):
     for hook in RUNTIME:
-        hook(mc, m)
-
-def ext_prelude(mc):
-    """The definitions that the extensions in use add to the prelude
-    (pieces.ray), and the names of those that must be kept."""
-    defs = []
-    roots = []
-    for hook in PRELUDE:
-        d, r = hook(mc)
-        defs += d
-        roots += r
-    return defs, roots
+        hook(m)
 
 def ext_direct_call(cg, mc, fc, e, kind, w):
     for hook in DIRECT_CALL:

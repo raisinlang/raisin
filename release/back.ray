@@ -27,7 +27,7 @@ load("../journal/journal.ray", "current_release", "int_of", "last_segment", "rec
 load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "file_of", "finish_pending", "is_sharded", "key_list", "program_file", "read_replaced", "release_at", "source_files", "strings")
 load("../journal/running.ray", "note_running", "running", "stop_running")
 load("../journal/states.ray", "read_snapshot")
-load("../system/apart.ray", "absolute", "give", "is_callable", "line", "lines_here", "lines_of", "say", "take_in", "tell_server")
+load("../system/apart.ray", "absolute", "give", "line", "lines_here", "lines_of", "say", "take_in", "tell_server")
 load("../system/clock.ray", "utc", "wait")
 load("../system/files.ray", "info", "read")
 load("../system/host.ray", "json_decode", "json_encode")
@@ -417,8 +417,6 @@ def _release_before(path, cur):
     if info(dir + "/state") is None:
         fail("%s has no saved state to go back to" % _day(prev))
     if cur.get("site") is not None:
-        if not is_callable({"file": program_file(path, prev)}):
-            fail("%s was compiled before December 25, 2026: bin/raisin serve can't serve it any more" % _day(prev))
         if prev.get("site") is None:
             fail("%s was recorded without what bin/raisin serve serves it from" % _day(prev))
     return prev

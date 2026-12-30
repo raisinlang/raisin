@@ -12,7 +12,7 @@
 // }
 import { changes, hostLines } from "../../host/changes.mjs";
 import { warningsIn } from "../../host/warnings.mjs";
-import { callers, loadModule, runModule } from "../../host/wasmhost.mjs";
+import { against, callers, loadModule, namesOf, runModule } from "../../host/wasmhost.mjs";
 import { checkCases, compileErrorCases, errorCases, outputCases, traceChecks, typeCases, typeErrorCases, untraced } from "./cases.js";
 
 const encoder = new TextEncoder();
@@ -122,9 +122,10 @@ function run(env, module, { progArgs = [], feed = false, lines = [], writes = nu
   return { status, stdout: concat(out), stderr, written };
 }
 
-/** Compile src: {bytes, error}, one of them null. */
-export function compile(env, src, flags) {
-  const { status, stderr, written } = run(env, env.compiler, { progArgs: [...flags, src, "<output>"] });
+/** Compile src, against env.base or in one module: {bytes, error}, one of them null. */
+export function compile(env, src, flags, whole = false) {
+  const read = (p) => (p === "<names>" ? namesOf(env.base) : env.read(p));
+  const { status, stderr, written } = run({ ...env, read }, env.compiler, { progArgs: [...(whole ? [] : ["--base=<names>"]), ...flags, src, "<output>"] });
   if (status === 0) return { bytes: written.get("<output>"), error: null };
   return { bytes: null, error: (/Error in fail: fail: (.*)/.exec(stderr)?.[1] ?? stderr.trim()) + "\n" };
 }
@@ -157,7 +158,7 @@ export function runProgram(env, src, flags, { input = "", feed = false, unchecke
   }
   const lines = input === "" ? [] : input.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, ""));
   if (feed) lines.unshift("\0changes");
-  const ran = run(env, loadModule(bytes), { feed, lines, writes });
+  const ran = run(env, against(loadModule(bytes), env.base), { feed, lines, writes });
   return { ...ran, stderr: warnings + ran.stderr };
 }
 
@@ -369,9 +370,9 @@ function guide({ env, source }) {
 // ---- the tools, from the repository's files
 
 export const TOOL_FLAGS = ["--recursion", "--starlarkcompat"];
-/** Compile one of raisin's tools: its Wasm, or an Error thrown. */
+/** Compile one of raisin's tools, or its base, in one module: its Wasm, or an Error thrown. */
 export function buildTool(env, src) {
-  const { bytes, error } = compile(env, src, TOOL_FLAGS);
+  const { bytes, error } = compile(env, src, src === "lib/base.ray" ? [] : TOOL_FLAGS, true);
   if (error !== null) throw new Error(error);
   return bytes;
 }

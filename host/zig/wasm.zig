@@ -68,6 +68,28 @@ pub fn without(bytes: []const u8, name: []const u8) []const u8 {
     return bytes;
 }
 
+/// The last section of a program's bytes, but for how it was compiled: the module that it was
+/// compiled against (compiler/link.ray).
+pub const JOINED = "raisin.base";
+
+/// A program's bytes, as they are run and kept: own, what it was compiled to, with its base.
+pub fn joined(a: std.mem.Allocator, own: []const u8, base: []const u8, more: []const u8) ![]const u8 {
+    var out: std.Io.Writer.Allocating = try .initCapacity(a, own.len + base.len + more.len + 32);
+    try out.writer.writeAll(own);
+    try section(&out.writer, JOINED, base);
+    try out.writer.writeAll(more);
+    return out.written();
+}
+
+/// Writes a custom section.
+pub fn section(w: *std.Io.Writer, name: []const u8, body: []const u8) !void {
+    try w.writeByte(0);
+    try w.writeUleb128(1 + name.len + body.len); // (a name is shorter than 128 bytes)
+    try w.writeUleb128(name.len);
+    try w.writeAll(name);
+    try w.writeAll(body);
+}
+
 pub const Kind = enum { none, star, hidden, dyn };
 pub const Func = struct { kind: Kind = .none, name: []const u8 = "", entry: usize = 0 };
 pub const Mark = struct { at: usize, tag: usize };
