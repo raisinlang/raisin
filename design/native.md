@@ -117,8 +117,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
   assembly code that a throw returns to.
 - **Too deep recursion** is found by the runtime, as in V8, at 100,000 calls. If the stack is used up before that, a
   page after it can't be used, and a signal handler turns the fault into the same error as in V8.
-- **Building**: the exchange takes 45 seconds on 4 cores. A small program takes 5. The base, the host, Whippet and the journal's programs are compiled
-  once (TIMES) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
+- **Building**: the exchange takes 10 seconds on 4 cores, a small program 5. The base, the host, Whippet and the journal's programs are compiled
+  once (under two minutes, and half a minute more for a server's) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
   No part has more than 12 MB of source, which takes about 1 GB of memory to compile.
 
@@ -145,7 +145,7 @@ server, checked as `bin/raisin serve` checks at a start. It is run as
 - **A journal goes over from V8's server** with `bin/raisin serve --journal=FILE SERVER`, at a start, not while it serves.
 - **The admin's prompt** (`/admin/ask`) can't answer, since it needs the compiler, and says so.
 
-It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 60 MB.
+It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 57 MB.
 
 ## Guesses that can be changed
 

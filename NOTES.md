@@ -2406,7 +2406,8 @@ At first only the REPL and programs without a journal used a base, and the rest 
   are without it. bin/raisin gives V8 a base once, however many programs have it.
 - In native programs the base is a unit of its own (design/native.md). A build of a small program with reactive variables
   takes 4.6 s, not 11, and the first one, with all that is kept, 1 min 50, not 2 min 20. Compiled in one piece with
-  the base, the source would have been 23 MB, not 9, for each unit.
+  the base, the source would have been 23 MB, not 9, for each unit. The exchange as a native server is as
+  fast as before (an order that rests 1.33 ms, one that trades 1.99; 1.37 and 2.04).
 
 V8 15, bin/raisin's, can say for optimized code that another call is being made
 than the one that is, one before it. If that one was inlined, its function is
@@ -2417,7 +2418,9 @@ A value that both make on first use needs to be one: `cast(x, str)` compares
 str with the prelude's own str. So the globals of such values are the base's
 where it has them (add_value_global).
 
-The web REPL's page needs the base before its prompt: PROMPT_TIME
+The web REPL's page needs the base before its prompt, which is there 1.84 s after the start at 20
+Mbit/s; it took 1.52 s when the first inputs could be compiled whole. The other files are smaller: the compiler
+and the base are 1.54 MB compressed, 1.01 before, but the session's program is 0.41, not 0.51, and the type checker's 1.04, not 1.15.
 
 ## Without Go (December 2026)
 
