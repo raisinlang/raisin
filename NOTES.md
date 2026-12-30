@@ -2033,6 +2033,56 @@ asked for. Outputs were the same. ms an event, on 4 cores; "copying" and
   and read a whole stack trace, 0.1 ms, which was a quarter of that program's update.
   Wasmtime would need one too.
 
+## Native programs through Zig (December 2026)
+
+A trial, not a part of raisin: a program's WebAssembly translated to Zig (0.17.1),
+compiled to a native program, with bdwgc 8.2.12 for its garbage. The code generator and
+the runtime (lib/runtime.ray) are used as they are. The translator is about 230 lines of
+JavaScript, with 340 of Zig for objects, exceptions and arithmetic, and a host for
+measuring only. The exchange and raisin's own compiler both ran, unchanged. The exchange's
+output, 230 MB of changes and a snapshot, was the same as in Node, and so was the Wasm
+that the compiler made. What was left out: where errors happened (`caught`,
+tracebacks), a check for too deep recursion, the time, files, and the journal.
+
+ms an event, in the program alone, on 4 cores, Node 22.24; "parallel" is
+bdwgc marking with 4 threads, "incremental" bdwgc told of each reference that is stored
+(the translator knows them all), both from one run or the middle of a few:
+
+| | Node | Zig, heap from 256 MB | parallel, the same heap | incremental |
+| --- | --- | --- | --- | --- |
+| 500 in the book, rests: median / 99% | 0.29 / 0.85 | 0.18 / 0.30 | 0.18 / 0.29 | 0.25 / 2.1 |
+| the same, trades | 0.55 / 1.55 | 0.34 / 0.50 | 0.34 / 0.49 | 0.49 / 2.6 |
+| the same, longest | 2.8 | 9.5 | 13 (marking with one) | 4 |
+| 5,000 in the book, mean of both | 1.1 | 1.1 | 1.1 | 1.2 |
+| 40,000 orders after another, kept: mean | 0.40 | 0.35 | 0.30 to 0.32 | 0.64 |
+| the same, longest | 6.5 | 180 | 58 | 27 to 34 |
+| the same, memory | 350 MB | 380 MB | 390 MB | 190 MB |
+
+- Without any garbage collection the code takes 0.15 and 0.30 ms (500 in the book):
+  about 1.8 times as fast as V8's. With 5,000 in the book, 1.06 becomes 0.81.
+- The pauses are the problem. bdwgc marks everything that is kept, each time, so
+  they grow with the orders. V8 collects new objects by themselves, and marks the rest
+  while the program runs. With bdwgc's own small heap, the 99% are 2 to 3 ms, as it
+  collects every 35 orders. Incremental collection bounds the pauses better, but
+  its code is then no faster than V8's.
+- bdwgc finds which pages were written by protecting them, unless told. That
+  took twice the time, and turned itself off at 40,000 orders (too many memory maps).
+- The compiler compiling the exchange: 1.25 s in Node, 1.25 in Zig with bdwgc's own heap,
+  0.8 with 512 MB to start with.
+- It starts in 1 ms, where Node takes 20 besides its own start. The exchange is a program of
+  4 MB, without its debug information (2 MB with ReleaseSmall, at half the speed).
+- Building takes long: the exchange is 368,000 lines of Zig, 2 minutes on one core
+  (35 s with ReleaseSmall), the compiler 636,000 and 5 minutes. A debug build took 10 s, but
+  didn't link: Zig's own backend doesn't find the names in the exceptions' assembly code.
+- Exceptions (`try_table`) are 60 lines of the translator: what is tried becomes a function
+  of its own, called by a few lines of assembly code (x86-64 only) which a throw returns to.
+  Calls that throw nothing pay nothing.
+
+So the translation is sound and small, and good for released programs, not while
+developing. What decides is the collector: one for new objects by themselves, that knows
+which fields are references (the translator knows) and only guesses about the
+stack. Whippet (https://github.com/wingo/whippet), a C library, says it is one; it wasn't tried.
+
 ## Hints: faster code from the checker's types (December 2026)
 
 The compiler compiled each operation for values of any type: a call of the
