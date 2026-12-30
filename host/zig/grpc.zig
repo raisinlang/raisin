@@ -161,7 +161,7 @@ pub const Grpc = struct {
         var services: std.ArrayList([]const u8) = .empty;
         var it = g.served.valueIterator();
         while (it.next()) |m| try services.append(a, m.*.service);
-        g.health.serve(services.items);
+        g.health.knows(services.items, true);
         if (g.passer == null or g.s.leading) g.after(); // (calls startup makes)
     }
 
@@ -238,6 +238,8 @@ pub const Grpc = struct {
     pub fn came(g: *Grpc, s: *h2.Stream, data: []const u8) !void {
         const path = s.path.items;
         if (std.mem.startsWith(u8, path, HEALTH)) return g.health.answer(s, path[HEALTH.len..], data);
+        // (what it is, only the others know)
+        if (g.passer) |p| if (p.k.isGuest()) return p.pass(s, data, true);
         g.lockNames();
         const found = g.served.get(path);
         g.naming.unlock(files.io);
@@ -770,6 +772,7 @@ const Health = struct {
     services: std.StringArrayHashMapUnmanaged(bool) = .empty, // those there were: is it served?
     watches: std.ArrayList(struct { stream: *h2.Stream, service: []const u8, told: u8 }) = .empty,
     down: bool = false,
+    others: bool = false, // may there be services that this server doesn't know of?
     /// Of several copies of a server: does this one lead, and does any?
     among: ?struct { leads: bool, led: bool } = null,
 
@@ -785,10 +788,11 @@ const Health = struct {
         h.mutex.lockUncancelable(files.io);
     }
 
-    // "" (the server) and these are served.
-    fn serve(h: *Health, now: []const []const u8) void {
+    // "" (the server) and these are served. all: there are no others.
+    pub fn knows(h: *Health, now: []const []const u8, all: bool) void {
         h.lock();
         defer h.mutex.unlock(files.io);
+        h.others = !all;
         for (h.services.values()) |*v| v.* = false;
         for (now) |s| h.set(s) catch {};
         h.set("") catch {};
@@ -812,7 +816,8 @@ const Health = struct {
     fn of(h: *Health, service: []const u8) u8 { // SERVING, NOT_SERVING or SERVICE_UNKNOWN
         if (h.among) |x| {
             if (eql(u8, service, "raisin.leader")) return if (x.leads and !h.down) 1 else 2;
-            if (!x.led and h.services.contains(service)) return 2;
+            if (!x.led and (h.others or h.services.contains(service))) return 2;
+            if (h.others and !h.down) return 1;
         }
         const s = h.services.get(service) orelse return 3;
         return if (s and !h.down) 1 else 2;

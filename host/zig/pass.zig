@@ -97,10 +97,10 @@ pub const Passer = struct {
             p.g.came(x.s, x.data) catch |e| x.s.end(null, .{ .code = .INTERNAL, .message = files.why(e) }) catch {};
             return p.forget(x);
         }
-        const to = p.k.copies.?.now().leader;
+        const to = p.k.leader();
         if (now > @min(x.until, x.ends)) return p.finish(x, null, .{ .code = .UNAVAILABLE, .message = "no copy of the server leads" });
-        if (to.len == 0 or eql(u8, to, p.k.name)) return p.hold(x);
-        const f = p.farOf(copies.addressOf(to)) catch return p.hold(x);
+        if (to.len == 0 or eql(u8, to, p.k.address)) return p.hold(x);
+        const f = p.farOf(to) catch return p.hold(x);
         f.target.call(.{ .path = x.s.path.items, .data = x.data, .timeout = if (x.streaming and x.s.timeout == null) null else @intCast(@max(x.ends - now, 1)), .owner = x, .made = made }) catch p.hold(x);
     }
 

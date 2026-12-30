@@ -30,7 +30,26 @@ pub const For = enum(u8) {
 };
 
 /// Whether each copy has a vote.
-pub const Members = std.json.ArrayHashMap(bool);
+pub const Members = std.json.ArrayHashMap(Is);
+
+/// What a copy is (cluster/raft.ray's HEARS, VOTES, STEP).
+pub const Is = enum(u8) {
+    hears,
+    votes,
+    step,
+
+    pub fn jsonStringify(x: Is, w: *std.json.Stringify) !void {
+        try w.write(@backingInt(x));
+    }
+
+    pub fn jsonParse(a: Allocator, source: anytype, o: std.json.ParseOptions) !Is {
+        return std.enums.fromInt(Is, try std.json.innerParse(u8, a, source, o)) orelse error.UnexpectedToken;
+    }
+
+    pub fn jsonParseFromValue(_: Allocator, v: std.json.Value, _: std.json.ParseOptions) !Is {
+        return if (v == .integer) std.enums.fromInt(Is, v.integer) orelse error.UnexpectedToken else error.UnexpectedToken;
+    }
+};
 
 /// cluster/servers.ray's: the text of an entry of kind members.
 pub const Plan = struct {
@@ -76,13 +95,13 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
-pub const Ask = enum { join, remove, backups };
+pub const Ask = enum { join, remove, backups, lead, leaves };
 
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
     propose: *Proposal,
     read: *Read,
-    hand_over: []const u8,
+    force, // this copy is to lead, whoever has a vote
     drop: u64,
     ask: struct { what: Ask, name: []const u8, n: u32 },
 };
@@ -124,7 +143,7 @@ pub const Copies = struct {
         /// Something counts now, or the role or the leader has changed.
         changed: *const fn (*Tells) void,
         /// The log doesn't have what this copy lacks: it is to get the journal of who.
-        behind: *const fn (*Tells, who: []const u8) void,
+        behind: *const fn (*Tells, who: []const u8, unlike: bool) void,
         /// It can't go on.
         dies: *const fn (*Tells, why: []const u8) void,
         /// Another server's connection, which isn't raft.ray's. It is closed after.
@@ -132,9 +151,9 @@ pub const Copies = struct {
     };
 
     /// root: raisin's directory. What it returns stays where it is.
-    pub fn start(name: []const u8, key: links.Key, silence: u32, log: *Log, root: []const u8, tells: *Tells) !*Copies {
+    pub fn start(name: []const u8, key: links.Key, silence: u32, log: *Log, agreed: u64, root: []const u8, tells: *Tells) !*Copies {
         const x = try gpa.create(Copies);
-        x.* = .{ .name = name, .key = key, .silence = silence, .log = log, .tells = tells, .agreed = log.base.n, .term = log.term };
+        x.* = .{ .name = name, .key = key, .silence = silence, .log = log, .tells = tells, .agreed = agreed, .term = log.term };
         x.seen = clock();
         x.planned();
         const t = try std.Thread.spawn(.{ .stack_size = engine.STACK + (2 << 20) }, work, .{ x, root });
@@ -196,13 +215,13 @@ pub const Copies = struct {
         return out;
     }
 
-    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, base: u64 };
+    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, last_term: u64, base: u64 };
 
     /// leader: in memory that stays.
     pub fn now(x: *Copies) Now {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .base = x.log.base.n };
+        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .last_term = if (x.log.entries.getLastOrNull()) |e| e.term else x.log.base.term, .base = x.log.base.n };
     }
 
     /// Returns once one of the copies leads, or after ms; whether one does.
@@ -252,8 +271,9 @@ pub const Copies = struct {
         return .{ .term = if (n == x.log.base.n) x.log.base.term else x.log.get(n).term, .plan = try a.dupe(u8, plan) };
     }
 
-    pub fn handOver(x: *Copies, to: []const u8) !void {
-        try x.give(.{ .hand_over = try gpa.dupe(u8, to) });
+    /// Has this copy lead though the others can't agree to it.
+    pub fn force(x: *Copies) !void {
+        try x.give(.force);
     }
 
     /// The journal has all entries up to n, on disk: the log needn't.
@@ -290,7 +310,7 @@ pub const Copies = struct {
         x.came.broadcast(files.io);
     }
 
-    const What = enum { save, append, cut, send, snapshot, commit, role, first, read, message, proposed, plan, no_read };
+    const What = enum { save, append, cut, send, snapshot, commit, role, first, read, message, proposed, plan, no_read, unlike };
     const Said = struct {
         out: []const struct { What, []const u8, u64, u64, ?Msg },
         plan: ?Plan,
@@ -316,7 +336,7 @@ pub const Copies = struct {
         };
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
-        const said = try x.raisin.get(Said, arena.allocator(), "start", .{ x.name, x.silence, seed(), clock(), x.log.term, x.log.vote, try x.runs(arena.allocator()), x.log.base.n, x.log.base.term, x.log.last(), Raw{ .text = try x.membersIn(arena.allocator()) } });
+        const said = try x.raisin.get(Said, arena.allocator(), "start", .{ x.name, x.silence, seed(), clock(), x.log.term, x.log.vote, try x.runs(arena.allocator()), x.log.base.n, x.log.base.term, x.log.last(), Raw{ .text = try x.membersIn(arena.allocator()) }, x.agreed });
         var due = said.due;
         while (true) {
             _ = arena.reset(.{ .retain_with_limit = 1 << 20 });
@@ -378,7 +398,7 @@ pub const Copies = struct {
                     try x.reads.put(gpa, x.read_id, r);
                     try text.print(a, "[\"read\",{d},\"\",null]", .{x.read_id});
                 },
-                .hand_over => |to| try text.print(a, "[\"hand_over\",0,{f},null]", .{std.json.fmt(to, .{})}),
+                .force => try text.appendSlice(a, "[\"force\",0,\"\",null]"),
                 .drop => |n| try text.print(a, "[\"drop_through\",{d},\"\",null]", .{n}),
                 .ask => |y| {
                     try text.print(a, "[\"{s}\",{d},{f},null]", .{ @tagName(y.what), y.n, std.json.fmt(y.name, .{}) });
@@ -391,19 +411,18 @@ pub const Copies = struct {
         var y = Doing{ .x = x, .a = a, .events = events };
         try y.do(said);
         for (events) |e| if (e == .drop) try x.dropped(a, e.drop);
-        if (!y.unsynced) return said.due;
-        try x.log.sync();
-        const last = x.log.last();
-        try y.sendHeld();
-        const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d},\"\",null]]", .{last}) }, Raw{ .text = x.newPlan() } });
-        var z = Doing{ .x = x, .a = a, .events = &.{} };
-        try z.do(then);
-        if (z.unsynced) { // (it took the lead just then, say)
+        var due = said.due;
+        while (y.unsynced) {
+            // (another plan may come of what is on disk now)
             try x.log.sync();
-            try z.sendHeld();
-            return clock();
+            const last = x.log.last();
+            try y.sendHeld();
+            const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d},\"\",null]]", .{last}) }, Raw{ .text = x.newPlan() } });
+            y = .{ .x = x, .a = a, .events = &.{} };
+            try y.do(then);
+            due = then.due;
         }
-        return then.due;
+        return due;
     }
 
     // The log's plan, if it is another than when this was called last (only this thread changes it).
@@ -444,6 +463,7 @@ pub const Copies = struct {
             const x = y.x;
             var tells = false;
             var members = false;
+            var unlike: []const u8 = "";
             {
                 x.mutex.lockUncancelable(files.io);
                 defer x.mutex.unlock(files.io);
@@ -481,7 +501,7 @@ pub const Copies = struct {
                         .plan => {
                             if (std.json.parseFromSliceLeaky(Plan, y.a, x.plan, .{})) |was| {
                                 for (said.plan.?.copies.map.keys(), said.plan.?.copies.map.values()) |name, votes| {
-                                    if (votes and !(was.copies.map.get(name) orelse true)) std.debug.print("raisin: copies: {s} has caught up\n", .{addressOf(name)});
+                                    if (votes != .hears and (was.copies.map.get(name) orelse votes) == .hears) std.debug.print("raisin: copies: {s} has caught up\n", .{addressOf(name)});
                                 }
                             } else |_| {}
                             try x.log.add(.{ .term = more, .kind = .members, .text = try std.fmt.allocPrint(y.a, "{f}", .{std.json.fmt(said.plan.?, .{})}) });
@@ -508,7 +528,7 @@ pub const Copies = struct {
                             tells = true;
                         },
                         .send => if (y.first) try y.held.append(y.a, .{ who, m.? }) else try x.send(who, m.?),
-                        .snapshot => try x.send(who, .{ .kind = "behind", .from = x.name, .term = said.term }),
+                        .snapshot => try x.send(who, .{ .kind = "behind", .from = x.name, .term = said.term, .last = x.log.base.n }),
                         .commit => {
                             x.agreed = n;
                             tells = true;
@@ -520,6 +540,7 @@ pub const Copies = struct {
                             x.pending.shrinkRetainingCapacity(kept);
                         },
                         .role => tells = true,
+                        .unlike => unlike = who,
                         .read, .no_read => if (x.reads.fetchRemove(n)) |r| {
                             r.value.n = x.agreed;
                             r.value.state = if (what == .read) .yes else .no;
@@ -546,6 +567,7 @@ pub const Copies = struct {
                 if (tells) x.came.broadcast(files.io);
             }
             if (tells) x.tells.changed(x.tells);
+            if (unlike.len > 0) x.tells.behind(x.tells, unlike, true);
         }
 
         fn sendHeld(y: *Doing) !void {
@@ -710,7 +732,8 @@ pub const Copies = struct {
         const end = std.mem.indexOfScalar(u8, body, '\n') orelse return error.InvalidArgument;
         const m = try std.json.parseFromSliceLeaky(Msg, a, body[0..end], .{});
         if (eql(u8, m.kind, "behind")) {
-            x.tells.behind(x.tells, m.from);
+            // (not if it was said before this copy got the journal, or while it did)
+            if (x.now().last < m.last) x.tells.behind(x.tells, m.from, false);
             arena.deinit();
             gpa.destroy(arena);
             return;

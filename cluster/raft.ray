@@ -25,6 +25,12 @@
 
 FOLLOWER, CANDIDATE, LEADER = "follower", "candidate", "leader"
 
+# What a member is: one that is only sent all; one that has a vote; or one without, but
+# nothing counts before it has it too (of two copies, neither can lead by itself: force)
+HEARS, VOTES, STEP = 0, 1, 2
+
+LEAP = 1 << 20  # by how much the term goes up when a copy is made to lead
+
 def new_raft(me, silence, random):
     """A copy named me, before start. silence: how long a leader is quiet until
     it is given up on. random(n): a number below n."""
@@ -35,7 +41,7 @@ def new_raft(me, silence, random):
         "runs": [], "base": 0, "base_term": 0, "last": 0,
         "written": 0,  # up to there it is on disk
         "commit": 0,
-        "members": [],  # (first entry that says so, {name: whether it has a vote}), the last one counts
+        "members": [],  # (first entry that says so, {name: HEARS, VOTES or STEP}), the last one counts
         "role": FOLLOWER, "leader": "",
         "asked": False,  # a candidate: whether it asks in earnest, not beforehand
         "votes": {},
@@ -49,9 +55,9 @@ def new_raft(me, silence, random):
         "hand_to": "", "hand_by": 0,
     }
 
-def start(r, now, term, vote, runs, base, base_term, last, members):
-    """With what is on disk."""
-    r.update({"now": now, "term": term, "vote": vote, "runs": runs, "base": base, "base_term": base_term, "last": last, "written": last, "commit": base, "members": members})
+def start(r, now, term, vote, runs, base, base_term, last, members, commit = 0):
+    """With what is on disk. commit: what the host knows to count, if more than up to base."""
+    r.update({"now": now, "term": term, "vote": vote, "runs": runs, "base": base, "base_term": base_term, "last": last, "written": last, "commit": max(base, commit), "members": members})
     _wait(r)
 
 NO_MESSAGE = {"kind": "", "from": "", "term": 0, "first": 0, "last": 0, "at": 0, "ok": True, "commit": 0, "round": 0, "runs": [], "members": []}
@@ -80,7 +86,7 @@ def _in_runs(runs, n):
     fail("raft: no term of entry %d" % n)
 
 def _voters(r):
-    return [m for m, votes in members_of(r).items() if votes]
+    return [m for m, is_ in members_of(r).items() if is_ == VOTES]
 
 def _most(r, names):
     """Are these most of those with a vote?"""
@@ -95,7 +101,9 @@ def _newer(r, last, last_term):
 # ---- roles
 
 def _wait(r):
-    r["due"] = r["now"] + r["silence"] + r["random"](r["silence"])
+    # (one that alone has a vote: another may have been made to lead meanwhile, and then says so)
+    long = 4 if _voters(r) == [r["me"]] and len(members_of(r)) > 1 else 1
+    r["due"] = r["now"] + long * r["silence"] + r["random"](r["silence"])
 
 def _become(r, role, leader):
     if r["role"] != role or r["leader"] != leader:
@@ -152,6 +160,15 @@ def _won(r):
     # An entry of its own term: those before count with it (the paper's 5.4.2)
     _out(r, "first", n = r["first"])
     propose(r)
+
+def force(r):
+    """Has this copy lead, whoever has a vote: those can't be asked. The host proposes
+    other members next. What only the others have doesn't count any more."""
+    r["term"] += LEAP  # (so that it is later than any that they come to by themselves)
+    r["vote"] = r["me"]
+    _out(r, "save", r["me"], r["term"])
+    r["asked"] = True
+    _won(r)
 
 def _begin_with(r, m):
     if m != r["me"] and m not in r["next"]:
@@ -221,13 +238,20 @@ def _send_entries(r, m, again):
         r["next"][m] = r["last"] + 1 if not r["waits"][m] else first
     _send(r, m, x)
 
+def _written(r, m):
+    """Up to which entry copy m said that it has all on disk."""
+    return r["written"] if m == r["me"] else r["match"].get(m, 0)
+
 def _count(r):
     """What most have on disk counts, if it is of this term."""
     voters = _voters(r)
-    has = sorted([r["written"] if m == r["me"] else r["match"].get(m, 0) for m in voters], reverse = True)
+    has = sorted([_written(r, m) for m in voters], reverse = True)
     if not has:
         return
     n = has[len(has) // 2]
+    for m, is_ in members_of(r).items():
+        if is_ == STEP and _written(r, m) < n:
+            n = _written(r, m)
     if n > r["commit"] and n >= r["first"]:
         r["commit"] = n
         _out(r, "commit", n = n)
@@ -267,7 +291,7 @@ def _answer_reads(r):
 
 def hand_over(r, to):
     """Has to lead, once it has all there is. Nothing is taken meanwhile."""
-    if r["role"] == LEADER and to in r["next"] and members_of(r)[to]:
+    if r["role"] == LEADER and to in r["next"] and members_of(r)[to] == VOTES:
         r["hand_to"] = to
         r["hand_by"] = r["now"] + r["silence"]
         _hand(r)
@@ -285,9 +309,10 @@ def tick(r, now):
     if now < r["due"]:
         return
     if r["role"] != LEADER:
-        if members_of(r).get(r["me"], False):
+        if members_of(r).get(r["me"], HEARS) == VOTES:
             _ask_votes(r, False)
         else:
+            _become(r, FOLLOWER, "")  # (it doesn't hear from the one that led)
             _wait(r)
         return
     r["due"] = now + r["silence"] // 5
@@ -337,7 +362,7 @@ def receive(r, now, m):
         if r["role"] == LEADER and term == r["term"] and who in r["next"]:
             _has(r, m)
     elif kind == "lead":
-        if term == r["term"] and members_of(r).get(r["me"], False):
+        if term == r["term"] and members_of(r).get(r["me"], HEARS) == VOTES:
             _ask_votes(r, True, True)
 
 def _entries(r, m):
@@ -350,8 +375,14 @@ def _entries(r, m):
     first, last = m["first"], m["last"]
     if first - 1 < r["base"]:
         # (what is before the base counts, so it is the same)
+        if last >= r["base"] and _in_runs(m["runs"], r["base"]) != r["base_term"]:
+            _out(r, "unlike", m["from"])
+            return
         first = min(r["base"], last) + 1
     elif term_of(r, first - 1) != m["at"]:
+        if first - 1 <= r["commit"] or m["at"] - term_of(r, first - 1) >= LEAP and first - 1 <= r["last"]:
+            _out(r, "unlike", m["from"])  # (that one was made to lead, and hadn't all)
+            return
         # Where to try next: before this copy's entries of the term that doesn't fit
         last = min(r["last"], first - 1)
         if last == first - 1:
@@ -366,6 +397,9 @@ def _entries(r, m):
             break
         first = n + 1
     if first <= last:
+        if first <= r["commit"] or first <= r["last"] and _in_runs(m["runs"], first) - term_of(r, first) >= LEAP:
+            _out(r, "unlike", m["from"])
+            return
         if first <= r["last"]:
             _cut(r, first - 1)
         for n in range(first, last + 1):
@@ -403,7 +437,9 @@ def _has(r, m):
             _hand(r)
     else:
         r["waits"][who] = True  # (nothing new until it is known where its log fits)
-        r["next"][who] = max(r["match"][who], min(m["last"], r["next"][who] - 1)) + 1
+        # (one that had to get a snapshot may have it by now, and then says where that ends)
+        most = r["last"] if r["next"][who] <= r["base"] else r["next"][who] - 1
+        r["next"][who] = max(r["match"][who], min(m["last"], most)) + 1
     if r["role"] == LEADER and who in r["next"]:
         _answer_reads(r)
         if not m["ok"]:

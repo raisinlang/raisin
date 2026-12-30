@@ -7,7 +7,7 @@
 # the same at each; a leader has all that ever counted; a read sees all that counted
 # when it was asked. And that things go on once the world is well.
 
-load("../cluster/raft.ray", "LEADER", "NO_MESSAGE", "drop_through", "hand_over", "installed", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "term_of", "tick", "written")
+load("../cluster/raft.ray", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "hand_over", "installed", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "term_of", "tick", "written")
 
 NAMES = ["a", "b", "c", "d", "e"]
 
@@ -239,16 +239,16 @@ def _propose(w, x, members):
         do_all(w, x)
 
 def _change(w, x):
-    """One more member, one less, or one with a vote or without."""
+    """One more member, one less, or one that is something else."""
     ms = dict(members_of(x["raft"]))
     name = NAMES[w["random"](5)]
     if name not in ms:
-        ms[name] = w["random"](2) == 0
+        ms[name] = w["random"](3)
     elif w["random"](2) == 0:
-        ms[name] = not ms[name]
+        ms[name] = (ms[name] + 1 + w["random"](2)) % 3
     else:
         ms.pop(name)
-    if len([m for m, votes in ms.items() if votes]) >= 2:
+    if len([m for m, is_ in ms.items() if is_ == VOTES]) >= 2:
         _propose(w, x, ms)
 
 def run(w, until):
@@ -269,7 +269,7 @@ def run(w, until):
             step(w, w["nodes"][name])
 
 def world(seed):
-    members = {"a": True, "b": True, "c": True} if seed % 5 else {name: True for name in NAMES}
+    members = {"a": VOTES, "b": VOTES, "c": VOTES} if seed % 5 else {name: VOTES for name in NAMES}
     w = new_world(seed, members, seed % 7 != 0)
     run(w, 15000)
     # Now all is well: they are to agree again, on all there is

@@ -52,7 +52,7 @@ else
     \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
     \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
-    \\       raisin serve --servers|--remove=HOST:PORT [--cluster=FILE] <program.ray>
+    \\       raisin serve --servers|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -167,6 +167,13 @@ const Options = struct {
             const ms = milliseconds(v) orelse return false;
             if (ms < 50 or ms > 60_000) return false;
             y.timeout = @intCast(ms);
+        } else if (eql(u8, x, "--failover")) {
+            y.failover = "";
+        } else if (after(x, "--failover=")) |v| {
+            y.failover = v;
+            return (clusters.addresses(a, v) catch return false).len == 1;
+        } else if (eql(u8, x, "--accept-loss")) {
+            y.accept_loss = true;
         } else if (eql(u8, x, "--servers")) {
             y.servers = true;
         } else return false;
@@ -187,7 +194,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--failover", "--accept-loss", "--replace-after", "--balance", "--load" } ++ (if (native) [_][]const u8{ "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check" } else [_][]const u8{});
+const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--accept-loss", "--replace-after", "--balance", "--load" } ++ (if (native) [_][]const u8{ "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -220,7 +227,10 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     }
-    if (!native and (o.among.servers or o.among.remove.len > 0)) return clusters.command(a, o.among, o.program);
+    if (!native and (o.among.servers or o.among.remove.len > 0 or o.among.failover != null)) {
+        const journal = if (o.journal.len > 0) o.journal else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
+        return clusters.command(a, o.among, o.program, journal);
+    }
     const beside = o.backup.items.len > 0 or o.rollback.len > 0;
     if (o.program.len == 0 and !beside) {
         files.put(2, USAGE);
@@ -274,7 +284,7 @@ pub fn build(a: Allocator, args: []const [:0]const u8, output: ?[]const u8) !i32
 
 /// What the thread of the program is to do; it is of the one who asks, who waits.
 const Job = struct {
-    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand },
+    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand, spare },
     held: *live.Switch = undefined,
     a: Allocator = gpa,
     request: Page = undefined,
@@ -319,7 +329,7 @@ pub const Serve = struct {
 
     // of several copies of the server (cluster.zig)
     cluster: ?*Cluster = null,
-    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed },
+    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed, .spare = spare, .hands = handsOver },
     checks: Checks = .{ .every = 1000 },
     leading: bool = false, // does the program take events here?
     led: u64 = 0, // the first entry of this copy as leader
@@ -364,8 +374,58 @@ pub const Serve = struct {
     fn removed(w: *clusters.Work) void {
         const s = atWork(w);
         say("servers: {s} was removed: this server ends", .{s.cluster.?.address});
-        var j = Job{ .kind = .stop };
+        s.cluster.?.forgets();
+        s.stop();
+    }
+
+    // (by any thread) It goes on, but as a server without a copy: as if it was started again.
+    fn spare(w: *clusters.Work) void {
+        const s = atWork(w);
+        say("servers: {s} is to have no copy any more", .{s.cluster.?.address});
+        if (s.grpc) |g| g.idle(h2.clock() + 2000);
+        var j = Job{ .kind = .spare };
         s.do(&j) catch {};
+    }
+
+    const AGAIN = "RAISINSERVE_AGAIN"; // what listens already
+    const Again = struct { addr: ?On.At = null, grpc: ?On.At = null };
+
+    fn startAgain(s: *Serve) !noreturn {
+        const a = s.a;
+        try s.cluster.?.giveUp();
+        const x = Again{ .addr = if (s.server) |w| .{ .fd = w.fd, .name = w.name } else null, .grpc = s.grpc_at };
+        for ([_]?On.At{ x.addr, x.grpc }) |y| if (y) |z| {
+            _ = c.fcntl(z.fd, c.F.SETFD, @as(c_int, 0));
+        };
+        var argv: std.ArrayList(?[*:0]const u8) = .empty;
+        var given = std.mem.splitScalar(u8, std.mem.trimEnd(u8, try files.read(a, "/proc/self/cmdline"), "\x00"), 0);
+        while (given.next()) |y| try argv.append(a, try a.dupeSentinel(u8, y, 0));
+        try argv.append(a, null);
+        var env: std.ArrayList(?[*:0]const u8) = .empty;
+        var it = files.environ.iterator();
+        while (it.next()) |e| if (!eql(u8, e.key_ptr.*, AGAIN)) try env.append(a, try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
+        try env.append(a, try std.fmt.allocPrintSentinel(a, "{s}={f}", .{ AGAIN, std.json.fmt(x, .{}) }, 0));
+        try env.append(a, null);
+        _ = c.execve(try a.dupeSentinel(u8, try std.process.executablePathAlloc(files.io, a), 0), @ptrCast(argv.items.ptr), @ptrCast(env.items.ptr));
+        return error.InputOutput;
+    }
+
+    // (by any thread) Has another copy lead. This one goes on, and may lead again.
+    fn handsOver(w: *clusters.Work) void {
+        const s = atWork(w);
+        s.yields();
+        s.cluster.?.handing.store(false, .release);
+        changed(w);
+    }
+
+    fn yields(s: *Serve) void {
+        const k = s.cluster.?;
+        k.handing.store(true, .release);
+        if (s.grpc) |g| g.idle(h2.clock() + 250);
+        var j = Job{ .kind = .hand };
+        s.do(&j) catch {};
+        const last = h2.clock() + 2000;
+        if (!j.elsewhere) while (k.copies.?.now().role == .leader and h2.clock() < last) pause(2);
     }
 
     // The program was started, from the journal: from now on the copies agree on its lines.
@@ -639,6 +699,7 @@ pub const Serve = struct {
         try s.check("not serving");
         if (several) {
             if (o.journal.len == 0) return s.failed("several servers need a journal", .{});
+            if (files.env(AGAIN) != null) o.among.backups = null; // (it was asked for)
             s.cluster = Cluster.enter(gpa, o.among, o.program, o.journal, s.shared.tools.root, &s.clustered, &s.why) catch |e| return e;
             s.shared.among = true;
             if (o.secret.len > 0) return s.failed("--secret isn't for several servers: the secret is in their {s}", .{s.cluster.?.file.path});
@@ -650,42 +711,44 @@ pub const Serve = struct {
         s.signer = try .init(a, o.secret, &s.why);
         try s.startRay();
         try s.startGrpc(uncalled, false);
-        const config = try s.prepare(if (s.cluster != null and s.cluster.?.follows(o.journal)) .recorded else .either);
         if (s.cluster) |k| if (s.grpc) |g| {
             g.passer = try .start(k, g);
         };
         // (an address in use is found before the program starts)
+        const again_ = if (files.env(AGAIN)) |x| std.json.parseFromSliceLeaky(Again, a, x, .{}) catch Again{} else Again{};
+        const on_addr = if (o.on) |x| x.addr else again_.addr;
+        const on_grpc = if (o.on) |x| x.grpc else again_.grpc;
         var grpc_name: []const u8 = "";
-        var server: ?web.Server = if (eql(u8, o.addr, "none")) null else if (o.on != null) .has(o.on.?.addr.?.fd, o.on.?.addr.?.name, &s.handler) else try .listen(a, o.addr, &s.handler, &s.why);
+        var server: ?web.Server = if (eql(u8, o.addr, "none")) null else if (on_addr) |x| .has(x.fd, x.name, &s.handler) else try .listen(a, o.addr, &s.handler, &s.why);
         if (native) if (server) |*x| {
             x.bell = try .init();
         };
         if (o.grpc.len > 0) {
-            var called: web.Server = if (o.on != null) .has(o.on.?.grpc.?.fd, o.on.?.grpc.?.name, &s.handler) else try .listen(a, o.grpc, &s.handler, &s.why);
+            var called: web.Server = if (on_grpc) |x| .has(x.fd, x.name, &s.handler) else try .listen(a, o.grpc, &s.handler, &s.why);
             s.grpc.?.server = .{ .fd = called.fd, .handler = &s.grpc.?.handler, .bell = if (native) try .init() else .{} };
             s.grpc_at = .{ .fd = called.fd, .name = called.name };
             grpc_name = if (starts(u8, called.name, "unix:")) called.name else std.mem.trimEnd(u8, called.name["http://".len..], "/");
             called = undefined;
         }
+        const guest = s.cluster != null and s.cluster.?.isGuest();
+        if (guest) {
+            try s.watch();
+            if (s.grpc) |g| g.health.knows(&.{}, false);
+            try s.serves(&server, grpc_name);
+            try s.cluster.?.waits();
+            if (s.grpc) |g| g.calls = try @import("calls.zig").CallLog.read(o.journal, &s.why);
+        }
+        const config = try s.prepare(if (s.cluster != null and s.cluster.?.follows(o.journal)) .recorded else .either);
         _ = try s.call("start", .{config});
         try s.attach();
         if (s.grpc) |g| try g.setup(s.plan.?, true);
-        try s.watch();
+        if (!guest) try s.watch();
         if (s.cluster) |k| {
+            k.takesPart();
             changed(&s.clustered);
-            // (the first pages are for one that leads)
-            _ = k;
         }
         _ = try std.Thread.spawn(.{}, tick, .{s});
-        if (s.grpc) |g| if (g.server) |*x| {
-            say("grpc://{s}", .{grpc_name});
-            _ = try std.Thread.spawn(.{}, h2.Server.work, .{x});
-        };
-        if (server) |*w| {
-            s.server = w;
-            say("{s}", .{w.name});
-            _ = try std.Thread.spawn(.{}, web.Server.work, .{w});
-        }
+        if (!guest) try s.serves(&server, grpc_name);
         if (o.journal.len > 0) {
             const room = try Room.init(o.journal);
             room.look(say);
@@ -703,6 +766,18 @@ pub const Serve = struct {
         s.end();
         if (s.cluster) |k| k.copies.?.stop();
         return status;
+    }
+
+    fn serves(s: *Serve, server: *?web.Server, grpc_name: []const u8) !void {
+        if (s.grpc) |g| if (g.server) |*x| {
+            say("grpc://{s}", .{grpc_name});
+            _ = try std.Thread.spawn(.{}, h2.Server.work, .{x});
+        };
+        if (server.*) |*w| {
+            s.server = w;
+            say("{s}", .{w.name});
+            _ = try std.Thread.spawn(.{}, web.Server.work, .{w});
+        }
     }
 
     // The program is checked as it is written, for the errors to name it;
@@ -1057,6 +1132,11 @@ pub const Serve = struct {
                     _ = s.settled();
                     s.cluster.?.packs(j.packing, if (s.called) |x| x.journal.?.size else 0);
                     continue;
+                },
+                .spare => {
+                    s.end();
+                    s.startAgain() catch |e| say("{s}", .{files.why(e)});
+                    return 1;
                 },
                 .hand => {
                     if (s.leading) {
@@ -1500,21 +1580,18 @@ pub const Serve = struct {
         const until = h2.clock() + @as(i64, @intCast(milliseconds(s.o.timeout).?));
         if (s.cluster) |k| if (k.takes()) {
             // (another leads then, so that clients of the others notice nothing but a pause)
-            k.handing.store(true, .release);
-            if (s.grpc) |g| g.idle(h2.clock() + 250);
-            var j = Job{ .kind = .hand };
-            s.do(&j) catch {};
-            const last = h2.clock() + 2000;
-            if (!j.elsewhere) while (k.copies.?.now().role == .leader and h2.clock() < last) pause(2);
+            s.yields();
         };
         if (s.cluster) |k| k.handing.store(true, .release); // (it isn't to lead again)
         if (s.grpc) |g| g.drain(until);
         if (s.server) |w| w.close(5000);
         if (s.grpc) |g| g.idle(until); // (calls that the last requests made)
+        if (s.cluster) |k| k.leaves();
         s.stop();
     }
 
     fn stop(s: *Serve) void {
+        if (s.cluster) |k| if (k.isGuest()) c._exit(0); // (no program runs)
         var j = Job{ .kind = .stop };
         s.do(&j) catch {};
     }

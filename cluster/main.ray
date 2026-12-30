@@ -2,7 +2,7 @@
 # happened in one call, and what it is to do then.
 
 load("../system/host.ray", "entry", "json_encode")
-load("raft.ray", "LEADER", "NO_MESSAGE", "drop_through", "hand_over", "may_change", "new_raft", "propose", "read", "receive", "start", "tick", "written")
+load("raft.ray", "HEARS", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "force", "hand_over", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "tick", "written")
 load("servers.ray", "asked", "next_plan")
 
 def _random(seed):
@@ -16,13 +16,15 @@ def _random(seed):
     return random
 
 def _names(members):
-    """raft.ray's, of JSON: [first entry that says so, {name: has it a vote}] each."""
+    """raft.ray's, of JSON: [first entry that says so, {name: what it is}] each."""
     return [(x[0], x[1]) for x in members]
 
-def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, last, members):
+def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, last, members, commit):
     r = new_raft(me, silence, _random(seed))
-    start(r, now, term, vote, runs, base, base_term, last, _names(members))
-    state.update({"raft": r, "asks": []})
+    start(r, now, term, vote, runs, base, base_term, last, _names(members), commit)
+    # leaving: {copy that said that it ends: until when that counts}; lead: the one to lead instead of this
+    # one, until lead_by
+    state.update({"raft": r, "asks": [], "leaving": {}, "lead": "", "lead_by": 0})
     return _said(r, None), ""
 
 def _proposes(r, what, members = None):
@@ -32,12 +34,29 @@ def _proposes(r, what, members = None):
     n = propose(r, members)
     r["out"] = before + [(what, "", n, r["term"], NO_MESSAGE)] + r["out"]
 
-def _arrange(r, plan, asks):
-    """The plan that the copies are to agree on now in place of plan, or None: it stays."""
+def _away(r):
+    """Which copies haven't said anything to the one that leads for long."""
+    return [name for name, at in r["said"].items() if r["now"] - at > 5 * r["silence"]]
+
+LEAVES = 3000  # ms
+
+def _arrange(state, r, now):
+    """The plan that the copies are to agree on now in place of the last, or None: it stays."""
+    plan = state["plan"]
     new = plan
-    for x in asks:
-        new = asked(new, *x)
-    new = next_plan(new, r["me"], {name: r["last"] - n for name, n in r["match"].items() if n > 0})
+    for what, text, n in state["asks"]:
+        if what == "leaves":
+            state["leaving"][text] = now + LEAVES
+        elif what == "lead":
+            state["lead"] = text
+            state["lead_by"] = now + LEAVES
+        else:
+            new = asked(new, what, text, n)
+    state["asks"] = []
+    if now > state["lead_by"]:
+        state["lead"] = ""
+    away = _away(r) + [name for name, until in state["leaving"].items() if now < until]
+    new = next_plan(new, r["me"], state["lead"], {name: r["last"] - n for name, n in r["match"].items() if n > 0}, away)
     if json_encode(new) == json_encode(plan):
         return None
     _proposes(r, "plan", new["copies"])
@@ -49,6 +68,7 @@ def _go(state, now, events, plan):
     r = state["raft"]
     if plan is not None:
         state["plan"] = plan
+    forced = False
     for i, (what, n, text, m) in enumerate(events):
         if what == "receive":
             r["out"].append(("message", "", i, 0, NO_MESSAGE))  # (what is appended next is of that one)
@@ -60,19 +80,27 @@ def _go(state, now, events, plan):
         elif what == "read":
             if not read(r, n):
                 r["out"].append(("no_read", "", n, 0, NO_MESSAGE))
-        elif what == "hand_over":
-            hand_over(r, text)
         elif what == "drop_through":
             drop_through(r, n)
+        elif what == "force":
+            forced = r["role"] != LEADER
         else:
             state["asks"].append((what, text, n))
     tick(r, now)
     new = None
-    if r["role"] != LEADER:
+    if forced and r["role"] != LEADER:
+        force(r)
+        new = dict(state["plan"], copies = {name: VOTES if name == r["me"] else HEARS for name in state["plan"]["copies"]})
+        _proposes(r, "plan", new["copies"])
+    elif r["role"] != LEADER:
         state["asks"] = []  # (whoever asked asks the one that leads)
-    elif may_change(r):
-        new = _arrange(r, state["plan"], state["asks"])
-        state["asks"] = []
+        state["lead"] = ""
+    elif may_change(r) and r["hand_to"] == "":
+        if members_of(r).get(state["lead"], HEARS) == VOTES:
+            hand_over(r, state["lead"])
+            state["lead"] = ""
+        else:
+            new = _arrange(state, r, now)
     return _said(r, new), ""
 
 def _said(r, new):
@@ -84,7 +112,7 @@ def _said(r, new):
         "out": [[what, who, n, more, m if what == "send" else None] for what, who, n, more, m in out],
         "plan": new,
         # (of the one that leads: who hasn't said anything for long)
-        "away": [name for name, at in r["said"].items() if r["now"] - at > 5 * r["silence"]] if leads else [],
+        "away": _away(r) if leads else [],
         "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
     }
 

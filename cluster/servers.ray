@@ -5,7 +5,13 @@
 #   servers   their names, HOST:PORT#ID, in the order that they came. One that lost its files
 #             comes back with another ID, as it doesn't know any more whom it voted for
 #   backups   how many of them are to have a copy besides the one that leads (--backups)
-#   copies    {name: whether it has a vote}
+#   copies    {name: whether it has a vote, or what counts waits for it (raft.ray's VOTES, STEP)}
+#
+# With three copies or more, all have a vote, so another leads if the one that does fails.
+# Two can't tell which of them failed. So only one has a vote, and leads; what counts waits
+# for the other for as long as that one is there; and somebody has to say that it is to lead (--failover).
+
+load("raft.ray", "HEARS", "STEP", "VOTES")
 
 NEAR = 200  # how many entries a copy may lack that is to have a vote
 
@@ -24,25 +30,46 @@ def asked(plan, what, value, n):
         return dict(plan, backups = n)
     return plan
 
-def next_plan(plan, me, lacks):
-    """The plan that is to follow, one change of the copies at a time, or the same. me leads;
-    lacks: {name: how many entries that copy hasn't said yet that it has}, of those that have
-    said something."""
+def next_plan(plan, me, lead, lacks, away):
+    """The plan that is to follow, one change of the copies at a time, or the same. me leads.
+    lead: the one that is to have a vote, to lead next, or "". lacks: {name: how many entries that copy
+    hasn't said yet that it has}, of those that have said something. away: those that don't answer."""
     servers, copies = plan["servers"], plan["copies"]
-    # (whoever leads goes last, so that it can hand over)
-    for name in [n for n in copies if n != me] + [me]:
-        if name in copies and name not in servers:
-            return dict(plan, copies = {n: v for n, v in copies.items() if n != name})
-    # One that has nearly all gets its vote
-    for name, votes in copies.items():
-        if not votes and lacks.get(name, NEAR + 1) <= NEAR:
-            return dict(plan, copies = {n: v or n == name for n, v in copies.items()})
+    near = [n for n in copies if n != me and n not in away and lacks.get(n, NEAR + 1) <= NEAR]
     want = min(len(servers), plan["backups"] + 1)
+    by_itself = want > 2  # does another lead if this one fails?
+
+    def but(name, is_ = None):
+        """The plan with that copy so, or without it."""
+        if is_ is None:
+            return dict(plan, copies = {n: v for n, v in copies.items() if n != name})
+        return dict(plan, copies = copies | {name: is_})
+
+    for name in copies:
+        if name != me and name not in servers:
+            return but(name)
+    if me not in servers:
+        # (it goes last, so that it can hand over)
+        if [n for n in near if copies[n] == VOTES]:
+            return but(me)
+        want += 1
+    if lead in near and copies[lead] != VOTES:
+        return but(lead, VOTES)
+    voters = [n for n, is_ in copies.items() if is_ == VOTES]
+    new = [n for n in near if copies[n] != VOTES]
+    if by_itself and new and len(voters) + len(new) > 2:
+        return but(new[0], VOTES)
+    for name, is_ in copies.items():
+        if name == me or is_ == VOTES and (by_itself or name == lead):
+            continue
+        should = STEP if name in near else HEARS
+        if is_ != should:
+            return but(name, should)
     if len(copies) < want:
         for name in servers:
             if name not in copies:
-                return dict(plan, copies = copies | {name: False})
+                return but(name, HEARS)
     if len(copies) > want:
-        out = [n for n in servers if n in copies and n != me][-1]
-        return dict(plan, copies = {n: v for n, v in copies.items() if n != out})
+        others = [n for n in servers if n in copies and n != me]
+        return but(([n for n in others if n not in near] or others)[-1])
     return plan

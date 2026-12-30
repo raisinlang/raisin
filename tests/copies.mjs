@@ -73,7 +73,7 @@ class Copies {
     const p = spawn(command, [...first_,
       `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
       `--join=localhost:${this.peers[0]}`, `--address=localhost:${this.peers[i]}`, `--cluster=${this.cluster}`,
-      ...this.args(this, i), ...extra,
+      ...extra, ...this.args(this, i),
     ], { stdio: ["ignore", log, log], env: { ...process.env, ...env } });
     // (this.args ends with the program)
     p.from = this.log(i).length; // (what it says is after that)
@@ -904,7 +904,133 @@ give a Place_response:
   return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
 }
 
-const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig && !process.env.COPIES_ALL ? {} : { upgrade, rollback }) };
+// what --servers says of each, by its place: "leads", "backs up", ... "(away)"
+const does = async (c) => {
+  const { text } = await c.ask([0, 1, 2].find((i) => c.procs[i]?.exitCode === null && c.procs[i].signalCode === null), `--cluster=${c.cluster}`, "--servers", "x.ray");
+  return c.peers.map((p) => text.match(new RegExp(`^\\S+:${p}  (.*)$`, "m"))?.[1]);
+};
+const doing = async (what, c, want) => {
+  let got;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want)) return;
+  bad(`${what}: the servers are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+};
+const failover = (c, i, ...options) => c.ask(i, `--cluster=${c.cluster}`, ...options, "x.ray");
+const orders = async (c, prefix, to, seconds = 0.5) => (await client(c, prefix, 2, seconds, to)).answers;
+const journals = async (c, what, of, had) => {
+  let texts;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (new Set((texts = of.map((i) => readFileSync(c.journal(i), "utf8")))).size === 1) break;
+  if (new Set(texts).size !== 1) bad(`${what}: the journals differ: ${texts.map((t) => t.length)} bytes`);
+  const lost = had.filter((l) => !texts[0].includes(`"${l.split(":")[0]}"`));
+  if (lost.length > 0) bad(`${what}: ${lost.length} orders that were answered are gone: ${lost.slice(0, 3)}`);
+};
+
+// Two servers: neither can tell whether the other failed, so somebody says which is to lead
+async function two() {
+  const c = new Copies("two", base + 240, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=100", "tests/copies/ledger.ray"]);
+  for (const i of [0, 1]) {
+    c.start(i);
+    await c.up([i]);
+  }
+  await doing("two", c, ["leads", "backs up", undefined]);
+  let had = await orders(c, "a", [0, 1]);
+  await journals(c, "two", [0, 1], had);
+  same("--failover when one leads", (await failover(c, 1, "--failover")).status, 1);
+  // the backup fails: the other goes on, after a while
+  let load = client(c, "b", 3, 5, [0]);
+  await sleep(500);
+  await c.stop(1);
+  let { answers, said } = await load;
+  if (answers.length < 100) bad(`two: only ${answers.length} orders without the backup: ${said}`);
+  had = had.concat(answers);
+  await doing("without the backup", c, ["leads", "backs up: on the way  (away)", undefined]);
+  // then the one that led too, with events that the other hasn't: that one is made to lead
+  await c.stop(0);
+  c.start(1);
+  await until(() => c.log(1).slice(c.procs[1].from).includes("http://"), "two: the start of the backup");
+  await sleep(1500);
+  same("two: a page while none leads", (await c.page(1)).status, 503);
+  const no = await failover(c, 1, "--failover");
+  if (no.status !== 1 || !no.text.includes("--accept-loss")) bad(`--failover without the one that led: ${no.status} ${no.text}`);
+  const yes = await failover(c, 1, "--failover", "--accept-loss");
+  if (yes.status !== 0) bad(`--failover --accept-loss: ${yes.status} ${yes.text}`);
+  const has = readFileSync(c.journal(1), "utf8");
+  const lost = had.filter((l) => !has.includes(`"${l.split(":")[0]}"`));
+  if (lost.length === 0) bad("two: the one that led had nothing that the other hasn't");
+  const kept = had.filter((l) => !lost.includes(l)).concat(await orders(c, "c", [1]));
+  c.start(0);
+  await c.up([0, 1]);
+  await doing("both again", c, ["backs up", "leads", undefined]);
+  await journals(c, "both again", [0, 1], kept);
+  const unconfirmed = readFileSync(`${c.journal(0)}.unconfirmed`, "utf8");
+  same("the orders in .unconfirmed", lost.filter((l) => !unconfirmed.includes(`"${l.split(":")[0]}"`)), []);
+  had = kept;
+  // one hands over, asked or as it is stopped: nobody notices but for a pause
+  load = client(c, "d", 3, 4, [0, 1]);
+  await sleep(500);
+  const over = await failover(c, 0, `--failover=localhost:${c.peers[1]}`);
+  if (over.status !== 0 || !over.text.includes("Nothing is lost")) bad(`--failover of one that is there: ${over.status} ${over.text}`);
+  ({ answers, said } = await load);
+  if (!said.includes(" 0 sent again")) bad(`clients while one hands over: ${said}`);
+  had = had.concat(answers);
+  await doing("handed over", c, ["leads", "backs up", undefined]);
+  load = client(c, "e", 3, 4, [1]);
+  await sleep(500);
+  same("the exit status of one that leads", await c.stop(0, "SIGTERM"), 0);
+  ({ answers, said } = await load);
+  if (!said.includes(" 0 sent again")) bad(`clients of the other while the one that leads is stopped: ${said}`);
+  had = had.concat(answers);
+  c.start(0);
+  await doing("both at the end", c, ["backs up", "leads", undefined]);
+  await journals(c, "at the end", [0, 1], had);
+  same("two: the exit statuses", await Promise.all([0, 1].map((i) => c.stop(i, "SIGTERM"))), [0, 0]);
+  return `${had.length} orders, ${lost.length} unconfirmed; ${said}`;
+}
+
+// More servers than are to have a copy: the rest passes on what it is asked
+async function spare() {
+  const c = new Copies("spare", base + 260, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=100", "tests/copies/ledger.ray"]);
+  c.start(0, ["--backups=1"]);
+  await c.up([0]);
+  for (const i of [1, 2]) {
+    c.start(i);
+    await until(() => c.log(i).includes("http://"), `spare: the start of ${i}`);
+    await doing(`${i + 1} servers`, c, ["leads", "backs up", i === 1 ? undefined : "has no copy"]);
+  }
+  let had = await orders(c, "a", [2]);
+  const pages = await Promise.all([0, 1, 2].map((i) => c.page(i)));
+  same("spare: the pages", [pages[0].status, pages[1], pages[2]].map((x) => x.text ?? x), [200, pages[0].text, pages[0].text]);
+  same("spare: the health", [health(c.grpc[2]), health(c.grpc[2], "shop.Shop"), health(c.grpc[2], "raisin.leader")], ["SERVING", "SERVING", "NOT_SERVING"]);
+  // a server that is taken out makes room
+  const out = await failover(c, 2, `--remove=localhost:${c.peers[1]}`);
+  if (out.status !== 0) bad(`--remove: ${out.status} ${out.text}`);
+  same("the exit status of one that is removed", await c.procs[1].ended, 0);
+  await doing("one was removed", c, ["leads", undefined, "backs up"]);
+  had = had.concat(await orders(c, "b", [2]));
+  await journals(c, "one was removed", [0, 2], had);
+  // none is to have a backup; and all are
+  const load = client(c, "c", 3, 6, [0, 2]);
+  c.start(1, ["--backups=0"]);
+  await doing("--backups=0", c, ["leads", "has no copy", "has no copy"]);
+  await until(() => c.log(2).includes("is to have no copy any more"), "one gives its copy up");
+  const { answers, said } = await load;
+  had = had.concat(answers);
+  await until(() => c.log(2).split("http://").length === 3, "it goes on without a copy");
+  had = had.concat(await orders(c, "d", [1, 2]));
+  await c.stop(1, "SIGTERM");
+  c.start(1, ["--backups=2"]);
+  await doing("--backups=2", c, ["leads", "backs up", "backs up"]);
+  await journals(c, "--backups=2", [0, 1, 2], had);
+  await c.stop(0);
+  const next = await c.leader(0);
+  had = had.concat(await orders(c, "e", [1, 2]));
+  c.start(0);
+  await c.settled();
+  await journals(c, "at the end", [0, 1, 2], had);
+  same("spare: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+  return `${had.length} orders; ${said}`;
+}
+
+const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare } : {}), ...(zig && !process.env.COPIES_ALL ? {} : { upgrade, rollback }) };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);
