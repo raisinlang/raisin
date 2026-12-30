@@ -37,7 +37,7 @@ def _arrange(r, plan, asks):
     new = plan
     for x in asks:
         new = asked(new, *x)
-    new = next_plan(new, r["me"], {name: r["last"] - n for name, n in r["match"].items()})
+    new = next_plan(new, r["me"], {name: r["last"] - n for name, n in r["match"].items() if n > 0})
     if json_encode(new) == json_encode(plan):
         return None
     _proposes(r, "plan", new["copies"])

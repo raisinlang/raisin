@@ -26,7 +26,8 @@ def asked(plan, what, value, n):
 
 def next_plan(plan, me, lacks):
     """The plan that is to follow, one change of the copies at a time, or the same. me leads;
-    lacks: {name: how many entries that copy hasn't said yet that it has}."""
+    lacks: {name: how many entries that copy hasn't said yet that it has}, of those that have
+    said something."""
     servers, copies = plan["servers"], plan["copies"]
     # (whoever leads goes last, so that it can hand over)
     for name in [n for n in copies if n != me] + [me]:

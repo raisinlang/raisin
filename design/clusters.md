@@ -2,7 +2,7 @@
 
 **Status: step 1 is built (cluster/raft.ray): how copies agree, but nothing uses it yet.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
-[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for the tests that compare with starlark-go.
+[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it nothing needs Go.
 
 ## What there is in Go
 
@@ -63,7 +63,7 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 1. Raft, and its simulation (done) | Nothing to use yet | raft | medium |
 | 2. One group with backups: `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
 | 3. Its upgrades and rollbacks | The above, without a stop | upgrade and rollback with copies | medium |
-| 4. Without Go's server | host/serve goes, 21,000 lines; the servers' tests run once instead of twice; a fresh checkout is built without Go; `bin/raisinhost` (starlark-go as it is, and a few functions for files; then only for tests) is called `starlark-reference` | all but those of groups | small |
+| 4. Without Go's server | host/serve goes, 21,000 lines; the servers' tests run once instead of twice; a fresh checkout is built without Go; `bin/raisinhost` goes too: the compiler loads the few functions that it needs from its host, so that the stock `starlark` can build it from source, which checks the stored one, and what tests compare with starlark-go is recorded | all but those of groups | small |
 | 5. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
 | 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
 | 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |

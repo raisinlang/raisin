@@ -181,6 +181,7 @@ fn runIn(a: Allocator, shared: *Shared, args: []const [:0]const u8) !i32 {
 pub const Shared = struct {
     tools: Tools,
     keepers: ?*Keepers = null,
+    among: bool = false, // is this one of several copies of a server?
 
     pub fn init(a: Allocator) !Shared {
         if (native) return .{ .tools = .{ .a = a } };
@@ -285,8 +286,8 @@ pub const Command = struct {
         }
         if (backs_up) return c.backUp(file != null);
         if (o.journal) |path| {
-            if (!o.copy and files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path})))
-                return c.failed("{s} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies and {s}.cluster", .{ path, path, path });
+            if (!o.copy and !c.shared.among and files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path})))
+                return c.failed("{s} is that of one of several copies of a server (raisin serve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies", .{ path, path });
             const k = try c.own();
             journals.finish(k.journal, a, path) catch |x| return c.failed("can't use {s}: {s}", .{ path, if (x == error.Failed) k.journal.why else files.why(x) });
         }

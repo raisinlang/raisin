@@ -624,6 +624,7 @@ pub const Serve = struct {
         if (several) {
             if (o.journal.len == 0) return s.failed("several servers need a journal", .{});
             s.cluster = Cluster.enter(gpa, o.among, o.program, o.journal, s.shared.tools.root, &s.clustered, &s.why) catch |e| return e;
+            s.shared.among = true;
             if (o.secret.len > 0) return s.failed("--secret isn't for several servers: the secret is in their {s}", .{s.cluster.?.file.path});
             o.secret = s.cluster.?.secret;
         } else if (!native and !o.play and files.exists(try with(a, o.journal, ".copies")))

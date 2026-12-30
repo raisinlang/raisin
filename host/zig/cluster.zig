@@ -398,7 +398,7 @@ fn beside(a: Allocator, journal: []const u8) ![]const []const u8 {
     const name = std.fs.path.basename(journal);
     var out: std.ArrayList([]const u8) = .empty;
     for (try files.list(a, dir)) |f| {
-        const ext = after(f.name, name) orelse continue;
+        const ext = if (eql(u8, f.name, name)) "" else after(f.name, name) orelse continue;
         const is_number = ext.len > 1 and ext[0] == '.' and for (ext[1..]) |b| {
             if (!std.ascii.isDigit(b)) break false;
         } else true;
