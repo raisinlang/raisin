@@ -5,10 +5,10 @@
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
-const engine = @import("engine_v8.zig");
+const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
 const Apart = @import("apart.zig").Apart;
-const Tools = @import("tools.zig").Tools;
+const Tools = @import("engine.zig").Tools;
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
@@ -172,8 +172,7 @@ pub const Raisin = struct {
 
     fn module(r: *Raisin, name: []const u8) !*engine.Module {
         if (r.modules.get(name)) |m| return m;
-        const t = r.tools;
-        const m = try t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/journal/{s}.ray", .{ t.root, name }), &.{}));
+        const m = try r.tools.reactive(name);
         try r.modules.put(gpa, try gpa.dupe(u8, name), m);
         return m;
     }

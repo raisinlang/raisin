@@ -27,6 +27,7 @@ check() { # check <program> <input> <restart after line N>
   rm -f $d/$name.*
   prog=$src popts="$RUNFLAGS $flags"
   if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)
+    [ "$RAISIN" = tests/native_run.sh ] && return # (it runs no .wasm)
     $RAISIN --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
   fi
   run() { $RAISIN --changes $popts --journal=$d/$name.$1 "$prog"; }
@@ -76,12 +77,14 @@ check tests/extensions/for_events.ray tests/extensions/for_events.in 8
 
 # A snapshot that an earlier raisin took, of the first 4 lines of that input,
 # written as it did then (_r_unpack_old in compiler/ext/reactive.ray).
+if [ "$RAISIN" != tests/native_run.sh ]; then
 j=$d/old; rm -f $j $j.*
 cp tests/extensions/reactive_state_values.old $j.snapshot
 (tail -n +5 tests/extensions/reactive_state_values.in; echo .snapshot) |
   $RAISIN --journal=$j $(node tests/wasm_of.mjs tests/extensions/reactive_state_values.ray $RUNFLAGS) > /dev/null 2>&1
 cmp -s <(state $d/reactive_state_values.all) <(state $j) || bad "old: a different state"
 echo "snapshot: old: ok"
+fi
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become
 # segment <n>, which is replayed on restart; after the new snapshot was

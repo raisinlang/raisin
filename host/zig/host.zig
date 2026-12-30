@@ -150,7 +150,7 @@ pub fn Host(comptime E: type) type {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const a = arena.allocator();
-            const all = try trace.frames(a, &h.engine.debug, stack, plain, callnames);
+            const all = try trace.frames(a, h.engine.debug, stack, plain, callnames);
             h.client.vtable.write(h.client, .err, trace.format(a, all, message, plain) catch return error.OutOfMemory);
         }
 
@@ -211,11 +211,11 @@ pub fn Host(comptime E: type) type {
             // (most of these errors are never shown: only the innermost frames
             // are looked at, enough for where it happened, nearly always)
             var stack = try h.engine.stack(a, 8);
-            var all = try trace.frames(a, &h.engine.debug, stack, plain != 0, names);
+            var all = try trace.frames(a, h.engine.debug, stack, plain != 0, names);
             if (all.len == 0 or report_ != 0) {
                 stack = try h.engine.stack(a, ALL);
                 stack = @constCast(h.mine(stack));
-                if (all.len == 0) all = try trace.frames(a, &h.engine.debug, stack, plain != 0, names);
+                if (all.len == 0) all = try trace.frames(a, h.engine.debug, stack, plain != 0, names);
             }
             const at: trace.Frame = if (all.len > 0) all[all.len - 1] else .{ .file = "", .line = 0, .col = 0, .name = "", .builtin = null };
             if (report_ != 0) {
@@ -394,7 +394,7 @@ pub fn Host(comptime E: type) type {
         pub fn test_error(h: *Self, ptr: i32, len: i32) !void {
             _ = h.scratch.reset(.retain_capacity);
             const a = h.scratch.allocator();
-            const all = try trace.frames(a, &h.engine.debug, try h.engine.stack(a, ALL), false, &.{});
+            const all = try trace.frames(a, h.engine.debug, try h.engine.stack(a, ALL), false, &.{});
             const where = try a.alloc([]const u8, all.len);
             for (where, all) |*w, f| w.* = try std.fmt.allocPrint(a, "{s}:{d}:{d}", .{ f.file, f.line, f.col });
             const json = std.json.fmt(.{ .msg = @as([]const u8, h.mem(ptr, len)), .frames = where }, .{});

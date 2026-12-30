@@ -6,11 +6,12 @@
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
-const engine = @import("engine_v8.zig");
+const engine = @import("engine.zig").own;
+const native = @import("engine.zig").native;
 const disk = @import("disk.zig");
 const plain = @import("plain.zig");
 const wasm = @import("wasm.zig");
-const Tools = @import("tools.zig").Tools;
+const Tools = @import("engine.zig").Tools;
 const Raisin = @import("system.zig").Raisin;
 const Keepers = @import("system.zig").Keepers;
 const apart = @import("apart.zig");
@@ -23,6 +24,7 @@ const gpa = std.heap.c_allocator;
 const eql = std.mem.eql;
 
 pub const SAVE_SECONDS = 10;
+pub const KEYS = apart.KEYS;
 
 /// What is run on the journal.
 pub const Run = struct {
@@ -47,9 +49,9 @@ pub const Run = struct {
     }
 };
 
-/// The hash of a program, but for how it was compiled, and its arguments.
+/// The hash of a program (its Wasm but for how it was compiled, or a native one's file), and its arguments.
 pub fn keyOf(a: Allocator, bytes: []const u8, args: []const []const u8) ![]const u8 {
-    const code = try disk.hex(a, wasm.without(bytes, "raisin.cache"));
+    const code = try disk.hex(a, if (native) bytes else wasm.without(bytes, "raisin.cache"));
     return disk.hex(a, try std.fmt.allocPrint(a, "{s}{f}", .{ code, std.json.fmt(args, .{}) }));
 }
 
@@ -418,8 +420,14 @@ const Own = struct {
 
     fn init(run: *const Run, why: *[]const u8) !Own {
         const t = try gpa.create(Tools);
-        t.* = .{ .a = gpa, .root = run.root, .engine = engine.Engine.init() };
         errdefer why.* = t.why;
+        if (native) {
+            t.* = .{ .a = gpa };
+            const d = try gpa.create(disk.Disk);
+            d.* = .{};
+            return .{ .r = try Raisin.start(t, "journal", d), .module = try t.reactive("main"), .inputs = null };
+        }
+        t.* = .{ .a = gpa, .root = run.root, .engine = engine.Engine.init() };
         const d = try gpa.create(disk.Disk);
         d.* = .{};
         const inputs = if (run.recorded != null) try gpa.create(Recorded) else null;
@@ -431,6 +439,60 @@ const Own = struct {
 fn reason(e: anyerror, r: ?*Raisin, why: []const u8) []const u8 {
     if (e != error.Failed) return files.why(e);
     return if (why.len > 0) why else if (r) |x| x.why else "";
+}
+
+// ---- in a native program there can be no other of its collector, so another
+// process of the same program makes them, which that thread waits for.
+
+/// The first argument of that: "snapshot" or "state" follows, and what make takes.
+pub const MAKE = "--%make=";
+
+// How long it took (ns). error.Failed: why; error.Clock.
+fn elsewhere(run: *const Run, what: []const u8, numbers: [2]i64, why: *[]const u8) !?i64 {
+    var arena: std.heap.ArenaAllocator = .init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var argv: std.ArrayList([]const u8) = .empty;
+    try argv.appendSlice(a, &.{ "/proc/self/exe", try with(a, MAKE, what) });
+    try argv.appendSlice(a, &.{ try std.fmt.allocPrint(a, "{d}", .{std.c.getpid()}), run.path, run.key });
+    for (numbers) |n| try argv.append(a, try std.fmt.allocPrint(a, "{d}", .{n}));
+    if (run.keys) |k| try argv.append(a, try with(a, KEYS, k));
+    try argv.appendSlice(a, run.args);
+    const got = try std.process.run(a, files.io, .{ .argv = argv.items });
+    if (got.stderr.len > 0) files.put(2, got.stderr);
+    if (eql(u8, got.stdout, "clock")) return error.Clock;
+    if (plain.after(got.stdout, "+")) |took| return try std.fmt.parseInt(i64, took, 10);
+    why.* = try gpa.dupe(u8, plain.after(got.stdout, "-") orelse "the process that made it ended early");
+    return error.Failed;
+}
+
+/// What that process does: the exit status.
+pub fn make(a: Allocator, what: []const u8, args: []const [:0]const u8) !i32 {
+    // (without the program that waits for it, it isn't to change the journal's files)
+    _ = std.os.linux.prctl(@intFromEnum(std.os.linux.PR.SET_PDEATHSIG), @intFromEnum(std.posix.SIG.KILL), 0, 0, 0);
+    if (std.c.getppid() != try std.fmt.parseInt(i32, args[0], 10)) return 1;
+    var own: std.ArrayList([]const u8) = .empty;
+    for (args[5..]) |x| try own.append(a, x);
+    var run = try Run.init(a, args[1], "", "", own.items);
+    run.key = args[2];
+    const first = try std.fmt.parseInt(i64, args[3], 10);
+    const second = try std.fmt.parseInt(i64, args[4], 10);
+    var why: []const u8 = "";
+    var with_: ?Own = null;
+    const took = (if (eql(u8, what, "snapshot")) blk: {
+        run.releases = second != 0;
+        var s = Snapshots{ .run = &run };
+        s.make(&with_, first, &why) catch |e| break :blk e;
+        break :blk @as(?i64, 0);
+    } else blk: {
+        var s = States{ .run = &run, .seconds = 0 };
+        break :blk s.make(&with_, @intCast(first), second, &why);
+    }) catch |e| {
+        files.put(1, if (e == error.Clock) "clock" else try with(a, "-", reason(e, if (with_) |o| o.r else null, why)));
+        return 1;
+    };
+    files.put(1, try std.fmt.allocPrint(a, "+{d}", .{took orelse 0}));
+    return 0;
 }
 
 // ---- snapshots, made by a thread of their own, one after the other. One that
@@ -467,7 +529,9 @@ const Snapshots = struct {
             };
             made = n;
             var why: []const u8 = "";
-            s.make(&own, n, &why) catch |e|
+            (if (native) made: {
+                _ = elsewhere(s.run, "snapshot", .{ n, @intFromBool(s.run.releases) }, &why) catch |e| break :made e;
+            } else s.make(&own, n, &why)) catch |e|
                 std.debug.print("raisin: snapshot of {s} failed: {s}\n", .{ s.run.path, reason(e, if (own) |o| o.r else null, why) });
         }
     }
@@ -564,7 +628,8 @@ const States = struct {
                 break :blk s.want;
             };
             var why: []const u8 = "";
-            const took = s.make(&own, want.offset, want.seq, &why) catch |e| blk: {
+            const made = if (native) elsewhere(s.run, "state", .{ @intCast(want.offset), want.seq }, &why) else s.make(&own, want.offset, want.seq, &why);
+            const took = made catch |e| blk: {
                 if (e != error.Clock) std.debug.print("raisin: the state of {s} wasn't saved (a restart replays the journal): {s}\n", .{ s.run.path, reason(e, if (own) |o| o.r else null, why) });
                 break :blk null;
             };

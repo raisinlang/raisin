@@ -1,11 +1,13 @@
-//! Runs the program that is built into this one as native code (lib/zig.ray),
-//! for host.zig.
+//! Runs the programs that are built into this one as native code (lib/zig.ray),
+//! for host.zig: with what engine_v8.zig has of the same name. Each is a unit
+//! (native/common.zig); they share a thread, a stack and a collector. A
+//! unit can be run several times at once, by this: its variables are in one
+//! place, so those of another run of it are kept aside meanwhile.
 const std = @import("std");
 const host = @import("host.zig");
 const files = @import("files.zig");
 const wasm = @import("wasm.zig");
-const rt = @import("rt");
-const prog = @import("prog");
+const common = @import("native/common.zig");
 
 const gpa = std.heap.c_allocator;
 const Host = host.Host(Program);
@@ -14,35 +16,192 @@ const Host = host.Host(Program);
 /// on is a fault.)
 pub const STACK = 512 << 20;
 
-extern fn raisin_gc_init(stack: usize, options: ?[*:0]const u8) [*]usize;
+extern fn raisin_gc_init(stack: usize, options: ?[*:0]const u8, types: [*]const common.Type) void;
 
-/// What ended a call of the program's, and is on its way to who made it.
+/// What ended a call of a program's, and is on its way to who made it.
 const Passing = union(enum) {
     raised: *const host.Raised,
     trap: struct { why: []const u8, stack: []const u32 },
     thrown: usize, // its own exception, for one of its own handlers
 };
 
+// ---- the units: which there are, build.sh decides
+
+const NAMES = [_][]const u8{ "journal", "parts", "releases", "main" };
+
+pub const Module = struct {
+    unit: *const common.Unit,
+    debug: Debug,
+    first: []const u8, // its variables, as they are before it runs
+    in_place: ?*Program = null, // whose variables are where its code has them
+    active: bool = false, // is it being called?
+
+    fn vars(m: *const Module) []u8 {
+        return m.unit.vars[0 .. @intFromPtr(m.unit.vars_end) - @intFromPtr(m.unit.vars)];
+    }
+    fn mem(m: *const Module) []u8 {
+        return @constCast(m.unit.mem.all());
+    }
+};
+
+var modules: [NAMES.len]?Module = undefined;
+var bottom: usize = 0; // where the stack begins
+
+fn unitOf(comptime name: []const u8) ?*const common.Unit {
+    return @extern(?*const common.Unit, .{ .name = "raisin_unit_" ++ name, .linkage = .weak });
+}
+
+/// Before anything else here, by the thread that runs programs, near the beginning of its stack.
+pub fn start() !void {
+    bottom = @frameAddress() + 16;
+    // (its pages are only taken where they are used)
+    const types = try std.heap.page_allocator.alloc(common.Type, NAMES.len * common.TYPES);
+    inline for (NAMES, &modules) |name, *m| {
+        m.* = null;
+        if (unitOf(name)) |u| {
+            @memcpy(types[u.base..][0..u.types_count], u.types[0..u.types_count]);
+            m.* = .{ .unit = u, .debug = .{ .unit = u }, .first = undefined };
+            m.*.?.first = try gpa.dupe(u8, m.*.?.vars());
+        }
+    }
+    const options = files.env("RAISIN_GC") orelse "heap-size-policy=growable";
+    raisin_gc_init(bottom, try gpa.dupeSentinel(u8, options, 0), types.ptr);
+    mine = true;
+    try faults();
+}
+
+/// null: it isn't built into this.
+pub fn module(name: []const u8) ?*Module {
+    for (NAMES, &modules) |n, *m| if (std.mem.eql(u8, n, name)) return if (m.*) |*x| x else null;
+    return null;
+}
+
+/// (As tools.zig's: what system.zig and journal.zig ask of it.)
+pub const Tools = struct {
+    a: std.mem.Allocator,
+    why: []const u8 = "", // of error.Failed: all that is to be said
+
+    pub fn failed(t: *Tools, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
+        t.why = try std.fmt.allocPrint(t.a, f ++ "\n", args);
+        return error.Failed;
+    }
+
+    pub fn system(t: *Tools, dir: []const u8) !*Module {
+        return t.reactive(dir);
+    }
+
+    pub fn reactive(t: *Tools, name: []const u8) !*Module {
+        return module(name) orelse t.failed("raisin: {s} isn't built into this program", .{name});
+    }
+
+    pub fn load(t: *Tools, _: []const u8) !*Module {
+        return t.failed("raisin: a native program runs no others yet", .{});
+    }
+
+    pub fn ownChecker(t: *Tools) !*Module {
+        return t.load("");
+    }
+};
+
+// Programs are here, and their variables while they aren't in place, where the
+// collector finds what they refer to: it looks through all of a program's own data.
+var programs: [8]?Program = @splat(null);
+var aside: [programs.len][1 << 16]u8 align(8) = undefined;
+
+var now: *Program = undefined; // the one that runs
+
 pub const Program = struct {
     pub const Ref = usize;
 
-    debug: Debug = .{},
+    module: *Module,
+    debug: *Debug,
     host: Host,
-    top: usize, // where its stack begins
+    index: usize,
+    mem: []u8 = &.{}, // while it isn't in place
+    top: usize = 0, // where its part of the stack begins
     passing: Passing = undefined,
 
     /// The exit status, as engine_v8.zig's.
-    pub fn run(client: *host.Client, args: []const []const u8) !i32 {
-        const p = &the;
-        p.* = .{ .host = .{ .engine = p, .client = client, .args = args }, .top = @frameAddress() };
-        const options = files.env("RAISIN_GC") orelse "heap-size-policy=growable";
-        rt.mut.* = raisin_gc_init(p.top + 16, try gpa.dupeSentinel(u8, options, 0));
-        rt.trapped.* = &trapped;
-        rt.uncaught.* = &uncaught;
-        mine = true;
-        try faults();
-        var none: u8 = 0;
-        if (rt.raisin_guard(&none, &start) == 0) return 0;
+    pub fn run(m: *Module, client: *host.Client, args: []const []const u8, comptime _: []const u8, _: []const i64) !i32 {
+        const p = try make(m, client, args);
+        defer p.close();
+        return p.enter(.begin);
+    }
+
+    /// As engine_v8.zig's.
+    pub fn open(m: *Module, client: *host.Client, args: []const []const u8, status: *i32) !?*Program {
+        const p = try make(m, client, args);
+        status.* = try p.enter(.begin);
+        if (status.* == 0 and p.host.kept_call != null) return p;
+        p.close();
+        return null;
+    }
+
+    fn make(m: *Module, client: *host.Client, args: []const []const u8) !*Program {
+        const i = for (programs, 0..) |x, i| {
+            if (x == null) break i;
+        } else return error.TooManyPrograms;
+        if (m.vars().len > aside[i].len) return error.TooManyVariables;
+        programs[i] = .{ .module = m, .debug = &m.debug, .index = i, .host = undefined };
+        const p = &programs[i].?;
+        p.host = .{ .engine = p, .client = client, .args = args };
+        try p.place();
+        @memcpy(m.vars(), m.first);
+        @memset(m.mem(), 0);
+        return p;
+    }
+
+    pub fn close(p: *Program) void {
+        if (p.module.in_place == p) p.module.in_place = null;
+        gpa.free(p.mem);
+        p.host.deinit();
+        @memset(&aside[p.index], 0);
+        programs[p.index] = null;
+    }
+
+    /// Calls what the program gave to be called; the exit status.
+    pub fn again(p: *Program) !i32 {
+        return p.enter(.again);
+    }
+
+    // Puts its variables in place, and those that are there aside.
+    fn place(p: *Program) !void {
+        const m = p.module;
+        if (m.active) return error.Busy;
+        if (m.in_place == p) return;
+        const vars = m.vars();
+        if (m.in_place) |other| {
+            if (other.mem.len == 0) other.mem = try gpa.alloc(u8, m.mem().len);
+            @memcpy(other.mem, m.mem());
+            @memcpy(aside[other.index][0..vars.len], vars);
+        }
+        m.in_place = p;
+        if (p.mem.len == 0) return; // (it begins)
+        @memcpy(m.mem(), p.mem);
+        @memcpy(vars, aside[p.index][0..vars.len]);
+    }
+
+    fn enter(p: *Program, comptime what: enum { begin, again }) !i32 {
+        try p.place();
+        const before = now;
+        p.top = @frameAddress();
+        p.module.active = true;
+        now = p;
+        const S = struct {
+            fn go(c: *anyopaque) callconv(.c) c_int {
+                const x: *Program = @ptrCast(@alignCast(c));
+                const u = x.module.unit;
+                if (what == .begin) {
+                    u.init();
+                    u.main();
+                } else (if (x.host.client.keeps == .entry) u.test_call0 else u.reactive_call0).?(x.host.kept_call.?);
+                return 0;
+            }
+        };
+        const threw = common.raisin_guard(p, &S.go) != 0;
+        now = before;
+        p.module.active = false;
+        if (!threw) return 0;
         return switch (p.passing) {
             .raised => |r| p.host.report(r),
             .trap => |t| p.host.reportTrap(t.why, t.stack),
@@ -50,16 +209,10 @@ pub const Program = struct {
         };
     }
 
-    fn start(_: *anyopaque) callconv(.c) c_int {
-        prog.init();
-        prog.exports.main();
-        return 0;
-    }
-
     // ---- for host.zig
 
-    pub fn memory(_: *Program) []u8 {
-        return rt.mem;
+    pub fn memory(p: *Program) []u8 {
+        return p.module.mem();
     }
 
     pub fn stack(p: *Program, a: std.mem.Allocator, limit: usize) ![]u32 {
@@ -84,28 +237,30 @@ pub const Program = struct {
     }
 
     pub fn callnames(p: *Program, a: std.mem.Allocator) ![]const []const u8 {
-        if (!@hasDecl(prog.exports, "callname_count")) return &.{};
-        const names = try a.alloc([]const u8, @intCast(prog.exports.callname_count()));
-        for (names, 0..) |*out, i| out.* = try a.dupe(u8, p.memory()[0..@intCast(prog.exports.callname_get(@intCast(i)))]);
+        const u = p.module.unit;
+        const count = u.callname_count orelse return &.{};
+        const names = try a.alloc([]const u8, @intCast(count()));
+        for (names, 0..) |*out, i| out.* = try a.dupe(u8, p.memory()[0..@intCast(u.callname_get.?(@intCast(i)))]);
         return names;
     }
 
     pub fn hold(_: *Program, f: Ref) Ref {
-        return f; // (the collector doesn't move it, but nor does it see it here: no program is kept yet)
+        return f; // (host.zig keeps it in the Program, where the collector finds it, and so doesn't move it)
     }
 
     pub fn call(p: *Program, comptime name: []const u8, f: Ref) host.Stop!?*const host.Raised {
-        if (!@hasDecl(prog.exports, name)) return p.host.broken("this program has no " ++ name);
-        const S = struct {
+        const g = @field(p.module.unit, name) orelse return p.host.broken("this program has no " ++ name);
+        const Call = struct {
+            g: *const fn (usize) callconv(.c) void,
+            f: usize,
             fn go(c: *anyopaque) callconv(.c) c_int {
-                const given: *const Ref = @ptrCast(@alignCast(c));
-                const g = @field(prog.exports, name);
-                _ = g(given.*);
+                const x: *const @This() = @ptrCast(@alignCast(c));
+                x.g(x.f);
                 return 0;
             }
         };
-        var given = f;
-        if (rt.raisin_guard(&given, &S.go) == 0) return null;
+        var x = Call{ .g = g, .f = f };
+        if (common.raisin_guard(&x, &Call.go) == 0) return null;
         if (p.passing == .raised and host.caught(p.passing.raised)) return p.passing.raised;
         return error.Passing;
     }
@@ -115,11 +270,10 @@ pub const Program = struct {
     }
 };
 
-var the: Program = undefined;
-
 /// Which calls of the program's are at which addresses: what trace.zig asks.
 /// Each of a stack's is the index of the mark after it.
 const Debug = struct {
+    unit: *const common.Unit,
     marks: []Place = &.{}, // by address
     ready: bool = false,
     files: []const []const u8 = &.{},
@@ -134,19 +288,20 @@ const Debug = struct {
         if (d.ready) return;
         d.ready = true;
         var w = wasm.Debug{ .bytes = "", .ends = &.{} };
-        w.names(gpa, prog.raisin_debug) catch return;
-        w.places(gpa, prog.raisin_pos) catch return;
+        w.names(gpa, d.unit.debug.all()) catch return;
+        w.places(gpa, d.unit.pos.all()) catch return;
         d.files = w.files;
         d.builtins = w.builtins;
         d.funcs = w.funcs;
         d.pos = w.pos;
-        const all = rt.marks();
+        const from: [*]const common.Mark = @ptrCast(d.unit.marks);
+        const all = from[0 .. (@intFromPtr(d.unit.marks_end) - @intFromPtr(from)) / @sizeOf(common.Mark)];
         d.marks = gpa.alloc(Place, all.len) catch return;
         for (d.marks, all) |*p, *m| p.* = .{ .address = m.address(), .func = m.func, .tag = m.tag };
         std.mem.sortUnstable(Place, d.marks, {}, struct {
             fn less(_: void, x: Place, y: Place) bool {
                 // (at one address: the end of a call, and the beginning of the next)
-                return x.address < y.address or (x.address == y.address and x.func != rt.BEFORE and y.func == rt.BEFORE);
+                return x.address < y.address or (x.address == y.address and x.func != common.BEFORE and y.func == common.BEFORE);
             }
         }.less);
     }
@@ -158,7 +313,7 @@ const Debug = struct {
             const mid = (lo + hi) / 2;
             if (d.marks[mid].address < address) lo = mid + 1 else hi = mid;
         }
-        if (lo == 0 or lo == d.marks.len or d.marks[lo].func == rt.BEFORE or d.marks[lo - 1].func != rt.BEFORE) return null;
+        if (lo == 0 or lo == d.marks.len or d.marks[lo].func == common.BEFORE or d.marks[lo - 1].func != common.BEFORE) return null;
         return @intCast(lo);
     }
 
@@ -176,20 +331,20 @@ const Debug = struct {
 
 // ---- what stops a program
 
-fn trapped(t: rt.Trap) callconv(.c) noreturn {
+export fn raisin_trapped(t: common.Trap) callconv(.c) noreturn {
     @branchHint(.cold);
     fault(t.why(), null, @frameAddress());
 }
 
 fn fault(why: []const u8, at: ?usize, fp: usize) noreturn {
-    const all = the.walk(gpa, 200000, at, fp) catch &.{};
-    the.passing = .{ .trap = .{ .why = why, .stack = all } };
-    rt.unwind();
+    const all = now.walk(gpa, 200000, at, fp) catch &.{};
+    now.passing = .{ .trap = .{ .why = why, .stack = all } };
+    common.unwind();
 }
 
-fn uncaught() callconv(.c) noreturn {
-    the.passing = .{ .thrown = rt.thrown.* };
-    rt.unwind();
+export fn raisin_uncaught() callconv(.c) noreturn {
+    now.passing = .{ .thrown = common.raisin_thrown };
+    common.unwind();
 }
 
 threadlocal var mine: bool = false; // is this the thread that the program runs in?
@@ -218,8 +373,8 @@ fn faulted(sig: std.posix.SIG, info: *const std.posix.siginfo_t, context: ?*anyo
     const at = @intFromPtr(info.fields.sigfault.addr);
     const pc: usize = @intCast(c.?.getPc());
     const fp: usize = @intCast(c.?.getFp());
-    const deep = at < the.top -| (STACK - (4 << 20)) and at > the.top -| (STACK + (4 << 20));
-    fault(if (deep) "Maximum call stack size exceeded" else rt.Trap.why(.null), pc, fp);
+    const deep = at < bottom -| (STACK - (4 << 20)) and at > bottom -| (STACK + (4 << 20));
+    fault(if (deep) "Maximum call stack size exceeded" else common.Trap.why(.null), pc, fp);
 }
 
 // ---- the host functions, as the program calls them
@@ -232,14 +387,14 @@ fn done(got: anytype) result(@TypeOf(got)) {
     if (@typeInfo(@TypeOf(got)) != .error_union) return got;
     return got catch |e| {
         switch (@as(anyerror, e)) {
-            error.Passing => if (the.passing == .thrown) rt.throw(the.passing.thrown),
-            error.Raised => the.passing = .{ .raised = the.host.raised },
+            error.Passing => if (now.passing == .thrown) common.throw(now.passing.thrown),
+            error.Raised => now.passing = .{ .raised = now.host.raised },
             else => {
-                _ = @intFromError(the.host.broken(@errorName(e)));
-                the.passing = .{ .raised = the.host.raised };
+                _ = @intFromError(now.host.broken(@errorName(e)));
+                now.passing = .{ .raised = now.host.raised };
             },
         }
-        rt.unwind();
+        common.unwind();
     };
 }
 
@@ -247,31 +402,30 @@ fn wrapped(comptime name: []const u8) Wrapped(name) {
     const f = @field(Host, name);
     const P = @typeInfo(@TypeOf(f)).@"fn".param_types;
     const R = result(@typeInfo(@TypeOf(f)).@"fn".return_type.?);
-    const h = &the.host;
     return switch (P.len) {
         1 => struct {
             fn go() callconv(.c) R {
-                return done(f(h));
+                return done(f(&now.host));
             }
         }.go,
         2 => struct {
             fn go(a: P[1].?) callconv(.c) R {
-                return done(f(h, a));
+                return done(f(&now.host, a));
             }
         }.go,
         3 => struct {
             fn go(a: P[1].?, b: P[2].?) callconv(.c) R {
-                return done(f(h, a, b));
+                return done(f(&now.host, a, b));
             }
         }.go,
         4 => struct {
             fn go(a: P[1].?, b: P[2].?, c: P[3].?) callconv(.c) R {
-                return done(f(h, a, b, c));
+                return done(f(&now.host, a, b, c));
             }
         }.go,
         5 => struct {
             fn go(a: P[1].?, b: P[2].?, c: P[3].?, d: P[4].?) callconv(.c) R {
-                return done(f(h, a, b, c, d));
+                return done(f(&now.host, a, b, c, d));
             }
         }.go,
         else => @compileError(name),
@@ -326,7 +480,67 @@ pub const imports = struct {
     pub const value_text = wrapped("value_text");
 };
 
-// (for the program's other parts)
 comptime {
     for (@typeInfo(imports).@"struct".decl_names) |name| @export(&@field(imports, name), .{ .name = "raisin_h_" ++ name });
+}
+
+// ---- native/common.zig's exceptions
+comptime {
+    asm (
+        \\.text
+        \\.globl raisin_try
+        \\raisin_try:
+        \\ pushq %rbp
+        \\ movq %rsp, %rbp
+        \\ pushq %rbx
+        \\ pushq %r12
+        \\ pushq %r13
+        \\ pushq %r14
+        \\ pushq %r15
+        \\ pushq raisin_handler(%rip)
+        \\ movq %rsp, raisin_handler(%rip)
+        \\ callq *%rsi
+        \\1: popq raisin_handler(%rip)
+        \\ popq %r15
+        \\ popq %r14
+        \\ popq %r13
+        \\ popq %r12
+        \\ popq %rbx
+        \\ popq %rbp
+        \\ retq
+        \\.globl raisin_throw
+        \\raisin_throw:
+        \\ movq raisin_handler(%rip), %rsp
+        \\ movl $-1, %eax
+        \\ jmp 1b
+        \\.globl raisin_guard
+        \\raisin_guard:
+        \\ pushq %rbp
+        \\ movq %rsp, %rbp
+        \\ pushq %rbx
+        \\ pushq %r12
+        \\ pushq %r13
+        \\ pushq %r14
+        \\ pushq %r15
+        \\ pushq raisin_handler(%rip)
+        \\ pushq raisin_guarded(%rip)
+        \\ subq $8, %rsp
+        \\ movq %rsp, raisin_guarded(%rip)
+        \\ callq *%rsi
+        \\2: addq $8, %rsp
+        \\ popq raisin_guarded(%rip)
+        \\ popq raisin_handler(%rip)
+        \\ popq %r15
+        \\ popq %r14
+        \\ popq %r13
+        \\ popq %r12
+        \\ popq %rbx
+        \\ popq %rbp
+        \\ retq
+        \\.globl raisin_unwind
+        \\raisin_unwind:
+        \\ movq raisin_guarded(%rip), %rsp
+        \\ movl $-1, %eax
+        \\ jmp 2b
+    );
 }
