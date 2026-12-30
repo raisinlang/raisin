@@ -1,0 +1,418 @@
+# interp.ray — runs a program without making WebAssembly of it: the
+# instructions that the code generator gives (compile_program's module) are
+# turned into code for the registers of a frame, and run() runs that. A call
+# of the runtime is a call of the interpreter's own runtime (lib/natives.ray),
+# so a value is the same as in a compiled program, and the meaning of each
+# construct is written in the code generator alone.
+#
+#   node host/run.mjs out/interp.wasm -- [the compiler's options] prog.ray
+#
+# (tests/interp.sh makes out/interp.wasm.) An experiment: errors have the
+# positions of the interpreter's own code yet, not the program's, and a
+# program that reads its arguments sees the interpreter's.
+#
+# A frame is a list: the function's locals, a register for each depth of
+# the operand stack, and from the end back the constants. Code is a flat
+# list: an operation, then its operands: registers, targets, constants.
+
+load("../lib/wasm.ray", "NO_TYPE", "instructions")
+load("codegen.ray", "compile_program")
+
+MOVE, JUMP, IF, IFNOT, IFNULL, IFSET, RET, NATIVE, CALL, GET, SET, ADD, SUB, MUL, LT, GT, GE, NE, EQZ, STOP, FUNC, ISNULL, TRY, END, FLOAT, LE, EQ = range(27)
+
+_BINARY = {"i32.add": ADD, "i64.add": ADD, "i32.sub": SUB, "i64.mul": MUL, "i64.lt_s": LT, "i32.gt_s": GT,
+           "i64.gt_s": GT, "i64.ge_u": GE, "i32.ne": NE, "i64.ne": NE, "i32.eq": EQ, "i64.eq": EQ, "i32.ge_s": GE, "i64.ge_s": GE, "i32.lt_s": LT, "i64.le_s": LE, "i32.le_s": LE, "i64.sub": SUB, "i32.ge_u": GE}
+_SAME = {"ref.i31": True, "i64.extend_i32_u": True, "i32.wrap_i64": True, "ref.cast": True, "ref.as_non_null": True}
+
+def new_vm(m):
+    """What runs m, compile_program's module."""
+    names = test_natives().split("\n")
+    natives = {n: i for i, n in enumerate(names)}
+    vm = {
+        "m": m,
+        "natives": natives,
+        "null": None,
+        "funcs": {f["name"]: f for f in m["funcs"]},
+        "index": {},  # the name of a function -> its place in code, frames
+        "code": [],
+        "frames": [],
+        "names": [],
+        "strings": {fn: s for s, fn in m["strpool"]["consts"].items()},
+        "globals": [],  # their values
+        "global_at": {},  # name -> place in globals
+        "made": {},  # the id of a function -> the place of its code
+    }
+    test_set_interpreter(lambda f, args, kw: _called(vm, f, args, kw))
+    vm["null"] = test_native(natives["global.get n_nullv"], [])
+    return vm
+
+def _called(vm, f, args, kw):
+    """The runtime calls f, a function that FUNC made: as its code does, a
+    "dyn_" function of the code generator's, which binds the arguments."""
+    return run(vm, vm["made"][test_native(vm["natives"]["struct.get Func id"], [f])], [f, args, kw])
+
+def _place(vm, name):
+    """Where function name's code is; it is translated when first called."""
+    i = vm["index"].get(name)
+    if type(i) == "NoneType":
+        i = len(vm["code"])
+        vm["index"][name] = i
+        vm["code"].append([])
+        vm["frames"].append([])
+        vm["names"].append(name)
+    return i
+
+def _global(vm, name):
+    """The place of a global of the program's own."""
+    i = vm["global_at"].get(name)
+    if type(i) == "NoneType":
+        g = vm["m"]["globals"][vm["m"]["global_index"][name]]
+        i = len(vm["globals"])
+        vm["global_at"][name] = i
+        vm["globals"].append(vm["null"])
+        code, frame = translate(vm, [], [], instructions(g["init"]))
+        vm["code"].append(code)
+        vm["frames"].append(frame)
+        vm["names"].append(name)
+        vm["globals"][i] = run(vm, len(vm["code"]) - 1, [])
+    return i
+
+def translate(vm, params, locals, body):
+    """The code and the frame of a function."""
+    natives, funcs, null = vm["natives"], vm["funcs"], vm["null"]
+    reg = {}
+    frame = []
+    for n, t in params + locals:
+        reg[n] = len(frame)
+        frame.append(null if t[0] == 0 else 0)
+    base = len(frame)
+    consts = []
+    code = []
+    stack = []  # a register each
+    blocks = []  # (label, height, result, is a loop, start, jumps to patch, else jump)
+    high = [0]
+
+    def temp():
+        r = base + len(stack)
+        high[0] = max(high[0], len(stack) + 1)
+        stack.append(r)
+        return r
+
+    def const(x):
+        consts.append(x)
+        stack.append(-len(consts))
+
+    def own(all):
+        """No register of a local on the stack (or none of local `all`)."""
+        for i in range(len(stack)):
+            if stack[i] >= 0 and stack[i] < base and (all < 0 or stack[i] == all):
+                code.extend([MOVE, base + i, stack[i]])
+                high[0] = max(high[0], i + 1)
+                stack[i] = base + i
+
+    def leave(label, value):
+        """A jump to a block, whose target is filled in at its end."""
+        b = [b for b in blocks if b[0] == label][-1]
+        if b[3]:
+            return b, b[4]
+        if b[2] and value != base + b[1]:
+            code.extend([MOVE, base + b[1], value])
+            high[0] = max(high[0], b[1] + 1)
+        return b, 0
+
+    def jump(op, args, b, target):
+        code.append(op)
+        code.extend(args)
+        code.append(target)
+        if not b[3]:
+            b[5].append(len(code) - 1)
+
+    def native(name, n):
+        args = stack[len(stack) - n:] if n else []
+        del_from(stack, len(stack) - n)
+        d = temp()
+        code.extend([NATIVE, d, natives[name]])
+        code.append(n)
+        code.extend(args)
+
+    dead = -1  # in code that is never reached: how many blocks deep
+    for ins in body:
+        o, a, b, n, t, _ = ins
+        if dead >= 0:
+            if o in ("block", "loop", "if", "try_table"):
+                dead += 1
+                continue
+            if o == "end" and dead > 0:
+                dead -= 1
+                continue
+            if dead > 0 or o not in ("end", "else"):
+                continue
+        if o == "local.get":
+            stack.append(reg[a])
+        elif o == "local.set" or o == "local.tee":
+            v = stack.pop()
+            own(reg[a])
+            code.extend([MOVE, reg[a], v])
+            if o == "local.tee":
+                stack.append(reg[a])
+        elif o == "i32.const" or o == "i64.const":
+            const(n)
+        elif o == "ref.null":
+            const(null)
+        elif o in _SAME or o == "@pos":
+            pass
+        elif o == "drop":
+            stack.pop()
+        elif o in _BINARY:
+            y, x = stack.pop(), stack.pop()
+            code.extend([_BINARY[o], temp(), x, y])
+        elif o == "i32.eqz" or o == "i64.eqz":
+            x = stack.pop()
+            code.extend([EQZ, temp(), x])
+        elif o == "ref.is_null":
+            x = stack.pop()
+            code.extend([ISNULL, temp(), x])
+        elif o == "call":
+            if a in vm["strings"]:
+                const(vm["strings"][a])
+            elif a in natives:
+                native(a, len(funcs[a]["params"]))
+            else:
+                k = len(funcs[a]["params"])
+                args = stack[len(stack) - k:] if k else []
+                del_from(stack, len(stack) - k)
+                results = funcs[a]["results"]
+                d = temp()
+                if not results:
+                    stack.pop()
+                code.extend([CALL, d, _place(vm, a), k])
+                code.extend(args)
+            if a in natives and not funcs[a]["results"]:
+                stack.pop()
+        elif o == "global.get":
+            g = vm["m"]["globals"][vm["m"]["global_index"][a]]
+            if ("global.get " + a) in natives:
+                if g["mutable"]:
+                    native("global.get " + a, 0)
+                else:
+                    const(test_native(natives["global.get " + a], []))
+            else:
+                k = _global(vm, a)
+                code.extend([GET, temp(), k])
+        elif o == "global.set":
+            if ("global.set " + a) in natives:
+                native("global.set " + a, 1)
+                stack.pop()
+            else:
+                code.extend([SET, _global(vm, a), stack.pop()])
+        elif o == "ref.func":
+            const(_place(vm, a))
+        elif o == "struct.new" and a == "Func":
+            native("func", 5)
+            f, k = stack.pop(), stack.pop()
+            code.extend([FUNC, temp(), f, k])
+        elif o in ("ref.test",):
+            native("ref.test " + t[2], 1)
+        elif o == "ref.eq":
+            native(o, 2)
+        elif o == "array.new_fixed":
+            native(o + " " + a, n)
+        elif o == "array.len":
+            native("array.len Vals", 1)
+        elif o == "array.get":
+            native("array.get " + a, 2)
+        elif o == "struct.new":
+            native("struct.new " + a, len(vm["m"]["fields"][a]))
+        elif o == "struct.get" or o == "struct.set":
+            native(o + " " + a + " " + b, 1 if o == "struct.get" else 2)
+            if o == "struct.set":
+                stack.pop()
+        elif o == "f64.convert_i64_s":
+            x = stack.pop()
+            code.extend([FLOAT, temp(), x])
+        elif o == "try_table":
+            own(-1)
+            c = [bl for bl in blocks if bl[0] == b][-1]
+            high[0] = max(high[0], c[1] + 1)
+            code.extend([TRY, base + c[1], 0, 0])
+            c[5].append(len(code) - 2)
+            blocks.append(("%try", len(stack), t != NO_TYPE, False, 0, [len(code) - 1], []))
+        elif o == "block" or o == "loop":
+            own(-1)
+            blocks.append((a, len(stack), t != NO_TYPE, o == "loop", len(code), [], []))
+        elif o == "if":
+            c = stack.pop()
+            own(-1)
+            code.extend([IFNOT, c, 0])
+            blocks.append((a, len(stack), t != NO_TYPE, False, 0, [], [len(code) - 1]))
+        elif o == "else" or o == "end":
+            label, height, result, is_loop, _, jumps, otherwise = blocks[-1]
+            d = base + height
+            if dead < 0 and result and stack[-1] != d:
+                code.extend([MOVE, d, stack[-1]])
+                high[0] = max(high[0], height + 1)
+            if label == "%try":
+                code.extend([END, 0])
+            if o == "else":
+                if dead < 0:
+                    code.extend([JUMP, 0])
+                    jumps.append(len(code) - 1)
+                code[otherwise.pop()] = len(code)
+                del_from(stack, height)
+            else:
+                for j in jumps + otherwise:
+                    code[j] = len(code)
+                blocks.pop()
+                del_from(stack, height)
+                if result:
+                    temp()
+            dead = -1
+        elif o == "br":
+            bl, target = leave(a, stack[-1] if stack else 0)
+            jump(JUMP, [], bl, target)
+            dead = 0
+        elif o == "br_if":
+            c = stack.pop()
+            bl, target = leave(a, stack[-1] if stack else 0)
+            jump(IF, [c], bl, target)
+        elif o == "br_on_non_null":
+            v = stack.pop()
+            code.extend([IFNULL, v, len(code) + 8 if v != base + _height(blocks, a) else len(code) + 5])
+            bl, target = leave(a, v)
+            jump(JUMP, [], bl, target)
+        elif o == "return":
+            code.extend([RET, stack[-1] if stack else 0])
+            dead = 0
+        elif o == "unreachable":
+            code.extend([STOP, 0])
+            dead = 0
+        else:
+            fail("interp: " + o + " in " + vm["names"][-1])
+    if dead < 0:
+        code.extend([RET, stack[-1] if stack else 0])
+    frame += [null] * high[0]
+    return code, frame + list(reversed(consts))
+
+def _height(blocks, label):
+    return [b[1] for b in blocks if b[0] == label][-1]
+
+def del_from(l, n):
+    for _ in range(len(l) - n):
+        l.pop()
+
+def run(vm, f, args):
+    code = vm["code"][f]
+    if not code:
+        d = vm["funcs"][vm["names"][f]]
+        code, frame = translate(vm, d["params"], d["locals"], d["body"])
+        vm["code"][f] = code
+        vm["frames"][f] = frame
+    r = vm["frames"][f] + []
+    for i in range(len(args)):
+        r[i] = args[i]
+    return execute(vm, vm["code"][f], r, 0)
+
+def _tried(vm, code, r, pc):
+    return test_try(lambda: execute(vm, code, r, pc))
+
+def execute(vm, code, r, pc):
+    null = vm["null"]
+    globals = vm["globals"]
+    for _ in range(1 << 62):
+        o = code[pc]
+        a = code[pc + 1]
+        if o == MOVE:
+            r[a] = r[code[pc + 2]]
+            pc += 3
+        elif o == NATIVE:
+            n = code[pc + 3]
+            r[a] = test_native(code[pc + 2], [r[code[i]] for i in range(pc + 4, pc + 4 + n)])
+            pc += 4 + n
+        elif o == CALL:
+            n = code[pc + 3]
+            r[a] = run(vm, code[pc + 2], [r[code[i]] for i in range(pc + 4, pc + 4 + n)])
+            pc += 4 + n
+        elif o == JUMP:
+            pc = a
+        elif o == IF:
+            pc = code[pc + 2] if r[a] != 0 else pc + 3
+        elif o == IFNOT:
+            pc = code[pc + 2] if r[a] == 0 else pc + 3
+        elif o == IFNULL:
+            pc = code[pc + 2] if test_identical(r[a], null) else pc + 3
+        elif o == RET:
+            return r[a]
+        elif o == GET:
+            r[a] = globals[code[pc + 2]]
+            pc += 3
+        elif o == SET:
+            globals[a] = r[code[pc + 2]]
+            pc += 3
+        elif o == ADD:
+            r[a] = r[code[pc + 2]] + r[code[pc + 3]]
+            pc += 4
+        elif o == SUB:
+            r[a] = r[code[pc + 2]] - r[code[pc + 3]]
+            pc += 4
+        elif o == MUL:
+            r[a] = r[code[pc + 2]] * r[code[pc + 3]]
+            pc += 4
+        elif o == LT:
+            r[a] = 1 if r[code[pc + 2]] < r[code[pc + 3]] else 0
+            pc += 4
+        elif o == GT:
+            r[a] = 1 if r[code[pc + 2]] > r[code[pc + 3]] else 0
+            pc += 4
+        elif o == GE:
+            r[a] = 1 if r[code[pc + 2]] >= r[code[pc + 3]] else 0
+            pc += 4
+        elif o == NE:
+            r[a] = 1 if r[code[pc + 2]] != r[code[pc + 3]] else 0
+            pc += 4
+        elif o == EQZ:
+            r[a] = 1 if r[code[pc + 2]] == 0 else 0
+            pc += 3
+        elif o == ISNULL:
+            r[a] = 1 if test_identical(r[code[pc + 2]], null) else 0
+            pc += 3
+        elif o == TRY:
+            x = _tried(vm, code, r, pc + 4)
+            if test_identical(x, null):
+                pc = code[pc + 3]
+            else:
+                r[a] = x
+                pc = code[pc + 2]
+        elif o == END:
+            return null
+        elif o == FLOAT:
+            r[a] = float(r[code[pc + 2]])
+            pc += 3
+        elif o == LE:
+            r[a] = 1 if r[code[pc + 2]] <= r[code[pc + 3]] else 0
+            pc += 4
+        elif o == EQ:
+            r[a] = 1 if r[code[pc + 2]] == r[code[pc + 3]] else 0
+            pc += 4
+        elif o == FUNC:
+            f = r[code[pc + 2]]
+            vm["made"][test_native(vm["natives"]["struct.get Func id"], [f])] = r[code[pc + 3]]
+            r[a] = f
+            pc += 4
+        else:
+            fail("interp: unreachable, or operation " + str(o))
+    return null
+
+def interpret(m):
+    vm = new_vm(m)
+    return run(vm, _place(vm, "main"), [])
+
+def main():
+    if argv:
+        fds = [a for a in argv if a.startswith("--descriptor_set=")]
+        flags = [a for a in argv if a.startswith("--")]
+        path = [a for a in argv if not a.startswith("--")][0]
+        interpret(compile_program(read_file(path), path, starlarkcompat = "--starlarkcompat" in flags,
+                                  globalreassign = "--globalreassign" in flags, recursion = "--recursion" in flags,
+                                  descriptor_set = read_file(fds[0][len("--descriptor_set="):]) if fds else None))
+
+main()

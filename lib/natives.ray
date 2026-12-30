@@ -1,0 +1,138 @@
+# natives.ray — the runtime as functions that a program can call by name, for
+# the interpreter (compiler/interp.ray).
+#
+#   test_natives()           the names, a line each
+#   test_native(i, args)     calls the i-th with a list of its arguments
+#   test_set_interpreter(f)  f(func, args, kw) is what a call of a function made
+#                            by the native "func" does
+#   test_try(f)              calls f(): what it threw, or NULL
+#   test_identical(a, b)     are they one object?
+#
+# (Builtins of programs compiled with --test only.)
+#
+# There is one for each function of the runtime, and one for each instruction
+# below that code of the code generator's uses on objects. An argument or
+# result that is a number is an int (a float for f64); any other is the very
+# reference, since each is a value (eqref); null is the value NULL.
+
+load("dsl.ray", "I", "Iref", "arr_fixed", "arr_get", "arr_len", "arr_new", "as_", "block", "br_if", "call", "field", "gget", "gset", "get", "i32", "if_", "is_", "is_null", "loop", "br", "new", "non_null", "null", "op", "ref_eq", "ret", "seq", "seq_of", "set", "try_", "drop", "nothing")
+load("runtime.ray", "V", "VALS", "S")
+load("wasm.ray", "F64", "I32", "I64", "I8", "add_func", "add_global", "add_type", "array_type", "ref")
+
+_OPS = [
+    ("struct.get", "Tuple", "items"), ("struct.get", "List", "items"), ("struct.get", "List", "len"),
+    ("struct.get", "Range", "start"), ("struct.get", "Range", "step"), ("struct.get", "Func", "env"), ("struct.get", "Func", "id"),
+    ("struct.get", "Cell", "v"), ("struct.set", "Cell", "v"), ("struct.get", "Dict", "len"),
+    ("struct.get", "Str", "b"), ("struct.new", "NoneType", ""), ("struct.new", "Float", ""),
+    ("array.get", "Vals", ""), ("array.len", "Vals", ""),
+    ("struct.new", "List", ""), ("struct.new", "Tuple", ""), ("struct.new", "Int", ""), ("struct.new", "Str", ""),
+    ("struct.new", "Bytes", ""), ("struct.new", "Big", ""), ("struct.new", "Cell", ""), ("struct.new", "Bound", ""),
+    ("struct.new", "Sig", ""),
+]
+
+def _unboxed(t, x):
+    code, nullable, heap = t
+    if t == I32 or t == I8:
+        return op("i32.wrap_i64", call("rt_i64", x))
+    if t == I64:
+        return call("rt_i64", x)
+    if t == F64:
+        return field("Float", "v", as_("Float", x))
+    if heap == "eq":
+        return call("n_unnull", x)
+    return seq(call("n_unnull", x), Iref("ref.cast", t))
+
+def _boxed(t, x):
+    if t == I32:
+        return call("rt_int", op("i64.extend_i32_s", x))
+    if t == I64:
+        return call("rt_int", x)
+    if t == F64:
+        return new("Float", x)
+    return call("n_null", x)
+
+def add_natives(m):
+    funcs = [f for f in m["funcs"] if f["name"].startswith("rt_") and f["name"] != "rt_pb_fds" and not [True for _, t in f["params"] if t[0] == 0 and t[2] in ("func", "extern", "any")]]
+    globs = [g for g in m["globals"] if not g["name"].startswith("str")]
+    names = []
+    add_global(m, "n_nullv", V, False, new("Cell", null("eq")))
+    globs = globs + [m["globals"][-1]]
+    add_global(m, "n_interp", V, True, null("eq"))
+    add_func(m, "n_null", [("x", V)], [V], if_(is_null(get("x")), gget("n_nullv"), get("x"), result = V))
+    add_func(m, "n_unnull", [("x", V)], [V], if_(ref_eq(get("x"), gget("n_nullv")), null("eq"), get("x"), result = V))
+
+    def native(name, params, result, code):
+        args = [_unboxed(t, arr_get("Vals", get("a"), i32(i))) for i, t in enumerate(params)]
+        body = seq(seq_of(args), code)
+        add_func(m, "n%d" % len(names), [("f", ref("Func")), ("a", VALS), ("kw", V)], [V],
+                 seq(body, gget("n_nullv")) if type(result) == "NoneType" else _boxed(result, body), typ = "Code")
+        names.append(name)
+
+    for f in funcs:
+        rs = f["results"]
+        native(f["name"], [t for _, t in f["params"]], rs[0] if rs else None, I("call", f["name"]))
+    comps = {t["name"]: t["comp"] for t in m["types"]}
+    for o, t, x in _OPS:
+        name = o + " " + t + (" " + x if x else "")
+        comp = comps[t]
+        if o == "struct.get" or o == "struct.set":
+            ft = [ty for n, ty, _ in comp["fields"] if n == x][0]
+            native(name, [ref(t)] + ([ft] if o == "struct.set" else []), None if o == "struct.set" else ft, I(o, t, x))
+        elif o == "struct.new":
+            native(name, [ty for _, ty, _ in comp["fields"]], ref(t), I(o, t))
+        elif o == "array.get":
+            native(name, [ref(t), I32], comp["elem"], I(o, t))
+        else:
+            native(name, [ref(t)], I32, I(o))
+    for t in ["i31", "Range", "List", "Tuple", "Dict", "Str", "Int", "Float", "Func", "Cell", "Set", "Struct", "Bool", "NoneType", "Bound", "Obj", "Bytes"]:
+        native("ref.test " + t, [V], I32, Iref("ref.test", ref(t)))
+    native("ref.eq", [V, V], I32, I("ref.eq"))
+    # an array of the arguments
+    for t, n in [("Vals", V), ("U8", I8), ("I32A", I32)]:
+        add_func(m, "n_array_" + t, [("a", VALS)], [ref(t)], locals = [("r", ref(t)), ("i", I32)], body = seq(
+            set("r", arr_new(t, null("eq") if t == "Vals" else i32(0), arr_len(get("a")))),
+            block("done", loop("top", seq(
+                br_if("done", op("i32.ge_u", get("i"), arr_len(get("a")))),
+                seq(get("r"), get("i"), _unboxed(n, arr_get("Vals", get("a"), get("i"))), I("array.set", t)),
+                set("i", op("i32.add", get("i"), i32(1))),
+                br("top"),
+            ))),
+            get("r"),
+        ))
+        add_func(m, "n%d" % len(names), [("f", ref("Func")), ("a", VALS), ("kw", V)], [V], call("n_array_" + t, get("a")), typ = "Code")
+        names.append("array.new_fixed " + t)
+    for g in globs:
+        native("global.get " + g["name"], [], g["type"], I("global.get", g["name"]))
+        if g["mutable"]:
+            native("global.set " + g["name"], [g["type"]], None, I("global.set", g["name"]))
+    # none_strict is up only while the program's own code runs, not the
+    # interpreter's: n_strict is its value for the program.
+    add_global(m, "n_strict", I32, True, i32(0))
+    to_program = gset("none_strict", gget("n_strict"))
+    to_interpreter = seq(gset("n_strict", gget("none_strict")), gset("none_strict", i32(0)))
+    # a function whose calls the interpreter runs
+    add_func(m, "n_interpreted", [("f", ref("Func")), ("a", VALS), ("kw", V)], [V],
+             seq(to_interpreter, call("rt_call", gget("n_interp"), arr_fixed("Vals", get("f"), get("a"), call("n_null", get("kw"))), null("eq")), to_program), typ = "Code")
+    native("func", [ref("Sig"), ref("Vals", True), ref("Vals", True), I32, I32], ref("Func"), seq(
+        I("call", "n_func")))
+    add_func(m, "n_func", [("s", ref("Sig")), ("e", ref("Vals", True)), ("d", ref("Vals", True)), ("i", I32), ("z", I32)], [ref("Func")],
+             new("Func", I("ref.func", "n_interpreted"), get("s"), get("e"), get("d"), get("i"), get("z")))
+
+    add_type(m, "Codes", array_type(ref("Code"), False))
+    add_global(m, "n_table", ref("Codes", True), True, null("Codes"))
+    add_func(m, "n_native", [("i", V), ("l", V)], [V], locals = [("a", VALS)], body = seq(
+        if_(is_null(gget("n_table")), gset("n_table", arr_fixed("Codes", *[I("ref.func", "n%d" % i) for i in range(len(names))]))),
+        to_program,
+        as_("Func", gget("n_self")),
+        call("rt_vals_of_list", as_("List", get("l"))),
+        null("eq"),
+        arr_get("Codes", gget("n_table"), op("i31.get_s", as_("i31", get("i")))),
+        I("call_ref", "Code"),
+        to_interpreter,
+    ))
+    add_global(m, "n_self", V, True, null("eq"))
+    add_func(m, "n_set_interpreter", [("f", V)], [V], seq(gset("n_interp", get("f")), gset("n_self", get("f")), gget("None")))
+    # f()'s exception, or NULL
+    add_func(m, "n_try", [("f", V)], [V], try_("caught", seq(
+        drop(call("rt_call", get("f"), arr_fixed("Vals"), null("eq"))), gget("n_nullv")), to_interpreter, result = V))
+    add_func(m, "n_natives", [], [V], S(m, "\n".join(names)))

@@ -2374,6 +2374,41 @@ What else it could do was looked at:
 - Which None a builtin only stores (ext/none.ray: TOLERANT) is asked twice,
   as builtins were: _builtin_guards and rt_none_skip.
 
+## One code base for a compiler and an interpreter (December 2026)
+
+The code generator needs no change to give an interpreter too: its output is a
+list of instructions for each function, and that can be run as well as encoded.
+(lib/zig.ray is another reader of the same list.) So what each construct means
+stays written once, in codegen.ray and the extensions; compiler/interp.ray
+runs the instructions, and lib/natives.ray makes the runtime's functions
+callable by name: about 550 lines together. A second set of the DSL's basic steps, which do the
+work at once instead of emitting it, was the other way considered: every place that
+decides by Wasm locals or blocks would have to be raised first, for nothing gained over this.
+
+- **What is run.** Of a program's functions, all but the runtime's: the
+  program's own, and the prelude's that it uses. They use about 45 kinds of
+  instruction. Everything else is a call of a runtime function, which the
+  interpreter makes in its own compiled runtime; so an interpreted program's list is
+  the same object as a compiled one's, and sort, dicts, big ints, ... run at full speed.
+- **How.** translate() turns a function's instructions into code for
+  registers when it is first called: locals, a register for each depth of the
+  stack, and constants from the end of the frame. A closure is a real Func,
+  whose code calls the interpreter back.
+- **What was hard**: `none_strict`, a global that a comparison raises
+  (contagious None), was up for the interpreter's own comparisons too. It is now
+  put aside whenever control passes from the program to the interpreter.
+- **It works for** all 54 programs of tests/compile and 120 of the 122 of
+  tests/extensions tried, reactive ones too, output compared (tests/interp.sh). The other two print
+  the positions of errors, which are the interpreter's own yet.
+- **Speed**: a loop with a closure call, `%`, `==` and `+=` takes 7.5 µs a turn;
+  compiled 0.05, starlark-go 0.5. Nothing was done for speed yet.
+- **What a REPL would gain.** Of a small input's compile, about 100 ms (on a busy
+  machine), 72 are parsing the prelude and 17 making the runtime; encoding takes 15-25 more
+  and V8 8. An interpreter that lives on between inputs needs none of these
+  after the first, nor the replay. The prelude's parse can also be saved without an interpreter.
+- **Still needed for the REPL**: positions of errors; compiling one input against names
+  that earlier ones defined (the code generator takes a whole program); and undoing an input that fails.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

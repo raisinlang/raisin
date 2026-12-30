@@ -84,6 +84,7 @@ load(
     "setfield",
     "tee",
 )
+load("../lib/natives.ray", "add_natives")
 load("../lib/runtime.ray", "S", "add_runtime", "add_unicode_tables", "add_value_types", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
@@ -272,6 +273,11 @@ BUILTINS = {
     "_struct_put": (3, 3),
     "_list_insert": (3, 3),
     "_str_affix": (3, 3),
+    "test_natives": (0, 0),
+    "test_native": (2, 2),
+    "test_try": (1, 1),
+    "test_identical": (2, 2),
+    "test_set_interpreter": (1, 1),
     "_dict_copy": (1, 1),
     "_bound": (2, 2),
     "_nearest": (2, 2),
@@ -322,7 +328,7 @@ BUILTINS = {
 # Builtins visible only when compiling with --test (tests/upstream/ runs
 # starlark-go's own test files with them; add_test_builtins in
 # lib/builtins.ray documents them). Other programs get "undefined".
-TEST_BUILTINS = {"test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True, "test_literal": True, "test_value": True, "test_data": True, "test_text": True}
+TEST_BUILTINS = {"test_try": True, "test_identical": True, "test_natives": True, "test_native": True, "test_set_interpreter": True, "test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True, "test_literal": True, "test_value": True, "test_data": True, "test_text": True}
 
 SIMPLE_BUILTINS = {
     "len": "rt_len",
@@ -361,6 +367,11 @@ SIMPLE_BUILTINS = {
     "_struct_put": "rt_struct_put",
     "_list_insert": "rt_list_insert",
     "_str_affix": "rt_str_affix",
+    "test_natives": "n_natives",
+    "test_native": "n_native",
+    "test_try": "n_try",
+    "test_identical": "rt_identical",
+    "test_set_interpreter": "n_set_interpreter",
     "_dict_copy": "rt_dict_copy_v",
     "_bound": "rt_bound",
     "_nearest": "rt_nearest_v",
@@ -2594,15 +2605,21 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     ext_transform(CG, mc)  # may rewrite the parsed modules
     m = mc["m"]
     add_value_types(m)  # (before any other)
+    was = mc["ext"].get("reactive", False)
+    if test:
+        mc["ext"]["reactive"] = True
     ext_imports(mc, m)  # host imports come first
     add_runtime(m, test)
     add_builtins(m)
     if test:
         add_test_builtins(m)
     ext_runtime(mc, m)
+    mc["ext"]["reactive"] = was
     pre = add_prelude(mc)  # (mc["prelude"] too)
     # _pb_descriptor_set(): the FileDescriptorSet given to the compiler, as bytes
     add_func(m, "rt_pb_fds", [], [V], new("Bytes", i32(0), field("Str", "b", S(m, descriptor_set if type(descriptor_set) != "NoneType" else ""))))
+    if test:
+        add_natives(m)
     mc["funcinfo"].append(("rt_obj_calldyn", "hidden", "%dyn", -1))  # see rt_obj_call
     for mod in mc["order"]:
         declare_module(mc, mod)
