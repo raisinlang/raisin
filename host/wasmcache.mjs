@@ -240,14 +240,33 @@ const compilers = new Map(); // compiler bytes' hash -> WebAssembly.Module
 export function compileStar(src, flags = [], compilerBytes = null) {
   statSync(src); // a missing file: ENOENT, before building any compiler
   compilerBytes ??= defaultCompiler();
+  return compileCached(src, flags, compilerBytes, cachePath(src, flags));
+}
+
+/**
+ * As compileStar, but compiled against a base (compiler/link.ray), which takes
+ * a fraction of the time. It does the same, but can run slower (V8 inlines
+ * nothing across modules: NOTES.md, "A base for many programs").
+ * {bytes, base}: base is runModule's opts.base.
+ */
+export function compileBased(src, flags = [], compilerBytes = null) {
+  statSync(src);
+  const base = loadModule(compileBase(flags, compilerBytes));
+  const names = new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
+  const all = [`--base=${NAMES}`, ...flags];
+  return { bytes: compileCached(src, all, compilerBytes ?? defaultCompiler(), cachePath(src, all), names), base };
+}
+const NAMES = "<names>"; // (the base's, as a file that the compiler reads)
+
+function compileCached(src, flags, compilerBytes, path, names = null) {
   const id = createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16);
-  const path = cachePath(src, flags);
   const want = { compiler: id, name: src, flags };
   let bytes = cached(path, want);
   if (bytes) return bytes;
 
   const deps = new Map(); // stamped before reading, as want's freshness check
   const out = compileWith(id, compilerBytes, src, flags, (p) => {
+    if (names && p === NAMES) return names; // (its base is of the same compiler)
     const s = stamp(resolve(p));
     const data = readFileSync(p); // throws for a missing file: the compiler reports it
     deps.set(s[0], s);
@@ -296,9 +315,15 @@ const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_F
 export const compileServe = () => compileSystem("serve");
 
 /** The base for programs compiled with flags (compiler/link.ray): runModule's
- *  opts.base, in loadModule's hands. compilerBytes: as compileStar's. */
-export const compileBase = (flags = [], compilerBytes = null) =>
-  compileStar(join(ROOT, "lib/base.ray"), ["--as_base", ...flags.filter((f) => f === "--starlarkcompat")], compilerBytes);
+ *  opts.base, once loadModule has it. compilerBytes: as compileStar's; the
+ *  bases of other compilers than the default one are kept in a file of their
+ *  own, so that tests of both at the same time don't compile them in turns. */
+export function compileBase(flags = [], compilerBytes = null) {
+  const src = join(ROOT, "lib/base.ray");
+  const all = ["--as_base", ...flags.filter((f) => f === "--starlarkcompat")];
+  const path = cachePath(src, compilerBytes ? [...all, "--other"] : all);
+  return compileCached(src, all, compilerBytes ?? defaultCompiler(), path);
+}
 
 /** The REPL's session (host/repl_core.mjs). */
 export const compileSession = () => compileSystem("session");

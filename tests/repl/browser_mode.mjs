@@ -27,9 +27,13 @@ const options = {
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS,
     process.argv[2] ? readFileSync(process.argv[2]) : null)),
 };
-const session = new Session(options);
+// (the first inputs without the base, as in a page that has just been opened)
+const session = new Session({ ...options, base: null });
 const lines = readFileSync(0, "utf8").replace(/\n$/, "").split("\n");
-for (const line of lines) if ((await session.feed(line)) === "quit") break;
+for (const [i, line] of lines.entries()) {
+  if (i === 20) session.useBase(options.base);
+  if ((await session.feed(line)) === "quit") break;
+}
 await session.finish();
 
 const restored = new Session({ ...options, out: () => {}, err: () => {} });

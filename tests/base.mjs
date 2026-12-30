@@ -1,12 +1,13 @@
 // Programs compiled against a base (compiler/link.ray) do what they do when
 // compiled whole: the same output, errors, tracebacks and exit status. All of
 // tests/compile/, a sample of tests/errors/ and tests/extensions/ (--all: all of them).
-//   node tests/base.mjs [--all]
+//   node tests/base.mjs [--all[=I/N]]  (I/N: only every Nth, from the Ith on)
 import { readdirSync, readFileSync } from "node:fs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 import { compileBase, defaultCompiler } from "../host/wasmcache.mjs";
 
-const all = process.argv.includes("--all");
+const all = process.argv.find((a) => a.startsWith("--all"));
+const [from, step] = (all?.slice("--all=".length) || "1/1").split("/").map(Number);
 const compiler = loadModule(defaultCompiler());
 const names = (base) => new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
 const NAMES = "%names";
@@ -34,7 +35,7 @@ let n = 0;
 for (const [dir, flags, every] of [["compile", ["--starlarkcompat"], 1], ["errors", ["--starlarkcompat"], 12], ["extensions", [], 12]]) {
   const base = loadModule(compileBase(flags));
   const files = readdirSync(`tests/${dir}`).filter((f) => f.endsWith(".ray")).sort();
-  for (const f of files.filter((_, i) => all || i % every === 0)) {
+  for (const f of files.filter((_, i) => (all ? i % step === from - 1 : i % every === 0))) {
     const path = `tests/${dir}/${f}`;
     const src = readFileSync(path, "utf8");
     const args = [...flags, "--descriptor_set=tests/proto/test.binpb",

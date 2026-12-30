@@ -913,11 +913,17 @@ def builtin_value(mc, name, posn):
             cerr(mc, posn, name + " cannot be used as a value")
         params, kind, body = w
         mc["builtin_values"][name] = add_wrapper(mc, "bi_" + name, name, params, kind, 0, body)
-        add_global(m, g, V, True, null("eq"))
+        add_value_global(mc, g)
     return seq(
         if_(op("ref.is_null", gget(g)), gset(g, mc["builtin_values"][name])),
         gget(g),
     )
+
+def add_value_global(mc, g):
+    """The global g of a builtin's or method's function value: the base's, if
+    it has one (link.ray), so that both have the same value (cast compares)."""
+    if g not in mc["base"]["global"]:
+        add_global(mc["m"], g, V, True, null("eq"))
 
 def method_func(mc, name):
     """Code for the $Func behind bound methods x.<name>: the prelude's
@@ -932,7 +938,7 @@ def method_func(mc, name):
         params = [bparam("x")] + [bparam(n, default = ABSENT if i >= lo else None) for i, n in enumerate(names)]
         body = [call("rt_m_" + name, get("x"), *[or_null((get(n), DYNAMIC)) for n in names])]
         mc["builtin_values"]["." + name] = add_wrapper(mc, "bm_" + name, name, params, 1, 1, seq_of(body))
-        add_global(mc["m"], g, V, True, null("eq"))
+        add_value_global(mc, g)
     return seq(
         if_(op("ref.is_null", gget(g)), gset(g, mc["builtin_values"]["." + name])),
         gget(g),
@@ -2546,8 +2552,8 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     return m
 
 # The names of a base (link.ray) that only its own code uses: constants, and
-# what its functions and builtins are as values, which their globals have.
-PRIVATE = ("strconst", "str", "flt", "dyn_", "sig_", "bi_", "bm_", "bv_", "mv_", "init")
+# what makes its functions and builtins values, which their globals have.
+PRIVATE = ("strconst", "str", "flt", "dyn_", "sig_", "bi_", "bm_", "init")
 
 def descriptors_code(mc):
     fds = mc["descriptor_set"]

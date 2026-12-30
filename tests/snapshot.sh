@@ -28,7 +28,7 @@ check() { # check <program> <input> <restart after line N>
   prog=$src popts="$RUNFLAGS $flags"
   if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)
     [ "$RAISIN" = tests/native_run.sh ] && return # (it runs no .wasm)
-    $RAISIN --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
+    prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
   fi
   run() { $RAISIN --changes $popts --journal=$d/$name.$1 "$prog"; }
   # 1

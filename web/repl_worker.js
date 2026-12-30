@@ -87,14 +87,17 @@ async function init(flags, journal, schema, file, tools) {
   let checker = null, checkerError = null;
   const checkerThere = (tools ? Promise.resolve(tools.checker) : compiled("typecheck.wasm", fetch("typecheck.wasm")))
     .then((m) => (checker = m), (e) => (checkerError = e));
-  // (the site's base is its compiler's, for the default options)
+  // The site's base is its compiler's, for the default options. Inputs work
+  // without it, but take longer: so a new session doesn't wait for it, and
+  // one with inputs to run does.
   const based = !tools && !flags.includes("--starlarkcompat");
+  const loadBase = () => compiled("base.wasm", fetch("base.wasm")).catch(() => null);
   let compiler, sessionModule, base;
   try {
     [compiler, sessionModule, base] = await Promise.all([
       tools ? tools.compiler : compiled("compiler.wasm", fetch("compiler.wasm")),
       compiled("session.wasm", fetch("session.wasm")),
-      based ? compiled("base.wasm", fetch("base.wasm")) : null,
+      based && (journal || file) ? loadBase() : null,
     ]);
   } catch (e) {
     post({
@@ -154,6 +157,7 @@ async function init(flags, journal, schema, file, tools) {
     post({ type: "started", error: r.ok ? null : r.error, transcript: r.transcript ?? [] });
   }
   post({ type: "ready" });
+  if (based && !base) loadBase().then((m) => session.useBase(m));
   await checkerThere;
 }
 

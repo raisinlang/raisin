@@ -279,7 +279,8 @@ program is just compiled in memory. The compiler itself is
 compiler/__wasmcache__/main.recursion.wasm, built by bin/raisinhost (stage1)
 whenever a .ray file under compiler/ or lib/ changes. `--compile`
 compiles without running (python -m py_compile); `--compiler=FILE.wasm`
-uses another compiler. A single test, e.g.:
+uses another compiler; `--whole` makes one module that needs no other ("A base
+for many programs"). A single test, e.g.:
 
     node host/run.mjs tests/extensions/reactive_basic.ray < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
 
@@ -2362,9 +2363,25 @@ interpreter for the REPL, for which one was tried that reads the code
 generator's instructions (PR 334: 550 lines, a loop 150 times as slow as
 compiled), was dropped.
 
-Only the REPLs use a base so far. What a program would lose otherwise: V8
-doesn't inline across modules (not measured), and Safari and the Zig host
-would need `opts.base` too.
+host/run.mjs uses one too for a program that runs without a journal, which is
+how most tests and a program being written run (compileBased in
+wasmcache.mjs; the module is in __wasmcache__/prog.base.wasm). With nothing
+compiled yet, tests/frp.sh takes 67 -> 31 s and tests/compile.sh 139 -> 96 (of
+which most is starting Node, twice a program). A start with all compiled is 10
+to 20 ms slower. V8 doesn't inline across modules, so what computes much is
+slower: seven small loops took 1% (integers) to 26% (lists, dicts, strings)
+longer. So what is served, has a journal or is a release is compiled whole,
+as ever, and so is any program with --whole. The Zig host compiles whole too,
+so tests/zig.sh runs the same tests on whole programs, and tests/base.mjs
+compares the two.
+
+A value that both make on first use needs to be one: `cast(x, str)` compares
+str with the prelude's own str. So the globals of such values are the base's
+where it has them (add_value_global).
+
+The web REPL's page has its prompt before the base is there, unless it has a
+session to run again (at 20 Mbit/s after 1.7 s, not 1.95): inputs until then
+are compiled whole.
 
 ## Known deviations / not yet done
 

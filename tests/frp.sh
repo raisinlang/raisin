@@ -64,7 +64,7 @@ for src in tests/frp/*.ray; do
   input=/dev/null
   [ -f "tests/frp/$name.in" ] && input="tests/frp/$name.in"
   prog=$src
-  [ -n "$twant" ] && $RAISIN --compile "$src" && prog=$(node tests/wasm_of.mjs "$src")
+  [ -n "$twant" ] && prog=$(node tests/wasm_of.mjs "$src")
   if ! $RAISIN --changes "$prog" < "$input" > "out/frp/$name.got" 2> "out/frp/$name.goterr"; then
     echo "frp/$name: FAILED"; sed 's/^/    /' "out/frp/$name.goterr"; fail=1; continue
   fi

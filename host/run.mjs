@@ -13,6 +13,12 @@
 //   --compiler=FILE.wasm
 //                   compile with this compiler (e.g. out/stage2.wasm);
 //                   default: compiler/main.ray, itself compiled when needed
+//   --whole         compile it as one module, as what runs with a journal, is
+//                   served or tests (--test) always is. Otherwise it is
+//                   compiled against raisin's runtime and prelude, which are
+//                   compiled once for all programs (compiler/link.ray): in a
+//                   fraction of the time, but what computes much can run
+//                   up to a quarter slower
 //   --compile       only compile (if needed), don't run: as python -m py_compile
 //   --forms=DIR     type-check it with the forms of DIR's templates (as
 //                   bin/raisinserve serves it: host/typecheck.mjs's --forms)
@@ -158,7 +164,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
-import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
+import { CompileError, compileBased, compileStar, readHeader } from "./wasmcache.mjs";
 import { checkOptions, checkProgram, formOptions } from "./check.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { journalLines, readFrom, readSnapshot, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
@@ -677,7 +683,7 @@ function checkBackup(dir, print) {
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE]
-                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
+                         [--starlarkcompat] [--compiler=FILE.wasm] [--whole] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
        node host/run.mjs --journal=FILE --backup=DIR
        node host/run.mjs --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]
@@ -704,6 +710,7 @@ export function main(cli, called = null) {
   const flags = []; // the compiler's options
   let compiler = null;
   let compileOnly = false;
+  let whole = false;
   let forms = null;
   let journal = null;
   let feed = null; // changes, changes=live
@@ -741,6 +748,7 @@ export function main(cli, called = null) {
     }
     else if (a.startsWith("--compiler=")) compiler = a.slice("--compiler=".length);
     else if (a === "--compile") compileOnly = true;
+    else if (a === "--whole") whole = true;
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else if (a === "--changes" || a === "--changes=live") feed = a.slice("--".length);
@@ -857,6 +865,7 @@ export function main(cli, called = null) {
     return 2;
   }
   let module, bytes;
+  let base = null; // (runModule's opts.base)
   let resume = null;
   let current;
   let sources = null;
@@ -872,19 +881,25 @@ export function main(cli, called = null) {
     // (and with its pages, which say what is no file that it writes:
     // compiler/ext/files.ray)
     const compiled = star && forms != null ? [...flags, ...formOptions(forms)] : flags;
+    const compile = () => {
+      if (journal || called || whole || flags.includes("--test")) return compileStar(file, compiled, compilerBytes);
+      const program = compileBased(file, compiled, compilerBytes);
+      base = program.base;
+      return program.bytes;
+    };
     // checked before it is compiled
     let warnings = "";
     if (star && !compileOnly) {
       statSync(file); // (a missing file: ENOENT, as compileStar has it)
       const res = checkProgram(file, flags, forms, (text) => (warnings += text));
       if (res) {
-        compileStar(file, compiled, compilerBytes); // (a compile error is told first)
+        compile(); // (a compile error is told first)
         write(2, warnings + res.text);
         write(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
       }
     }
-    bytes = resuming ? null : star ? compileStar(file, compiled, compilerBytes) : readFileSync(file);
+    bytes = resuming ? null : star ? compile() : readFileSync(file);
     if (warnings) write(2, warnings); // (once it compiles, as before)
     if (compileOnly) return 0;
     if (star) {
@@ -977,6 +992,7 @@ export function main(cli, called = null) {
   };
   let call = null; // (for called)
   const status = runModule(module, {
+    base,
     ...(resume ? recordedInputs(resume) : capture?.opts),
     beforeWrite: reader.beforeWrite,
     exportName,

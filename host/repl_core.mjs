@@ -32,7 +32,7 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  *   base          (optional) the base that the compiler made for these
  *                 options (compiler/link.ray, wasmcache.mjs's compileBase, a
  *                 WebAssembly.Module): with it an input takes a fraction of
- *                 the time
+ *                 the time. useBase(module) gives it later
  *   dialectFlags  compiler options (--globalreassign, --recursion, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
@@ -67,6 +67,7 @@ export class Session {
       held: (arg) => onHeld?.(...arg.split("\0")),
       changed: () => (this.changed = true),
     };
+    this.useBase = (module) => programs.useBase(module);
     this.onChange = onChange;
     this.raisin = new Raisin(session, {
       answer: (q, arg) => programs.answer(q, arg) ?? (told[q](arg), ""),
