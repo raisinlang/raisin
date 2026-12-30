@@ -1111,14 +1111,20 @@ pub const Cluster = struct {
     /// This server ends, or has no copy any more: what counts needn't wait for it.
     pub fn leaves(k: *Cluster) void {
         const x = k.copies orelse return;
-        const to = x.now().leader;
-        if (to.len == 0 or eql(u8, to, k.name)) return;
-        var arena: std.heap.ArenaAllocator = .init(gpa);
-        defer arena.deinit();
-        const plan = (x.servers(arena.allocator()) catch return).plan;
-        // (if several have a vote, one more or less makes no difference)
-        for (plan.copies.map.keys(), plan.copies.map.values()) |name, is| if (is == .votes and !eql(u8, name, to) and !eql(u8, name, k.name)) return;
-        _ = question(&k.pool, arena.allocator(), addressOf(to), k.key, .{ .op = .leaves, .name = k.name }) catch {};
+        const until = clock() + 2000;
+        while (clock() < until) : (pause(5)) {
+            // (the one that this one handed over to may be about to lead, and needs this one for that)
+            const to = x.now().leader;
+            if (to.len == 0) continue;
+            if (eql(u8, to, k.name)) return;
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const plan = (x.servers(arena.allocator()) catch return).plan;
+            // (if several have a vote, one more or less makes no difference)
+            for (plan.copies.map.keys(), plan.copies.map.values()) |name, is| if (is == .votes and !eql(u8, name, to) and !eql(u8, name, k.name)) return;
+            const got = question(&k.pool, arena.allocator(), addressOf(to), k.key, .{ .op = .leaves, .name = k.name }) catch return;
+            if (got.leads and got.plan.copies.map.get(k.name) orelse .hears == .hears) return;
+        }
     }
 
     pub fn isGuest(k: *Cluster) bool {
