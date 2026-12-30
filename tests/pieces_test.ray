@@ -11,19 +11,30 @@ load("../lib/prelude.ray", "PRELUDE")
 load("../lib/proto.ray", "PROTO_PRELUDE")
 load("../lib/time.ray", "TIME_PRELUDE")
 
-def test():
-    n = 0
-    for name, src in [("prelude", PRELUDE), ("proto", PROTO_PRELUDE), ("time", TIME_PRELUDE), ("math", MATH_PRELUDE), ("reactive", reactive), ("none on", none + none_on), ("none off", none + none_off)]:
-        whole = parse_file(src, name)
-        cut = pieces(src, name)
-        if len(whole) != len(cut):
-            fail(name + ": " + str(len(cut)) + " pieces of " + str(len(whole)) + " statements")
-        for p, s in zip(cut, whole):
-            if repr(parsed(p)) != repr([s]):
-                fail(name + ": " + p["name"] + " parses differently on its own")
-            if p["name"] != (s["name"] if p["def"] else s["lhs"]["id"]):
-                fail(name + ": " + p["name"] + " isn't what line " + str(p["line"]) + " defines")
-            n += 1
-    print("pieces: ok (" + str(n) + " definitions)")
+failures = []
 
-test()
+def check_eq(what, got, want):
+    if got != want:
+        failures.append(what + ": got " + repr(got) + ", want " + repr(want))
+
+def differ(src):
+    """What differs between src's definitions and its statements."""
+    whole = parse_file(src, "t.ray")
+    cut = pieces(src, "t.ray")
+    if len(whole) != len(cut):
+        return [str(len(cut)) + " pieces of " + str(len(whole)) + " statements"]
+    return [p["name"] + ", line " + str(p["line"]) for p, s in zip(cut, whole)
+            if repr(parsed(p)) != repr([s]) or p["name"] != (s["name"] if p["def"] else s["lhs"]["id"])]
+
+check_eq("lines", [(p["name"], p["def"], p["line"]) for p in pieces("\n# a\nA = {\n  1: 2,\n}\n\ndef f(x):\n    return x\n", "t.ray")],
+         [("A", False, 3), ("f", True, 7)])
+check_eq("prelude", differ(PRELUDE), [])
+check_eq("proto", differ(PROTO_PRELUDE), [])
+check_eq("time", differ(TIME_PRELUDE), [])
+check_eq("math", differ(MATH_PRELUDE), [])
+check_eq("reactive", differ(reactive), [])
+check_eq("none on", differ(none + none_on), [])
+check_eq("none off", differ(none + none_off), [])
+
+fail(str(len(failures)) + " failure(s):\n  " + "\n  ".join(failures)) if failures else None
+print("pieces_test: ok")
