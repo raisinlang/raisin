@@ -1,0 +1,1 @@
+tests/compile_errors/chained_cmp.ray:2:12: < does not associate with < (use parens)

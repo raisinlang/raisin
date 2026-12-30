@@ -1,0 +1,1 @@
+tests/compile_errors/load_private.ray:2:41: load: names with leading underscores are not exported: _secret

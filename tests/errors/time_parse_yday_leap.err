@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_yday_leap.ray:1:22: in <toplevel>
+Error in parse_time: parsing time "2021 366": day-of-year out of range

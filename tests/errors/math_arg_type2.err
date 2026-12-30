@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_arg_type2.ray:1:11: in <toplevel>
+Error in atan2: atan2: for parameter 2: got NoneType, want float or int

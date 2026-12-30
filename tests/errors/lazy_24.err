@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_24.ray:1:17: in <toplevel>
+Error: unhashable: string.elems

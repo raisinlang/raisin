@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/value_58.ray:4:2: in <toplevel>
+  <builtin>: in max
+  tests/errors/value_58.ray:3:14: in k
+Error: unknown binary op: int + string

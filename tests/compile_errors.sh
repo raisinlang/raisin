@@ -1,10 +1,10 @@
 #!/bin/sh
 # Each tests/compile_errors/*.ray starts with "# error: <text>"; compiling
-# it must fail with a message containing <text>. When starlark-go
-# (bin/raisinhost) rejects the file statically too, the compiler's message
-# ("line:col: msg") must be exactly starlark-go's first error. A file with
-# a line "# option:globalreassign" or "# option:recursion" is compiled (and
-# run by starlark-go) with that option on.
+# it must fail with a message containing <text>. If there is an .err file beside it,
+# that is what starlark-go says first of the file (when it rejected it before it ran), and the
+# compiler's message ("line:col: msg") must be exactly that. A file with
+# a line "# option:globalreassign" or "# option:recursion" is compiled
+# with that option on.
 cd "$(dirname "$0")/.."
 # What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
 export RAISIN="${RAISIN:-node host/run.mjs}"
@@ -26,17 +26,15 @@ for src in tests/compile_errors/*.ray; do
     continue
   fi
   n=$((n+1))
-  # starlark-go's static error, if it has one (not a run-time traceback)
-  sg=$(bin/raisinhost $gr "$src" 2>&1 > /dev/null | head -1)
-  case "$sg" in
-    "$src":*)
-      got=$(tail -1 out/err.txt)
-      if [ "$got" = "$sg" ]; then
-        same=$((same+1))
-      else
-        echo "compile_errors/$(basename "$src"): differs from starlark-go"; echo "    starlark-go: $sg"; echo "    compiler:    $got"; fail=1
-      fi ;;
-  esac
+  if [ -f "${src%.ray}.err" ]; then
+    sg=$(cat "${src%.ray}.err")
+    got=$(tail -1 out/err.txt)
+    if [ "$got" = "$sg" ]; then
+      same=$((same+1))
+    else
+      echo "compile_errors/$(basename "$src"): differs from starlark-go"; echo "    starlark-go: $sg"; echo "    compiler:    $got"; fail=1
+    fi
+  fi
 done
 [ $fail = 0 ] && echo "compile errors: ok ($n files; $same identical to starlark-go's)"
 exit $fail

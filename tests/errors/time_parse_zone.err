@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_zone.ray:1:22: in <toplevel>
+Error in parse_time: unknown time zone X/Y

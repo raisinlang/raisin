@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/missing2.ray:4:2: in <toplevel>
+  tests/errors/missing2.ray:2:12: in f
+Error: function f missing 3 arguments (a, b, d)

@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/compile/err_fail.ray:6:16: in <toplevel>
+  tests/compile/err_fail.ray:3:13: in check
+Error in fail: fail: too big: 3

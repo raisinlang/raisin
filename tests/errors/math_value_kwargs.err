@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_value_kwargs.ray:2:2: in <toplevel>
+Error in floor: floor: unexpected keyword arguments

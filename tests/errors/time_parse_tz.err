@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_tz.ray:1:22: in <toplevel>
+Error in parse_time: parsing time "2020 ab" as "2006 MST": cannot parse "ab" as "MST"

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_unhashable.ray:1:12: in <toplevel>
+Error: unhashable: module

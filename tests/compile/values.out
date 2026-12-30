@@ -1,0 +1,47 @@
+["<built-in function print>", "<built-in function len>", "<built-in function str>", "<built-in function repr>", "<built-in function type>", "<built-in function bool>", "<built-in function int>", "<built-in function list>", "<built-in function tuple>", "<built-in function dict>", "<built-in function range>", "<built-in function enumerate>", "<built-in function sorted>", "<built-in function min>", "<built-in function max>", "<built-in function zip>", "<built-in function reversed>", "<built-in function all>", "<built-in function any>", "<built-in function hasattr>", "<built-in function getattr>", "<built-in function dir>", "<built-in function ord>", "<built-in function chr>", "<built-in function abs>", "<built-in function set>", "<built-in function bytes>", "<built-in function struct>", "<built-in function fail>"]
+True True True 2
+False False True [] ["a", "b"] () (1,) {}
+<built-in function len> 3
+<built-in function str> 1
+<built-in function repr> "x"
+<built-in function type> tuple
+<built-in function bool> True
+<built-in function int> 42
+<built-in function list> [1, 2]
+<built-in function tuple> (1,)
+<built-in function dict> {}
+<built-in function enumerate> [(0, "a")]
+<built-in function sorted> [1, 2, 3]
+<built-in function min> 1
+<built-in function max> 3
+<built-in function zip> [(1, "a"), (2, "b")]
+<built-in function reversed> [2, 1]
+<built-in function all> False
+<built-in function any> True
+<built-in function hasattr> True
+<built-in function getattr> <built-in method keys of dict value>
+<built-in function dir> ["append", "clear", "extend", "index", "insert", "pop", "remove"]
+<built-in function ord> 97
+<built-in function chr> b
+<built-in function abs> 3
+<built-in function set> set([1])
+<built-in function bytes> hi
+<built-in function struct> struct()
+[0, 1, 2] [1, 2, 3] [10, 7, 4, 1]
+[3, 2, 1] ["b", "A"]
+["ccc", "bb", "a"]
+1 2
+["a", "b", "c"] ["a", "b-c"] builtin_function_or_method <built-in method split of string value>
+[1, 2, 3] <built-in method append of list value> False True
+2 dflt None <built-in method keys of dict value> [("a", 1), ("b", 2)]
+[("a", 1), ("b", 2)] [1, 2]
+set([1, 2, 3]) <built-in method union of set value> <built-in method issubset of set value>
+ABC ["ABC", "ABC"]
+1-2 b"x"-y
+3 1
+x, y
+ABC 42 1 False
+XY 0
+builtin_function_or_method builtin_function_or_method builtin_function_or_method function <built-in function len> <built-in method append of list value>
+4 axb 9
+[2, "xy", "\"xy\""]

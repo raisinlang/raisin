@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/prelude_42.ray:1:21: in <toplevel>
+Error in removeprefix: removeprefix: for parameter 1: got int, want string

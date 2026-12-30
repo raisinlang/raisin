@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_34.ray:1:10: in <toplevel>
+Error in tuple: tuple: got 2 arguments, want at most 1

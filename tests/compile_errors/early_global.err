@@ -1,0 +1,1 @@
+tests/compile_errors/early_global.ray:2:5: undefined: x

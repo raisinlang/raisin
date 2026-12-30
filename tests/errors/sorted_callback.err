@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/sorted_callback.ray:4:13: in <toplevel>
+  <builtin>: in sorted
+  tests/errors/sorted_callback.ray:2:14: in key
+Error: unknown binary op: int + string

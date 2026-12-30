@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_54.ray:1:9: in <toplevel>
+Error in repr: repr: got 0 arguments, want 1

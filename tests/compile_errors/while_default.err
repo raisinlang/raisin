@@ -1,0 +1,1 @@
+tests/compile_errors/while_default.ray:3:5: this Starlark dialect does not support while loops

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_attr_duration.ray:1:18: in <toplevel>
+Error: unrecognized time.duration attribute "foo"

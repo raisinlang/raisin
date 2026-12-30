@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/iter_13.ray:3:13: in <toplevel>
+Error in update: update: cannot insert into hash table during iteration

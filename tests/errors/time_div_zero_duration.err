@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_div_zero_duration.ray:1:19: in <toplevel>
+Error: time.duration division by zero

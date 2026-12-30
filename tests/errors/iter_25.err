@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/iter_25.ray:3:10: in <toplevel>
+Error in pop: pop: cannot delete from hash table during iteration

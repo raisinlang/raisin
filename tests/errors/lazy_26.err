@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_26.ray:1:21: in <toplevel>
+Error: unhandled index operation string.codepoints[int]

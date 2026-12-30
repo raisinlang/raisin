@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_arg_type.ray:1:10: in <toplevel>
+Error in sqrt: sqrt: for parameter 1: got string, want float or int

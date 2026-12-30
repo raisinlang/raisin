@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/iter_20.ray:2:13: in <toplevel>
+  <builtin>: in sorted
+  tests/errors/iter_20.ray:2:41: in lambda
+Error in append: append: cannot append to list during iteration

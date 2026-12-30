@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_parse_pm.ray:1:22: in <toplevel>
+Error in parse_time: parsing time "3xm" as "3pm": cannot parse "xm" as "pm"

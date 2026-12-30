@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_90.ray:2:12: in <toplevel>
+Error: module has no .nope field or method

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/float_03.ray:1:9: in <toplevel>
+Error: floored division by zero

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_40.ray:3:7: in <toplevel>
+Error: proto.repeated<int32> has no .extend field or method

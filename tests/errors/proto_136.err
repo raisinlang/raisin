@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_136.ray:2:21: in <toplevel>
+Error in proto.unmarshal_text: unmarshalling sw.p3.Maps failed: proto: (line 1:7): unknown map entry field "nope"

@@ -1,0 +1,1 @@
+tests/compile_errors/dup_param.ray:2:10: duplicate parameter: a

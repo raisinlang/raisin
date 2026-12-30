@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/compile/err_global.ray:4:10: in <toplevel>
+  tests/compile/err_global.ray:2:12: in use
+Error: global variable later referenced before assignment

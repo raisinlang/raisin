@@ -1,0 +1,5 @@
+util init
+mathlib init 3
+16 25 81 16 3 helper helper
+{"inits": 1} 42
+81 [0, 1, 4, 9] True helper

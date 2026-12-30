@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/bigint_03.ray:1:9: in <toplevel>
+Error: repeat count 1180591620717411303424 too large

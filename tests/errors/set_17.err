@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/set_17.ray:1:20: in <toplevel>
+Error in update: update: argument #2 is not iterable: int

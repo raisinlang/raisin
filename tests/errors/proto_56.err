@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_56.ray:2:10: in <toplevel>
+Error in proto.has: proto.has: got int, want proto.Message

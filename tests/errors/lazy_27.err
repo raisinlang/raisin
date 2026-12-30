@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_27.ray:1:17: in <toplevel>
+Error: unhandled index operation bytes.elems[int]

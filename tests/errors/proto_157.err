@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_157.ray:1:14: in <toplevel>
+Error in proto.marshal: proto.marshal: got 0 arguments, want 1

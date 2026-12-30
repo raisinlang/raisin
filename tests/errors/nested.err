@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  tests/errors/nested.ray:8:8: in <toplevel>
+  tests/errors/nested.ray:7:18: in lambda
+  tests/errors/nested.ray:6:18: in outer
+  tests/errors/nested.ray:3:22: in middle
+  tests/errors/nested.ray:5:24: in inner
+Error: key "0" not in dict

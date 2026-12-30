@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/errors/call_71.ray:5:2: in <toplevel>
+  tests/errors/call_71.ray:4:13: in h
+  tests/errors/call_71.ray:2:12: in g
+Error: function g accepts 1 positional argument (2 given)

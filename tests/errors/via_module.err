@@ -1,0 +1,6 @@
+Traceback (most recent call last):
+  tests/errors/via_module.ray:4:18: in <toplevel>
+  tests/compile/modules/mathlib.ray:12:17: in apply_twice
+  tests/compile/modules/util.ray:2:15: in twice
+  tests/errors/via_module.ray:3:14: in bad
+Error: unknown binary op: int + string

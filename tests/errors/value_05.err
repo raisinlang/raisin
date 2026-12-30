@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_05.ray:2:2: in <toplevel>
+Error in get: get: got 0 arguments, want at least 1

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_arity_log.ray:1:9: in <toplevel>
+Error in log: log: got 0 arguments, want at least 1

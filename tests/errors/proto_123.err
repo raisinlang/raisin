@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_123.ray:2:21: in <toplevel>
+Error in proto.unmarshal_text: unmarshalling sw.p3.Scalars failed: proto: (line 1:8): invalid value for enum type: PINK

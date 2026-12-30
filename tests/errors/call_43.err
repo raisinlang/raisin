@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/call_43.ray:3:2: in <toplevel>
+  tests/errors/call_43.ray:1:1: in f
+Error: function f got an unexpected keyword argument "z"

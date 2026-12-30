@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/toomany.ray:6:2: in <toplevel>
+  tests/errors/toomany.ray:1:1: in f
+Error: function f accepts 2 positional arguments (3 given)

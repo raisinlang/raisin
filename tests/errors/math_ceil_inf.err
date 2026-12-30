@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_ceil_inf.ray:1:10: in <toplevel>
+Error in ceil: cannot convert float infinity to integer

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_57.ray:2:10: in <toplevel>
+Error in proto.has: proto.has: for field argument, got int, want string or proto.FieldDescriptor

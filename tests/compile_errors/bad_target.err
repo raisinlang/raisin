@@ -1,0 +1,1 @@
+tests/compile_errors/bad_target.ray:2:1: can't assign to callexpr

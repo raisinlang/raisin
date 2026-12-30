@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/typed_index.ray:7:9: in <toplevel>
+  tests/errors/typed_index.ray:3:13: in at
+Error: list index 3 out of range [-3:2]

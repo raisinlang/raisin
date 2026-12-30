@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/prelude_32.ray:1:14: in <toplevel>
+Error in update: update: dictionary update sequence element #0 is not iterable (int)

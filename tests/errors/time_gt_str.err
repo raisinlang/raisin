@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_gt_str.ray:1:19: in <toplevel>
+Error: time.duration > string not implemented

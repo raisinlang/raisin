@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/lam.ray:2:2: in <toplevel>
+  tests/errors/lam.ray:1:5: in lambda
+Error: function lambda accepts no arguments (1 given)

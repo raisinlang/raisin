@@ -1,0 +1,1 @@
+tests/compile_errors/reassign_global.ray:3:1: cannot reassign global x declared at tests/compile_errors/reassign_global.ray:2:1

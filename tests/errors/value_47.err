@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/value_47.ray:3:2: in <toplevel>
+  tests/errors/value_47.ray:2:13: in g
+Error: int has no .nope field or method

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_155.ray:3:2: in <toplevel>
+Error in append: append: got 0 arguments, want 1

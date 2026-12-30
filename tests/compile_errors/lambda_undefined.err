@@ -1,0 +1,1 @@
+tests/compile_errors/lambda_undefined.ray:3:17: undefined: z

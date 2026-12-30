@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_73.ray:2:14: in <toplevel>
+Error in proto.marshal: proto.marshal: proto: required field sw.p2.Legacy.id not set

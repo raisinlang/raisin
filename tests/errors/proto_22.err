@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_22.ray:2:7: in <toplevel>
+Error in Node: in field inner: got int, want sw.p3.Node.Inner

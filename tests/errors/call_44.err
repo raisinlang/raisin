@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/errors/call_44.ray:3:2: in <toplevel>
+  tests/errors/call_44.ray:1:1: in f
+Error: function f missing 1 argument (b)

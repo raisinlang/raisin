@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_23.ray:1:9: in <toplevel>
+Error in type: type: got 0 arguments, want exactly 1

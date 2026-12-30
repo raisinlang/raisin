@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_mul_big.ray:1:19: in <toplevel>
+Error: int value out of range (want signed 64-bit value)

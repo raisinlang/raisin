@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/set_01.ray:1:8: in <toplevel>
+Error in set: set: unhashable type: list

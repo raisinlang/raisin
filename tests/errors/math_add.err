@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_add.ray:1:15: in <toplevel>
+Error: unknown binary op: float + builtin_function_or_method

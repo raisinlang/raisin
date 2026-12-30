@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/hash_05.ray:2:2: in <toplevel>
+Error in hash: hash: got 0 arguments, want 1

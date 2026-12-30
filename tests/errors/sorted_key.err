@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/sorted_key.ray:4:13: in <toplevel>
+Error in sorted: string < int not implemented

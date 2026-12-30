@@ -1,0 +1,1 @@
+tests/compile_errors/reserved.ray:2:1: got class, want primary expression

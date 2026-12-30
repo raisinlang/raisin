@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/prelude_attr.ray:3:8: in <toplevel>
+Error: int has no .split field or method

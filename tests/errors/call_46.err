@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/call_46.ray:1:8: in <toplevel>
+Error in all: all: unexpected keyword arguments

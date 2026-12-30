@@ -1,0 +1,1 @@
+tests/compile_errors/toplevel_if.ray:2:1: if statement not within a function

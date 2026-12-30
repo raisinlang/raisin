@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/time_attr_time.ray:1:29: in <toplevel>
+Error: time.time has no .foo field or method

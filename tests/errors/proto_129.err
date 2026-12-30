@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_129.ray:2:21: in <toplevel>
+Error in proto.unmarshal_text: unmarshalling sw.p3.Node failed: proto: unexpected EOF

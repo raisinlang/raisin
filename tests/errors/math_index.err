@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_index.ray:1:11: in <toplevel>
+Error: unhandled index operation module[int]

@@ -1,0 +1,1 @@
+tests/compile_errors/nested_def.ray:3:14: duplicate parameter: x

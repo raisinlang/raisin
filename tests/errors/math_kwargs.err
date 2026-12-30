@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/math_kwargs.ray:1:10: in <toplevel>
+Error in sqrt: sqrt: unexpected keyword arguments

@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/ord.ray:1:8: in <toplevel>
+Error in ord: ord: string encodes 2 Unicode code points, want 1

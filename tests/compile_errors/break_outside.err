@@ -1,0 +1,1 @@
+tests/compile_errors/break_outside.ray:3:5: break not in a loop

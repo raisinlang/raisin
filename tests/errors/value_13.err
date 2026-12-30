@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/value_13.ray:1:11: in <toplevel>
+Error in struct: struct: unexpected positional arguments

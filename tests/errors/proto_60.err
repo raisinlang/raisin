@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/proto_60.ray:2:16: in <toplevel>
+Error in proto.get_field: proto.get_field: sw.p3.Scalars does not have field sw.p3.Node.name

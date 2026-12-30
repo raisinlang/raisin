@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/errors/lazy_01.ray:1:14: in <toplevel>
+Error: unhashable: range
