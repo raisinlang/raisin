@@ -1097,7 +1097,7 @@ pub const Cluster = struct {
         }
         if (out.leads) switch (q.op) {
             .hand_over => k.work.hands(k.work),
-            .lead => {
+            .lead => if (k.hasAll(a, q.name)) {
                 k.setPrefers(q.name);
                 k.work.hands(k.work);
                 k.setPrefers("");
@@ -1202,6 +1202,12 @@ pub const Cluster = struct {
             const has = best orelse return;
             if (has > 0 and has + NEAR >= k.copies.?.now().agreed or clock() > until) return;
         }
+    }
+
+    // Could the copy at that address lead at once?
+    fn hasAll(k: *Cluster, a: Allocator, address: []const u8) bool {
+        const y = question(&k.pool, a, address, k.key, .{ .op = .about }) catch return false;
+        return (y.given orelse return false) + NEAR >= k.copies.?.now().agreed;
     }
 
     fn setPrefers(k: *Cluster, address: []const u8) void {
