@@ -2,7 +2,7 @@
 
 **Status: step 1 is built (cluster/raft.ray): how copies agree, but nothing uses it yet.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
-[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for starlark-go.
+[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for the tests that compare with starlark-go.
 
 ## What there is in Go
 
@@ -63,13 +63,14 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 1. Raft, and its simulation (done) | Nothing to use yet | raft | medium |
 | 2. One group with backups: `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
 | 3. Its upgrades and rollbacks | The above, without a stop | upgrade and rollback with copies | medium |
-| 4. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
-| 5. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
-| 6. Balancing, dividing, `--load`, lost servers | All that Go does | balance, load, room, groups_divide | large |
-| 7. Without Go's server | host/serve goes, 21,000 lines, and tests/ run once instead of twice | all | small |
+| 4. Without Go's server | host/serve goes, 21,000 lines; the servers' tests run once instead of twice; a fresh checkout is built without Go | all but those of groups | small |
+| 5. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
+| 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
+| 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
 
-Step 2 is what most servers would want. Steps 4 to 6 are only for programs that need more than one core or one machine, so the order can stop after 3 for as long as that is
-enough, with Go kept for the rest.
+Go's server goes before there are groups (Josh, 2026-12-30), so that nothing has to be done twice meanwhile. From step 4 until step 7, `--independent-by`, `--related-by`,
+`--readers` and balancing are missing: a program that uses them runs as one group, on one core. The last version with Go's server gets a tag, for servers whose events are in groups, and to
+write the rest from. The tests of groups are set aside in step 4, and each comes back with the step that it tests.
 
 ## Guesses that can be changed
 
