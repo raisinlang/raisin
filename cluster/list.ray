@@ -4,11 +4,11 @@
 #
 #   split     how the events are split (host/zig/keys.zig)
 #   backups   of each group, if there are as many other servers
-#   servers   [{"address": HOST:PORT, "cores": how many, or 0: not known, "leaving": whether it is to go}],
-#             in the order that they came
+#   servers   [{"address": HOST:PORT, "cores": how many, or 0: not known, "leaving": whether it is to go,
+#             "rests": the run (below) for which it is to lead nothing, or 0}], in the order that they came
 #   groups    [{"copies": addresses, the first is to lead, "founded": whether its first copy was there}]
 #
-# reports: {address: {"cores": n, "has": {group's number, as text: the addresses of those that have it by
+# reports: {address: {"cores": n, "run": another number each time that it is started, "has": {group's number, as text: the addresses of those that have it by
 # now, the one that leads first}}}, of those that are there: "has" is of the groups that this server leads.
 
 load("placing.ray", "next_place")
@@ -35,11 +35,14 @@ def next_list(state, members, reports, calm):
     known = [s["address"] for s in state["servers"]]
     for m in members:
         if m not in known:
-            return dict(state, servers = state["servers"] + [{"address": m, "cores": 0, "leaving": False}]), ""
+            return dict(state, servers = state["servers"] + [{"address": m, "cores": 0, "leaving": False, "rests": 0}]), ""
     for m in known:
         if m not in members:
             return dict(state, servers = [s for s in state["servers"] if s["address"] != m]), ""
-    servers = [dict(s, cores = reports[s["address"]]["cores"]) if s["address"] in reports else s for s in state["servers"]]
+    servers = []
+    for s in state["servers"]:
+        r = reports.get(s["address"])
+        servers.append(s if r is None else dict(s, cores = r["cores"], rests = s["rests"] if s["rests"] == r["run"] else 0))
     if servers != state["servers"]:
         return dict(state, servers = servers), ""
     has = [_of(reports, k) for k in range(len(state["groups"]))]
@@ -56,7 +59,7 @@ def next_list(state, members, reports, calm):
             stuck.append([s for s in g["copies"] if s not in reports] != [])
         cores = {s["address"]: s["cores"] or 1 for s in servers}
         alive = [s for s in stay if s in reports]
-        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores)
+        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores, [s["address"] for s in servers if s["rests"]])
         if to is not None:
             k, copies = to
             return _with_group(state, k, dict(state["groups"][k], copies = copies)), ""
@@ -74,6 +77,11 @@ def asked_list(state, reports, what, value, n):
         return dict(state, backups = n), ""
     if value not in known:
         return state, "the servers are " + ", ".join(known)
+    if what == "rest":
+        if value not in reports:
+            return state, value + " is away"
+        run = reports[value]["run"]
+        return dict(state, servers = [dict(s, rests = run) if s["address"] == value else s for s in state["servers"]]), ""
     if len([s for s in state["servers"] if not s["leaving"] and s["address"] != value]) == 0:
         return state, "it is the only one"
     if value not in reports:
@@ -99,7 +107,7 @@ def list_text(state, reports, options, since):
         a = s["address"]
         leads = [k for k in of if has[k][:1] == [a]]
         backs = [k for k in of if a in (has[k] or groups[k]["copies"]) and k not in leads]
-        how = ("  away" + since.get(a, "") if a not in reports else "") + ("  leaving" if s["leaving"] else "")
+        how = ("  away" + since.get(a, "") if a not in reports else "") + ("  leads nothing until it is started again" if s["rests"] else "") + ("  leaving" if s["leaving"] else "")
         # (each copy runs the program: there are none yet that only keep the journal)
         lines.append("%s  leads %s  backs up %s  keeps the journal of -%s" % (a, _said(leads), _said(backs), how))
     moving = [k for k in of if has[k] and ([s for s in groups[k]["copies"] if s in reports and s not in has[k]] or [s for s in has[k] if s not in groups[k]["copies"]])]

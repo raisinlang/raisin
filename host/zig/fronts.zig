@@ -35,20 +35,20 @@ const AWAY = 2000; // ms: one that said nothing for so long
 const CALM = 1000; // ms: ... since nobody came or went, until groups move
 const HOLDING = 2000; // ms: how long a request waits for a group that can't be reached
 
-const Server = struct { address: []const u8, cores: u32, leaving: bool };
+const Server = struct { address: []const u8, cores: u32, leaving: bool, rests: u32 = 0 };
 const Place = struct { copies: []const []const u8, founded: bool };
 /// cluster/list.ray's.
 pub const List = struct { split: []const u8, backups: u32, servers: []const Server, groups: []const Place };
 
 /// What a server says of itself: the groups that it leads, by number, and who has each by now, itself first.
-const Report = struct { cores: u32, has: std.json.ArrayHashMap([]const []const u8) };
+const Report = struct { cores: u32, run: u32, has: std.json.ArrayHashMap([]const []const u8) };
 /// What it is told: who is there, and who leads each group, or "".
 const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const u8 = &.{} };
 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
 const Asked = struct {
-    what: enum { text, remove, backups },
+    what: enum { text, remove, backups, rest },
     name: []const u8 = "",
     n: u32 = 0,
     a: Allocator,
@@ -96,6 +96,7 @@ pub const Fronts = struct {
     asks: std.ArrayList(*Asked) = .empty,
     think: std.Io.Condition = .init,
     fars: std.StringHashMapUnmanaged(*Far) = .empty,
+    run_id: u32 = 0,
     opened: std.atomic.Value(bool) = .init(false), // does it take requests?
 
     fn lock(x: *Fronts) void {
@@ -110,6 +111,7 @@ pub const Fronts = struct {
     pub fn enter(f: *Front, journal: []const u8, split: []const u8, n: u32, root: []const u8, why: *[]const u8) !*Fronts {
         const x = try gpa.create(Fronts);
         x.* = .{ .f = f, .journal = try std.fmt.allocPrint(gpa, "{s}.servers", .{journal}), .backups = f.o.among.backups };
+        x.run_id = @intCast(@mod(files.now(), 1 << 30) * 2 + 1);
         x.inside = .{ .fd = -1, .handler = &f.client, .ordered = true };
         var o = f.o.among;
         o.every = true;
@@ -462,7 +464,7 @@ pub const Fronts = struct {
                 if (x.leads()) out.text = try x.hears(a, q.name, q.text);
                 return true;
             },
-            .remove, .backups => {
+            .remove, .backups, .rest => {
                 if (!x.leads()) {
                     out.leads = false;
                     return true;
@@ -473,7 +475,11 @@ pub const Fronts = struct {
                     if (eql(u8, y.address, q.name)) break y.leaving;
                 } else false;
                 if (leaves_ and q.op == .remove) return true;
-                var y = Asked{ .what = if (q.op == .remove) .remove else .backups, .name = q.name, .n = q.n, .a = a };
+                var y = Asked{ .what = switch (q.op) {
+                    .remove => .remove,
+                    .rest => .rest,
+                    else => .backups,
+                }, .name = q.name, .n = q.n, .a = a };
                 x.asks_(&y);
                 out.why = y.why;
                 return true;
@@ -543,7 +549,7 @@ pub const Fronts = struct {
             try has.print(a, "{s}\"{d}\":{f}", .{ if (has.items.len > 0) "," else "", g.number, std.json.fmt(by.items, .{}) });
             if (l.groups[g.number - 1].founded) try x.arrange(a, g, is, by.items, l.groups[g.number - 1].copies);
         }
-        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"has\":{{{s}}}}}", .{ cores, has.items });
+        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"has\":{{{s}}}}}", .{ cores, x.run_id, has.items });
         const answer = if (x.leads()) try x.hears(a, k.address, text) else blk: {
             const to = k.leader();
             if (to.len == 0) return;

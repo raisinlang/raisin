@@ -161,7 +161,7 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report },
+    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report, rest },
     name: []const u8 = "",
     n: u32 = 0,
     text: []const u8 = "", // of a report
@@ -312,7 +312,10 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         const own = addressOf(std.mem.trim(u8, id, " \n"));
         if (!isIn(at, own)) at = try std.mem.concat(a, []const u8, &.{ at, &.{own} });
     } else |_| {};
-    if (o.failover) |from| return failover(a, at, f, from, o.accept_loss);
+    if (o.failover) |from| {
+        if (f.key) |key| if (try inGroups(a, at, key)) |x| return failoverAll(a, at, f, from, o.accept_loss, x);
+        return failover(a, at, f, from, o.accept_loss);
+    }
     if (at.len == 0 or f.key == null) {
         say("{s}: there is none, or it says too little: it is made when the first server is started, with --join=HOST:PORT", .{f.path});
         return 1;
@@ -354,6 +357,59 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
     }
     if (x.text.len > 0) files.put(1, x.text) else try list(a, x, false);
     return 0;
+}
+
+// What the servers say of groups, if they have any.
+fn inGroups(a: Allocator, at: []const []const u8, key: links.Key) !?About {
+    var pool = Pool{};
+    for (at) |to| {
+        const x = question(&pool, a, to, key, .{ .op = .about }) catch continue;
+        return if (x.split.len > 0) x else null;
+    }
+    return null;
+}
+
+// ... of the servers of groups: the list of the servers first, and then each group.
+fn failoverAll(a: Allocator, given: []const []const u8, f: File, from: []const u8, accept_loss: bool, x: About) !i32 {
+    var pool = Pool{};
+    var other = false;
+    const key = f.key.?;
+    var at: std.ArrayList([]const u8) = .empty;
+    try at.appendSlice(a, given);
+    for (x.plan.servers) |s| if (!isIn(at.items, addressOf(s))) try at.append(a, addressOf(s));
+    var moved: usize = 0;
+    // One that is there: it is to lead nothing, until it is started again.
+    if (from.len > 0) if (question(&pool, a, from, key, .{ .op = .about })) |_| {
+        if (try askLeader(&pool, a, at.items, key, .{ .op = .about }, 3_000, &other)) |y| if (eql(u8, y.leader, from)) if (try failover(a, at.items, f, from, accept_loss) != 0) return 1;
+        const y = try askLeader(&pool, a, at.items, key, .{ .op = .rest, .name = from }, 5_000, &other) orelse {
+            say("--failover: no server leads the others", .{});
+            return 1;
+        };
+        if (y.why.len > 0) {
+            say("--failover: {s}", .{y.why});
+            return 1;
+        }
+        const until = clock() + 60_000;
+        while (clock() < until) : (pause(200)) {
+            const z = try askLeader(&pool, a, at.items, key, .{ .op = .about, .text = "servers" }, 5_000, &other) orelse continue;
+            const none = try std.fmt.allocPrint(a, "\n{s}  leads -", .{from});
+            if (std.mem.indexOf(u8, z.text, none) == null) continue;
+            files.put(1, try std.fmt.allocPrint(a, "{s} leads nothing now, until it is started again. Nothing is lost.\n", .{from}));
+            return 0;
+        }
+        say("--failover: {s} still leads some groups: is another copy there that has all? (--servers says)", .{from});
+        return 1;
+    } else |_| {};
+    for (0..x.groups + 1) |k| {
+        copies.own_group = @intCast(k);
+        defer copies.own_group = 0;
+        if (try askLeader(&pool, a, at.items, key, .{ .op = .about }, 3_000, &other) != null) continue;
+        if (k > 0) say("group {d}:", .{k});
+        if (try failover(a, at.items, f, "", accept_loss) != 0) return 1;
+        moved += 1;
+    }
+    if (moved == 0) say("--failover: each group has a server that leads it: --failover=HOST:PORT has others take that one's place", .{});
+    return @intFromBool(moved == 0);
 }
 
 // Has another copy lead: in place of the one at `from`, or, as none leads, though the others can't

@@ -61,13 +61,13 @@ def _towards(groups, free, n, cores, servers):
             at = further
     return best
 
-def next_place(groups, settled, stuck, servers, alive, want, cores):
+def next_place(groups, settled, stuck, servers, alive, want, cores, rests = []):
     """(which group, its copies from now on), or None: all are where they should be, or can't be yet.
 
     groups: the copies of each; settled: whether each has them by now; stuck: whether it can't, as a
     server is away: then it isn't in the way of others. servers: those that stay, in the order that
     they came; alive: those of them that are there. want: how many copies each group is to have.
-    cores: of each server."""
+    cores: of each server. rests: those that are to lead nothing."""
     if len([k for k in range(len(groups)) if not settled[k] and not stuck[k]]) >= AT_ONCE:
         return None
     free = [k for k in range(len(groups)) if settled[k]]
@@ -77,7 +77,11 @@ def next_place(groups, settled, stuck, servers, alive, want, cores):
             to = _enough(groups[k], n, cores, servers, alive, want)
             if to is not None:
                 return k, to
-    if len(alive) < len(servers):
+    for k in free:
+        to = [s for s in groups[k] if s in alive and s not in rests]
+        if groups[k][0] in rests and to:
+            return k, to[:1] + [s for s in groups[k] if s != to[0]]
+    if len(alive) < len(servers) or rests:
         return None  # (the one that is away may be back soon)
 
     # the most uneven two first; rather a backup than the copy that leads
