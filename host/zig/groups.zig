@@ -216,9 +216,18 @@ pub const Group = struct {
             have.shrinkRetainingCapacity(have.items.len - at);
         }
         const how: ?std.process.Child.Term = g.child.?.wait(files.io) catch null;
-        f.lock();
         // (another server has it instead, or it is started here again)
         const moved = f.among != null and how != null and how.? == .exited and how.?.exited == 0;
+        if (moved and !f.stopping) {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const a = arena.allocator();
+            if (std.fmt.allocPrint(a, "{s}.group{d}", .{ f.journal, g.number })) |journal| {
+                // (it was removed from those that have a copy, if its log is gone)
+                if (!files.exists(with(a, journal, ".copies/log") catch return)) _ = @import("cluster.zig").aside(a, journal) catch |e| std.debug.print("raisin: {s}: {s}\n", .{ journal, files.why(e) });
+            } else |_| {}
+        }
+        f.lock();
         if (moved) {
             g.child = null;
             g.up = false;
@@ -311,6 +320,7 @@ pub const Front = struct {
     client: h2.Handler = .{ .event = clientEvent },
     far: h2.Handler = .{ .event = farEvent },
     among: ?*Fronts = null, // of several servers
+    said: struct { groups: u32 = 0, keys: ?*const Keys = null } = .{}, // what it was started with
     begun: bool = false, // did a group start here?
     leader: Group = undefined, // (group 0)
     keys: *const Keys = undefined, // (others, once some are added)
@@ -385,14 +395,14 @@ pub const Front = struct {
         if (several) {
             // (by itself it begins with all groups, if it is the first of the servers; else they say which it has)
             try h2.init();
+            f.said = .{ .groups = n_said orelse 0, .keys = if (want.len > 0) keys else null };
             f.among = Fronts.enter(f, journal, want, if (n == 0) best(a) else n, try command.root(a), &f.why) catch |e| return e;
             const l = f.among.?.wait();
             split = l.split;
-            if (n_said orelse 0 != 0 and n_said.? != l.groups.len) return f.failed("the servers have {d} groups, and that can't be changed (yet)", .{l.groups.len});
+            try f.unfit(a, split, @intCast(l.groups.len));
             n = @intCast(l.groups.len);
             if (want.len == 0) keys = try .of(a, split, f.methods, &f.why) else if (!eql(u8, split, want)) {
                 was = try .of(a, split, f.methods, &f.why);
-                if (try keys.cant(a, was.?)) |why| return f.failed("{s}", .{why});
                 split = want;
             }
         } else if (files.exists(try with(a, journal, ".servers.copies")) and !o.play)
@@ -479,11 +489,7 @@ pub const Front = struct {
             return f.failed("group {d} has ended", .{g.number});
         }
         if (b == 'x') return f.failed("this server can't go on", .{});
-        if (b == 'r') {
-            f.end(.TERM);
-            return 0;
-        }
-        if (b == 't') {
+        if (b == 't' or b == 'r') {
             (try std.Thread.spawn(.{}, drain, .{ f, if (server) |*x| x else null, if (calls) |*x| x else null })).detach();
             if (heard() == 'd') {
                 f.tidy();
@@ -502,7 +508,7 @@ pub const Front = struct {
         while (f.busy.load(.acquire) > 0 and h2.clock() < until) pause(2);
         if (server) |x| x.close(5000);
         f.end(.TERM);
-        if (f.among) |x| x.leaves();
+        if (f.among) |x| if (!x.k.gone.load(.acquire)) x.leaves();
         // (what the groups said last is on its way to the clients)
         f.health.end();
         const last = h2.clock() + 1000;
@@ -979,6 +985,15 @@ pub const Front = struct {
     }
 
     /// Another of the servers was given more keys: these hold from now on.
+    /// error.Failed: this server can't be one of those that split their events so (why).
+    pub fn unfit(f: *Front, a: Allocator, split: []const u8, n: u32) !void {
+        if (f.said.groups != 0 and f.said.groups != n) return f.failed("the servers have {d} groups, and that can't be changed (yet)", .{n});
+        const keys = f.said.keys orelse return;
+        if (eql(u8, keys.split, split)) return;
+        const was: *const Keys = try .of(a, split, f.methods, &f.why);
+        if (try keys.cant(a, was)) |why| return f.failed("{s}", .{why});
+    }
+
     pub fn takesKeys(f: *Front, a: Allocator, split: []const u8) !void {
         if (eql(u8, f.keysNow().split, split)) return;
         const keys: *const Keys = try .of(a, split, f.methods, &f.why);

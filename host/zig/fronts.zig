@@ -98,6 +98,7 @@ pub const Fronts = struct {
     think: std.Io.Condition = .init,
     fars: std.StringHashMapUnmanaged(*Far) = .empty,
     run_id: u32 = 0,
+    fits: clusters.Fits = .{ .ask = fitsIn },
     opened: std.atomic.Value(bool) = .init(false), // does it take requests?
 
     fn lock(x: *Fronts) void {
@@ -116,6 +117,7 @@ pub const Fronts = struct {
         x.inside = .{ .fd = -1, .handler = &f.client, .ordered = true };
         var o = f.o.among;
         o.every = true;
+        o.fits = &x.fits;
         o.backups = null;
         x.k = try Cluster.enter(gpa, o, f.o.program, x.journal, root, &x.work, why);
         if (split.len > 0) {
@@ -132,6 +134,13 @@ pub const Fronts = struct {
         for ([_]*const fn (*Fronts) void{ follows, governs, cares }) |does| (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, run, .{ x, does })).detach();
         changed(&x.work);
         return x;
+    }
+
+    // (asked before it is one of them)
+    fn fitsIn(y: *const clusters.Fits, a: Allocator, x: *const clusters.About) anyerror!?[]const u8 {
+        const f = @as(*const Fronts, @alignCast(@fieldParentPtr("fits", y))).f;
+        f.unfit(a, x.split, x.groups) catch |e| return if (e == error.Failed) f.why else e;
+        return null;
     }
 
     fn run(x: *Fronts, does: *const fn (*Fronts) void) void {
@@ -402,7 +411,7 @@ pub const Fronts = struct {
         defer x.unlock();
         for (x.heard.keys(), x.heard.values()) |name, *h| {
             if (at - h.at > AWAY) {
-                if (h.since == 0) h.since = files.now();
+                if (h.since == 0) h.since = @divFloor(files.now(), std.time.ns_per_s);
                 const s = @mod(h.since, 86400);
                 try gone.print(a, "{s}{f}:\" since {d:0>2}:{d:0>2}:{d:0>2} UTC\"", .{ if (gone.items.len > 0) "," else "", std.json.fmt(name, .{}), @as(u64, @intCast(@divFloor(s, 3600))), @as(u64, @intCast(@mod(@divFloor(s, 60), 60))), @as(u64, @intCast(@mod(s, 60))) });
                 continue;
