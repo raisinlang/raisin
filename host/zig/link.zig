@@ -354,6 +354,6 @@ test "another secret" {
     defer testing.allocator.destroy(b);
     const got = try both(@splat(7), @splat(8), a, b);
     try testing.expectError(error.OtherSecret, b.result);
-    try testing.expectError(error.Closed, got);
+    try testing.expectError(error.OtherSecret, got); // (each side says so)
     _ = c.close(a.fd);
 }

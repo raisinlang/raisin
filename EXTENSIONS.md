@@ -4676,7 +4676,7 @@ How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIO
 
 `bin/raisin serve`, once that is built (`host/zig/build.sh`), can take the place of `bin/raisinserve` in what
 follows: one process without Go or Node, on the same files. It has no `--readers`,
-groups, clusters or `--load` yet, and refuses them ([design/native.md](design/native.md)).
+groups or `--load` yet, and refuses them. Several copies of a server it has ("Backups", and what differs there: "Copies with bin/raisin serve").
 `bin/raisin build --serve prog.ray -o SERVER` makes one native program of it, with its pages and descriptor set in it:
 `./SERVER --addr=:8080` (design/native.md, "Native servers").
 
@@ -6515,6 +6515,31 @@ tell a dead one from a cut cable, and two leaders would each answer events that 
 - One that is stopped in order (SIGTERM) has its backups lead first.
 - Code: host/serve/instep.go (what the leader waits for), host/serve/failover.go. Test: tests/backups.mjs, in which servers are killed, stopped and cut
   off from each other with one backup, and no answered order is lost but those that `--accept-loss` gives up.
+
+### Copies with bin/raisin serve
+
+`bin/raisin serve` has all of the above for a program without `--independent-by`, with the same options, the same `raisin-cluster`
+and the same journal. This differs from raisinserve:
+
+- **A cluster is all of one kind.** They can't talk to each other, and keep other files in `FILE.copies`. To go over, stop all servers,
+  remove `FILE.copies` and `FILE.cluster` on each, and start the one with the longest journal first, with `--join`. The others join it.
+- **No server is preferred.** One that comes back stays a backup, where raisinserve's first server takes the lead back. Move the lead with `--failover=HOST:PORT`.
+- **Every copy runs the program,** and any can lead at once. raisinserve's third only keeps the journal.
+- **An answer waits for the backup** with one backup, too. If the backup is silent for 1.5 s, or stops in order, the leader goes on alone, and has
+  the backup back in step once it has caught up. `--failover` wants `--accept-loss` whenever the leader isn't there to hand over, as the one that is
+  left can't know whether the leader went on without it.
+- **Upgrades and rollbacks:** give `--upgrade` or `--rollback` beside any copy. The one that leads makes the new journal beside
+  the program, which goes on meanwhile, then sends it to the others. They all switch at the same event, once most of them have it (with one
+  backup: both). If too few get it, nothing is changed, and it says so. One that is away then gets the whole journal when it is back.
+  With no server running, neither works for one of several: start them first.
+- **A server that is started with another program** than the copies run says "the copies run release N, not the program given", and
+  runs theirs. A server that is alone in its cluster is upgraded by it, as one without `--join`.
+- **The log** (`--backups_log=N`) grows to ten times N while another copy that is there is slow.
+- Native servers (`bin/raisin build --serve`) have no copies yet, and refuse the options.
+- Code: host/zig/cluster.zig (one server of several: joining, reads, handing over, releases), host/zig/copies.zig (the thread that runs
+  cluster/main.ray, which decides, with cluster/raft.ray), host/zig/log.zig (the log's file), host/zig/link.zig (the encrypted link),
+  host/zig/checks.zig. Why it is so: [design/clusters.md](design/clusters.md). Tests: tests/copies.mjs and tests/join.mjs with
+  `RAISINSERVE="bin/raisin serve"`, which has parts for two servers (`two`), a server without a copy (`spare`), and one alone (`alone`).
 
 ### Trying copies on three machines
 

@@ -13,10 +13,12 @@ if [ ! -x bin/raisin ] || [ -n "$(find host/zig -type f -newer bin/raisin)" ]; t
   host/zig/build.sh || exit 1
 fi
 
-# What the servers of a cluster say to each other, encrypted (host/zig/link.zig): Noise's own test vectors.
-if ${ZIG:-$(command -v zig || echo python3 -m ziglang)} test -lc -fllvm host/zig/link.zig > out/zig_link.txt 2>&1; then echo "zig: link.zig ok"
-else echo "zig: link.zig FAILED"; tail -20 out/zig_link.txt; exit 1
-fi
+# What the servers of a cluster say to each other, encrypted (link.zig, with Noise's own test vectors), and what they keep (log.zig, checks.zig).
+for f in link log checks; do
+  if ${ZIG:-$(command -v zig || echo python3 -m ziglang)} test -lc -fllvm host/zig/$f.zig > out/zig_$f.txt 2>&1; then echo "zig: $f.zig ok"
+  else echo "zig: $f.zig FAILED"; tail -20 out/zig_$f.txt; exit 1
+  fi
+done
 
 export RAISIN=bin/raisin
 export RAISINSERVE="bin/raisin serve"
