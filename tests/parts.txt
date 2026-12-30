@@ -134,6 +134,8 @@ groups_servers       alone     node tests/groups_servers.mjs
 groups_upgrade       alone     node tests/groups_upgrade.mjs
 # ... split by two keys: an order's events to its group, a price to every group
 groups_related       alone     node tests/groups_related.mjs
+# ... and on three servers, one of which is stopped, and one killed.
+groups_related_servers alone   node tests/groups_related_servers.mjs
 # ... and by two independent keys: orders, and the positions of their accounts; a key that is added
 groups_keys          alone     node tests/groups_keys.mjs
 # A disk that is nearly full: events refused in time, and taken again; one of three servers ends.

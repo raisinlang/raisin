@@ -260,7 +260,7 @@ groups, can take about six times the orders of one group (worked out, not measur
   machine. Where only the events of one order have to be taken one after
   another, as in an order management system, `--independent-by=order_id
   --related-by=symbol` splits by the order and gives a symbol's prices to every
-  group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)):
+  group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)), and take those that wait together:
   if prices are a fifth of a symbol's work, four groups give it room for about
   2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
   `--spread=1,ACME=4` gives only the busy ACME four groups, so that a quiet

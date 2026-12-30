@@ -10,7 +10,7 @@
 //
 //   node tests/groups_related.mjs
 import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server } from "./groups/exchange.mjs";
@@ -127,6 +127,33 @@ for (const [k, j] of spreadJournals.entries()) {
   for (const m of j.matchAll(/Place_request : struct\(order_id = "\w+", symbol = "(\w+)"/g)) if (!symbols.has(m[1])) bad(`group ${k + 1} took an order for ${m[1]}, whose prices it hasn't`);
 }
 same("prices and halts on the whole's page", pw.slice(1), [2, 1]);
+
+// many prices at once: a group is given those that wait together, each is
+// answered for itself, and every group has them in the same order
+const many = async (s) => await Promise.all([...Array(300).keys()].map(async (k) => {
+  const got = [];
+  const end = await s.send(k % 10 === 7 ? ["Price", [[1, `M${k}`]]] : price(`M${k % 5}`, k, k + 1), (m) => got.push(m));
+  return [end.code, end.text.replace(/id \d+/g, "id"), got];
+}));
+const manyWhole = await many(whole);
+same("the answers to many prices at once", await many(split), manyWhole);
+const bids = [1, 2, 3].map((k) => [...readFileSync(`${split.journal}.group${k}`, "utf8").matchAll(/Price_request : struct\(symbol = "(M\d+)"(?:, bid = ([0-9.]+))?/g)].map((m) => m[2] ?? m[1]));
+same("how many of them each group took", bids.map((b) => new Set(b).size), Array(3).fill(new Set(bids[0]).size));
+if (bids[0].length < 270) bad(`a group's journal has only ${bids[0].length} of the prices sent at once`);
+for (const k of [1, 2]) same(`the order in which group ${k + 1} took them`, bids[k], bids[0]);
+
+// ... also if the program refuses some of them
+writeFileSync(`${dir}/strict.ray`, readFileSync("examples/oms/oms.ray", "utf8")
+  .replace("bid: Price_request.bid\n", "bid: sane(Price_request.bid)\n")
+  .replace("def checked(", 'def sane(bid):\n    if (bid ?? 0.0) >= 1000.0:\n        fail("the bid is too high")\n    return bid\n\ndef checked('));
+const strict = new Server(dir, "strict", base + 6, { ...oms, program: `${dir}/strict.ray` }, "--templates=examples/oms", "--independent-by=order_id", "--related-by=symbol", "--groups=3");
+if (!(await strict.start())) bad(`the strict program didn't start: ${readFileSync(strict.log, "utf8").slice(-1000)}`);
+else {
+  const got = await Promise.all([...Array(60).keys()].map((k) => strict.send(price(`N${k % 5}`, k % 6 ? k : 1000 + k, 2000), () => {})));
+  for (const [k, end] of got.entries()) if (k % 6 ? end.code !== 0 : end.code !== 3 || !end.text.includes("the bid is too high")) bad(`price ${k} of the strict program: ${JSON.stringify(end)}`);
+  await strict.stop("SIGTERM");
+}
+
 await whole.stop("SIGTERM");
 await split.stop("SIGTERM");
 await spread.stop("SIGTERM");
@@ -135,11 +162,11 @@ await spread.stop("SIGTERM");
 const check = spawnSync("bin/raisinserve", ["--independent-by=check:order_id", "--related-by=symbol", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
 if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--independent-by=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
-else if (!/Price_request: 3 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--independent-by=check doesn't say that the prices went to every group: ${check.stdout}`);
+else if (!/Price_request: 303 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--independent-by=check doesn't say that the prices went to every group: ${check.stdout}`);
 
 const spreadCheck = spawnSync("bin/raisinserve", ["--independent-by=check:order_id", "--related-by=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
-if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 3 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
+if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 303 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
   bad(`--independent-by=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
 }
 

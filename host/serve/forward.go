@@ -124,7 +124,7 @@ func (g *grpcHost) forward(ctx context.Context, stream grpc.ServerStream, m *met
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	out, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}))
+	out, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}), grpc.MaxCallRecvMsgSize(innerBytes))
 	if err != nil {
 		return false, err // (nothing was sent)
 	}

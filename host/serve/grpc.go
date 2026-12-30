@@ -500,6 +500,7 @@ type grpcHost struct {
 	targets   map[string]string // service ("" for any) -> address
 	uncalled  bool              // calls aren't made, but fail (--mode=play)
 	timeout   time.Duration
+	grouped   bool            // it is a group's: it takes relatedPath too
 	calls     *callLog        // the calls made, for the next start (nil: no journal)
 	tells     map[string]bool // the inputs that the program reads
 	quick     map[string]bool // the methods whose requests request gives as text (serve/grpc.ray's now)
@@ -594,11 +595,12 @@ type arrived struct {
 	node                                   []float64
 }
 
-// give has the program get r, after those that came before, and returns once it did.
-func (g *grpcHost) give(r *arrived) {
+// give has the program get rs, after those that came before, and returns once it did.
+func (g *grpcHost) give(rs ...*arrived) {
 	g.qmu.Lock()
-	g.queue = append(g.queue, r)
+	g.queue = append(g.queue, rs...)
 	g.qmu.Unlock()
+	r := rs[len(rs)-1] // (the others are done before it)
 	select {
 	case <-r.done:
 		return
@@ -1187,6 +1189,9 @@ func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
 func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	came := time.Now()
 	path, _ := grpc.MethodFromServerStream(stream)
+	if path == relatedPath && g.grouped {
+		return g.takeRelated(stream)
+	}
 	g.methodsMu.RLock() // (a rollback may change what is served)
 	m := g.served[path]
 	g.methodsMu.RUnlock()
@@ -1247,7 +1252,15 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 // await sends the answer to request id of m, which comes on ch (when: set
 // to when it came).
 func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer, when *time.Time) error {
-	ctx := stream.Context()
+	a := g.answerTo(stream.Context(), m, id, ch, when)
+	if a.err != nil {
+		return a.err
+	}
+	return stream.SendMsg(&a.data)
+}
+
+// answerTo waits for that answer.
+func (g *grpcHost) answerTo(ctx context.Context, m *method, id any, ch chan answer, when *time.Time) answer {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, g.timeout)
@@ -1256,16 +1269,13 @@ func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan an
 	select {
 	case a := <-ch:
 		*when = time.Now()
-		if a.err != nil {
-			return a.err
-		}
-		return stream.SendMsg(&a.data)
+		return a
 	case <-ctx.Done():
 		g.mu.Lock()
 		g.drop(m.name, id, ch)
 		g.mu.Unlock()
 		idText, _ := json.Marshal(id)
-		return status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, idText)
+		return answer{err: status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, idText)}
 	}
 }
 

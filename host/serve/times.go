@@ -55,7 +55,7 @@ func timed(rs []*arrived, given time.Time, sv *serveRay) {
 
 // timesOf writes r's line, once its answer (or failure) was sent.
 func timesOf(r *arrived) {
-	if r.given.IsZero() {
+	if times == nil || r.given.IsZero() {
 		return
 	}
 	sent := time.Now()

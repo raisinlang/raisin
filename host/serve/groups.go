@@ -143,26 +143,27 @@ const leaving = 200 * time.Millisecond
 
 // groups is the server in front of the groups.
 type groups struct {
-	parted  bool       // the events are split by keys; else one group has all (one)
-	routing sync.Mutex // held while routes, or what makes the pages, is replaced
-	routes  atomic.Pointer[routes]
-	all     []*group
-	health  *health.Server
-	closing chan struct{} // closed: the server is stopping
-	fronts  chan *front   // those that make no page now
-	now     string        // --now
-	proxy   bool          // --proxy
-	busy    atomic.Int64  // how many requests with one answer are being passed on
-	cluster *cluster      // nil: this server has every group, and no others
-	root    string        // --root
-	dir     string        // where the groups' sockets are
-	journal string        // --journal
-	first   chan struct{} // closed once a group runs, which may have had to compile the program
-	up      sync.Once     // (closes it)
-	begun   atomic.Bool   // a group is being started
-	shown   shown         // which release the pages are of (groupupgrade.go)
-	asked   sync.Mutex    // held while the groups are upgraded
-	room    *room         // the disk and memory here (room.go), or nil
+	parted   bool       // the events are split by keys; else one group has all (one)
+	routing  sync.Mutex // held while routes, or what makes the pages, is replaced
+	routes   atomic.Pointer[routes]
+	all      []*group
+	health   *health.Server
+	closing  chan struct{} // closed: the server is stopping
+	fronts   chan *front   // those that make no page now
+	now      string        // --now
+	proxy    bool          // --proxy
+	busy     atomic.Int64  // how many requests with one answer are being passed on
+	cluster  *cluster      // nil: this server has every group, and no others
+	root     string        // --root
+	dir      string        // where the groups' sockets are
+	journal  string        // --journal
+	first    chan struct{} // closed once a group runs, which may have had to compile the program
+	up       sync.Once     // (closes it)
+	begun    atomic.Bool   // a group is being started
+	shown    shown         // which release the pages are of (groupupgrade.go)
+	asked    sync.Mutex    // held while the groups are upgraded
+	room     *room         // the disk and memory here (room.go), or nil
+	relating sync.Mutex    // held while groups are to take a request that all do (related.go)
 }
 
 type group struct {
@@ -177,6 +178,10 @@ type group struct {
 	here  *process                    // its copy here, or nil
 	conns map[string]*grpc.ClientConn // to its copies, by server ("": the one here)
 	runs  string                      // the id of the release that its copy here runs, or keeps
+
+	takingMu sync.Mutex
+	toTake   []toTake // the requests of all groups that it hasn't been given (related.go)
+	taking   bool     // it is being given some
 }
 
 func (gr *group) String() string {
@@ -1002,52 +1007,6 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 	return g.pass(stream, m, in, to)
 }
 
-// everyGroup has each group of to take a request for m (one answer) that
-// names only the --related-by field: it is answered once all have, with the
-// first group's answer, or the first error that one of them gave. (Those that took
-// it have it then: a client that sends it again has them take it twice,
-// unless the program says `once`.)
-func (g *groups) everyGroup(stream grpc.ServerStream, m *method, in []byte, to []*group) error {
-	g.busy.Add(1)
-	defer g.busy.Add(-1)
-	ctx := stream.Context()
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		md = md.Copy()
-		for k := range md {
-			if strings.HasPrefix(k, ":") || strings.HasPrefix(k, "grpc-") || k == "content-type" || k == "user-agent" || k == "te" {
-				delete(md, k)
-			}
-		}
-		ctx = metadata.NewOutgoingContext(ctx, md)
-	}
-	outs := make([][]byte, len(to))
-	errs := make([]error, len(to))
-	var wg sync.WaitGroup
-	for i, gr := range to {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s, err := gr.open(ctx, &grpc.StreamDesc{}, m.path)
-			if err == nil {
-				if err = s.SendMsg(&in); err == io.EOF {
-					err = nil // (RecvMsg says why)
-				}
-			}
-			if err == nil {
-				err = s.RecvMsg(&outs[i])
-			}
-			errs[i] = err
-		}()
-	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return err
-		}
-	}
-	return stream.SendMsg(&outs[0])
-}
-
 // pass has the groups `to` answer a request for m, whose message is in.
 func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*group) error {
 	path := m.path
@@ -1065,18 +1024,21 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 	if !m.streaming {
 		g.busy.Add(1)
 		defer g.busy.Add(-1)
-		var out []byte
-		s, err := to[0].open(ctx, &grpc.StreamDesc{}, path)
-		if err != nil {
-			return err
+		for limit := time.Now().Add(holding); ; time.Sleep(5 * time.Millisecond) {
+			var out []byte
+			s, err := to[0].open(ctx, &grpc.StreamDesc{}, path)
+			if err != nil {
+				return err
+			}
+			if err := s.SendMsg(&in); err != nil && err != io.EOF { // (EOF: RecvMsg says why)
+				return err
+			}
+			if err := s.RecvMsg(&out); err == nil {
+				return stream.SendMsg(&out)
+			} else if len(s.Trailer().Get(notTaken)) == 0 || time.Now().After(limit) || ctx.Err() != nil {
+				return err
+			} // (the copy asked just stopped leading, and did nothing)
 		}
-		if err := s.SendMsg(&in); err != nil && err != io.EOF { // (EOF: RecvMsg says why)
-			return err
-		}
-		if err := s.RecvMsg(&out); err != nil {
-			return err
-		}
-		return stream.SendMsg(&out)
 	}
 	var mu sync.Mutex // one message at a time
 	ends := make(chan error, len(to))
@@ -1190,7 +1152,7 @@ func (gr *group) connTo(server string) (*grpc.ClientConn, error) {
 		return conn, nil
 	}
 	conn, err := grpc.NewClient(fmt.Sprintf("passthrough:///group %d", gr.number), grpc.WithTransportCredentials(insecure.NewCredentials()), // (copynet.go encrypts)
-		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})),
+		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{}), grpc.MaxCallRecvMsgSize(innerBytes)),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return gr.dial(ctx, server, forClient) }),
 		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: 50 * time.Millisecond, Multiplier: 1.5, Jitter: 0.2, MaxDelay: 300 * time.Millisecond}, MinConnectTimeout: 4 * time.Second}))
 	if err == nil {

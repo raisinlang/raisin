@@ -399,50 +399,30 @@ A server alone with more cores than groups divides its busiest group too, up to 
 
 ## A related key's data
 
-With `--independent-by=order_id --related-by=symbol`, one busy symbol's orders are in many groups, and each of these needs the symbol's prices. Today each group takes every price by
-itself: as an event of its own, with its own journal line, sync, backups and answer. That is where the time goes, not in the program:
+With `--independent-by=order_id --related-by=symbol`, one busy symbol's orders are in many groups, and each of these needs the symbol's prices. So each group takes every price: as an event of its own,
+in its own journal, with its own sync and backups.
 
-| Groups, on one server | A price, CPU time | An order, CPU time | Prices a second | Orders a second |
-| --- | --- | --- | --- | --- |
-| 1 | 1.4 ms | 1.3 ms | 1,090 | 1,030 |
-| 2 | 2.5 ms | 1.4 ms | 1,010 | 1,690 |
-| 4 | 6.0 ms | 1.9 ms | 560 | 1,690 |
-| 8 | 15.3 ms | 2.1 ms | 240 | 1,640 |
+**A group takes the prices that wait together** (built). The process in front hands each group all that came while the group took the ones before, up to 64 in one call. They share the way there and back, one sync, and one round with the
+backups. All groups get them in the same order.
 
-(examples/oms, 8 clients on the same 4-core machine, no backups. One run each.) The program itself takes 0.07 ms for a price and 0.09 ms for an order. So a price that every group takes for itself costs 1.3 to 1.9 ms *for each group*,
-twenty times what the program needs. Backups do it all again.
+| Groups, on one server | A price, CPU time | Prices a second |
+| --- | --- | --- |
+| 1 | 0.5 ms | 2,600 |
+| 2 | 1.0 ms | 2,200 |
+| 4 | 2.3 ms | 1,500 |
 
-### One journal for related events
+(examples/oms, 32 clients on the same 4-core machine, no backups, after 10,000 prices. One run each. A server that has just started takes three times as long for the first few thousand.) So each group adds about 0.5 ms. The program
+itself takes 0.15 ms of that.
 
-**An event with only the related key is taken once for the whole cluster.** It goes into a journal of its own, `order.journal.related`, which every server that runs a program has, and is numbered there. Each group on the server is given it from there.
-
-```mermaid
-flowchart LR
-    p["Price of ACME"] --> r["Related journal<br>event 812"]
-    subgraph s["A server"]
-        r --> g1["Group 1"]
-        r --> g2["Group 2"]
-        r --> g3["Group 3"]
-    end
-    o["Order for ACME"] --> g2
-    g2 --> j["Group 2's journal:<br>the order, after 812"]
-```
-
-- **The same journal still gives the same state.** What an order sees depends on which price came before it. So each line of a group's journal says the number of the last related event that the group had.
-  A replay, and a full backup, takes the related events up to that number first.
-- **An order that is sent after a price was answered sees that price,** as now: the price is answered once the leaders of all groups that need it have it. A server that is away leads nothing, so nothing waits for it.
-- **It is a group for itself** where backups and leading are concerned: with `--backups=2`, two others have to have it on disk or it isn't answered. The servers beyond these follow it, without a vote.
-- **What a price sets off** in a group (a stop order that becomes due) happens in each group, for its own orders, as now. Whether an event is refused is still for each group to say.
-- With 8 groups a price would cost about 2.1 ms in place of 15.3 (1.4 once, and 0.07 to 0.1 in each group; worked out, not measured).
-
-This needs no threads, and is most of what sharing gains.
+**There is no journal for the related events alone.** It would save each group its sync and its line, about a sixth of the 0.5 ms. The rest is what each group's program and server do with the price, and they would do that all the same. For this, each
+line of a group's journal would have to say which related event the group had last, and replays, rollbacks, upgrades and backups would each have to put two journals together. So a group's journal stays complete by itself.
 
 ### Groups as threads
 
 Each group is two processes today, one of Go and one of Node, besides those in front. **All that a server has of the groups becomes one process of Go and one of Node, with a thread for each group.**
 
 - **They still run at the same time,** each on a core of its own: each thread has its own WebAssembly instance, heap and garbage collection.
-- **What they share:** the compiled program, the related events (handed over in memory), and later [the related rows](#related-rows-in-shared-memory). A request no longer goes from the process in front to the group's, which takes about 0.3 ms of an order now.
+- **What they share:** the compiled program, and later [the related rows](#related-rows-in-shared-memory). A request no longer goes from the process in front to the group's, which takes about 0.3 ms of an order now.
 - **Memory:** four groups of the OMS, with 5,000 orders each, took 324 MB as threads and 503 MB as processes, and one took about 135 to 155 either way. That was the program alone. A whole group's Node process has about 420 MB today, and what threads would save of that isn't measured.
 - **Speed:** the same. A price took 0.07 ms and an order 0.10 in each of four threads, as in four processes.
 - **One group's failure** is more often everyone's. An error in the program, or a thread that runs out of its own memory (each has a limit), ends only that thread, and its group starts again or is led elsewhere. A crash of Node or Go ends all groups
@@ -451,15 +431,15 @@ Each group is two processes today, one of Go and one of Node, besides those in f
 
 ### Related rows in shared memory
 
-With the two above, each group still applies each price to its own rows, and keeps them all. Where there is little such data that is nothing. 50,000 prices took about 70 MB in each group.
+With threads, each group still applies each price to its own rows, and keeps them all. Where there is little such data that is nothing. 50,000 prices took about 70 MB in each group.
 
 The threads can't simply use one object. WebAssembly's objects belong to one thread; sharing them is
 [a proposal in its first phase](https://github.com/WebAssembly/proposals#phase-1---feature-proposal-cg), and Node has it only as an experiment. Shared memory that holds bytes works everywhere. So:
 
 - **Which rows:** relations that are made only of related events, such as `price` and `halted`. The server finds them already, to show them once on a page.
-- **One thread writes them,** the related journal's own. It runs the same program with only those events. The rows are written as bytes, with a table by key.
+- **One thread writes them,** which belongs to no group. It runs the same program with only those events. The rows are written as bytes, with a table by key.
 - **The groups read a row when they look it up** (`[p for p in price if p.symbol == ...]` has an index already), and make an object of it. A loop over all of them makes all, so a relation that a group's definitions go through as a whole stays as it is now.
-- **Each group sees the rows as of its own number:** a changed row keeps its older versions until every group has gone past them.
+- **Each group sees the rows as of the related events that it had itself,** which its journal shows: a changed row keeps its older versions until every group has gone past them.
 - **A price then costs a group nothing,** unless one of the group's own definitions reacts to prices.
 
 What a lookup costs so isn't measured. It is worth building only where the data is big: `--load` says how much of the groups' time and memory goes to related data, and that decides it.
@@ -470,8 +450,8 @@ What a lookup costs so isn't measured. It is worth building only where the data 
 
 - **The job gives a busy symbol more groups.** If all groups that have ACME are over 60% busy in bursts, and ACME is most of it, the busiest of them is [divided](#dividing-a-group): half of its ACME orders go to a new group, which has the data of ACME alone. The list then says `ACME=5`.
 - **It never takes one away,** as two groups can't be joined. That costs little: a group that has nothing to do uses memory only.
-- **Without `--spread`** every group has every symbol, so any group takes any symbol's orders, and there is nothing to widen. With one journal for related events that costs 0.07 ms for each price and group. So `--spread` is then
-  only for data that is big, or changes much more often than orders come. `--load` says when that is so: "prices are 45% of what each group does: --spread would help".
+- **Without `--spread`** every group has every symbol, so any group takes any symbol's orders, and there is nothing to widen. That costs about 0.5 ms for each price and group. `--spread` is
+  for data that is big, or changes much more often than orders come. `--load` says when that is so: "prices are 45% of what each group does: --spread would help".
   It can't be added later, as orders would have to move.
 - **Where groups go:** with shared rows, two groups with the same symbols are cheaper on one server than on two. The job counts that when it compares moves.
 
@@ -635,7 +615,7 @@ These are guesses that nobody has confirmed:
 15. The number of readers is decided for each group, and they go where there is room. No server is set aside for reading.
 16. A lost server's backups are replaced after five minutes, without asking. Sooner would copy whole journals because of a restart,
     and later leaves the groups longer without a spare.
-17. Related events get one journal for the cluster first, then threads, and shared rows only if measurements ask for them.
+17. Each group keeps the related events in its own journal, and takes them in batches. Threads come later, and shared rows only if measurements ask for them.
 18. A row can have an alarm of its own: `alarm` and `due(order)`.
 
 ## Steps
@@ -647,7 +627,7 @@ Sizes are guesses.
 3. **`--backups=N` and `--failover`,** with the docs above. Medium. `--backups=0` alone is small. The tests kill, cut off and bring back servers at each point, with one backup and with two.
 4. **Replacing lost backups,** and giving them to a server that joins. Medium. It needs no measurements: until there are any, they go
    to the server with the fewest.
-5. **One journal for related events.** Medium to large. For a program with a related key this gains the most, and it needs nothing before it.
+5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
 7. **The job,** first for low disk and memory, then with moves by load (a server's cores count from when it joins), full backups that fall behind or are given up, and the processes for pages. Medium.
 8. **Whose row it is, and `--divide=K`** by hand, with the tests that a joining server has: under load, and with
@@ -656,4 +636,4 @@ Sizes are guesses.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.
 
-Steps 2 to 5 are useful by themselves, and step 2 shows on a real load whether the later ones are worth it.
+Steps 2 to 4 are useful by themselves, and step 2 shows on a real load whether the later ones are worth it.
