@@ -16,6 +16,8 @@ const starts = std.mem.startsWith;
 const eql = std.mem.eql;
 
 const HOST = "/%host/";
+// (a native program doesn't serve another)
+const Values = if (@hasDecl(engine.Program, "Values")) engine.Program.Values else void;
 
 /// Raisin's program in one directory, dir/main.ray, and the programs that it
 /// runs, journal/NAME.ray.
@@ -23,6 +25,7 @@ pub const Raisin = struct {
     client: host.Client = .{ .vtable = &.{ .write = write, .read = read, .save = save }, .keeps = .entry },
     tools: *Tools,
     program: *engine.Program = undefined,
+    own: *engine.Module = undefined,
     disk: *disk.Disk,
     request: []const u8 = "",
     response: ?[]const u8 = null, // these last until the next call, as why does
@@ -33,14 +36,35 @@ pub const Raisin = struct {
     live: std.AutoHashMapUnmanaged(u32, *Live) = .empty,
     last: u32 = 0,
     why: []const u8 = "", // of error.Failed: what the program said, or its traceback
+    body: []const u8 = "", // what it gives besides the response (these last as that does)
+    later: bool = false, // is it to be called once more, once that was used?
+    asked: ?*Asked = null, // by a program that asks more than those of a journal
+
+    /// Who answers what serve/host.ray asks (serve.zig).
+    pub const Asked = struct {
+        values: ?*Values = null, // what another program gives it
+        answer: *const fn (*Asked, Allocator, q: []const u8, data: []const u8) anyerror!?[]const u8,
+        /// Before anything of the program's leaves this process: false: it may not.
+        leaves: *const fn (*Asked) bool,
+        print: *const fn (*Asked, []const u8) void,
+        why: []const u8 = "", // of error.Failed
+    };
 
     /// It stays where it is. d: what answers about files. error.Failed: tools.why says why.
     pub fn start(t: *Tools, dir: []const u8, d: *disk.Disk) !*Raisin {
+        return startWith(t, dir, d, null);
+    }
+
+    pub fn startWith(t: *Tools, dir: []const u8, d: *disk.Disk, asked: ?*Asked) !*Raisin {
         const r = try gpa.create(Raisin);
-        r.* = .{ .tools = t, .disk = d };
+        r.* = .{ .tools = t, .disk = d, .asked = asked };
         const m = try t.system(dir);
+        r.own = m;
         var status: i32 = 0;
-        r.program = try engine.Program.open(m, &r.client, &.{}, &status) orelse
+        r.program = try (if (Values != void)
+            engine.Program.openWith(m, &r.client, &.{}, .{ .reads = if (asked) |x| x.values else null }, &status)
+        else
+            engine.Program.open(m, &r.client, &.{}, &status)) orelse
             return t.failed("raisin: {s}/main.ray: its top level failed (exit status {d}) {s}", .{ dir, status, r.err.items });
         return r;
     }
@@ -65,6 +89,8 @@ pub const Raisin = struct {
         r.response = null;
         r.err.clearRetainingCapacity();
         r.answers = .empty;
+        r.body = "";
+        r.later = false;
         const status = try r.program.again();
         if (status == 0) if (r.response) |x| return x;
         const said = std.mem.trim(u8, r.err.items, " \n");
@@ -93,6 +119,7 @@ pub const Raisin = struct {
     fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
         const r = of(c);
         if (to == .err) r.err.appendSlice(gpa, b) catch @panic("no memory");
+        if (to == .out) if (r.asked) |x| if (x.leaves(x)) x.print(x, b);
     }
 
     fn read(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
@@ -108,14 +135,22 @@ pub const Raisin = struct {
         const a = r.arena.allocator();
         for (all) |f| {
             if (!starts(u8, f.path, HOST)) {
+                if (r.asked) |x| if (!x.leaves(x)) return "the program has ended";
                 if (try files.writeAll(scratch, &.{f})) |why| return why;
                 continue;
             }
             const q = f.path[HOST.len..];
             if (eql(u8, q, "response")) {
                 r.response = try a.dupe(u8, f.data);
-            } else if (!eql(u8, q, "body")) {
-                const said = if (starts(u8, q, "file/")) try r.disk.answer(a, q["file/".len..], f.data) else try r.programs(a, q, f.data);
+            } else if (eql(u8, q, "body")) {
+                r.body = try a.dupe(u8, f.data);
+            } else if (eql(u8, q, "later")) {
+                r.later = true;
+            } else {
+                const said = if (r.asked) |x| blk: {
+                    const said = x.answer(x, a, q, f.data) catch |e| return if (e == error.Failed) x.why else files.why(e);
+                    break :blk if (said) |y| try std.mem.concat(a, u8, &.{ "+", y }) else "-";
+                } else if (starts(u8, q, "file/")) try r.disk.answer(a, q["file/".len..], f.data) else try r.programs(a, q, f.data);
                 try r.answers.put(a, try a.dupe(u8, f.path), said);
             }
         }

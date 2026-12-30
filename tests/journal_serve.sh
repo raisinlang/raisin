@@ -3,6 +3,7 @@
 # what is done to a journal; and that one server at a time can use it
 # (host/serve/journal.go).
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 command -v curl > /dev/null || { echo "journal_serve: skipped (no curl)"; exit 0; }
 d=out/journal_serve
 rm -rf $d; mkdir -p $d
@@ -16,11 +17,11 @@ fail=0
 pid=
 trap 'kill -9 $pid 2> /dev/null' EXIT
 bad() { echo "journal_serve: $*"; fail=1; }
-does() { bin/raisinserve "$@" > $d/out.txt 2>&1 || bad "$*: $(cat $d/out.txt)"; }
-refused() { timeout 60 bin/raisinserve "$@" > $d/out.txt 2>&1; [ $? = 1 ] || bad "not refused: $*"; }
+does() { $serve "$@" > $d/out.txt 2>&1 || bad "$*: $(cat $d/out.txt)"; }
+refused() { timeout 60 $serve "$@" > $d/out.txt 2>&1; [ $? = 1 ] || bad "not refused: $*"; }
 has() { grep -qF -- "$1" $d/out.txt || bad "no \"$1\": $(cat $d/out.txt)"; }
 up() {
-  bin/raisinserve --addr=$A "$@" $p > $d/serve.log 2>&1 & pid=$!
+  $serve --addr=$A "$@" $p > $d/serve.log 2>&1 & pid=$!
   for _ in $(seq 1200); do curl -s -o /dev/null $A/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
   bad "no server ($*): $(cat $d/serve.log)"; exit 1
 }
@@ -70,12 +71,13 @@ up; shows "TEA " "after a restore"
 shows "TEA " "after playing beside it"
 down
 for what in --rollback --backup=$d/b --restore=$d/b; do
-  bin/raisinserve $what > $d/out.txt 2>&1; [ $? = 2 ] || bad "$what of nothing: $(cat $d/out.txt)"
+  $serve $what > $d/out.txt 2>&1; [ $? = 2 ] || bad "$what of nothing: $(cat $d/out.txt)"
   has "the program, or --journal=FILE"
 done
 does --backup=check:$d/b
+if [ "$serve" = bin/raisinserve ]; then # (the other one has no groups)
 # split, it can't go on from that one, but has another by the same rule
-bin/raisinserve --addr=$A --independent-by=symbol $p > $d/out.txt 2>&1; [ $? = 2 ] || bad "split, on the journal of one that wasn't: $(cat $d/out.txt)"
+$serve --addr=$A --independent-by=symbol $p > $d/out.txt 2>&1; [ $? = 2 ] || bad "split, on the journal of one that wasn't: $(cat $d/out.txt)"
 has "was made by a server without --independent-by"
 mkdir $d/old2; mv $j* $d/old2
 up --independent-by=symbol --groups=2; add TEA
@@ -87,5 +89,6 @@ up --independent-by=symbol; shows "TEA " "split, after a restart"; down
 rm -rf $j*
 up --independent-by=symbol --groups=2 --journal=none; add TEA; down
 [ -z "$(ls $d/shop | grep 'journal[^.]*$\|group')" ] || bad "split, --journal=none left $(ls $d/shop | grep journal)"
+fi
 [ $fail = 0 ] && echo "journal_serve: ok"
 exit $fail

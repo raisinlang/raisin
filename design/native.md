@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line works in Zig, with a journal and releases (steps 1 and 2 below), and so do native programs, with a journal but no releases yet; the other steps are to come.** Today a server is a Go program
+**Status: being built. The command line and a server of web pages work in Zig, with a journal and releases (steps 1 to 3 below). So do native programs, with a journal but no releases or pages yet. gRPC and clusters are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -58,7 +58,18 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
    - *Done*: the journal in native programs: `--journal`, `.snapshot`, `--savestate`.
    - *Next*: releases of native programs. A release then keeps the program's own file, which is run apart
      by starting it, in place of its WebAssembly.
-3. **Pages**: HTTP and server-sent events, around the same `serve.ray`.
+3. **Pages** (done): `bin/raisin serve [options] prog.ray` is `bin/raisinserve` in one process, without Go or Node: pages,
+   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. It has the same options, files and answers, so either
+   can take over from the other. What it doesn't have, it refuses: gRPC, `--readers`, groups and clusters. It doesn't note how busy it is
+   (`--load`) either.
+   - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
+     would need as many lines around it. TLS is left to a proxy, as before.
+   - *One thread runs Raisin* (host/zig/serve.zig): serve.ray, the program and the journal, which call each other. Each connection has a thread that reads the
+     request, hands it to that one, and writes the answer.
+   - *The disk syncs while the program works*: each line of the journal is written before the program gets it, and is on the disk before anything leaves: an
+     answer, a page, a file (`settle` in host/zig/journal.zig).
+   - *A program is replaced while it serves* by another process of `raisin` that prepares the switch (host/zig/live.zig), as with raisinserve. The server and
+     the one that asks it talk as raisinserve's do.
 4. **gRPC**: HTTP/2, through nghttp2, a C library, since Zig's own library has HTTP/1 only. The messages
    themselves could be read and written by lib/proto.ray, which does both already, in place of
    Go's protobuf library; how fast that is isn't measured.

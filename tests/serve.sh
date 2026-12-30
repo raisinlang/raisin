@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"): serves
+# Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"), or of
+# $RAISINSERVE ("bin/raisin serve": tests/zig.sh): serves
 # examples/order/order.ray, sends it the requests below with curl, and
 # compares the responses (status line, Location, body) with
 # tests/serve/order.out. Then restarts it on the same journal, and checks
@@ -12,6 +13,7 @@ if ! command -v curl > /dev/null; then
   echo "serve: skipped (no curl)"; exit 0
 fi
 mkdir -p out
+serve=${RAISINSERVE:-bin/raisinserve}
 port=${SERVE_PORT:-18473}
 u=http://localhost:$port
 journal=out/serve_order.journal
@@ -19,7 +21,7 @@ rm -f "$journal" "$journal.history"
 pid=
 program=examples/order/order.ray
 start() {
-  bin/raisinserve --addr=localhost:$port --now=${now:-2026-11-13T12:00:00Z} --journal="$journal" $program > out/serve.log 2>&1 &
+  $serve --addr=localhost:$port --now=${now:-2026-11-13T12:00:00Z} --journal="$journal" $program > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && return 0
@@ -202,7 +204,7 @@ else
 fi
 
 # a form that changes an event which the program forgets: it doesn't start
-bin/raisinserve --journal=none --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
+$serve --journal=none --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
 if [ $fail_keep = 0 ] && grep -q "tests/serve/keep/edit.html:2:1: the form changes the note_request that its .id. names, but note_request's events are gone once used: write .take a note_request on held id. in tests/serve/keep/notes.ray" out/serve_keep.log; then
   echo "serve keep: ok"
 else
@@ -293,7 +295,7 @@ fi
 sock=$PWD/out/serve_proxy.sock
 journal=out/serve_proxy.journal
 rm -f "$journal" "$journal.history" "$sock" out/serve_proxy.jar
-bin/raisinserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.ray > out/serve.log 2>&1 &
+$serve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.ray > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do
   curl -s -o /dev/null --unix-socket "$sock" http://x/ && break
@@ -526,7 +528,7 @@ fi
 # tests/serve/refused/: a POST that only a lone variable refuses, with raisin's
 # `transaction` and with the program's own
 for name in limits own_transaction; do
-  bin/raisinserve --journal=none --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
+  $serve --journal=none --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && break
@@ -555,7 +557,7 @@ fi
 # widgets of the fields pick_pay.html posts hidden), and the day's hours
 journal=out/serve_spa.journal
 rm -f "$journal" "$journal.history" "$journal.secret" out/serve_spa_*.jar
-bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
+$serve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do
   curl -s -o /dev/null $u/ && break
@@ -585,7 +587,7 @@ book() { # book <contact> <day> <at>
   # a restart replays the journal: the program prints long values (slots)
   # faster than the server reads them, and they must still come whole
   stop
-  bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
+  $serve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && break

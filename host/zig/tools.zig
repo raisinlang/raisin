@@ -78,6 +78,11 @@ fn sameText(v: ?std.json.Value, s: []const u8) bool {
     return x == .string and std.mem.eql(u8, x.string, s);
 }
 
+/// Where files are read from, if not from where they are.
+pub const Files = struct {
+    read: *const fn (*const Files, Allocator, path: []const u8) anyerror![]u8,
+};
+
 // What reads files for one of them, and takes what it says.
 const Run = struct {
     client: host.Client = .{ .vtable = &.{ .write = write, .read = read, .save = save } },
@@ -88,6 +93,7 @@ const Run = struct {
     deps: std.StringArrayHashMapUnmanaged(Stamp) = .empty,
     // (the checker's: a file of annotations that isn't there is as an empty one)
     annotations: bool = false,
+    from: ?*const Files = null,
 
     fn of(c: *host.Client) *Run {
         return @fieldParentPtr("client", c);
@@ -102,7 +108,7 @@ const Run = struct {
         // (stamped before it is read, so that a change meanwhile is noticed)
         const full = try files.resolve(r.a, path);
         const s = Stamp.of(full);
-        const data = files.read(a, path) catch |e| {
+        const data = (if (r.from) |f| f.read(f, a, path) else files.read(a, path)) catch |e| {
             if (!r.annotations) return e;
             try r.deps.put(r.a, full, s);
             if (e == error.FileNotFound and (std.mem.endsWith(u8, path, ".ray_t") or std.mem.endsWith(u8, path, ".star_t"))) return a.alloc(u8, 0);
@@ -113,7 +119,7 @@ const Run = struct {
     }
     fn save(c: *host.Client, a: Allocator, all: []const files.Output, _: host.Client.Writer) anyerror!?[]const u8 {
         const r = of(c);
-        if (r.annotations) return files.writeAll(a, all); // (its --hints=FILE)
+        if (r.annotations) return if (r.from == null) files.writeAll(a, all) else null; // (its --hints=FILE)
         r.result = try r.a.dupe(u8, all[0].data);
         return null;
     }
@@ -187,6 +193,22 @@ pub const Tools = struct {
         const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = t.compiler_id, .name = src, .flags = flags, .deps = r.deps.values() });
         _ = files.replace(a, path, bytes); // (if it can't be kept, it is compiled again next time)
         return bytes;
+    }
+
+    /// The Wasm of a program made of files from there, which isn't kept.
+    pub fn compileFrom(t: *Tools, from: *const Files, src: []const u8, flags: Flags) ![]const u8 {
+        if (t.compiler_bytes.len == 0) try t.useCompiler(try t.ownCompiler());
+        if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
+        var r = Run{ .a = t.a, .from = from };
+        try t.compileWith(t.compiler.?, &r, src, flags);
+        return r.result.?;
+    }
+
+    /// A check of such a program, with the checker's options.
+    pub fn checkFrom(t: *Tools, from: *const Files, src: []const u8, options: Flags) !Checked {
+        try t.readChecker();
+        var r = Run{ .a = t.a, .annotations = true, .from = from };
+        return t.runChecker(src, options, &r);
     }
 
     /// raisin's own program in dir, whose functions are called by name
@@ -460,7 +482,7 @@ pub fn sourcesOf(a: Allocator, bytes: []const u8) ![]const []const u8 {
 
 const Entry = struct { name: []const u8, kind: std.Io.File.Kind };
 
-fn list(a: Allocator, path: []const u8) ![]Entry {
+pub fn list(a: Allocator, path: []const u8) ![]Entry {
     var dir = try std.Io.Dir.cwd().openDir(files.io, path, .{ .iterate = true });
     defer dir.close(files.io);
     var out: std.ArrayList(Entry) = .empty;

@@ -64,6 +64,7 @@ pub const Plain = struct {
     a: Allocator,
     options: Options,
     journal: ?*Journal = null,
+    called: ?*Called = null, // in place of standard input and output
     asked: bool = false,
     names: enum { no, wanted, asked } = .no, // files that it takes the names of
     told: std.ArrayList([]u8) = .empty, // lines that its own updates gave it
@@ -74,15 +75,26 @@ pub const Plain = struct {
     from: usize = 0, // where what isn't given yet begins in input
     end: bool = false, // of standard input
 
+    /// Of a program that is called for the lines that it is given: a server's.
+    pub const Called = struct {
+        due: std.ArrayList([]const u8) = .empty, // lines that it hasn't been given
+        next: usize = 0, // the first of them
+        printed: std.ArrayList(u8) = .empty, // what it printed, errors too, in order
+    };
+
     fn of(c: *host.Client) *Plain {
         return @fieldParentPtr("client", c);
+    }
+
+    fn put(p: *Plain, fd: std.posix.fd_t, b: []const u8) void {
+        if (p.called) |c| c.printed.appendSlice(p.a, b) catch @panic("no memory") else files.put(fd, b);
     }
 
     fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
         const p = of(c);
         switch (to) {
-            .err => files.put(2, b),
-            .out => if (p.options.changes) p.marked(b) else files.put(1, b),
+            .err => p.put(2, b),
+            .out => if (p.options.changes) p.marked(b) else p.put(1, b),
             .feed => p.feed(b) catch @panic("no memory"),
         }
     }
@@ -92,9 +104,9 @@ pub const Plain = struct {
     fn marked(p: *Plain, b: []const u8) void {
         var rest = b;
         while (rest.len > 0) {
-            if (p.at_start and rest[0] == '%') files.put(1, "%");
+            if (p.at_start and rest[0] == '%') p.put(1, "%");
             const n = if (std.mem.indexOfScalar(u8, rest, '\n')) |i| i + 1 else rest.len;
-            files.put(1, rest[0..n]);
+            p.put(1, rest[0..n]);
             p.at_start = rest[n - 1] == '\n';
             rest = rest[n..];
         }
@@ -113,9 +125,9 @@ pub const Plain = struct {
             } else if (after(l, "give ")) |x| {
                 if (!p.replaying()) try p.told.append(p.a, try p.a.dupe(u8, x[0 .. x.len - 1]));
             } else if (after(l, "answer ")) |x| {
-                files.put(1, "%");
-                files.put(1, x);
-            } else if (p.options.changes and l[0] == '%') files.put(1, l);
+                p.put(1, "%");
+                p.put(1, x);
+            } else if (p.options.changes and l[0] == '%') p.put(1, l);
             p.pending.clearRetainingCapacity();
         }
         try p.pending.appendSlice(p.a, rest);
@@ -186,8 +198,8 @@ pub const Plain = struct {
             if (!own and (starts(u8, l, ".echo ") or eql(u8, l, ".echo"))) {
                 // (printed once the lines before it are done with: a caller can
                 // tell from it where a line's output ends)
-                files.put(1, l[@min(6, l.len)..]);
-                files.put(1, "\n");
+                p.put(1, l[@min(6, l.len)..]);
+                p.put(1, "\n");
             } else if (starts(u8, l, ".ask ")) {
                 try p.give(try std.fmt.allocPrint(p.a, "\x00ask {s}", .{l[5..]}));
                 return p.given;
@@ -195,11 +207,11 @@ pub const Plain = struct {
                 try p.give(x);
                 return p.given;
             } else if (eql(u8, std.mem.trim(u8, l, " \t\r"), ".snapshot")) {
-                if (p.journal) |j| try j.vtable.snapshot(j) else files.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
+                if (p.journal) |j| try j.vtable.snapshot(j) else p.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
             } else if (starts(u8, l, ".sent ") and p.journal != null and try p.journal.?.vtable.sent(p.journal.?, l[6..])) {
                 // (noted)
             } else if (l.len > 0 and l[0] == 0) {
-                files.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
+                p.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
             } else {
                 if (p.journal) |j| try j.vtable.add(j, l);
                 return l;
@@ -222,6 +234,15 @@ pub const Plain = struct {
 
     // Standard input's next line, without "\n" or "\r\n"; null at its end.
     fn read(p: *Plain) !?[]const u8 {
+        if (p.called) |c| {
+            if (c.next == c.due.items.len) {
+                c.due.clearRetainingCapacity();
+                c.next = 0;
+                return null;
+            }
+            defer c.next += 1;
+            return c.due.items[c.next];
+        }
         var searched = p.from;
         while (true) {
             const have = p.input.items;

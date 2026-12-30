@@ -1,4 +1,4 @@
-// prompt.mjs — host/ask.mjs, which answers the questions of /admin/ask
+// prompt.mjs — host/ask.mjs (or $RAISIN), which answers the questions of /admin/ask
 // (tests/serve.sh asks them through the pages): where it gets the program's
 // state, and its limits.
 //
@@ -8,6 +8,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 
 const DIR = "out/prompt";
+const { RAISIN } = process.env; // bin/raisin, which answers them itself (host/zig/question.zig)
 rmSync(DIR, { recursive: true, force: true });
 mkdirSync(DIR, { recursive: true });
 const journal = `${DIR}/j`;
@@ -42,7 +43,7 @@ function ask(expr, more = {}) {
     path: `${DIR}/shop.ask.ray`, src: `${src}def question():\n    return:\n        answer: (\n${expr}\n        )\n`, name: "question",
     lines: [[src.split("\n").length + 3, src.split("\n").length + 2 + expr.split("\n").length, "question", 1]], program: "shop.ray", flags: [], templates: DIR, journal, ...more,
   };
-  const res = spawnSync("node", ["host/ask.mjs"], { input: JSON.stringify(job), encoding: "utf8" });
+  const res = spawnSync(RAISIN ?? "node", [RAISIN ? "--%ask" : "host/ask.mjs"], { input: JSON.stringify(job), encoding: "utf8" });
   try {
     const said = JSON.parse(res.stdout);
     return said.error ?? /^struct\(answer = (.*)\)$/s.exec(said.answer)?.[1] ?? res.stdout;

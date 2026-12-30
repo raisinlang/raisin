@@ -2,6 +2,7 @@
 # A server's backup, made beside it (bin/raisinserve --backup, --restore;
 # tests/backup.sh: what is in one, and going back to a time).
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 command -v curl > /dev/null || { echo "backup_serve: skipped (no curl)"; exit 0; }
 d=out/backup_serve
 rm -rf $d; mkdir -p $d/r
@@ -9,10 +10,10 @@ cp -r examples/order $d/shop
 A=localhost:18497
 fail=0
 bad() { echo "backup_serve: $*"; fail=1; }
-does() { bin/raisinserve "$@" > $d/out.txt 2>&1 || bad "$*: $(cat $d/out.txt)"; }
+does() { $serve "$@" > $d/out.txt 2>&1 || bad "$*: $(cat $d/out.txt)"; }
 has() { grep -qF -- "$1" $d/out.txt || bad "no \"$1\": $(cat $d/out.txt)"; }
 up() {
-  bin/raisinserve --addr=$A --journal=$1 $d/shop/order.ray > $d/serve.log 2>&1 & pid=$!
+  $serve --addr=$A --journal=$1 $d/shop/order.ray > $d/serve.log 2>&1 & pid=$!
   for _ in $(seq 1200); do curl -s -o /dev/null $A/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
   bad "no server: $(cat $d/serve.log)"; exit 1
 }

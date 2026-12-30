@@ -1,7 +1,7 @@
 #!/bin/sh
 # The host in Zig (host/zig, design/native.md): builds bin/raisin, and runs
-# the tests of programs with it in place of node host/run.mjs. It says so
-# and does nothing if there is no Zig.
+# the tests of programs with it in place of node host/run.mjs, and those of
+# servers in place of bin/raisinserve. It says so and does nothing if there is no Zig.
 set -u
 cd "$(dirname "$0")/.."
 
@@ -14,6 +14,7 @@ if [ ! -x bin/raisin ] || [ -n "$(find host/zig -type f -newer bin/raisin)" ]; t
 fi
 
 export RAISIN=bin/raisin
+export RAISINSERVE="bin/raisin serve"
 out=out/zig
 mkdir -p "$out"
 status=0
@@ -35,4 +36,6 @@ together extensions.sh
 together frp.sh guide.mjs index.mjs lists.mjs
 together journal.sh snapshot.sh savestate.sh write_failed.sh file_vars.mjs rework.mjs
 together releases.sh rollback.sh backup.sh play.sh
+together serve.sh prompt.mjs http.mjs
+together journal_serve.sh backup_serve.sh upgrade.sh
 exit $status

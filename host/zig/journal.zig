@@ -187,6 +187,22 @@ const Reader = struct {
     }
 };
 
+/// Lines that give the state that the journal has now, while its own program
+/// goes on: from its saved state, if use_saved and that holds.
+pub fn stateNow(a: Allocator, r: *Raisin, run: *const Run, use_saved: bool, lines: *Lines) !void {
+    const rd = Reader{ .r = r, .run = run };
+    const through = try r.get(i64, a, "snapshot_through", .{run.path});
+    const later = try r.get([]const i64, a, "segments", .{run.path});
+    var seq = through;
+    for (later) |n| seq = @max(seq, n);
+    const state = if (use_saved) try rd.saved(a, seq) else null;
+    if (state) |s| try rd.give(a, lines, s) else {
+        _ = try rd.snapshot(a, lines);
+        for (later) |n| if (n > through) try rd.segment(a, lines, n);
+    }
+    try lines.data(rd.file(gpa, run.path, if (state) |s| s.offset else 0, null) catch |e| if (e == error.FileNotFound) try gpa.alloc(u8, 0) else return e);
+}
+
 // ---- the program's journal, while it runs
 
 pub const Journal = struct {
@@ -203,6 +219,10 @@ pub const Journal = struct {
     lines: Lines = .{}, // to replay
     begun: bool = false, // has it asked for its first line?
     restoring: bool = false, // does this program go on from a state of its own?
+    /// Are its lines only on disk after settle? A server's, which calls that
+    /// before anything leaves that may come of them.
+    late: bool = false,
+    settled: bool = true, // are they?
     snapshots: ?*Snapshots = null,
     states: ?*States = null,
 
@@ -285,16 +305,29 @@ pub const Journal = struct {
     fn due(l: *plain.Journal) anyerror!void {
         const j = of(l);
         j.record() catch |e| return j.failed(e, "");
-        if (j.snapshots == null) if (j.states) |s| s.save(j.size, j.seq);
+        // (a saved state never has more than the journal)
+        if (j.snapshots == null) if (j.states) |s| if (s.wants(j.size)) {
+            try j.settle();
+            s.save(j.size, j.seq);
+        };
     }
 
-    /// Returns once line is on disk.
+    /// Returns once all lines so far are on disk, and what was noted as sent
+    /// for them. error.Refused: link.why.
+    pub fn settle(j: *Journal) !void {
+        if (j.settled) return;
+        j.settled = true;
+        _ = j.r.tell("settle", "", "") catch |e| return j.failed(e, "its last lines are not kept, and were not answered");
+    }
+
+    /// Returns once line is on disk (late: or once settle does).
     fn add(l: *plain.Journal, line: []const u8) anyerror!void {
         const j = of(l);
         var buf: [24]u8 = undefined;
         const second = std.fmt.bufPrint(&buf, "{d}", .{@divFloor(files.now(), std.time.ns_per_s)}) catch unreachable;
-        const size = j.r.tell("add", second, line) catch |e| return j.failed(e, "the line was not applied");
+        const size = j.r.tell(if (j.late) "add_waits" else "add", second, line) catch |e| return j.failed(e, "the line was not applied");
         j.size = try std.fmt.parseInt(u64, size, 10);
+        j.settled = !j.late;
         if (j.states) |s| s.given();
     }
 
@@ -323,7 +356,8 @@ pub const Journal = struct {
         const j = of(l);
         const x = j.releases orelse return false;
         _ = j.r.tell("sent", x.dir, said) catch |e| return j.failed(e, "it was not noted as sent");
-        _ = j.r.tell("settle", "", "") catch |e| return j.failed(e, "it was not noted as sent");
+        j.settled = false;
+        if (!j.late) try j.settle();
         return true;
     }
 
@@ -585,9 +619,19 @@ const States = struct {
         s.since = null;
     }
 
-    fn save(s: *States, size: u64, seq: i64) void {
+    // Would save do anything?
+    fn wants(s: *States, size: u64) bool {
         s.done();
-        if (s.off) return;
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        return !s.off and s.status != .asked and size > s.up_to and s.spent >= s.least(if (s.status == .made) s.took else s.cost);
+    }
+
+    fn least(s: *const States, cost: i64) i64 {
+        return if (s.seconds == 0) 0 else @max(@as(i64, @intCast(s.seconds)) * std.time.ns_per_s, cost);
+    }
+
+    fn save(s: *States, size: u64, seq: i64) void {
         s.mutex.lockUncancelable(files.io);
         defer s.mutex.unlock(files.io);
         switch (s.status) {
@@ -602,8 +646,7 @@ const States = struct {
             },
             .idle => {},
         }
-        const least: i64 = if (s.seconds == 0) 0 else @max(@as(i64, @intCast(s.seconds)) * std.time.ns_per_s, s.cost);
-        if (size <= s.up_to or s.spent < least) return;
+        if (size <= s.up_to or s.spent < s.least(s.cost)) return;
         if (s.thread == null) {
             s.thread = std.Thread.spawn(.{ .stack_size = engine.STACK + (2 << 20) }, work, .{s}) catch {
                 s.off = true;

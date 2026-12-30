@@ -2170,6 +2170,26 @@ output, and as fast as Node, ms an event:
   the wrong names ("switch on corrupt value" at best). So nothing that can fail may be called across objects compiled apart, but
   through C functions; that is also why the host has its own `main`, not Zig's.
 
+## A server without Go and Node (December 2026)
+
+`bin/raisin serve`, one process of Zig with V8 in it, against `bin/raisinserve`, Go with a Node process.
+examples/order with a journal, 4 cores, the clients on the same machine:
+
+| | Go and Node | Zig |
+| --- | --- | --- |
+| orders a second, one client (median) | 600 (1.62 ms) | 664 (1.47 ms) |
+| the same, 8 clients | 738 | 972 |
+| pages a second, one client | 760 | 1091 |
+| the same, 8 clients | 956 | 2094 |
+| memory | 700 MB | 738 MB |
+| start, on the journal | 3.2 s | 2.8 s |
+
+- Most of an order is the program and the disk, which are the same in both; what is gone is the JSON between the two processes, and the
+  wait for each other.
+- serve.ray and the program get each other's values as they are, without JSON, if the compiler described their types alike, in a section of the
+  WebAssembly that the host compares. (V8 takes structs of the same shape and the same recursion group for one type, whichever module made them.)
+- A test with malformed requests (tests/http.mjs) found that a request without any headers ended the server; 12,000 garbled ones then found nothing more.
+
 ## Hints: faster code from the checker's types (December 2026)
 
 The compiler compiled each operation for values of any type: a call of the

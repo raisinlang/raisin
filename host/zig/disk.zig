@@ -26,7 +26,7 @@ pub const Runs = struct {
 };
 
 pub const Disk = struct {
-    logs: std.ArrayList(?c.fd_t) = .empty, // by id, from 1 on
+    logs: std.ArrayList(?Log) = .empty, // by id, from 1 on
     given: std.StringArrayHashMapUnmanaged([]const u8) = .empty, // by hash: contents that a program names, without seeing them
     runs: ?*Runs = null,
     print: *const fn ([]const u8) void = noPrint, // what one says meanwhile
@@ -164,6 +164,80 @@ fn sync(fd: c.fd_t) !void {
     }
 }
 
+const Log = struct {
+    fd: c.fd_t,
+    syncer: ?*Syncer = null,
+    waits: bool = false, // was something written that no sync began for?
+
+    // Syncs what was written, while its writer goes on (or, if there can be no
+    // thread for that, once it waits).
+    fn begin(l: *Log) void {
+        if (l.syncer == null) l.syncer = Syncer.start(l.fd) catch return;
+        l.syncer.?.begin();
+        l.waits = false;
+    }
+};
+
+const Syncer = struct {
+    fd: c.fd_t,
+    thread: std.Thread = undefined,
+    mutex: std.Io.Mutex = .init,
+    more: std.Io.Condition = .init,
+    did: std.Io.Condition = .init,
+    asked: u64 = 0, // how often
+    begun: u64 = 0, // up to which of those the sync that runs, or ran last, is for
+    done: u64 = 0,
+    failed: ?anyerror = null,
+    ending: bool = false,
+
+    fn start(fd: c.fd_t) !*Syncer {
+        const s = try gpa.create(Syncer);
+        s.* = .{ .fd = fd };
+        errdefer gpa.destroy(s);
+        s.thread = try std.Thread.spawn(.{}, work, .{s});
+        return s;
+    }
+
+    fn begin(s: *Syncer) void {
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        s.asked += 1;
+        s.more.signal(files.io);
+    }
+
+    // Returns once all that was written is on disk.
+    fn wait(s: *Syncer) !void {
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        while (s.done < s.asked and s.failed == null) s.did.waitUncancelable(files.io, &s.mutex);
+        if (s.failed) |e| return e;
+    }
+
+    fn end(s: *Syncer) void {
+        s.mutex.lockUncancelable(files.io);
+        s.ending = true;
+        s.more.signal(files.io);
+        s.mutex.unlock(files.io);
+        s.thread.join();
+        gpa.destroy(s);
+    }
+
+    fn work(s: *Syncer) void {
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        while (true) {
+            while (s.begun == s.asked and !s.ending) s.more.waitUncancelable(files.io, &s.mutex);
+            if (s.begun == s.asked) return;
+            s.begun = s.asked;
+            s.mutex.unlock(files.io);
+            const got = sync(s.fd);
+            s.mutex.lockUncancelable(files.io);
+            if (got) |_| s.done = s.begun else |e| s.failed = e;
+            s.did.signal(files.io);
+        }
+    }
+};
+
 /// The bytes from start up to end of the file at path, or null if it isn't there.
 pub fn part(a: Allocator, path: []const u8, start: u64, end: ?u64) !?[]u8 {
     const fd = try opened(a, path) orelse return null;
@@ -208,10 +282,11 @@ const Work = struct {
         return error.Refused;
     }
 
-    fn log(w: *Work) !c.fd_t {
+    fn log(w: *Work) !*Log {
         const id = std.fmt.parseInt(usize, w.q.id, 10) catch 0;
         if (id == 0 or id > w.d.logs.items.len) return w.refused("there is no log {s}", .{w.q.id});
-        return w.d.logs.items[id - 1] orelse w.refused("log {s} is closed", .{w.q.id});
+        if (w.d.logs.items[id - 1]) |*l| return l;
+        return w.refused("log {s} is closed", .{w.q.id});
     }
 
     fn put(w: *Work, path: []const u8, parts: []const []const u8) !void {
@@ -366,21 +441,36 @@ const Work = struct {
             .wait => try std.Io.sleep(files.io, .fromMilliseconds(@intCast(q.ms)), .awake),
             .open => {
                 const fd = try open(a, q.path, .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true });
-                try w.d.logs.append(std.heap.c_allocator, fd);
+                try w.d.logs.append(gpa, .{ .fd = fd });
                 return try std.fmt.allocPrint(a, "{d}", .{w.d.logs.items.len});
             },
-            // (synced when it is asked for: nothing here goes on meanwhile yet, as a server does)
-            .add, .add_begin_sync => try writeAll(try w.log(), w.data, q.at),
-            .begin_sync => {},
-            .sync => try sync(try w.log()),
+            .add => {
+                const l = try w.log();
+                l.waits = true;
+                try writeAll(l.fd, w.data, q.at);
+            },
+            .add_begin_sync => {
+                const l = try w.log();
+                l.waits = true;
+                try writeAll(l.fd, w.data, q.at);
+                l.begin();
+            },
+            .begin_sync => (try w.log()).begin(),
+            .sync => {
+                const l = try w.log();
+                if (l.waits and l.syncer != null) l.begin();
+                if (l.syncer) |x| try x.wait() else try sync(l.fd);
+            },
             .cut => {
-                const fd = try w.log();
+                const fd = (try w.log()).fd;
                 if (try sizeOf(fd) <= q.size) return "";
                 try check(c.ftruncate(fd, @intCast(q.size)));
                 try sync(fd);
             },
             .close => {
-                _ = c.close(try w.log());
+                const l = try w.log();
+                if (l.syncer) |x| x.end();
+                _ = c.close(l.fd);
                 w.d.logs.items[(std.fmt.parseInt(usize, q.id, 10) catch unreachable) - 1] = null;
             },
             .pack => return w.pack(),
@@ -487,7 +577,7 @@ fn localOffset(second: i64) i64 {
 }
 
 // A time as people write it.
-const Civil = struct {
+pub const Civil = struct {
     year: i64,
     month: u8,
     day: u8,
@@ -507,14 +597,14 @@ const Civil = struct {
             try w.print("{d:0>2}:{d:0>2}:{d:0>2}", .{ d.t.hour, d.t.minute, d.t.second });
         }
     };
-    fn date(t: Civil) Date {
+    pub fn date(t: Civil) Date {
         return .{ .t = t };
     }
-    fn clock(t: Civil) Clock {
+    pub fn clock(t: Civil) Clock {
         return .{ .t = t };
     }
 
-    fn of(second: i64) Civil {
+    pub fn of(second: i64) Civil {
         const s: std.time.epoch.EpochSeconds = .{ .secs = @intCast(@max(0, second)) };
         const y = s.getEpochDay().calculateYearDay();
         const m = y.calculateMonthDay();
@@ -524,7 +614,7 @@ const Civil = struct {
 
     // The second since 1970 that "2026-12-24T14:05:00" says, with ".123" or
     // not, and "Z", "+01:00" or nothing (this machine's zone); null: none.
-    fn parse(text: []const u8) ?i64 {
+    pub fn parse(text: []const u8) ?i64 {
         if (text.len < 19 or text[4] != '-' or text[7] != '-' or text[10] != 'T' or text[13] != ':' or text[16] != ':') return null;
         const y = number(text[0..4]) orelse return null;
         const m = number(text[5..7]) orelse return null;

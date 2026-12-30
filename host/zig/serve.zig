@@ -1,0 +1,1017 @@
+//! raisin serve: a program with reactive variables as a web server
+//! (EXTENSIONS.md, "Serving reactive programs"). Every request is answered by
+//! serve/serve.ray, a raisin program that runs here (system.zig), and calls
+//! the program that is served, which runs here too, in the same thread and the
+//! same V8. This answers what serve/host.ray asks. Connections have threads of
+//! their own (web.zig), whose requests wait for that one.
+//!
+//! What host/serve/main.go does, for one server: no groups, copies, readers or gRPC.
+const std = @import("std");
+const files = @import("files.zig");
+const command = @import("command.zig");
+const disk = @import("disk.zig");
+const web = @import("web.zig");
+const Raisin = @import("system.zig").Raisin;
+const Values = @import("engine_v8.zig").Program.Values;
+const Signer = @import("auth.zig").Signer;
+const auth = @import("auth.zig");
+const live = @import("live.zig");
+const Room = @import("room.zig").Room;
+
+const Allocator = std.mem.Allocator;
+const Value = std.json.Value;
+const c = std.c;
+const gpa = std.heap.c_allocator;
+const eql = std.mem.eql;
+const starts = std.mem.startsWith;
+const after = @import("plain.zig").after;
+
+const USAGE =
+    \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
+    \\              [--descriptor_set=FILE] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
+    \\              [--globalreassign] [--recursion] [--starlarkcompat] [--optimize] <program.ray>
+    \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
+    \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
+    \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
+    \\       raisin serve --backup=check:DIR
+    \\
+;
+
+const MAKE = "--%upgrade";
+const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
+
+const Options = struct {
+    addr: []const u8 = "localhost:8080",
+    program: []const u8 = "",
+    templates: []const u8 = "",
+    journal: []const u8 = "",
+    secret: []const u8 = "",
+    now: []const u8 = "",
+    proxy: bool = false,
+    release: bool = false,
+    fresh: bool = false,
+    alone: bool = false,
+    play: bool = false,
+    mode: []const u8 = "",
+    replay: bool = false,
+    rollback: []const u8 = "", // the option
+    backup: std.ArrayList([]const u8) = .empty, // the options
+    upgrade: enum { no, ask, check, make, make_check } = .no, // (make: what the server that is asked has another process do)
+    given: std.ArrayList([]const u8) = .empty, // the names of all
+    run: std.ArrayList([]const u8) = .empty, // what the program is run with
+    compiler: std.ArrayList([]const u8) = .empty, // of that, what the checker is to know
+
+    // false: that isn't one of them
+    fn take(o: *Options, a: Allocator, x: []const u8) !bool {
+        try o.given.append(a, x[0 .. std.mem.indexOfScalar(u8, x, '=') orelse x.len]);
+        inline for (.{ "addr", "templates", "journal", "secret", "now" }) |name| if (after(x, "--" ++ name ++ "=")) |v| {
+            @field(o, name) = v;
+            return true;
+        };
+        if (eql(u8, x, "--proxy")) {
+            o.proxy = true;
+        } else if (eql(u8, x, "--fresh")) {
+            o.fresh = true;
+        } else if (eql(u8, x, "--join=none")) {
+            o.alone = true;
+        } else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release") or eql(u8, x, "--optimize")) {
+            o.release = o.release or eql(u8, x, "--release");
+            o.play = o.play or eql(u8, x, "--mode=play");
+            o.replay = o.replay or eql(u8, x, "--replay");
+            if (after(x, "--mode=")) |v| o.mode = v;
+            try o.run.append(a, x);
+        } else if (eql(u8, x, "--rollback") or after(x, "--rollback=") != null) {
+            o.rollback = x;
+        } else if (after(x, "--backup=") != null or after(x, "--restore=") != null or after(x, "--until=") != null) {
+            try o.backup.append(a, x);
+        } else if (for ([_][]const u8{ "--upgrade", "--upgrade=check", MAKE, MAKE ++ "=check" }, 1..) |y, i| {
+            if (eql(u8, x, y)) break i;
+        } else null) |i| {
+            o.upgrade = @fromBackingInt(@intCast(i));
+        } else if (after(x, "--descriptor_set=") != null or eql(u8, x, "--globalreassign") or eql(u8, x, "--recursion") or eql(u8, x, "--starlarkcompat")) {
+            try o.run.append(a, x);
+            try o.compiler.append(a, x);
+        } else return false;
+        return true;
+    }
+};
+
+const LACKS = [_][]const u8{ "--grpc", "--grpc_target", "--grpc_timeout", "--readers", "--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--backups_timeout", "--replace-after", "--balance", "--load" };
+
+/// The exit status.
+pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
+    var o = Options{};
+    for (args, 0..) |x, i| {
+        if (starts(u8, x, "--")) {
+            if (try o.take(a, x)) continue;
+            const name = x[0 .. std.mem.indexOfScalar(u8, x, '=') orelse x.len];
+            for (LACKS) |y| if (eql(u8, name, y)) {
+                say("{s} is not in this server yet: bin/raisinserve has it", .{name});
+                return 2;
+            };
+            say("unknown option {s}", .{x});
+        } else if (i + 1 == args.len) {
+            o.program = x;
+            break;
+        }
+        files.put(2, USAGE);
+        return 2;
+    }
+    const beside = o.backup.items.len > 0 or o.rollback.len > 0;
+    if (o.program.len == 0 and !beside) {
+        files.put(2, USAGE);
+        return 2;
+    }
+    const s = try gpa.create(Serve);
+    s.* = .{ .a = a, .o = o, .shared = undefined };
+    return (if (beside) s.runBeside() else if (o.upgrade == .ask or o.upgrade == .check) s.askUpgrade() else if (o.upgrade != .no) s.makeUpgrade() else s.run()) catch |e| {
+        if (e != error.Failed) return e;
+        say("{s}", .{std.mem.trimEnd(u8, s.why, "\n")});
+        if (o.upgrade != .no) files.put(2, "Not upgraded: the server goes on as before.\n");
+        s.end();
+        return 1;
+    };
+}
+
+fn say(comptime f: []const u8, args: anytype) void {
+    std.debug.print("raisin: " ++ f ++ "\n", args);
+}
+
+/// What the thread of the program is to do; it is of the one who asks, who waits.
+const Job = struct {
+    kind: enum { page, answered, tick, stop, held },
+    held: *live.Switch = undefined,
+    a: Allocator = gpa,
+    request: Page = undefined,
+    question: Raw = .{},
+    said: Raw = .{},
+    answer: web.Answer = .{},
+    asks: ?[]const u8 = null, // a question at the prompt, in place of an answer
+    done: std.Io.Event = .unset,
+};
+
+const Serve = struct {
+    handler: web.Handler = .{ .answer = answerPage },
+    asked: Raisin.Asked = .{ .answer = answerQuestion, .leaves = leaves, .print = print },
+    a: Allocator, // for as long as it runs
+    o: Options,
+    shared: command.Shared,
+    disk: disk.Disk = .{},
+    ray: *Raisin = undefined, // serve/main.ray
+    signer: Signer = undefined,
+    values: Values = undefined, // that the program gives serve.ray
+    fixed: ?f64 = null, // --now, in seconds
+    called: ?*command.Called = null, // the program
+    how: ?[]const u8 = null, // it has ended
+    why: []const u8 = "", // of error.Failed
+
+    mutex: std.Io.Mutex = .init,
+    more: std.Io.Condition = .init,
+    jobs: std.ArrayList(*Job) = .empty, // (with mutex)
+    ticks: bool = false, // is there one among them?
+    server: ?*web.Server = null,
+    switcher: live.Server = .{ .begin = beginSwitch, .pause = pause_, .stop = stopProgram, .again = again },
+    switches: ?*live.Listener = null,
+    room: ?*Room = null, // on the journal's disk
+
+    fn failed(s: *Serve, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
+        s.why = try std.fmt.allocPrint(s.a, f, args);
+        return error.Failed;
+    }
+
+    // ---- what is run beside a server
+
+    // A backup, a restore, or a rollback.
+    fn runBeside(s: *Serve) !i32 {
+        const a = s.a;
+        const o = &s.o;
+        const checks = o.backup.items.len > 0 and after(o.backup.items[0], "--backup=check:") != null;
+        const given = o.journal.len > 0;
+        s.shared = try .init(a);
+        o.journal = if (o.program.len > 0) try s.journalOf() else if (eql(u8, o.journal, "none")) "" else o.journal;
+        if (o.journal.len == 0 and !checks) {
+            say("{s} needs the program, or --journal=FILE", .{if (o.backup.items.len > 0) "--backup and --restore" else "--rollback"});
+            return 2;
+        }
+        var argv: std.ArrayList([]const u8) = .empty;
+        if (o.journal.len > 0 and (given or !checks)) try argv.append(a, try with(a, "--journal=", o.journal));
+        try argv.appendSlice(a, o.backup.items);
+        if (o.rollback.len > 0) {
+            try argv.append(a, o.rollback);
+            // (a server that runs does it, without a stop)
+            if (o.backup.items.len == 0 and !eql(u8, o.rollback, "--rollback=check")) if (try live.ask(a, o.journal, o.rollback)) |status| return status;
+        }
+        return s.raisinTo(argv.items, null, null);
+    }
+
+    fn askUpgrade(s: *Serve) !i32 {
+        const a = s.a;
+        const o = &s.o;
+        const may = [_][]const u8{ "--upgrade", "--journal", "--templates", "--descriptor_set", "--release", "--mode", "--replay" };
+        for (o.given.items) |x| for (may) |y| {
+            if (eql(u8, x, y)) break;
+        } else {
+            say("{s} can't change while the server runs: restart it for that (--upgrade takes --templates, --descriptor_set, --mode, --replay and --release)", .{x});
+            return 2;
+        };
+        o.journal = try s.journalOf();
+        if (o.journal.len == 0) {
+            say("--upgrade needs the new program, and a journal", .{});
+            return 2;
+        }
+        const asked = live.Upgrade{
+            .program = o.program,
+            .templates = if (o.templates.len > 0) o.templates else std.fs.path.dirname(o.program) orelse ".",
+            .descriptor = s.descriptor(),
+            .release = o.release,
+            .dir = try files.resolve(a, "."),
+            .mode = o.mode,
+            .replay = o.replay,
+            .check = o.upgrade == .check,
+        };
+        return try live.ask(a, o.journal, try std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(asked, .{})})) orelse {
+            say("no server runs on {s}: start it with the new program", .{o.journal});
+            return 1;
+        };
+    }
+
+    fn descriptor(s: *const Serve) []const u8 {
+        for (s.o.compiler.items) |x| if (after(x, "--descriptor_set=")) |d| return d;
+        return "";
+    }
+
+    // Checks the program that is to take the place of the one served, and
+    // has it do so (release/upgrade.ray): fd 3 and standard input are the server's.
+    fn makeUpgrade(s: *Serve) !i32 {
+        const a = s.a;
+        const o = &s.o;
+        s.shared = try .init(a);
+        try o.run.appendSlice(a, &.{ try with(a, "--journal=", o.journal), "--savestate", try with(a, "--forms=", o.templates) });
+        try s.check("not upgraded");
+        s.signer = try .init(a, "", &s.why);
+        try s.startRay();
+        const config = try s.prepare(.given);
+        const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{config}), .{ .allocate = .alloc_always });
+        return s.raisinTo(try std.mem.concat(a, []const u8, &.{ &.{ if (o.upgrade == .make_check) "--upgrade=check" else "--upgrade", "--live" }, config.run[2..], more }), null, null);
+    }
+
+    // ---- its start
+
+    fn run(s: *Serve) !i32 {
+        const a = s.a;
+        const o = &s.o;
+        if (o.templates.len == 0) o.templates = std.fs.path.dirname(o.program) orelse ".";
+        const cluster = try std.fs.path.join(a, &.{ std.fs.path.dirname(o.program) orelse ".", "raisin-cluster" });
+        if (!o.alone and files.exists(cluster))
+            return s.failed("{s} is there: this program is served by several servers, which bin/raisinserve runs (--join=none: it runs alone all the same)", .{cluster});
+        if (o.now.len > 0) s.fixed = seconds(o.now);
+        s.shared = try .init(a);
+        const given = o.journal.len > 0;
+        o.journal = try s.journalOf();
+        if (o.play and o.journal.len > 0) {
+            // (the journal of a real server isn't touched: journal/copy.ray)
+            var argv: std.ArrayList([]const u8) = .empty;
+            try argv.appendSlice(a, &.{ try with(a, "--journal=", o.journal), "--mode=play", "--play_on" });
+            if (o.fresh) try argv.append(a, "--fresh");
+            const out = try s.raisin(argv.items) orelse return 1;
+            const on = std.json.parseFromSliceLeaky(struct { path: []const u8 }, a, out, .{ .ignore_unknown_fields = true }) catch return 1;
+            o.journal = on.path;
+        } else if (o.fresh) return s.failed("--fresh is for --mode=play with a --journal", .{});
+        if (o.journal.len > 0) {
+            if (files.exists(try with(a, o.journal, ".groups")))
+                return s.failed("the events of {s} are in groups: bin/raisinserve serves it, with the --independent-by that it was made with (--journal=none runs the program without them)", .{o.journal});
+            if (!given and !try s.begun(o.journal)) say("the events are kept in {s} (--journal=none: nowhere)", .{o.journal});
+            try s.lock(try with(a, o.journal, ".lock"));
+            // (a change of its files that was cut short is finished before
+            // anything reads them: system/files.ray)
+            if (files.exists(try with(a, o.journal, ".change"))) _ = try s.raisin(&.{ try with(a, "--journal=", o.journal), "--copy", "--finish" }) orelse return 1;
+            try o.run.appendSlice(a, &.{ try with(a, "--journal=", o.journal), "--savestate" }); // (a restart needn't replay it all)
+        }
+        try o.run.append(a, try with(a, "--forms=", o.templates));
+        try s.check("not serving");
+        // (one next to the journal, so that sessions outlast a restart, as the data does)
+        if (o.secret.len == 0 and o.journal.len > 0) o.secret = try with(a, o.journal, ".secret");
+        s.signer = try .init(a, o.secret, &s.why);
+        try s.startRay();
+        const config = try s.prepare(.either);
+        // (an address in use is found before the program starts)
+        var server: ?web.Server = if (eql(u8, o.addr, "none")) null else try .listen(a, o.addr, &s.handler, &s.why);
+        _ = try s.call("start", .{config});
+        try s.watch();
+        _ = try std.Thread.spawn(.{}, tick, .{s});
+        if (server) |*w| {
+            s.server = w;
+            say("{s}", .{w.name});
+            _ = try std.Thread.spawn(.{}, web.Server.work, .{w});
+        }
+        if (o.journal.len > 0) {
+            const room = try Room.init(o.journal);
+            room.look(say);
+            s.room = room;
+            (try std.Thread.spawn(.{}, watchRoom, .{room})).detach();
+        }
+        // (a rollback, or an upgrade, may be asked for while the program is served)
+        if (o.journal.len > 0) s.switches = live.Listener.start(a, o.journal, &s.switcher) catch |e| blk: {
+            say("warning: --rollback will need the server stopped: {s}", .{files.why(e)});
+            break :blk null;
+        };
+        const status = s.work();
+        if (s.switches) |l| l.close();
+        s.end();
+        return status;
+    }
+
+    // The program is checked as it is written, for the errors to name it;
+    // what serve.ray derives from it is checked again when it is run.
+    fn check(s: *Serve, what: []const u8) !void {
+        const o = &s.o;
+        if (!files.exists(o.program)) return s.failed("{s}: there is no {s}", .{ what, o.program });
+        const t = &s.shared.tools;
+        const forms = t.formOptions(o.templates) catch |e| return s.failed("--templates={s}: {s}", .{ o.templates, files.why(e) });
+        const checked = t.check(o.program, o.compiler.items, forms, false) catch |e| return if (e == error.Failed) s.failed("{s}", .{t.why}) else e;
+        files.put(2, checked.text);
+        if (checked.status != .fine) return s.failed("{s}: {s}", .{ what, if (checked.status == .errors) "the program has type errors" else "the type checker failed" });
+    }
+
+    fn startRay(s: *Serve) !void {
+        const t = &s.shared.tools;
+        s.values = .{ .engine = t.engine };
+        s.asked.values = &s.values;
+        s.ray = Raisin.startWith(t, "serve", &s.disk, &s.asked) catch |e| return if (e == error.Failed) s.failed("{s}", .{t.why}) else e;
+    }
+
+    // Where its events are: the program's own journal, unless --journal says.
+    fn journalOf(s: *Serve) ![]const u8 {
+        const o = &s.o;
+        if (eql(u8, o.journal, "none")) return "";
+        if (o.journal.len > 0) return o.journal;
+        const own = try with(s.a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
+        // (one that only plays doesn't begin it, as no release could be made from it then)
+        return if (o.play and !try s.begun(own)) with(s.a, own, ".play") else own;
+    }
+
+    fn begun(s: *Serve, journal: []const u8) !bool {
+        for ([_][]const u8{ "", ".snapshot", ".groups" }) |x| if (files.exists(try with(s.a, journal, x))) return true;
+        return false;
+    }
+
+    // Has this server be the only one with its journal, for as long as it runs.
+    fn lock(s: *Serve, path: []const u8) !void {
+        const fd = c.open(try s.a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDWR, .CREAT = true, .CLOEXEC = true }, @as(c.mode_t, 0o600));
+        if (fd < 0) return s.failed("{s}: it can't be opened", .{path});
+        for (0..100) |i| {
+            if (i == 10) say("{s}: waiting for the server that has it to end", .{path});
+            if (c.flock(fd, c.LOCK.EX | c.LOCK.NB) == 0) return;
+            pause(100);
+        }
+        return s.failed("{s}: another server runs with this journal", .{path});
+    }
+
+    // Runs raisin with args; what it says, or null if it fails, having said why.
+    fn raisin(s: *Serve, args: []const []const u8) !?[]const u8 {
+        var out: std.ArrayList(u8) = .empty;
+        return if (try s.raisinTo(args, &out, null) == 0) out.items else null;
+    }
+
+    fn raisinTo(s: *Serve, args: []const []const u8, out: ?*std.ArrayList(u8), called: ?*?*command.Called) !i32 {
+        const argv = try s.a.alloc([:0]const u8, args.len);
+        for (argv, args) |*to, x| to.* = try s.a.dupeSentinel(u8, x, 0);
+        var cmd = command.Command{ .a = s.a, .shared = &s.shared, .called = called, .out = out };
+        if (called != null) cmd.reader = .{ .module = s.ray.own, .values = &s.values };
+        return cmd.run(argv) catch |e| {
+            files.put(2, if (e == error.Failed) cmd.why else try std.fmt.allocPrint(s.a, "raisin: {s}\n", .{files.why(e)}));
+            return 1;
+        };
+    }
+
+    // serve.ray's start() takes it.
+    const Config = struct {
+        id: []const u8,
+        program: []const u8,
+        templates: []const u8,
+        descriptor: []const u8,
+        data: []const u8,
+        journal: []const u8,
+        run: []const []const u8,
+        options: []const []const u8,
+        releases: ?[]const []const u8,
+        extra: []const []const u8 = &.{},
+        @"resume": bool = false,
+    };
+
+    // What serves the program: the one given; or the journal's current release,
+    // from the files recorded: either, if a rollback began that, and the program is still
+    // the one that was rolled back (unless --release says to serve it).
+    fn prepare(s: *Serve, which: enum { given, either, recorded }) !Config {
+        const a = s.a;
+        const o = &s.o;
+        const site = Site{ .program = o.program, .templates = o.templates, .descriptor = s.descriptor() };
+        // (serve.ray finds its own files by the second word)
+        const own = [_][]const u8{ "raisin", try with(a, s.shared.tools.root, "/host/zig") };
+        const recording = o.journal.len > 0;
+        var x = Config{
+            .id = try std.fmt.allocPrint(a, "{x}", .{@as(u64, @intCast(files.now()))}),
+            .program = o.program,
+            .templates = o.templates,
+            .descriptor = site.descriptor,
+            .data = o.templates,
+            .journal = o.journal,
+            .run = try std.mem.concat(a, []const u8, &.{ &own, o.run.items }),
+            .options = o.run.items,
+            .releases = if (!recording) null else if (site.descriptor.len > 0) try a.dupe([]const u8, &.{site.descriptor}) else &.{},
+        };
+        if (!recording) return x;
+        if (which == .recorded or which == .either and !o.release and try s.rolledBack()) {
+            const args = if (which == .recorded) try a.dupe([]const u8, &.{ "--which", try with(a, "--journal=", o.journal), "--releases", "--resume" }) else blk: {
+                const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{x}), .{ .allocate = .alloc_always });
+                break :blk try std.mem.concat(a, []const u8, &.{ &.{"--which"}, o.run.items, more });
+            };
+            const out = try s.raisin(args) orelse return s.failed("the release to serve wasn't found", .{});
+            const Found = struct { program: ?[]const u8 = null, templates: ?[]const u8 = null, descriptor: ?[]const u8 = null };
+            const found = if (out.len > 0) try std.json.parseFromSliceLeaky(Found, a, out, .{ .ignore_unknown_fields = true }) else Found{};
+            if (found.program) |program| {
+                x.program = program;
+                x.templates = found.templates orelse "";
+                if (found.descriptor) |d| x.descriptor = d;
+                x.@"resume" = true;
+                x.run = try std.mem.concat(a, []const u8, &.{ &own, &.{ try with(a, "--journal=", o.journal), "--savestate" } });
+                return x;
+            }
+            if (which == .recorded) return s.failed("the current release was recorded without what it is served from", .{});
+        }
+        // (what it is served from is recorded with a release)
+        const text = try std.fmt.allocPrint(a, "--release_site={f}", .{std.json.fmt(site, .{})});
+        x.run = try std.mem.concat(a, []const u8, &.{ x.run, &.{text} });
+        return x;
+    }
+
+    const Site = struct { program: []const u8 = "", templates: []const u8 = "", descriptor: []const u8 = "" };
+
+    // Is the journal's current release one that a rollback began (journal/recording.ray)?
+    fn rolledBack(s: *Serve) !bool {
+        const n = files.read(s.a, try with(s.a, s.o.journal, ".releases/current")) catch return false;
+        const path = try std.fmt.allocPrint(s.a, "{s}.releases/{s}/release.json", .{ s.o.journal, std.mem.trim(u8, n, " \n") });
+        const x = std.json.parseFromSliceLeaky(struct { rolledBack: Value = .null }, s.a, files.read(s.a, path) catch return false, .{ .ignore_unknown_fields = true }) catch return false;
+        return x.rolledBack != .null;
+    }
+
+    // ---- the thread of the program
+
+    // Calls serve/main.ray: its value, as JSON; ray.body is there until the next call.
+    fn call(s: *Serve, name: []const u8, args: anytype) ![]const u8 {
+        const got = s.ray.call(name, args) catch |e| return if (e == error.Failed) s.failed("{s}", .{s.ray.why}) else e;
+        const body = s.ray.body;
+        if (!s.settled()) return s.failed("the program has ended: its journal can't be written", .{});
+        s.ray.body = body;
+        return got;
+    }
+
+    fn work(s: *Serve) i32 {
+        var complained = false;
+        while (true) {
+            const j = s.next();
+            switch (j.kind) {
+                .stop => {
+                    j.done.set(files.io);
+                    return 0;
+                },
+                .held => {
+                    j.held.held() catch return 1;
+                    continue;
+                },
+                // (an alarm that is due waits for room)
+                .tick => if (s.full()) {} else if (s.call("tick", .{})) |_| {
+                    complained = false;
+                } else |e| {
+                    if (!complained) say("{s}", .{s.reason(e)});
+                    complained = true;
+                },
+                .page, .answered => if (j.kind == .page and s.full() and !reads(j.request)) {
+                    j.answer = web.Answer.text(j.a, 503, "the disk is nearly full") catch .{ .status = 503 };
+                    j.answer.headers = &.{ .{ .name = "Content-Type", .value = "text/plain; charset=utf-8" }, .{ .name = "Retry-After", .value = "10" } };
+                } else s.page(j) catch |e| {
+                    const why = s.reason(e);
+                    files.put(2, why);
+                    files.put(2, "\n");
+                    j.answer = web.Answer.text(j.a, 500, why) catch .{ .status = 500 };
+                },
+            }
+            j.done.set(files.io);
+        }
+    }
+
+    fn full(s: *const Serve) bool {
+        return if (s.room) |r| r.full() else false;
+    }
+
+    // Does it only ask for what there is? (The admin's pages note what they do.)
+    fn reads(r: Page) bool {
+        return (eql(u8, r.method, "GET") or eql(u8, r.method, "HEAD")) and !eql(u8, r.path, "/admin") and !starts(u8, r.path, "/admin/");
+    }
+
+    fn reason(s: *Serve, e: anyerror) []const u8 {
+        return if (e == error.Failed) std.mem.trim(u8, s.why, " \n") else files.why(e);
+    }
+
+    fn page(s: *Serve, j: *Job) !void {
+        const got = try if (j.kind == .page) s.call("handle", .{j.request}) else s.call("answered", .{ j.question, j.said });
+        const x = try std.json.parseFromSliceLeaky(struct { status: u16, headers: std.json.ArrayHashMap([]const u8) }, j.a, got, .{ .allocate = .alloc_always });
+        if (x.status == 0) {
+            j.asks = x.headers.map.get("ask") orelse return error.InvalidArgument;
+            return;
+        }
+        var headers: std.ArrayList(web.Header) = .empty;
+        var it = x.headers.map.iterator();
+        while (it.next()) |h| {
+            var lines = std.mem.splitScalar(u8, h.value_ptr.*, '\n'); // (several headers: a line each)
+            while (lines.next()) |l| try headers.append(j.a, .{ .name = h.key_ptr.*, .value = l });
+        }
+        std.mem.sort(web.Header, headers.items, {}, struct {
+            fn less(_: void, p: web.Header, q: web.Header) bool {
+                return std.mem.lessThan(u8, p.name, q.name);
+            }
+        }.less);
+        j.answer = .{ .status = x.status, .headers = headers.items, .body = try j.a.dupe(u8, s.ray.body) };
+    }
+
+    fn next(s: *Serve) *Job {
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        while (s.jobs.items.len == 0) s.more.waitUncancelable(files.io, &s.mutex);
+        const j = s.jobs.orderedRemove(0);
+        if (j.kind == .tick) s.ticks = false;
+        return j;
+    }
+
+    fn give(s: *Serve, j: *Job) !void {
+        s.mutex.lockUncancelable(files.io);
+        defer s.mutex.unlock(files.io);
+        if (j.kind == .tick) {
+            if (s.ticks) return;
+            s.ticks = true;
+        }
+        try s.jobs.append(gpa, j);
+        s.more.signal(files.io);
+    }
+
+    // Has that thread do it, and waits.
+    fn do(s: *Serve, j: *Job) !void {
+        try s.give(j);
+        j.done.waitUncancelable(files.io);
+    }
+
+    // ---- what serve/host.ray asks
+
+    fn of(x: *Raisin.Asked) *Serve {
+        return @fieldParentPtr("asked", x);
+    }
+
+    fn answerQuestion(x: *Raisin.Asked, a: Allocator, q: []const u8, arg: []const u8) anyerror!?[]const u8 {
+        const s = of(x);
+        return s.answer(a, q, arg) catch |e| {
+            x.why = s.why;
+            return e;
+        };
+    }
+
+    const Question = enum { now, is_file, list_dir, append_file, spawn, converse, hash_password, check_password, sign, unsign };
+
+    fn answer(s: *Serve, a: Allocator, q: []const u8, arg: []const u8) !?[]const u8 {
+        const nl = std.mem.indexOfScalar(u8, arg, '\n') orelse arg.len;
+        const first = arg[0..nl];
+        const rest = arg[@min(nl + 1, arg.len)..];
+        switch (std.meta.stringToEnum(Question, q) orelse return s.failed("serve/host.ray asked {s}, which raisin serve doesn't answer", .{q})) {
+            .now => return try std.fmt.allocPrint(a, "{d}", .{s.now()}),
+            .is_file => return if (files.stat(arg)) |st| (if (st.kind == .file) "1" else "0") else "0",
+            .list_dir => {
+                const names = @import("tools.zig").list(a, arg) catch return null;
+                var out: std.ArrayList(u8) = .empty;
+                for (names) |n| try out.print(a, "{s}\n", .{n.name});
+                return out.items;
+            },
+            .append_file => {
+                if (!s.settled()) return s.failed("the program has ended", .{});
+                try files.add(first, rest);
+                return "";
+            },
+            .spawn => {
+                if (s.called != null) return s.failed("spawn: the program is already running", .{});
+                var argv: std.ArrayList([]const u8) = .empty;
+                var words = std.mem.splitScalar(u8, arg, '\n');
+                while (words.next()) |w| try argv.append(a, w);
+                s.how = null;
+                const status = try s.raisinTo(argv.items[2..], null, &s.called);
+                if (s.called == null) s.how = try std.fmt.allocPrint(s.a, "exit status {d}", .{status});
+                return "called";
+            },
+            .converse => return s.converse(a, first, if (rest.len == 0) null else rest),
+            .hash_password => return try auth.hash(a, arg),
+            .check_password => return if (auth.check(a, rest, first)) "1" else "0",
+            .sign => return try s.signer.sign(a, arg),
+            .unsign => return s.signer.unsign(a, arg),
+        }
+    }
+
+    fn now(s: *Serve) f64 {
+        return s.fixed orelse @as(f64, @floatFromInt(files.now())) / 1e9;
+    }
+
+    // Gives the program lines, and returns what it printed, output and errors
+    // in order: up to the line that is until, or fewer lines if they are many;
+    // null once it has ended and all was returned.
+    fn converse(s: *Serve, a: Allocator, until: []const u8, lines: ?[]const u8) !?[]const u8 {
+        const x = s.called orelse return null;
+        const p = &x.io.printed;
+        if (lines) |all| if (s.how == null) {
+            if (p.items.len == 0 and !starts(u8, all, ".sent ")) s.values.clear();
+            x.io.due.clearRetainingCapacity();
+            x.io.next = 0;
+            // (they are there until this returns)
+            var it = std.mem.splitScalar(u8, all, '\n');
+            while (it.next()) |l| try x.io.due.append(gpa, l);
+            const status = try x.program.again();
+            if (status != 0) s.ended(status);
+        };
+        if (p.items.len == 0) return null;
+        var to = p.items.len;
+        if (to > MANY) if (std.mem.indexOfScalarPos(u8, p.items, MANY, '\n')) |n| {
+            to = n + 1;
+        };
+        const mark = try std.mem.concat(a, u8, &.{ until, "\n" });
+        var at: usize = 0;
+        while (std.mem.indexOfPos(u8, p.items[0..to], at, mark)) |n| : (at = n + 1) {
+            if (n > 0 and p.items[n - 1] != '\n') continue; // (in a line)
+            to = n + mark.len;
+            break;
+        }
+        const got = try a.dupe(u8, p.items[0 .. to - @intFromBool(p.items[to - 1] == '\n')]);
+        std.mem.copyForwards(u8, p.items, p.items[to..]);
+        p.shrinkRetainingCapacity(p.items.len - to);
+        if (p.items.len == 0 and p.capacity > 4 * MANY) p.clearAndFree(gpa);
+        return got;
+    }
+
+    // The program has ended by itself: its journal is closed.
+    fn ended(s: *Serve, status: i32) void {
+        s.how = std.fmt.allocPrint(s.a, "exit status {d}", .{status}) catch "";
+        if (s.called.?.journal) |j| j.close() catch {};
+    }
+
+    /// Is all that the program was given on disk, if it has a journal? If it
+    /// can't be, it has ended.
+    fn settled(s: *Serve) bool {
+        const x = s.called orelse return true;
+        if (s.how != null) return true;
+        const j = x.journal orelse return true;
+        j.settle() catch {
+            x.io.printed.appendSlice(gpa, j.link.why) catch {};
+            x.io.printed.append(gpa, '\n') catch {};
+            say("{s}", .{j.link.why});
+            s.ended(3);
+            return false;
+        };
+        return true;
+    }
+
+    fn leaves(x: *Raisin.Asked) bool {
+        return of(x).settled();
+    }
+
+    fn print(_: *Raisin.Asked, text: []const u8) void {
+        files.put(1, text);
+    }
+
+    // Ends the program, as the end of its input would.
+    fn end(s: *Serve) void {
+        const x = s.called orelse return;
+        if (s.how == null) {
+            if (x.journal) |j| j.close() catch |e| say("journal {s}", .{if (e == error.Failed) j.r.why else files.why(e)});
+        }
+        x.program.close();
+        s.called = null;
+        s.values.clear();
+    }
+
+    // ---- another release in its place (live.zig)
+
+    fn atSwitcher(x: *live.Server) *Serve {
+        return @fieldParentPtr("switcher", x);
+    }
+
+    fn beginSwitch(x: *live.Server, a: Allocator, what: live.What) anyerror![]const []const u8 {
+        const s = atSwitcher(x);
+        const o = &s.o;
+        const journal = try with(a, "--journal=", o.journal);
+        switch (what) {
+            .rollback => |option| return a.dupe([]const u8, &.{ journal, option, "--live" }),
+            .upgrade => |u| {
+                const n = try s.named(a, u);
+                var argv: std.ArrayList([]const u8) = .empty;
+                try argv.appendSlice(a, &.{ "serve", if (u.check) MAKE ++ "=check" else MAKE, journal, try with(a, "--templates=", n.templates) });
+                for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
+                    if (starts(u8, y, z)) break;
+                } else try argv.append(a, y);
+                if (n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
+                const mode = if (u.mode.len > 0) u.mode else o.mode;
+                if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
+                if (u.release) try argv.append(a, "--release");
+                if (u.replay) try argv.append(a, "--replay");
+                try argv.append(a, n.program);
+                return argv.items;
+            },
+        }
+    }
+
+    // Its files, by the names that the server's next start is likely to use
+    // (the program compiled has them in it).
+    fn named(s: *Serve, a: Allocator, u: live.Upgrade) !Site {
+        const here = try files.resolve(a, ".");
+        var out = Site{ .program = s.o.program, .templates = s.o.templates, .descriptor = s.descriptor() };
+        inline for (.{ "program", "templates", "descriptor" }) |f| {
+            const asked = @field(u, f);
+            if (asked.len > 0) {
+                const path = if (std.fs.path.isAbsolute(asked) or eql(u8, u.dir, here)) asked else try std.fs.path.join(a, &.{ u.dir, asked });
+                const own = @field(out, f);
+                if (own.len == 0 or !eql(u8, try files.resolve(a, own), try files.resolve(a, path))) @field(out, f) = path;
+            }
+        }
+        return out;
+    }
+
+    fn pause_(x: *live.Server, w: *live.Switch) void {
+        const j = w.a.create(Job) catch @panic("no memory");
+        j.* = .{ .kind = .held, .held = w };
+        atSwitcher(x).give(j) catch @panic("no memory");
+    }
+
+    fn stopProgram(x: *live.Server) void {
+        atSwitcher(x).end();
+    }
+
+    fn again(x: *live.Server, _: Allocator, what: live.What, done: bool) anyerror!void {
+        const s = atSwitcher(x);
+        const a = s.a;
+        const o = &s.o;
+        if (done and what == .upgrade) {
+            const n = try s.named(a, what.upgrade);
+            o.program = try a.dupe(u8, n.program);
+            o.templates = try a.dupe(u8, n.templates);
+            const set = if (n.descriptor.len > 0) try with(a, "--descriptor_set=", n.descriptor) else "";
+            for ([_]*std.ArrayList([]const u8){ &o.run, &o.compiler }) |all| {
+                var kept: std.ArrayList([]const u8) = .empty;
+                for (all.items) |y| if (!eql(u8, y, "--release") and !eql(u8, y, "--replay") and !starts(u8, y, "--forms=") and !starts(u8, y, "--descriptor_set=")) try kept.append(a, y);
+                if (set.len > 0) try kept.append(a, set);
+                all.* = kept;
+            }
+            try o.run.append(a, try with(a, "--forms=", o.templates));
+        }
+        errdefer {
+            x.why = s.why;
+            say("{s}", .{s.why});
+        }
+        _ = try s.call("start", .{try s.prepare(.recorded)});
+    }
+
+    // ---- the other threads
+
+    // An alarm that is due is noticed 10 ms later at most.
+    fn watchRoom(room: *Room) void {
+        room.watch(say);
+    }
+
+    fn tick(s: *Serve) void {
+        var j = Job{ .kind = .tick };
+        while (true) {
+            pause(10);
+            s.give(&j) catch {};
+        }
+    }
+
+    // SIGTERM: the requests that came are answered first. SIGINT (Ctrl-C), or
+    // another signal then: at once, but not in the middle of an update.
+    var signals: [2]c.fd_t = undefined;
+
+    fn noted(sig: std.posix.SIG) callconv(.c) void {
+        const b = [_]u8{if (sig == .TERM) 't' else 'i'};
+        _ = c.write(signals[1], &b, 1);
+    }
+
+    fn watch(s: *Serve) !void {
+        if (c.pipe(&signals) != 0) return error.InputOutput;
+        for (signals) |fd| _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+        const act = std.posix.Sigaction{ .handler = .{ .handler = noted }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
+        std.posix.sigaction(.TERM, &act, null);
+        std.posix.sigaction(.INT, &act, null);
+        (try std.Thread.spawn(.{}, stops, .{s})).detach();
+    }
+
+    fn stops(s: *Serve) void {
+        var b: [1]u8 = undefined;
+        while (c.read(signals[0], &b, 1) != 1) {}
+        if (b[0] == 't') {
+            // (another signal cuts it short)
+            const t = std.Thread.spawn(.{}, drain, .{s}) catch return s.stop();
+            t.detach();
+            while (c.read(signals[0], &b, 1) != 1) {}
+        }
+        s.stop();
+    }
+
+    fn drain(s: *Serve) void {
+        if (s.server) |w| w.close(5000);
+        s.stop();
+    }
+
+    fn stop(s: *Serve) void {
+        var j = Job{ .kind = .stop };
+        s.do(&j) catch {};
+    }
+
+    // ---- a request
+
+    fn answerPage(h: *web.Handler, a: Allocator, r: *const web.Request) anyerror!web.Answer {
+        const s: *Serve = @alignCast(@fieldParentPtr("handler", h));
+        const request = s.pageRequest(a, r) catch |e| return web.Answer.text(a, 400, switch (e) {
+            error.Semicolon => "invalid semicolon separator in query",
+            error.Invalid => "invalid URL escape",
+            else => return e,
+        });
+        var j = Job{ .kind = .page, .a = a, .request = request };
+        try s.do(&j);
+        const question = j.asks orelse return j.answer;
+        j = .{ .kind = .answered, .a = a, .question = .{ .text = question }, .said = .{ .text = try @import("question.zig").ask(a, question) } };
+        try s.do(&j);
+        return j.answer;
+    }
+
+    fn pageRequest(s: *Serve, a: Allocator, r: *const web.Request) !Page {
+        const query = try pairs(a, r.query);
+        var form: []const Pair = &.{};
+        const type_ = r.header("Content-Type") orelse "";
+        const media = std.mem.trim(u8, type_[0 .. std.mem.indexOfScalar(u8, type_, ';') orelse type_.len], " \t");
+        if ((eql(u8, r.method, "POST") or eql(u8, r.method, "PUT") or eql(u8, r.method, "PATCH")) and std.ascii.eqlIgnoreCase(media, "application/x-www-form-urlencoded"))
+            form = try pairs(a, r.body);
+        var host = r.header("Host") orelse "";
+        var scheme: []const u8 = "http";
+        if (s.o.proxy) {
+            if (r.header("X-Forwarded-Host")) |x| if (x.len > 0) {
+                host = std.mem.trim(u8, x[0 .. std.mem.indexOfScalar(u8, x, ',') orelse x.len], " \t");
+            };
+            if (r.header("X-Forwarded-Proto")) |x| if (x.len > 0) {
+                scheme = try std.ascii.allocLowerString(a, std.mem.trim(u8, x[0 .. std.mem.indexOfScalar(u8, x, ',') orelse x.len], " \t"));
+            };
+        }
+        return .{
+            .method = r.method,
+            .path = r.path,
+            .query = .{ .all = query },
+            .referer = try web.utf8(a, r.header("Referer") orelse ""),
+            .host = try web.utf8(a, host),
+            .scheme = try web.utf8(a, scheme),
+            .form = .{ .all = form },
+            .form_all = .{ .all = form },
+            .time = if (s.o.now.len > 0) s.o.now else try timeText(a),
+            .origin = try web.utf8(a, r.header("Origin") orelse ""),
+            .json = if (starts(u8, type_, "application/json")) try web.utf8(a, r.body) else "",
+            .accept = try web.utf8(a, r.header("Accept") orelse ""),
+            .cookies = .{ .all = try cookies(a, r) },
+        };
+    }
+};
+
+/// A request, as serve.ray's handle takes it.
+const Page = struct {
+    method: []const u8,
+    path: []const u8,
+    query: Firsts,
+    referer: []const u8,
+    host: []const u8,
+    scheme: []const u8,
+    form: Firsts,
+    form_all: Lists, // (every value of a field sent more than once: the admin's checkboxes)
+    time: []const u8,
+    origin: []const u8,
+    json: []const u8,
+    accept: []const u8,
+    cookies: Firsts,
+};
+
+const Pair = struct { name: []const u8, value: []const u8 };
+
+// {name: its first value}
+const Firsts = struct {
+    all: []const Pair, // sorted by name
+    pub fn jsonStringify(x: Firsts, w: *std.json.Stringify) !void {
+        try w.beginObject();
+        for (x.all, 0..) |p, i| {
+            if (i > 0 and eql(u8, x.all[i - 1].name, p.name)) continue;
+            try w.objectField(p.name);
+            try w.write(p.value);
+        }
+        try w.endObject();
+    }
+};
+
+// {name: [its values]}
+const Lists = struct {
+    all: []const Pair,
+    pub fn jsonStringify(x: Lists, w: *std.json.Stringify) !void {
+        try w.beginObject();
+        for (x.all, 0..) |p, i| {
+            if (i == 0 or !eql(u8, x.all[i - 1].name, p.name)) {
+                try w.objectField(p.name);
+                try w.beginArray();
+            }
+            try w.write(p.value);
+            if (i + 1 == x.all.len or !eql(u8, x.all[i + 1].name, p.name)) try w.endArray();
+        }
+        try w.endObject();
+    }
+};
+
+// JSON that is one already.
+const Raw = struct {
+    text: []const u8 = "null",
+    pub fn jsonStringify(x: Raw, w: *std.json.Stringify) !void {
+        try w.print("{s}", .{x.text});
+    }
+};
+
+fn sorted(all: []Pair) []const Pair {
+    // (values keep their order)
+    std.sort.block(Pair, all, {}, struct {
+        fn less(_: void, x: Pair, y: Pair) bool {
+            return std.mem.lessThan(u8, x.name, y.name);
+        }
+    }.less);
+    return all;
+}
+
+// What a query or a form says, sorted by name.
+fn pairs(a: Allocator, text: []const u8) ![]const Pair {
+    var out: std.ArrayList(Pair) = .empty;
+    var parts = std.mem.splitScalar(u8, text, '&');
+    while (parts.next()) |p| {
+        if (p.len == 0) continue;
+        if (std.mem.indexOfScalar(u8, p, ';') != null) return error.Semicolon;
+        const eq = std.mem.indexOfScalar(u8, p, '=') orelse p.len;
+        try out.append(a, .{ .name = try web.unescape(a, p[0..eq], true), .value = try web.unescape(a, p[@min(eq + 1, p.len)..], true) });
+    }
+    return sorted(out.items);
+}
+
+fn cookies(a: Allocator, r: *const web.Request) ![]const Pair {
+    var out: std.ArrayList(Pair) = .empty;
+    for (r.headers) |h| {
+        if (!std.ascii.eqlIgnoreCase(h.name, "Cookie")) continue;
+        var parts = std.mem.splitScalar(u8, h.value, ';');
+        while (parts.next()) |part| {
+            const p = std.mem.trim(u8, part, " \t");
+            const eq = std.mem.indexOfScalar(u8, p, '=') orelse continue;
+            var v = p[eq + 1 ..];
+            if (v.len > 1 and v[0] == '"' and v[v.len - 1] == '"') v = v[1 .. v.len - 1];
+            const fine = for (v) |b| {
+                if (b < ' ' or b >= 127 or b == '"' or b == '\\') break false;
+            } else eq > 0 and std.unicode.utf8ValidateSlice(p[0..eq]);
+            // (of two with one name, the last one counts)
+            if (fine) try out.insert(a, 0, .{ .name = p[0..eq], .value = v });
+        }
+    }
+    return sorted(out.items);
+}
+
+fn with(a: Allocator, x: []const u8, y: []const u8) ![]const u8 {
+    return std.mem.concat(a, u8, &.{ x, y });
+}
+
+fn pause(ms: u32) void {
+    std.Io.sleep(files.io, .fromMilliseconds(ms), .awake) catch {};
+}
+
+// Now, as "2026-11-13T12:00:00Z".
+fn timeText(a: Allocator) ![]const u8 {
+    const t = disk.Civil.of(@divFloor(files.now(), std.time.ns_per_s));
+    return std.fmt.allocPrint(a, "{f}T{f}Z", .{ t.date(), t.clock() });
+}
+
+// The Unix time of such a text (or with ".123", or "+01:00" for the "Z"), or null.
+fn seconds(text: []const u8) ?f64 {
+    if (text.len < 20 or text[10] != 'T') return null;
+    const whole = disk.Civil.parse(text[0..19]) orelse return null;
+    var rest = text[19..];
+    var part: f64 = 0;
+    if (rest[0] == '.') {
+        const n = for (rest[1..], 1..) |b, i| {
+            if (!std.ascii.isDigit(b)) break i;
+        } else return null;
+        part = std.fmt.parseFloat(f64, rest[0..n]) catch return null;
+        rest = rest[n..];
+    }
+    const base = @as(f64, @floatFromInt(whole)) + part;
+    if (eql(u8, rest, "Z")) return base;
+    if (rest.len != 6 or rest[3] != ':' or (rest[0] != '+' and rest[0] != '-')) return null;
+    const h = std.fmt.parseInt(u8, rest[1..3], 10) catch return null;
+    const m = std.fmt.parseInt(u8, rest[4..6], 10) catch return null;
+    const off = @as(f64, @floatFromInt(@as(i64, h) * 3600 + @as(i64, m) * 60));
+    return if (rest[0] == '+') base - off else base + off;
+}
