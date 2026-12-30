@@ -6,6 +6,7 @@
 # repeated after, it has it at once; one with the same name and other
 # content is ALREADY_EXISTS.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "grpc once: skipped (no curl)"; exit 0
 fi
@@ -15,9 +16,9 @@ p1=$((base + 1)); http=$((base + 2)); shttp=$((base + 3))
 u=http://localhost:$http
 s=http://localhost:$shttp
 ds=--descriptor_set=examples/grpc/shop.binpb
-bin/raisinserve --journal=none --addr=localhost:$shttp $ds --grpc=localhost:$p1 --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_once_server.log 2>&1 &
+$serve --journal=none --addr=localhost:$shttp $ds --grpc=localhost:$p1 --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_once_server.log 2>&1 &
 server=$!
-bin/raisinserve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p1 --grpc_target=shop.Prices=localhost:$p1 \
+$serve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p1 --grpc_target=shop.Prices=localhost:$p1 \
   --grpc_timeout=20s tests/grpc/caller.ray > out/grpc_once_caller.log 2>&1 &
 caller=$!
 trap 'kill $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT

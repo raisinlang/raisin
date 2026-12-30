@@ -84,6 +84,12 @@ pub const Raisin = struct {
         return r.ask(name, try std.mem.concat(r.arena.allocator(), u8, &.{ "!", name, "\t", one, "\t", two }));
     }
 
+    /// What it left to be done later, once its answer was used, and before the next call.
+    pub fn rest(r: *Raisin) !void {
+        if (!r.later) return;
+        _ = r.ask("later", "!") catch |e| if (r.err.items.len > 0 or e != error.Failed) return e;
+    }
+
     fn ask(r: *Raisin, name: []const u8, request: []const u8) ![]const u8 {
         r.request = request;
         r.response = null;
