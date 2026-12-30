@@ -233,12 +233,13 @@ pub const Journal = struct {
     leads: bool = false, // are they this copy's to propose? Else they are those that count
     proposed: std.ArrayList(Waiting) = .empty, // and not agreed on yet
     waiting: u64 = 0, // their bytes
+    unsaid: std.ArrayList([]const u8) = .empty, // what was sent, which the other copies hear of with the next event (or say)
     lost: bool = false, // did this copy cease to lead, with lines that its program had? Then that has gone too far
     snapshots: ?*Snapshots = null,
     states: ?*States = null,
 
     // An event, or (second: "") what was sent for those before it.
-    const Waiting = struct { p: *Proposal, second: []const u8, text: []const u8 };
+    const Waiting = struct { p: ?*Proposal, second: []const u8, text: []const u8 };
 
     /// seconds: a saved state is due after the program worked that long; null: none are made.
     pub fn init(k: *Keepers, run: Run, releases: ?*Releases, seconds: ?u64) !*Journal {
@@ -347,10 +348,14 @@ pub const Journal = struct {
                 gpa.free(x.second);
                 gpa.free(x.text);
             }
-            const n = k.copies.?.agree(x.p);
+            const p = x.p orelse {
+                if (!j.lost) try j.note(x.text);
+                continue;
+            };
+            const n = k.copies.?.agree(p);
             if (n == null) j.lost = true;
             if (j.lost) continue;
-            try if (x.second.len > 0) j.keep(x.second, x.text) else j.note(x.text);
+            try j.keep(x.second, x.text);
             k.given.store(n.?, .release);
         }
         j.proposed.clearRetainingCapacity();
@@ -362,10 +367,19 @@ pub const Journal = struct {
         _ = j.r.tell("settle_sent", "", "") catch |e| return j.failed(e, "what is to be sent is not noted");
     }
 
-    fn wait(j: *Journal, k: *Cluster, kind: @FieldType(Proposal, "kind"), second: []const u8, text: []const u8) !void {
-        try j.proposed.append(gpa, .{ .p = try k.copies.?.propose(kind, text, true), .second = try gpa.dupe(u8, second), .text = try gpa.dupe(u8, text) });
+    fn wait(j: *Journal, p: ?*Proposal, second: []const u8, text: []const u8) !void {
+        try j.proposed.append(gpa, .{ .p = p, .second = try gpa.dupe(u8, second), .text = try gpa.dupe(u8, text) });
         j.waiting += text.len + 1;
         j.settled = false;
+    }
+
+    /// Tells the other copies what this one sent for the last events.
+    pub fn say(j: *Journal) !void {
+        for (j.unsaid.items) |x| {
+            defer gpa.free(x);
+            if (j.leads) _ = try j.cluster.?.copies.?.propose(.sent, x, false);
+        }
+        j.unsaid.clearRetainingCapacity();
     }
 
     // What was sent for the events that the journal has.
@@ -385,7 +399,10 @@ pub const Journal = struct {
         var buf: [24]u8 = undefined;
         const second = std.fmt.bufPrint(&buf, "{d}", .{@divFloor(files.now(), std.time.ns_per_s)}) catch unreachable;
         if (j.cluster) |k| {
-            try if (j.leads) j.wait(k, .line, second, line) else j.keep(second, line);
+            if (j.leads) {
+                try j.say();
+                try j.wait(try k.copies.?.propose(.line, line, true), second, line);
+            } else try j.keep(second, line);
             if (j.states) |s| s.given();
             return;
         }
@@ -419,7 +436,10 @@ pub const Journal = struct {
     fn sent(l: *plain.Journal, said: []const u8) anyerror!bool {
         const j = of(l);
         if (j.releases == null) return false;
-        try if (j.cluster != null and j.leads) j.wait(j.cluster.?, .sent, "", said) else j.note(said);
+        if (j.cluster != null and j.leads) {
+            try j.wait(null, "", said);
+            try j.unsaid.append(gpa, try gpa.dupe(u8, said));
+        } else try j.note(said);
         if (!j.late) try j.settle();
         return true;
     }

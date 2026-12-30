@@ -45,8 +45,10 @@ def _arrange(r, plan, asks):
 
 def _go(state, now, events, plan):
     """events: each [what, a number, a text, a message, or another text], in the order that they
-    happened. plan: the log's last."""
+    happened. plan: the log's last, or None if it is the same as before."""
     r = state["raft"]
+    if plan is not None:
+        state["plan"] = plan
     for i, (what, n, text, m) in enumerate(events):
         if what == "receive":
             r["out"].append(("message", "", i, 0, NO_MESSAGE))  # (what is appended next is of that one)
@@ -69,7 +71,7 @@ def _go(state, now, events, plan):
     if r["role"] != LEADER:
         state["asks"] = []  # (whoever asked asks the one that leads)
     elif may_change(r):
-        new = _arrange(r, plan, state["asks"])
+        new = _arrange(r, state["plan"], state["asks"])
         state["asks"] = []
     return _said(r, new), ""
 

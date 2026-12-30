@@ -115,6 +115,7 @@ pub const Copies = struct {
     over: bool = false, // did the thread end?
     seen: i64 = 0, // when somebody led last
     plan: []const u8 = "", // the last one of the log
+    replanned: bool = true, // does raft.ray's thread not know that yet?
     away: []const []const u8 = &.{}, // the leader's: copies that it doesn't hear from
     away_in: std.heap.ArenaAllocator = .init(gpa),
 
@@ -217,6 +218,7 @@ pub const Copies = struct {
 
     // What the log's last plan is, after a change of the log (with mutex).
     fn planned(x: *Copies) void {
+        x.replanned = true;
         var i = x.log.entries.items.len;
         x.plan = while (i > 0) : (i -= 1) {
             if (x.log.entries.items[i - 1].kind == .members) break x.log.entries.items[i - 1].text;
@@ -385,7 +387,7 @@ pub const Copies = struct {
             }
         }
         try text.append(a, ']');
-        const said = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = text.items }, Raw{ .text = x.plan } });
+        const said = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = text.items }, Raw{ .text = x.newPlan() } });
         var y = Doing{ .x = x, .a = a, .events = events };
         try y.do(said);
         for (events) |e| if (e == .drop) try x.dropped(a, e.drop);
@@ -393,7 +395,7 @@ pub const Copies = struct {
         try x.log.sync();
         const last = x.log.last();
         try y.sendHeld();
-        const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d},\"\",null]]", .{last}) }, Raw{ .text = x.plan } });
+        const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d},\"\",null]]", .{last}) }, Raw{ .text = x.newPlan() } });
         var z = Doing{ .x = x, .a = a, .events = &.{} };
         try z.do(then);
         if (z.unsynced) { // (it took the lead just then, say)
@@ -402,6 +404,13 @@ pub const Copies = struct {
             return clock();
         }
         return then.due;
+    }
+
+    // The log's plan, if it is another than when this was called last (only this thread changes it).
+    fn newPlan(x: *Copies) []const u8 {
+        if (!x.replanned) return "null";
+        x.replanned = false;
+        return x.plan;
     }
 
     fn dropped(x: *Copies, a: Allocator, n: u64) !void {

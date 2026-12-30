@@ -1041,6 +1041,7 @@ pub const Serve = struct {
                 },
                 .hand => {
                     if (s.leading) {
+                        if (s.called) |x| x.journal.?.say() catch {};
                         s.yield();
                         if (!s.cluster.?.handOver()) j.elsewhere = true;
                     }
@@ -1083,6 +1084,7 @@ pub const Serve = struct {
                 },
             }
             if (j.kind == .tick) if (s.grpc) |g| g.look();
+            if (j.kind == .tick and s.leading) if (s.called) |x| x.journal.?.say() catch {};
             const mends = s.mends;
             j.done.set(files.io);
             if (mends) changed(&s.clustered);
