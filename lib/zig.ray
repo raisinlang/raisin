@@ -909,12 +909,12 @@ def zig_source(m, unit):
         if slots[i] >= 0:
             out.append(_piece(slots[i], zname))
             zname = "b" + zname
-        code = _function(z, lay, zname, f["params"], f["results"], f["locals"], f["body"], m["frames"].get(f["name"], False), n + i)
+        text = _function(z, lay, zname, f["params"], f["results"], f["locals"], f["body"], m["frames"].get(f["name"], False), n + i)
         if slots[i] >= 0:
             # (what other parts have in its place: host/zig/native.zig)
-            code = "//<%d\n%s//=fn %s(%s) callconv(.c) %s { unreachable; }\n//>\n" % (
-                slots[i], code, zname, ", ".join(["_: " + _zt(t) for _, t in f["params"]]), _zt(f["results"][0]) if f["results"] else "void")
-        out.append(code)
+            text = "//<%d\n%s//=fn %s(%s) callconv(.c) %s { unreachable; }\n//>\n" % (
+                slots[i], text, zname, ", ".join(["_: " + _zt(t) for _, t in f["params"]]), _zt(f["results"][0]) if f["results"] else "void")
+        out.append(text)
     out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\npub const exports = struct {\n")
     for ename, kind, i in m["exports"]:
         if kind == 0:
