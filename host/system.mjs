@@ -89,11 +89,18 @@ export class Raisin {
  */
 export class Programs {
   constructor({ named = () => null, readFile, writeFile, base = null } = {}) {
-    Object.assign(this, { named, readFile, writeFile, base });
-    this.names = base && new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
+    Object.assign(this, { named, readFile, writeFile });
+    this.bases = new Map(); // what the compiler wrote -> the base that it needs, or null
+    this.useBase(base);
     this.read = readFile ?? globalThis.process?.getBuiltinModule?.("node:fs").readFileSync;
     this.live = new Map(); // id -> program
     this.lastId = 0;
+  }
+
+  /** Compile programs against base from now on. */
+  useBase(base) {
+    this.base = base;
+    this.names = base && new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
   }
 
   /** The answer to a question of system/programs.ray's, or undefined if q isn't one. */
@@ -135,7 +142,10 @@ export class Programs {
           throw e;
         }
       },
-      writeFile: this.writeFile,
+      writeFile: program !== "compiler" ? this.writeFile : (p, data) => {
+        this.bases.set(p, this.base);
+        return (this.writeFile ?? globalThis.process.getBuiltinModule("node:fs").writeFileSync)(p, data);
+      },
     });
     return { status, out: decoder.decode(concat(out)), err };
   }
@@ -149,7 +159,7 @@ export class Programs {
     };
     const own = this.named(program);
     const status = runModule(own ?? loadModule(this.read(program)), {
-      base: own ? null : this.base,
+      base: own ? null : this.bases.get(program) ?? null,
       stdout: (b) => note("out", b),
       host: (t) => note("host", encoder.encode(t)),
       stderr: (t) => (p.err += t),

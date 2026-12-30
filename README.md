@@ -45,7 +45,7 @@ the tests), at the top of the checkout:
     (cd host && go build -o ../bin/raisinhost .)         # build the compiler
  
     node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
-    node host/run.mjs examples/hello.ray                 # run a program
+    node host/run.mjs examples/hello.ray                 # run a program (--whole: slower to compile, faster to run)
     node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
     printf 'qty: 3\n' | node host/run.mjs --changes examples/total.ray   # a reactive program: what each line changes
 
