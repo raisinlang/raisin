@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formOptions, hintsPath } from "../host/check.mjs";
 import { cachePath, compileFrom } from "../host/wasmcache.mjs";
+import { RAISIN } from "./raisin.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 process.chdir(ROOT);
@@ -52,7 +53,7 @@ for (const name of readdirSync("tests/hints").filter((f) => f.endsWith(".ray")).
     const bytes = compileFrom(src, [...FLAGS, ...more], (p) => readFileSync(p));
     writeFileSync(wasm, bytes);
     sizes.push(bytes.length);
-    const got = run(["node", "host/run.mjs", wasm]);
+    const got = run([...RAISIN, wasm]);
     if (got.out !== want.out || got.err !== want.err || (got.status === 0) !== (want.status === 0)) {
       fail(`${src}, compiled with ${how === "none" ? "no hints" : how === "hints" ? "the checker's hints" : "wrong hints"}, isn't as starlark-go:`);
       console.log(`  starlark-go (${want.status}):\n${(want.out + want.err).replace(/^/gm, "    ")}`);
@@ -69,7 +70,7 @@ for (const name of readdirSync("tests/hints").filter((f) => f.endsWith(".ray")).
 for (const [src, flags, forms] of [["tests/hints/typed.ray", FLAGS, []], ["examples/exchange/exchange.ray", ["--descriptor_set=examples/exchange/fix.binpb"], ["--forms=examples/exchange"]]]) {
   const sizes = [];
   for (const more of [[], ["--optimize"]]) {
-    const r = run(["node", "host/run.mjs", ...flags, ...forms, ...more, "--compile", src]);
+    const r = run([...RAISIN, ...flags, ...forms, ...more, "--compile", src]);
     if (r.status !== 0) fail(`run.mjs ${more.join(" ")} --compile ${src}: exit status ${r.status}: ${r.err.trim()}`);
     // (compiled with its pages too, each a --form=FILE: compiler/ext/files.ray)
     const compiled = [...flags, ...forms.flatMap((f) => formOptions(f.slice("--forms=".length)))];

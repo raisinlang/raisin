@@ -2124,6 +2124,12 @@ output, and as fast as Node, ms an event:
 - A frame of V8's stack traces has the place in the module as its column, so where
   errors happened needs no parsing of a stack's text.
 - Starting and running a small program that is compiled takes 10 ms, with `node host/run.mjs` 100.
+- V8 15.8's optimizing compiler gives some calls no place, so a frame then has the place of a call
+  before it in the same function (always the same ones with `--no-liftoff`; Node 22's V8 is right). The host
+  notices when the call there is of another function than the one that is running, and takes the next call
+  of that one (host/zig/wasm.zig, `tagAt`). Between two calls of the same function it can't tell.
+- V8 goes by its flag `--stack-size` too where Wasm calls the host, not only by the isolate's
+  stack limit: without it "Maximum call stack size exceeded" came far too early.
 
 ## Hints: faster code from the checker's types (December 2026)
 

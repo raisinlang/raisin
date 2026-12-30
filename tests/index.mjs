@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RAISIN } from "./raisin.mjs";
 
 const program = (eq) => `
 take a customer_in
@@ -64,7 +65,7 @@ for (let seed = 1; seed <= seeds; seed++) {
       : `order_in : struct(id=${r(24)}, c=${r(5)}, open=${r(3) ? "True" : "False"}, qty=${r(7)}, note=${r(9)}, gone=${gone})`);
   }
   const [a, b] = ["with.ray", "without.ray"].map((f) => {
-    const p = spawnSync("node", ["host/run.mjs", "--changes", join(dir, f)], { input: lines.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 28 });
+    const p = spawnSync(RAISIN[0], [...RAISIN.slice(1), "--changes", join(dir, f)], { input: lines.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 28 });
     return (p.stdout + p.stderr.replaceAll("without.ray", "with.ray").replace(/ at \S+:\d+:\d+/g, "")).split("\n");
   });
   refused += a.filter((l) => l.includes("update not applied")).length;

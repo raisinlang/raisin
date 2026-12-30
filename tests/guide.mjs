@@ -7,13 +7,14 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { checkGuide } from "../web/pages/tests.js";
+import { RAISIN } from "./raisin.mjs";
 
 mkdirSync("out/guide", { recursive: true });
 const blocks = checkGuide(readFileSync("ON.md", "utf8"), (n, program, input) => {
   const file = `out/guide/on${n}.ray`;
   writeFileSync(file, program);
   try {
-    return execFileSync("node", ["host/run.mjs", "--changes", file], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+    return execFileSync(RAISIN[0], [...RAISIN.slice(1), "--changes", file], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
   } catch (e) {
     throw new Error(e.stderr);
   }

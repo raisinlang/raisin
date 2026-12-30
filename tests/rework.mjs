@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RAISIN } from "./raisin.mjs";
 
 // name: [program, rows of an input at random (r(n): 0..n-1),
 // the rows that come first]
@@ -174,7 +175,7 @@ const lit = (v) => typeof v === "boolean" ? (v ? "True" : "False") : String(v);
 const line = ([rel, row]) => `${rel} : struct(${Object.entries(row).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})\n`;
 
 function run(file, lines, ...opts) {
-  const r = spawnSync("node", ["host/run.mjs", "--changes", ...opts, file], { input: lines.map(line).join(""), encoding: "utf8", maxBuffer: 1 << 28 });
+  const r = spawnSync(RAISIN[0], [...RAISIN.slice(1), "--changes", ...opts, file], { input: lines.map(line).join(""), encoding: "utf8", maxBuffer: 1 << 28 });
   if (r.status !== 0 || r.stderr.includes("Traceback")) throw new Error(`exit status ${r.status}: ${r.stderr.slice(0, 2000)}`);
   return r;
 }

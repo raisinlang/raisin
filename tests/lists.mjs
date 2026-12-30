@@ -8,6 +8,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { RAISIN } from "./raisin.mjs";
 
 // kept: as it is; else every value goes through a def
 const program = (kept) => {
@@ -75,7 +76,7 @@ for (let seed = 1; seed <= seeds; seed++) {
     }
   }
   const [a, b] = ["kept.ray", "anew.ray"].map((f) => {
-    const p = spawnSync("node", ["host/run.mjs", "--changes", join(dir, f)], { input: lines.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 28 });
+    const p = spawnSync(RAISIN[0], [...RAISIN.slice(1), "--changes", join(dir, f)], { input: lines.join("\n") + "\n", encoding: "utf8", maxBuffer: 1 << 28 });
     return (p.stdout + p.stderr.replaceAll("anew.ray", "kept.ray").replace(/ at \S+:\d+:\d+/g, "")).split("\n");
   });
   refused += a.filter((l) => /^%\w+_error \+/.test(l)).length;

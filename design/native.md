@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: proposed; the first steps are being built.** Today a server is a Go program
+**Status: being built. The command line works in Zig (step 1 below); native programs and the other steps are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -35,8 +35,8 @@ So the journal, pages and gRPC don't know if a program is native.
 
 - **V8** is linked as a C++ library. The one used is what Deno publishes for its Rust bindings: built,
   for Linux and macOS, with C functions in front of V8's own. It is downloaded once, and checked against a
-  hash kept in the repository. The program becomes 48 MB, and runs a small program that is compiled in 10 ms (`node host/run.mjs`: 100).
-- **Programs run in a thread of their own** with a stack of 256 MB, as now. A server's
+  hash kept in the repository (host/zig/build.sh). The program becomes 48 MB, and runs a small program that is compiled in 10 ms (`node host/run.mjs`: 100).
+- **Programs run in a thread of their own** with a stack of 512 MB. A server's
   `serve.ray` and its program share a thread and call each other, as in [calls.md](calls.md).
 
 ## In which order
@@ -44,8 +44,10 @@ So the journal, pages and gRPC don't know if a program is native.
 Each step is tested by the scripts that test Node and Go now, run with the
 Zig program instead. What it can't do yet, it says; Node and Go stay until it can do all.
 
-1. **The command line**: compile, check and run a program, with standard input and
-   `--changes`. Tracebacks and output are byte for byte Node's.
+1. **The command line** (done): `bin/raisin [options] prog.ray` compiles, checks and runs a program, with
+   standard input and `--changes`, with node host/run.mjs's options, output and tracebacks. It refuses
+   the options of a journal and of releases, and a program that has a PROGRAM.release beside it. The REPL
+   and the type checker's own command stay with Node until the journal is done. tests/zig.sh runs the tests of programs with it.
 2. **The journal**, with snapshots, saved states, releases, upgrades and rollback. The decisions are
    in Raisin already ([journal.md](journal.md)); what moves is host/diskfiles.mjs, and the
    rest of host/*.mjs.
