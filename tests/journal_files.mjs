@@ -356,7 +356,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   try {
     mkdirSync(join(dir, "j.change"));
     writeFileSync(join(dir, "j.change/0"), "half");
-    writeFileSync(join(dir, "p.ray"), "take an x\nn: x.a\n");
+    writeFileSync(join(dir, "p.ray"), "take x: 1\ny: x + 1\n");
     const start = () => spawnSync("bin/raisin", [`--journal=${join(dir, "j")}`, join(dir, "p.ray")], { input: "", encoding: "utf8" });
     const first = start();
     assert.equal(first.status, 1, first.stderr);
