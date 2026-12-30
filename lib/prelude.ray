@@ -18,6 +18,7 @@ PRELUDE = r'''# lib/prelude.ray - builtins and methods written in Starlark.
 #   _set_new/_set_dict make a set and expose its element dict, _unhashable
 #   names what makes a value unhashable (or None), _to_bytes makes bytes,
 #   _struct_new/_struct_dict make a struct and expose its fields,
+#   _str_affix(s, p, at_end) says whether s starts (ends) with p, two strings,
 #   _list_insert(l, i, x) inserts x at index i (0 to len(l)),
 #   _struct_put gives one that nothing else holds another field, in place,
 #   _dict_copy copies a dict, _literal and _line read values from text, and
@@ -890,6 +891,8 @@ def _m_count(s, sub, start = None, end = None):
         lo = j + len(sub)
 
 def _affix(name, s, p, at_end, start, end):
+    if type(s) == "string" and type(p) == "string" and start == None and end == None:
+        return _str_affix(s, p, at_end)
     if type(s) != "string":
         _no_attr(s, name)
     lo = _index_arg(name, "start", len(s), start, 0)
@@ -899,19 +902,12 @@ def _affix(name, s, p, at_end, start, end):
         for i, q in enumerate(p):
             if type(q) != "string":
                 _error(name + ": want string, got " + type(q) + ", for element " + str(i))
-            if _has_affix(s, q, at_end):
+            if _str_affix(s, q, at_end):
                 return True
         return False
     if type(p) != "string":
         _error(name + ": got " + type(p) + ", want string or tuple of string")
-    return _has_affix(s, p, at_end)
-
-def _has_affix(s, p, at_end):
-    if len(p) > len(s):
-        return False
-    if at_end:
-        return s[len(s) - len(p):] == p
-    return s[:len(p)] == p
+    return _str_affix(s, p, at_end)
 
 def _m_startswith(s, prefix, start = None, end = None):
     return _affix("startswith", s, prefix, False, start, end)
@@ -923,13 +919,13 @@ def _m_removeprefix(s, p):
     if type(s) != "string":
         _no_attr(s, "removeprefix")
     _want_str("removeprefix", p, "for parameter 1")
-    return s[len(p):] if _has_affix(s, p, False) else s
+    return s[len(p):] if _str_affix(s, p, False) else s
 
 def _m_removesuffix(s, p):
     if type(s) != "string":
         _no_attr(s, "removesuffix")
     _want_str("removesuffix", p, "for parameter 1")
-    return s[:len(s) - len(p)] if p and _has_affix(s, p, True) else s
+    return s[:len(s) - len(p)] if p and _str_affix(s, p, True) else s
 
 def _m_partition(s, sep):
     if type(s) != "string":
