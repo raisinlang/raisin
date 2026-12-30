@@ -76,6 +76,10 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 	if g.one() {
 		return g.askOne(line, up, gaveUp, out)
 	}
+	if s := g.state(); s != nil && s.pending() != nil {
+		fmt.Fprintf(out, "raisinserve: group %d is being divided: ask again once it is\n", s.pending().Of)
+		return 1
+	}
 	if back {
 		return g.rollback(line, gaveUp, out)
 	}
@@ -108,7 +112,7 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 	check.Check = true
 	said := g.askAll(g.numbers(), toAll(check), gaveUp)
 	if bad := said.failed(); len(bad) > 0 {
-		return refuse(said.only(bad).together(len(g.all)))
+		return refuse(said.only(bad).together(len(g.live())))
 	}
 	select {
 	case <-gaveUp:
@@ -116,11 +120,11 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 	default:
 	}
 	if up.Check {
-		fmt.Fprint(out, said.together(len(g.all)))
+		fmt.Fprint(out, said.together(len(g.live())))
 		return 0
 	}
 	said = g.askAll(g.numbers(), toAll(up), nil) // (from here on, all or as many as can)
-	fmt.Fprint(out, said.together(len(g.all)))
+	fmt.Fprint(out, said.together(len(g.live())))
 	if bad := said.failed(); len(bad) > 0 {
 		done := slices.DeleteFunc(said.all(), func(k int) bool { return slices.Contains(bad, k) })
 		if len(done) == 0 {
@@ -148,7 +152,7 @@ func (g *groups) askOne(line string, up upgradeAsk, gaveUp chan struct{}, out io
 		line = toAll(up)(1)
 	} else {
 		// (it is told which release is to go: it may be asked again)
-		r := g.all[0].askBack(askRelease, gaveUp)
+		r := g.live()[0].askBack(askRelease, gaveUp)
 		var is releaseNote
 		if r.status != 0 {
 			return refuse(errors.New(strings.TrimPrefix(strings.TrimSpace(r.text), "raisinserve: ")), "rolled back")
@@ -158,7 +162,7 @@ func (g *groups) askOne(line string, up upgradeAsk, gaveUp chan struct{}, out io
 		text, _ := json.Marshal(rollbackAsk{Option: line, Of: is.Number})
 		line = "--rollback " + string(text)
 	}
-	r := g.all[0].askBack(line, gaveUp)
+	r := g.live()[0].askBack(line, gaveUp)
 	fmt.Fprint(out, r.text)
 	return r.status
 }
@@ -180,7 +184,7 @@ func (g *groups) sayAway(out io.Writer) {
 // keyed is up as a server is asked for it that may be another: with the key of
 // the program that this one has. A group's copy here works it out.
 func (g *groups) keyed(up upgradeAsk) (upgradeAsk, error) {
-	for _, gr := range g.all {
+	for _, gr := range g.live() {
 		g.cluster.mu.Lock()
 		runs := g.cluster.runs[gr.number]
 		g.cluster.mu.Unlock()
@@ -312,7 +316,7 @@ func (g *groups) askAll(ks []int, line func(k int) string, gaveUp chan struct{})
 	}
 	var all sync.WaitGroup
 	for _, k := range ks {
-		gr := g.all[k-1]
+		gr := g.every()[k-1]
 		all.Go(func() {
 			at := ""
 			if g.cluster != nil {
@@ -339,7 +343,7 @@ func toAll(up upgradeAsk) func(int) string {
 
 func (g *groups) numbers() []int {
 	var ks []int
-	for _, gr := range g.all {
+	for _, gr := range g.live() {
 		ks = append(ks, gr.number)
 	}
 	return ks
@@ -485,7 +489,7 @@ func (g *groups) showAgain() {
 // of another server's.)
 func (g *groups) running() string {
 	id := ""
-	for _, gr := range g.all {
+	for _, gr := range g.live() {
 		gr.mu.Lock()
 		its := gr.runs
 		gr.mu.Unlock()
@@ -519,7 +523,7 @@ func (g *groups) show() bool {
 		}
 		return false
 	}
-	for _, gr := range g.all {
+	for _, gr := range g.live() {
 		gr.mu.Lock()
 		has := gr.runs != ""
 		gr.mu.Unlock()

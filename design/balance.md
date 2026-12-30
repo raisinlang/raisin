@@ -296,7 +296,7 @@ minutes have room anyway.
 3. Otherwise **give up a full backup,** under [the conditions above](#full-or-journal).
 4. Otherwise nothing.
 
-Of these the second is built. [Readers](#readers) are counted apart from this, also at night.
+Of these the first two are built. A division needs a server that has room in bursts for half of the group's work, too. [Readers](#readers) are counted apart from this, also at night.
 
 **When servers come or go** each gets its share by its cores, by number and not by load: what a server joins for is to be used at once, and nobody has measured it.
 That undoes the moves of earlier nights where they are in the way, and the next nights find them again. In a simulation of 60 made-up clusters (three to five servers with 2, 4 or
@@ -309,7 +309,7 @@ by the moves (host/serve/balance_test.go).
   and doesn't try it again for four weeks. A move that was for disk or memory isn't taken
   back, and a division stays, as two groups can't be joined.
 - **It is in the log,** and `--load` lists the changes of the last week with what they did.
-- **Off or by hand:** `--balance=off` for any server; `raisinserve --balance=now exchange.ray` doesn't wait for the night, and `--divide=3` would divide a group
+- **Off or by hand:** `--balance=off` for any server; `raisinserve --balance=now exchange.ray` doesn't wait for the night, and `--divide=3` divides a group
   at once.
 - It needs two days of measurements before its first change, and looks at seven when there are.
 
@@ -324,7 +324,7 @@ by the moves (host/serve/balance_test.go).
 - **More or fewer machines, or bigger ones,** are for you to get. `--load` says it: "b.example has had
   2 cores idle all week", or "all servers are over 60% busy in bursts: one more would give room for 1.3 times".
 
-A server alone with more cores than groups divides its busiest group too, up to one for each core.
+A server alone with a core free divides its busiest group too, if it was started with `--join`.
 
 ## A related key's data
 
@@ -375,9 +375,9 @@ What a lookup costs so isn't measured. It is worth building only where the data 
 
 ### `--spread`
 
-`--spread=1,ACME=4` gives each symbol's data to one group only, and that of the busy ACME to four. The numbers are given by hand today, and fixed.
+`--spread=1,ACME=4` gives each symbol's data to one group only, and that of the busy ACME to four. The numbers are what a cluster begins with.
 
-- **The job gives a busy symbol more groups.** If all groups that have ACME are over 60% busy in bursts, and ACME is most of it, the busiest of them is [divided](#dividing-a-group): half of its ACME orders go to a new group, which has the data of ACME alone. The list then says `ACME=5`.
+- **The job gives a busy symbol more groups** (built). If all groups that have ACME are over 60% busy in bursts, and ACME is most of it, the busiest of them is [divided](#dividing-a-group): half of its ACME orders go to a new group, which has the data of ACME alone. `--servers` then says so.
 - **It never takes one away,** as two groups can't be joined. That costs little: a group that has nothing to do uses memory only.
 - **Without `--spread`** every group has every symbol, so any group takes any symbol's orders, and there is nothing to widen. That costs about 0.5 ms for each price and group. `--spread` is
   for data that is big, or changes much more often than orders come. `--load` says when that is so: "prices are 45% of what each group does: --spread would help".
@@ -442,24 +442,14 @@ flowchart LR
     a -- "a full copy, less ACME's rows" --> c["Group 9<br>BOLT, CORE"]
 ```
 
-1. Group 9 begins as a full backup of group 3, and catches up.
-2. At one event, the list of servers says that BOLT and CORE go to group 9. That event is a line in both journals, so that a replay does the same.
-3. **At that event each half drops the rows that belong to the other's keys,** and works out again what is computed from all rows, such as totals and the next alarm.
-   Nothing is sent because of it: the rows go without the program noticing, as when a new version of the program starts from the saved state.
+This is built: [Dividing a group](../EXTENSIONS.md#dividing-a-group) says what it does, and which rows go where.
 
-Then no row is there twice. Memory and totals are right, a page lists each row once, and nothing acts on a row that isn't its own.
-
-### Whose row it is
-
-Raisin notes for each row the key that it belongs to, in every program with an independent key. It is one number for each row.
-
-1. **A row with the key's field** (`order_id`, or its other name) belongs to that value.
-2. **Otherwise, one that an event made** belongs to the event's key. That is what an independent key means: what comes of ACME's events is ACME's.
-3. **One that was made when time moved** belongs with the row that it came of: the one that it matches, is `from`, or whose [alarm](#an-alarm-for-each-row) it was.
-4. **One made only of related events** is in both halves. With `--spread`, only where its symbol is.
-5. **If none of these says it,** both halves would act on the row. Then the group isn't divided, and `--load` says which relation it is, and that the key as a field would do.
-
-Rows from before raisin noted this, and that have no such field, are worked out once from the journal, by the backup that becomes the new group.
+- **The new group is a group from the start,** with its own journal, copies and leader. That leader pulls each line that the other's copies have agreed on, and proposes it to its own.
+- **The division is one line in the other group's journal.** The new one gets that line too, marked as its own half's. So every copy, replay and rollback does the same at the same event, and the
+  servers' list only has to say that it happened.
+- **If a server fails** before that line, the division goes on or is called off, and nothing has changed. After it, the new group reads the line from whichever copy of the other leads, and goes on.
+- **A server in front that doesn't know yet** says with each request which division it knows of. The group does nothing with it then, and it is sent again to the right one.
+- **Nothing is sent because rows go:** the program doesn't notice, as when a new version starts from the saved state.
 
 ### Programs that act on time
 
@@ -487,7 +477,7 @@ The program above is awkward to write, and slow. It has one `alarm` for everythi
 | 5,000 | 0.70 ms |
 | 10,000 | 1.39 ms |
 
-And when time moves, it has to look for the orders that are due, through a function, after which nothing says which order a cancellation came of (rule 3; here rule 1 saves it). So a row could have an alarm of its own:
+And when time moves, it has to look for the orders that are due, through a function, after which nothing says which order a cancellation came of (unless it has the key as a field, as here). So a row could have an alarm of its own:
 
     an order on new(place) or matching(fill) or due(order):
         id order_id: order.order_id ?? place.order_id
@@ -499,7 +489,7 @@ And when time moves, it has to look for the orders that are due, through a funct
 - Raisin keeps the times in order, so an alarm costs the same however many there are, and it is always clear whose it is.
 - The one `alarm` for the whole program stays, for what isn't about one row.
 
-This is a change to the language, though a small one, and useful without any cluster. Dividing works without it, by rules 1 to 3.
+This is a change to the language, though a small one, and useful without any cluster. Dividing works without it.
 
 ### What else it needs
 
@@ -510,14 +500,14 @@ This is a change to the language, though a small one, and useful without any clu
   `account=ann` and not just `ann`. All keys are divided by the same bit.
 - **New ids:** both halves went on from the same last id. Group 3 of 8 gives 3, 11, 19, ...; after
   it is divided, the halves give every second one each.
-- **Calls that wait for a reply** go with their row. A reply that comes to the old group is passed on.
-- **Rolling back** to a release from before the division: both halves keep that release's saved state from then, and drop the same rows from it.
+- **Calls that wait for a reply** fail, as when another server leads the group.
+- **Rolling back** to a release from before the division: both halves have that release's saved state from then, and the division's line in their journals, so they drop the same rows from it.
 - **What counts everything** (a lone counter that adds up events, and not rows) can't be divided. Both halves go on from the same number. A program with groups
   has to live with such numbers for each group already.
 - **Memory:** a group more takes about 450 MB for the exchange, and less as a thread.
 
-It also ends the need to choose the number of groups for the future: a cluster could begin with a
-group for each core, and get more when it needs them.
+It also ends the need to choose the number of groups for the future: a cluster can begin with a
+group for each core, and gets more when it needs them.
 
 ## Decisions
 
@@ -548,6 +538,9 @@ These are guesses that nobody has confirmed:
 18. A row can have an alarm of its own: `alarm` and `due(order)`.
 19. When servers come or go, their cores decide and not the measurements, and a fast core counts as much as a slow one.
 20. Nothing moves while no server is over 20% busy in bursts.
+21. The job divides a group from 60% busy in bursts on, if a server has room for half of its work, and not if one key has nine tenths of it.
+22. At a division, streams of that group, and calls and requests that still wait, fail as at a failover. Keeping them would take much more.
+23. A group with rows that nothing says the half of isn't divided, instead of both halves acting on them, or a guess from the journal.
 
 ## Steps
 
@@ -560,8 +553,7 @@ Sizes are guesses.
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
 7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).
-8. **Whose row it is, and `--divide=K`** by hand, with the tests that a joining server has: under load, and with
-   servers killed at each point, for a program with `time` too. Large. Then the job does it, and widens `--spread`.
+8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](../EXTENSIONS.md#dividing-a-group).
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.

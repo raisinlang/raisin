@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,11 +20,11 @@ import (
 // until this server isn't among them. argv is what the copy is started with.
 func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(), fail func(error)) {
 	c, k := gr.g.cluster, gr.number
-	said := 0 // the place that the copy knows
+	said := "" // the place that the copy knows
 	for {
 		s, changed := c.now()
 		var at place
-		if s.member(c.name) != nil {
+		if s.member(c.name) != nil && k <= len(s.Groups) {
 			at = s.Groups[k-1]
 		}
 		is := servedBy(slices.Concat(at.Copies, at.Old), c.name)
@@ -58,7 +59,7 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 				}
 				fail(err)
 			}
-			p.is, p.force, said = *is, at.Force, 0
+			p.is, p.force, said = *is, at.Force, ""
 			if !is.Keeps {
 				go func() {
 					select {
@@ -70,10 +71,12 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 				}()
 			}
 		}
-		if p != nil && said != version(at) {
-			said = version(at)
-			data, _ := json.Marshal(at)
-			p.alive.Write(append(data, '\n')) // (if it can't be told, it has ended)
+		if p != nil {
+			data, _ := json.Marshal(s.placeOf(k))
+			if string(data) != said {
+				said = string(data)
+				p.alive.Write(append(data, '\n')) // (if it can't be told, it has ended)
+			}
 		}
 		if s.member(c.name) == nil {
 			return
@@ -86,21 +89,12 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 	}
 }
 
-// version tells apart what a copy is told of its place.
-func version(at place) int {
-	v := 4 * at.At
-	if at.Settled {
-		v++
-	}
-	if at.Behind {
-		v += 2
-	}
-	return v
-}
-
 // goOn tells the copy of group k here that it may go on without its backup (instep.go).
 func (c *cluster) goOn(k int) {
 	gr := c.group(k)
+	if gr == nil {
+		return
+	}
 	gr.mu.Lock()
 	p := gr.here
 	gr.mu.Unlock()
@@ -231,13 +225,13 @@ func (c *cluster) ready() error {
 // ---- raisinserve --servers, --remove
 
 // aboutServers is main() for those: it returns the exit status.
-func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept, load, balance bool) int {
+func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool, failsAt string, accept, load, balance bool, divide int, only string) int {
 	bad := func(err error) int {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		return 1
 	}
 	if f.key == nil {
-		return bad(fmt.Errorf("--servers, --load, --remove, --failover and --balance=now need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
+		return bad(fmt.Errorf("--servers, --load, --remove, --failover, --divide and --balance=now need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
 	}
 	conf, err := secretTLS(f.key)
 	if err != nil {
@@ -276,6 +270,12 @@ func aboutServers(seeds []string, f *clusterFile, remove string, failsOver bool,
 			return bad(err)
 		}
 		fmt.Println(strings.Join(a.Said, "\n"))
+		return 0
+	}
+	if divide != 0 {
+		if err := divideNow(divide, only, ask); err != nil {
+			return bad(err)
+		}
 		return 0
 	}
 	a, err := ask(request{Op: "state"})
@@ -425,6 +425,15 @@ func serversText(a *response) string {
 		fmt.Fprintln(&out, "no server leads: if the one that did doesn't come back, --failover has its backup lead")
 	} else if waits != nil {
 		fmt.Fprintf(&out, "no server leads groups %s: if the one that did doesn't come back, --failover has their backups lead\n", strings.Join(waits, ","))
+	}
+	for _, d := range a.State.Divisions {
+		if d.Done && d.Only != "" {
+			fmt.Fprintf(&out, "group %d has half of what group %d had of %s\n", d.New, d.Of, d.Only)
+		} else if d.Done {
+			fmt.Fprintf(&out, "group %d has half of what was group %d's\n", d.New, d.Of)
+		} else {
+			fmt.Fprintf(&out, "group %d is being divided: group %d gets half of %s\n", d.Of, d.New, cmp.Or(d.Only, "it"))
+		}
 	}
 	if behind != nil && one {
 		fmt.Fprintln(&out, "the backup is away or behind")

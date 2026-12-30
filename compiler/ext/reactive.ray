@@ -3266,7 +3266,8 @@ def _r_lines(values, nodes, state, before):
 #                         and for each half, how many rows it would lose, or
 #                         "answer undivided " and why not
 #   "\x00tops"           the largest keys of relations of which some members are
-#                         gone: a line "answer tops NAME=KEY ..."
+#                         gone: a line "answer tops K/N NAME=KEY ...", with
+#                         which keys it gives new members (K, K + N...)
 #   "\x00results"        from now on, say what became of each line's event:
 #                         a NUL byte and "key ", a relation's name, and the
 #                         key that its member was given (it had none); then
@@ -3362,7 +3363,7 @@ def _r_command(values, nodes, state, cmd):
             gone.append(n)
         _hprint("answer " + ("undivided " + "; ".join(whys) if whys else "divides " + " ".join([str(n) for n in gone])))
     elif cmd == "tops":
-        _hprint("answer tops " + " ".join([n + "=" + str(_r_most(values, state, n)) for n in state["relations"] if values.get(n + "~top[]", 0) > 0]))
+        _hprint("answer tops %d/%d " % state.get("every", (0, 1)) + " ".join([n + "=" + str(_r_most(values, state, n)) for n in state["relations"] if values.get(n + "~top[]", 0) > 0]))
     elif cmd == "results":
         state["results"] = True
     elif cmd == "inputs":
