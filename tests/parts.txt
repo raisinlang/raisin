@@ -126,6 +126,7 @@ load                 together  node tests/load.mjs
 copies               alone     node tests/copies.mjs
 # One backup of each group, and the lead given to it by hand.
 backups              alone     node tests/backups.mjs
+backups_lost         alone     node tests/backups.mjs lost
 # A server alone that becomes the first of several, and back.
 join                 alone     node tests/join.mjs
 # Many gRPC requests at once.

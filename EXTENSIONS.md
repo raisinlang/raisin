@@ -5850,9 +5850,8 @@ leads, and whose one backup `is away or behind`.
 
 - Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
   clients of the others notice nothing, but it keeps its place, as for a new version of
-  raisin or of the machine. A server that is away for good has to be removed:
-  the others don't do that by themselves, and until then its groups have
-  one backup less.
+  raisin or of the machine. After five minutes the others take over what it had ("A server
+  that stays away", below), but it stays in the list until it is removed.
 - One that is away can be removed too, unless nobody else has the events of one of
   its groups (`--backups=0`). With one backup, have that one lead first (`--failover`).
 - With two left of three, each group has one backup.
@@ -5860,6 +5859,18 @@ leads, and whose one backup `is away or behind`.
   whatever watches it start it again only if it fails: it ends with status 0.
 - The files of a group that has gone to other servers are put aside in
   FILE.groupK.left, until it comes and goes again. Nothing reads them.
+
+**A server that stays away** is replaced after five minutes, if there are more servers than each group needs: four or more
+with two backups, three or more with one. Then another gets the copy that it had of each group, two groups at a time, and any one server can fail again.
+
+- `--replace-after=1h` waits longer, and `off` for ever. Like `--backups`, it is given to any one server when it starts, holds for all, and can be changed so.
+- When the server is back, it gets its share again. What it had is put aside, as when a group moves.
+- With too few servers its groups go on without it, and stop if another of their servers fails. `--servers` says so. A server that joins
+  gets the missing copies.
+- With one backup, only a lost backup is replaced. A group whose *leader* is lost waits for the leader, or for
+  `--failover`: the backup might lack an event. Then it gets another backup. If the old leader comes back
+  after that, what it had is in `FILE.groupK.given-up`, or, once it has the group again, in `FILE.groupK.unconfirmed`, as in "Failing over by hand".
+- With `--backups=0` nobody else has the events, so its groups wait.
 
 **What else to know:**
 
@@ -5897,7 +5908,7 @@ leads, and whose one backup `is away or behind`.
   groupcopies.go (how a group moves), clustergroups.go and, for backups that only keep the journal, keeper.go.
   Tests: tests/groups_servers.mjs, in which one server becomes four and then three
   under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
-  raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
+  raisin-cluster (host/serve/clusterfile.go); tests/backups.mjs `lost`, with servers that stay away; host/serve/placing_test.go. It hasn't
   been run on several machines.
 
 ### A disk that is nearly full

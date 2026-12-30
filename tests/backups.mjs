@@ -3,13 +3,18 @@
 // management system (examples/oms), in two groups, on servers that are killed with all
 // their processes, stopped, and cut off from each other.
 //
-//   node tests/backups.mjs [two|three]
+//   node tests/backups.mjs [two|three|lost]
 //
 // two: two servers, so one backup. Each is killed in turn, the one that keeps the list of
 // the servers too, and the other goes on after --failover --accept-loss.
 // three: three servers with --backups=1. One hands over (--failover=HOST:PORT); one is cut off
 // from the others and takes no orders then; one goes on without its backup, is killed, and what only it
 // had is in .unconfirmed when it is back. Then --backups=0, and 2.
+//
+// lost (by itself, not with the other two): four servers. One is killed and stays away, and
+// the others get what it had (--replace-after); so one more can be killed. They come back, and get
+// their share. The same with --backups=1, where --failover --accept-loss has a backup lead, which then gets
+// another backup.
 //
 // Always: no order that was answered is lost, but for those that --accept-loss gave up.
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -29,7 +34,7 @@ if (part === undefined) {
 const dir = `out/backups_${part}`;
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
-const base = Number(process.env.BACKUPS_PORT ?? 19200) + (part === "two" ? 0 : 50);
+const base = Number(process.env.BACKUPS_PORT ?? 19200) + { two: 0, three: 50, lost: 100 }[part];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const bad = (text) => {
@@ -42,11 +47,11 @@ const same = (what, got, want) => {
 const began = Date.now();
 const step = (text) => process.env.BACKUPS_STEPS && console.log(`${((Date.now() - began) / 1000).toFixed(1)} s: ${text}`);
 
-const N = part === "two" ? 2 : 3;
+const N = { two: 2, three: 3, lost: 4 }[part];
 const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
 const oms = (i) => ({ program: "examples/oms/oms.ray", descriptor: "examples/oms/oms.binpb", service: "oms.Oms", env: { RAISINSERVE_CUT: `${process.cwd()}/${dir}/cut${i + 1}` } });
 const servers = names.map((name, i) => new Server(dir, `s${i + 1}`, base + 2 * i, oms(i), "--backups_timeout=500ms", `--address=${name}`, `--join=${names[0]}`,
-  `--cluster=${dir}/cluster`, ...(i === 0 ? ["--independent-by=order_id", "--related-by=symbol", "--groups=2", ...(part === "three" ? ["--backups=1"] : [])] : [])));
+  `--cluster=${dir}/cluster`, ...(i === 0 ? ["--independent-by=order_id", "--related-by=symbol", "--groups=2", ...{ two: [], three: ["--backups=1"], lost: ["--replace-after=8s"] }[part]] : [])));
 const log = (s) => readFileSync(s.log, "utf8");
 const start = async (...at) => {
   for (const s of at) if (!(await s.start())) {
@@ -182,6 +187,72 @@ if (part === "two") {
   await start(servers[1]);
   await until("the one that stopped is a backup again", settled([0, 1], 1));
   await check("after a stop", [0, 1]);
+} else if (part === "lost") {
+  await start(servers[1], servers[2], servers[3]);
+  const all = [0, 1, 2, 3];
+  await until("four servers have two backups of each group", settled(all, 2));
+  await orders(servers[3]);
+  await check("four servers", all);
+  step("four");
+  for (const backups of [2, 1]) {
+    // one that leads is killed, under load
+    let text = await about();
+    const gone = all.findLast((i) => leads(text, i).length > 0);
+    const its = leads(text, gone);
+    const left = all.filter((i) => i !== gone);
+    let under = load(...left);
+    await sleep(300);
+    await kill(servers[gone]);
+    if (backups === 1) {
+      await sleep(4000);
+      const said = await command("--failover", "--accept-loss");
+      same(`--failover --accept-loss: ${said.text}`, said.code, 0);
+    } else {
+      await sleep(5000);
+      text = await about();
+      if (!/another takes its place 8s after/.test(text) && its.length > 0) bad(`--servers doesn't say what happens: ${text}`);
+    }
+    // (the row of the one that is away doesn't end as the others')
+    await until(`--backups=${backups}: the others have what server ${gone + 1} had`, settled(left, backups));
+    await under.stop();
+    await check(`--backups=${backups}, without server ${gone + 1}`, left);
+    step(`${gone + 1} is replaced, ${under.refused.length} refused`);
+    const back = [gone];
+    if (backups === 2) {
+      // so another can fail
+      text = await about();
+      const next = left.findLast((i) => leads(text, i).length > 0);
+      const rest = left.filter((i) => i !== next);
+      await kill(servers[next]);
+      await until("the others lead", async () => {
+        const now = await about();
+        return rest.reduce((n, i) => n + leads(now, i).length, 0) === 2;
+      }, 20000);
+      await orders(servers[rest[0]]);
+      await check(`without servers ${gone + 1} and ${next + 1}`, rest);
+      back.push(next);
+      step(`${next + 1} is gone too`);
+    }
+    await start(...back.map((i) => servers[i]));
+    // (2 groups: 6 copies, or 4, so each of the four has one)
+    await until("they are back, and have their share", async () => (await settled(all, backups)()) && !/leads -  backs up -  keeps the journal of -$/m.test(await about()));
+    await check(`--backups=${backups}: they are back`, all);
+    await orders(servers[gone]);
+    for (const k of backups === 1 ? its : []) {
+      if (!existsSync(journal(gone, k)) && !existsSync(`${journal(gone, k)}.given-up`)) bad(`what server ${gone + 1} had of group ${k} is gone`);
+      if (existsSync(journal(gone, k)) && existsSync(`${journal(gone, k)}.given-up`)) bad(`server ${gone + 1} has group ${k} again, and doesn't say what is unconfirmed`);
+    }
+    const only = back.flatMap(unconfirmed).filter((id) => answered.has(id));
+    if (only.length > 0) bad(`orders that were answered are unconfirmed: ${only.slice(0, 5)}`);
+    step("back");
+    if (backups === 2) {
+      await servers[0].stop("SIGTERM");
+      servers[0].args.unshift("--backups=1");
+      await start(servers[0]);
+      await until("--backups=1", settled(all, 1));
+      step("one backup");
+    }
+  }
 } else {
   await start(servers[1], servers[2]);
   await until("three servers have one backup of each group", settled([0, 1, 2], 1));

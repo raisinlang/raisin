@@ -250,7 +250,8 @@ Restoring takes a few more steps:
 
 On any other server, `raisinserve --servers order.ray` shows which one is `away`, and whether groups wait for it (`no server leads`).
 
-- **No group waits:** another leads already. Start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can.
+- **No group waits:** another leads already. Start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. If you have
+  four servers or more, the others take over its backups after five minutes, so there is no hurry. With three, a second failure would stop the groups.
 - **Groups wait** (with two servers, with `--backups=1`, or if several servers failed):
 
   1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.

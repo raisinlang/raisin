@@ -100,6 +100,8 @@
 //	                   server has, and end
 //	--backups=N        how many of the servers back up each group: 0 to 4 (default 2;
 //	                   EXTENSIONS.md, "Backups")
+//	--replace-after=TIME|off  how long a server is away before others get the
+//	                   copies that it had (default 5m; the same)
 //	--failover[=HOST:PORT] [--accept-loss]  with that file: have the backups lead
 //	                   for the servers that are away, and end (failover.go;
 //	                   EXTENSIONS.md, "Failing over by hand")
@@ -185,7 +187,7 @@ func main() {
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
 			alone = true
-		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--load"}, name) {
+		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--replace-after", "--load"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break

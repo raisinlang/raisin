@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**Status: proposed; steps 1, 2, 3 and 5 are built** ([steps](#steps)). It is for every cluster, and in part for
+**Status: proposed; steps 1 to 5 are built** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
 Each server notes how it does, minute by minute, for the last seven days. Once a night,
@@ -252,29 +252,28 @@ For all of these:
 
 ## When a server is lost
 
-Today a server that is away keeps its place until someone gives `--remove`. Until then each group that had
-a backup there has one fewer, and stops if another of its servers fails. Even a server that joins gets none of
-the missing ones. So they are replaced without being asked, when there is another server to have them:
+When a server is away, each group that had a copy there has one fewer, and with two backups it stops if another of its servers fails. So the
+copies are replaced without being asked, when there is another server to have them. This is built:
+"A server that stays away" in [EXTENSIONS.md](../EXTENSIONS.md#groups-on-several-servers).
 
 1. **After five minutes away** what a server had counts as lost. A restart, or a new version of the machine's system,
-   mostly takes less. `--replace-after=1h` or `off`, for the first server, changes that.
-2. **If the group lost its leader or its full backup, a journal backup becomes the full one.** It has the journal, so only a program has to
-   start and catch up. Then the group is quick to go on after a failure again.
-3. **A new journal backup starts on another server,** which copies the journal. From then on another server may fail.
-   If the group lost a journal backup, this is the only step.
+   mostly takes less. `--replace-after=1h` or `off` changes that.
+2. **Another server gets each copy that it had,** the same kind: if the leader or the full backup is lost, a new full backup. It
+   copies the journal and the last saved state, and catches up. From then on another server may fail.
 
-- **Safety goes before speed.** Replacing waits for no night and isn't the night's one change. It goes to the server that is least
-  busy in bursts, even if that makes it busier than the job would like. But it has to have disk and memory for it, as above.
-- **Two groups at a time,** as when a server joins, those with the busiest leaders first.
+- **Why the journal backup doesn't become the full one,** which would be there sooner: it would have to start again for it, and with one of three servers
+  lost already, the group would stop meanwhile.
+- **Safety goes before speed.** Replacing waits for no night and isn't the night's one change. The copy goes to the server that has the
+  fewest; once there is the job, to the one that is least busy in bursts and has disk and memory for it.
+- **Two groups at a time,** as when a server joins.
 - **It can't go wrong if the server isn't dead but only cut off.** With two backups or more a group changes its servers only when most of them agree, and one
   that is cut off can't answer anything alone. With one, a lost *backup* is replaced, as the leader is there. A lost *leader* waits for you.
 - **The lost server stays in the list.** When it is back it is empty at first, as one that joins, and gets its share again, one group after
-  another. Its old files are deleted like those that a move leaves. If it comes back while a backup is still being
-  made in its place, its own is taken again, since it has only the last minutes to catch up on.
-- **The list of servers** is itself kept by three or five of them. If one of these is lost, another server takes its place.
+  another.
+- **The list of servers** is itself kept by three or five of them. If one of these is lost, another server takes its place at once.
 
-**With no more servers than `--backups` needs, there is nowhere to put another.** The groups go on with one fewer, and `--load`, `--servers` and
-the log say what the next failure would do. A server that joins then gets the missing backups at once, without
+**With no more servers than `--backups` needs, there is nowhere to put another.** The groups go on with one fewer, and `--servers`
+says what the next failure would do. A server that joins then gets the missing backups, without
 `--remove` first. So one server more than that (a fourth, by default) is what lets a cluster heal by itself. With `--backups=0` there is nothing to replace it from: the server has to come back.
 
 If a group loses two of its three servers within those minutes, it stops until one of the two is back, or until you give `--failover`.
@@ -550,8 +549,7 @@ Sizes are guesses.
 1. **Refusing in time** (built): the critical level for the disk, for a server alone and in a cluster.
 2. **Measuring,** and `--load` (built): [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).
 3. **`--backups=N` and `--failover`** (built): [failover.md](failover.md#with-one-backup).
-4. **Replacing lost backups,** and giving them to a server that joins. Medium. It needs no measurements: until there are any, they go
-   to the server with the fewest.
+4. **Replacing lost backups,** and giving them to a server that joins (built): [above](#when-a-server-is-lost).
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
 7. **The job,** first for low disk and memory (`--load` then says its next change), then with moves by load (a server's cores count from when it joins), full backups that fall behind or are given up, and the processes for pages. Medium.
@@ -561,4 +559,4 @@ Sizes are guesses.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.
 
-Step 4 is useful by itself, and step 2 shows on a real load whether the later ones are worth it.
+Step 2 shows on a real load whether the later ones are worth it.

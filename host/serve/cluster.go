@@ -60,6 +60,19 @@ type clusterState struct {
 	Groups  []place  `json:"groups"`
 	// Backups is --backups: of each group, if there are as many servers; nil: defaultBackups
 	Backups *int `json:"backups,omitempty"`
+	// Replace is --replace-after, in seconds, or 0: off; nil: defaultReplace
+	Replace *int `json:"replace,omitempty"`
+}
+
+// defaultReplace is how long a server is away before others get what it had: a restart, or a
+// new version of the machine's system, mostly takes less.
+const defaultReplace = 5 * 60
+
+func (s *clusterState) replaceAfter() time.Duration {
+	if s.Replace == nil {
+		return defaultReplace * time.Second
+	}
+	return time.Duration(*s.Replace) * time.Second
 }
 
 // defaultBackups is how many others have a group, if there are as many: then one of them can lead by itself.
@@ -635,6 +648,7 @@ type request struct {
 	Was string `json:"was,omitempty"`
 
 	Backups int  `json:"backups,omitempty"` // backups:
+	Replace int  `json:"replace,omitempty"` // replace after: clusterState.Replace
 	Accept  bool `json:"accept,omitempty"`  // failover (of Address): though events may be lost
 
 	Passed bool `json:"passed,omitempty"` // another server passed it on
@@ -758,6 +772,16 @@ func (c *cluster) answer(q request) (*response, error) {
 			}
 			say("servers: --backups=%d from now on, where it was %d", q.Backups, s.backups())
 			s.Backups = &q.Backups
+			return true, nil
+		})
+	case "replace after":
+		err = c.change(func(s *clusterState) (bool, error) {
+			was := s.replaceAfter()
+			s.Replace = &q.Replace
+			if s.replaceAfter() == was {
+				return false, nil
+			}
+			say("servers: --replace-after=%s from now on, where it was %s", replaceText(s.replaceAfter()), replaceText(was))
 			return true, nil
 		})
 	case "keys":
@@ -900,11 +924,12 @@ func (c *cluster) govern() {
 		gathered := time.Since(c.moved) > gathering
 		c.mu.Unlock()
 		err := c.change(func(s *clusterState) (bool, error) {
-			servers := s.stay()
 			if c.awake(s, alive) {
 				return true, nil
 			}
-			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: s.copies(), at: s.Version, rests: map[string]bool{}}
+			lost := c.lost(s, alive)
+			servers, copies := s.without(lost)
+			p := &places{all: s.Groups, servers: servers, alive: aliveOf(alive, servers), copies: copies, at: s.Version, rests: map[string]bool{}, lost: lost}
 			for _, m := range s.Servers {
 				p.rests[m.Address] = m.Rests != ""
 			}
@@ -912,6 +937,11 @@ func (c *cluster) govern() {
 				return false, nil
 			}
 			if k, to, ok := p.next(free(s.Groups, alive, atOnce)); ok && gathered {
+				for _, a := range s.Groups[k].Copies {
+					if lost[a.Server] && servedBy(to, a.Server) == nil {
+						say("servers: %s has been away for %s: another gets the copy of group %d that it had", a.Server, replaceText(s.replaceAfter()), k+1)
+					}
+				}
 				p.place(k, to)
 				return true, nil
 			}
@@ -1052,6 +1082,62 @@ func (c *cluster) outside() {
 				}
 				return
 			}
+		}
+	}
+}
+
+// ---- a server that is lost
+
+// lost is the servers that have been away for as long as --replace-after says.
+func (c *cluster) lost(s *clusterState, alive map[string]bool) map[string]bool {
+	after := s.replaceAfter()
+	is := map[string]bool{}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, name := range s.stay() {
+		if o := c.others[name]; after > 0 && o != nil && !alive[name] && time.Since(o.seen) > after {
+			is[name] = true
+		}
+	}
+	return is
+}
+
+// without is which servers the groups are to be on, and how many copies each is to have, now that
+// some are lost. Those count as long as there are too few others to take their place: a
+// group that lost one of its three copies goes on with two, and has the third again
+// when that server is back, or another joins.
+func (s *clusterState) without(lost map[string]bool) ([]string, int) {
+	stay := s.stay()
+	left := slices.DeleteFunc(slices.Clone(stay), func(name string) bool { return lost[name] })
+	n := max(1, min(len(left), s.backups()+1))
+	if len(left) < len(stay) && slices.ContainsFunc(s.Groups, func(g place) bool { return len(g.Copies) > n }) {
+		return stay, s.copies()
+	}
+	return left, n
+}
+
+// replaceText is a --replace-after, as it is given.
+func replaceText(d time.Duration) string {
+	if d <= 0 {
+		return "off"
+	}
+	text := d.String()
+	for _, zero := range []string{"m0s", "h0m"} {
+		if strings.HasSuffix(text, zero) {
+			text = text[:len(text)-2]
+		}
+	}
+	return text
+}
+
+// replaces has the servers wait for so long before they replace a lost one's copies (--replace-after).
+func (c *cluster) replaces(seconds int) error {
+	for limit := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if s, _ := c.now(); s.replaceAfter() == time.Duration(seconds)*time.Second {
+			return nil
+		}
+		if _, err := c.answer(request{Op: "replace after", Replace: seconds}); err != nil && time.Now().After(limit) {
+			return fmt.Errorf("--replace-after: %v", err)
 		}
 	}
 }
