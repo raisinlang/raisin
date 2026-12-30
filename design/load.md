@@ -325,7 +325,7 @@ journal, but the leader never waits for them and they never lead (the library ha
 many, hold as many groups as they can keep up with, and answer pages and
 components. One that is over 250 ms behind passes a page on, as copies do.
 How many of them each group should have, and where, is for the servers to work out:
-[balance.md](balance.md#copies-that-only-read) proposes how.
+[balance.md](balance.md#readers) proposes how.
 
 A machine that holds all groups can also answer a page over all of them alone.
 It must run every event itself, though, so a cluster whose events are more than

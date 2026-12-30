@@ -83,7 +83,7 @@ A copy that lost its disk joins by itself, as a new one: under another name in
 the election, after the leader has taken out the old one and sent it the
 journal. If it came back empty under its old name, it could help elect a leader
 that lacks an accepted event. A server that is away for good isn't replaced by another by itself: [balance.md](balance.md#when-a-server-is-lost)
-proposes that for groups.
+proposes that, and `--backups=N` with a [manual failover](balance.md#manual-failover).
 
 ## The third copy only keeps the journal
 
@@ -109,7 +109,7 @@ What it gives up is little:
 It can't answer pages, as it has events and no state. Its server does, for the groups that it leads or backs up.
 
 It needs a fast disk rather than a fast processor. Which server has which copy goes by their number today;
-[balance.md](balance.md#who-backs-up-what) proposes to go by load.
+[balance.md](balance.md#which-server) proposes to go by load.
 
 ## Pages from every copy
 
