@@ -87,7 +87,7 @@ load(
 load("../lib/runtime.ray", "S", "add_runtime", "add_strings", "add_unicode_tables", "add_value_types", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
-load("host.ray", "read_text")
+load("host.ray", "as_list", "read_text")
 load("parser.ray", "parse_file")
 load("link.ray", "base_defs", "link", "names_of", "read_names")
 load("pieces.ray", "parsed", "pieces")
@@ -189,10 +189,7 @@ def _method_name(e):
 
 def _byte_values(e):
     """The byte values of bytes literal e (the lexer's list of ints)."""
-    val = e["val"]
-    if type(val) != "list":
-        fail("internal error: not a list of bytes")
-    return val
+    return as_list(e["val"])
 
 V = EQREF
 NONE = gget("None")

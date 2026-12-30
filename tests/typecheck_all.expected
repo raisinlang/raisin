@@ -36,7 +36,6 @@ template/testdata/errors/unclosed.ray: ok
 template/testdata/errors/undefined.ray: ok
 tests/called_reader.ray: 5 type errors
 tests/called_values.ray: 6 type errors
-tests/cast_test.ray: ok
 tests/compile/bigint.ray: ok
 tests/compile/bigint2.ray: 1 type error
 tests/compile/bigrange.ray: ok
@@ -1260,7 +1259,6 @@ tests/frp/c12_writable_remote.ray: ok
 tests/frp/c13_drag_refactor.ray: ok
 tests/frp/c14_immutable_library.ray: ok
 tests/frp/c14_player.ray: ok
-tests/groups/positions/positions.ray: ok
 tests/grpc/caller.ray: ok
 tests/grpc/quotes.ray: ok
 tests/grpc/refused.ray: ok
@@ -1275,8 +1273,6 @@ tests/raft.ray: ok
 tests/reflect_test.ray: ok
 tests/runtime/build.ray: ok
 tests/runtime/expect.ray: 10 type errors
-tests/selfhost/frontend_driver.ray: 2 type errors
-tests/selfhost/gen_frontend_test.ray: ok
 tests/serve/admin/shop.ray: ok
 tests/serve/ask/shop.ray: ok
 tests/serve/cases/pay.ray: ok
