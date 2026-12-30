@@ -42,6 +42,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/local_js.go      the browser's time zone, for main.go as Wasm there
     lib/wasm.ray         Wasm + WasmGC binary encoder (instructions as data:
                           each a tuple (op, a, b, n, t, u), header of the file)
+    lib/zig.ray          the same instructions as Zig source, for native programs
     lib/dsl.ray          code fragments (closures that append instructions:
                           seq, I, In, ...) and expression-style builders:
                           call, op, if_, while_, field...
@@ -84,6 +85,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
     compiler/main.ray    driver: raisinhost compiler/main.ray in.ray out.wasm
+    compiler/options.ray  its options, and native.ray's
+    compiler/native.ray  the same, but to Zig source (lib/zig.ray), for
+                          bin/raisin build (design/native.md)
     typecheck/            static type checking and inference, in Starlark (an
                           extension: EXTENSIONS.md, "Static types"); main.ray
                           is its command line; precedence.ray, the
@@ -2104,8 +2108,23 @@ and 4 threads collecting:
 - With one thread collecting, the longest is 75 to 95 ms.
 
 So native programs are 1.3 to 1.5 times as fast as V8 with their garbage
-collected, in half the memory, with a pause of 50 ms now and then if they keep a lot. That is
+collected, in half the memory, with a pause of 50 ms now and then if they keep a lot. That was
 good enough to go on: design/native.md.
+
+Then it was built: the translator in Raisin (lib/zig.ray), `bin/raisin build`. What was found:
+
+- Places of errors were first taken from the line numbers that Zig puts in a program (DWARF): each call on a line of its
+  own. That worked, but it made builds three times as slow, and needed 400 more lines to read them. Marks in assembly
+  code, whose entries go in a section of their own, need no debug information. LLVM joins equal
+  calls in two branches, or moves them, and takes away what follows a call that doesn't return: so there is
+  a mark on both sides of each call, with different numbers, and the return after a failing call is
+  hidden from it (rt.zig, `never`).
+- The exchange took 107 to 118 s to build in 4 parts; 43 s when each mark became text in the source, in place of
+  `comptimePrint`: Zig's own evaluation at compile time was most of it. The translation takes 3 s.
+- The section needs the flag "aR", or the linker drops it.
+- A struct in a generic Zig function is one type for all arguments that it doesn't mention, and so are its variables.
+- `zig build-obj` leaves out the code that starts a program: the parts are linked with one that has it (native/start.zig).
+- Through pipes, with the program's start and all the output, an order takes 0.43 to 0.47 ms, in V8 0.62.
 
 ## V8 in a Zig program (December 2026)
 

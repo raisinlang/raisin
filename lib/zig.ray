@@ -1,0 +1,919 @@
+# zig.ray: a module of lib/wasm.ray's as Zig source, instead of encoded: what
+# a native program is built from (design/native.md). It is given the same
+# module, whose names it uses.
+#
+# Each WebAssembly function becomes a Zig function that does the same. Its
+# stack is gone: what an instruction leaves there is a constant (t1, t2, ...)
+# that others name. Blocks are Zig's labeled blocks. References are addresses
+# (usize; 0: null; odd: a small int, as an i31), and what is done with objects,
+# memory and numbers that isn't one of Zig's operators is host/zig/native/rt.zig's.
+#
+# An object starts with its type's number, 2 k + 1. A type's subtypes have the
+# numbers after its own (_number), so that a cast compares with a range.
+#
+# A call in a function that tracebacks show is between rt.before() and
+# another mark, F and T, F being the function's index in the module and T the call's
+# source marker + 1 (0: none): they put where in the program they are in a
+# table (host/zig/native/rt.zig), which says for an address on the stack which
+# call it is. So such a call is never built into its caller.
+
+load("wasm.ray", "instructions")
+
+_ZIG = {0x7f: "i32", 0x7e: "i64", 0x7d: "f32", 0x7c: "f64", 0x78: "i8", 0x77: "i16"}
+_SIZE = {0: 8, 0x7f: 4, 0x7e: 8, 0x7d: 4, 0x7c: 8, 0x78: 1, 0x77: 2}
+_NONE = 0x40  # NO_TYPE's code
+_NONNULL = (0, False, "")
+_I32 = (0x7f, False, "")
+
+def _zt(t):
+    """The Zig type of a value of type t."""
+    return "usize" if t[0] == 0 else _ZIG[t[0]]
+
+def _elem(t):
+    """... of an array's element of type t (bytes are read unsigned)."""
+    return "u8" if t[0] == 0x78 else _zt(t)
+
+# ---------------------------------------------------------------- types
+
+def _up(at, size):
+    """at, or the next multiple of size (a power of 2) after it."""
+    return (at + size - 1) & -size
+
+def _layout(m):
+    """What the code and the collector need to know of each named type."""
+    kids = {}
+    tops = {"struct": [], "array": [], "func": []}
+    for t in m["types"]:
+        if t["name"]:
+            if t["supers"]:
+                kids.setdefault(t["supers"][0], []).append(t["name"])
+            else:
+                tops[t["comp"]["kind"]].append(t["name"])
+    first = {}
+    last = {}
+    count = [0]
+
+    def number(n):
+        count[0] += 1
+        first[n] = 2 * count[0] + 1
+        for k in kids.get(n, []):
+            number(k)
+        last[n] = 2 * count[0] + 1
+
+    ends = {}
+    for kind in ["struct", "array"]:
+        ends[kind] = [2 * count[0] + 3, 0]
+        for n in tops[kind]:
+            number(n)
+        ends[kind][1] = 2 * count[0] + 1
+    types = {}
+    for t in m["types"]:
+        if t["name"]:
+            types[t["name"]] = t["comp"]
+    offsets = {}  # struct -> {field: (offset, type)}
+    size = {}
+    plain = {}  # struct -> has no references
+    for n in types:
+        if types[n]["kind"] != "struct":
+            continue
+        at = 4
+        offs = {}
+        refs = False
+        for fname, ft, _ in types[n]["fields"]:
+            s = _SIZE[ft[0]]
+            at = _up(at, s)
+            offs[fname] = (at, ft)
+            at += s
+            refs = refs or ft[0] == 0
+        offsets[n] = offs
+        size[n] = _up(at, 16)
+        plain[n] = not refs
+    return {"types": types, "first": first, "last": last, "ends": ends, "offsets": offsets, "size": size, "plain": plain, "count": count[0]}
+
+def _is_object(lay, t):
+    """Whether what is of type t is a reference that the collector follows."""
+    if t[0] != 0 or t[2] == "func":
+        return False
+    return t[2] not in lay["types"] or lay["types"][t[2]]["kind"] != "func"
+
+def _type_table(lay):
+    rows = ["    .{ .size = 0, .array = 0, .refs = 0 }"] * (lay["count"] + 1)
+    for n in lay["first"]:
+        comp = lay["types"][n]
+        if comp["kind"] == "struct":
+            words = []
+            for off, ft in lay["offsets"][n].values():
+                if _is_object(lay, ft):
+                    if off >= 512:
+                        fail("zig: struct %s has too many fields" % n)
+                    words.append("1 << %d" % (off // 8))
+            row = "    .{ .size = %d, .array = 0, .refs = %s }" % (lay["size"][n], " | ".join(words) or "0")
+        else:
+            row = "    .{ .size = %d, .array = 1, .refs = %d }" % (_SIZE[comp["elem"][0]], 1 if _is_object(lay, comp["elem"]) else 0)
+        rows[lay["first"][n] // 2] = row + ", // " + n
+    return ("const types = [_]extern struct { size: u32, array: u32, refs: u64 }{\n" +
+            "\n".join([r if ", //" in r else r + "," for r in rows]) +
+            "\n};\ncomptime {\n    if (rt.part == 0) @export(&types, .{ .name = \"raisin_types\" });\n}\n")
+
+# ---------------------------------------------------------------- functions
+
+# A value on the stack is (its text, its type, t<n>'s n or -1). A line is
+# (tmp, pure, text, uses, close, body): tmp is the n of the constant that it
+# makes (-1: none) and text what of, or the statement; uses: the values' n
+# that it names. pure: it isn't needed if what it makes isn't. With a close, it
+# opens a block of the lines body, and ends with close.
+
+def _word(s):
+    out = []
+    for c in s.elems():
+        out.append(c if c.isalnum() else "_")
+    return "".join(out)
+
+def _put(e, text, t, uses, pure = False):
+    n = e["nt"]
+    e["nt"] = n + 1
+    e["lines"].append((n, pure, "const t%d: %s = %s;" % (n, _zt(t), text), uses, "", []))
+    e["st"].append(("t%d" % n, t, n))
+
+def _line(e, text, uses = []):
+    e["lines"].append((-1, False, text, uses, "", []))
+
+def _pop(e):
+    if not e["st"]:
+        fail("zig: %s: the stack is empty at %d" % (e["name"], e["pc"]))
+    return e["st"].pop()
+
+def _popn(e, n):
+    st = e["st"]
+    if len(st) < n:
+        fail("zig: %s: the stack is too short at %d" % (e["name"], e["pc"]))
+    out = st[len(st) - n:]
+    for _ in range(n):
+        st.pop()
+    return out
+
+def _uses(values):
+    return [v[2] for v in values if v[2] >= 0]
+
+def _open(e, kind, res, name):
+    n = e["nl"]
+    e["nl"] = n + 1
+    code, _, _ = res
+    valued = bool(code != _NONE)
+    c = {"kind": kind, "res": res, "valued": valued, "type": _zt(res) if valued else "", "name": name, "label": "b%d" % n, "h": len(e["st"]), "used": False, "live": False, "fn": e["fn"], "n": n}
+    e["ctrl"].append(c)
+    return c
+
+def _target(e, name):
+    ctrl = e["ctrl"]
+    for i in range(len(ctrl) - 1, -1, -1):
+        if ctrl[i]["name"] == name:
+            return ctrl[i]
+    fail("zig: %s: unknown label %r" % (e["name"], name))
+
+def _takes(c):
+    """Whether a jump to c carries a value."""
+    return c["kind"] != "loop" and c["valued"]
+
+def _jump(e, c, v = ""):
+    """The statement that jumps to c, with value v."""
+    if c["fn"] != e["fn"]:
+        # out of the body of a try, which is a function of its own: that
+        # returns which of its exits it is
+        k = 0
+        for i, x in enumerate(e["exits"]):
+            if x["n"] == c["n"]:
+                k = i + 1
+        if k == 0:
+            e["exits"].append(c)
+            k = len(e["exits"])
+        return "{ c.x_%s = %s; return %d; }" % (c["type"], v, k) if v != "" else "return %d;" % k
+    if c["kind"] == "fn":
+        return "return %s;" % v if v != "" else "return;"
+    c["used"] = True
+    if c["kind"] == "loop":
+        return "continue :%s;" % c["label"]
+    c["live"] = True
+    return "break :%s %s;" % (c["label"], v) if v != "" else "break :%s;" % c["label"]
+
+def _nested(e):
+    """The lines until the end of what was opened last (or its else): (lines, op)."""
+    save = e["lines"]
+    e["lines"] = []
+    op = _run(e)
+    return (save, op)
+
+def _falls(e, c, always):
+    """At the end of c's code, if it is reached: c's value is what is on the stack."""
+    if not e["dead"]:
+        c["live"] = True
+        if c["valued"]:
+            v = _pop(e)
+            c["used"] = True
+            _line(e, "break :%s %s;" % (c["label"], v[0]), _uses([v]))
+        elif always:
+            c["used"] = True
+            _line(e, "break :%s;" % c["label"])
+
+def _finish(e, c, body):
+    """The line of block or loop c, whose lines are body."""
+    st = e["st"]
+    for _ in range(len(st) - c["h"]):
+        st.pop()
+    e["dead"] = not c["live"]
+    head = (c["label"] + ": " if c["used"] else "") + ("while (true) {" if c["kind"] == "loop" else "{")
+    if not c["valued"] or not c["live"]:
+        e["lines"].append((-1, False, head, [], "}", body))
+        return
+    n = e["nt"]
+    e["nt"] = n + 1
+    e["lines"].append((n, False, "const t%d: %s = %s" % (n, c["type"], head), [], "};", body))
+    st.append(("t%d" % n, c["res"], n))
+
+def _run(e):
+    """Translate until the end, or else, of what was opened last: which."""
+    code = e["code"]
+    for _ in range(1 << 30):
+        if e["pc"] >= len(code):
+            return "end"
+        ins = code[e["pc"]]
+        e["pc"] += 1
+        op = ins[0]
+        if e["dead"]:
+            depth = 0
+            for _ in range(1 << 30):
+                if op in ("block", "loop", "if", "try_table"):
+                    depth += 1
+                elif op == "end":
+                    if depth == 0:
+                        return "end"
+                    depth -= 1
+                elif op == "else" and depth == 0:
+                    return "else"
+                if e["pc"] >= len(code):
+                    return "end"
+                op = code[e["pc"]][0]
+                e["pc"] += 1
+        if op == "end" or op == "else":
+            return op
+        f = _INSTRUCTIONS.get(op)
+        if type(f) != "NoneType":
+            f(e, ins)
+        else:
+            _number_op(e, ins)
+    return "end"
+
+def _never(e):
+    """Before what doesn't return: hides that from LLVM, which would take a call
+    of this function to be the last thing that its caller does (and leave out
+    the mark after it)."""
+    c = e["ctrl"][0]
+    _line(e, "if (rt.never()) return%s;" % (" 0" if e["fn"] != 0 or c["valued"] else ""))
+
+def _unreachable(e, ins):
+    _never(e)
+    _line(e, "rt.trap(.@\"unreachable\");")
+    e["dead"] = True
+
+def _block(e, ins):
+    c = _open(e, ins[0], ins[4], ins[1])
+    save, _ = _nested(e)
+    _falls(e, c, True)
+    body = e["lines"]
+    e["lines"] = save
+    e["ctrl"].pop()
+    _finish(e, c, body)
+
+def _loop(e, ins):
+    c = _open(e, "loop", ins[4], ins[1])
+    save, _ = _nested(e)
+    if not e["dead"]:
+        c["live"] = True
+        if c["valued"]:
+            v = _pop(e)
+            _line(e, "break %s;" % v[0], _uses([v]))
+        else:
+            _line(e, "break;")
+    body = e["lines"]
+    e["lines"] = save
+    e["ctrl"].pop()
+    _finish(e, c, body)
+
+def _if(e, ins):
+    cond = _pop(e)
+    c = _open(e, "if", ins[4], ins[1])
+    save, op = _nested(e)
+    _falls(e, c, False)
+    yes = e["lines"]
+    st = e["st"]
+    for _ in range(len(st) - c["h"]):
+        st.pop()
+    e["dead"] = False
+    head = "if (%s != 0) {" % cond[0]
+    if op == "else":
+        e["lines"] = []
+        _run(e)
+        _falls(e, c, False)
+        both = [(-1, False, head, _uses([cond]), "", yes), (-1, False, "} else {", [], "}", e["lines"])]
+    else:
+        c["live"] = True
+        both = [(-1, False, head, _uses([cond]), "}", yes)]
+    e["lines"] = save
+    e["ctrl"].pop()
+    if c["used"]:
+        _finish(e, c, both)
+        return
+    for _ in range(len(st) - c["h"]):
+        st.pop()
+    e["lines"].extend(both)
+    e["dead"] = not c["live"]
+
+def _try(e, ins):
+    # its body becomes a function, called by rt.raisin_try, which returns -1
+    # if it threw, 0 if its end was reached, or which jump left it
+    res = ins[4]
+    target = _target(e, ins[2])
+    c = _open(e, "try", (_NONE, False, ""), "")
+    outer = e["fn"]
+    exits = e["exits"]
+    e["ntry"] += 1
+    mine = e["ntry"]
+    e["fn"] = mine
+    c["fn"] = mine
+    e["exits"] = []
+    save, _ = _nested(e)
+    falls = not e["dead"]
+    if falls:
+        if res[0] != _NONE:
+            v = _pop(e)
+            _line(e, "c.x_%s = %s;" % (_zt(res), v[0]), _uses([v]))
+        _line(e, "return 0;")
+    body = e["lines"]
+    left = e["exits"]
+    e["lines"] = save
+    e["fn"] = outer
+    e["exits"] = exits
+    e["ctrl"].pop()
+    st = e["st"]
+    for _ in range(len(st) - c["h"]):
+        st.pop()
+    name = "%s_try%d" % (e["name"], mine)
+    e["extra"].append("fn %s(c: *%s_C) callconv(.c) i32 {\n    @setEvalBranchQuota(10000000);\n    _ = &c;\n%s}\n" % (name, e["name"], _render(body)))
+    e["dead"] = False
+    n = e["nt"]
+    e["nt"] = n + 1
+    e["lines"].append((n, False, "const t%d: i32 = rt.raisin_try(c, &%s);" % (n, name), [], "", []))
+    _line(e, "if (t%d < 0) %s" % (n, _jump(e, target, "rt.thrown.*" if _takes(target) else "")), [n])
+    for i, x in enumerate(left):
+        _line(e, "if (t%d == %d) %s" % (n, i + 1, _jump(e, x, "c.x_" + x["type"] if _takes(x) else "")), [n])
+    if not falls:
+        _unreachable(e, ins)
+    elif res[0] != _NONE:
+        _put(e, "c.x_" + _zt(res), res, [], True)
+
+def _throw(e, ins):
+    v = _pop(e)
+    _never(e)
+    _line(e, "rt.throw(%s);" % v[0], _uses([v]))
+    e["dead"] = True
+
+def _br(e, ins):
+    c = _target(e, ins[1])
+    if _takes(c):
+        v = _pop(e)
+        _line(e, _jump(e, c, v[0]), _uses([v]))
+    else:
+        _line(e, _jump(e, c))
+    e["dead"] = True
+
+def _br_if(e, ins):
+    cond = _pop(e)
+    c = _target(e, ins[1])
+    v = e["st"][-1] if _takes(c) else ("", _I32, -1)
+    _line(e, "if (%s != 0) %s" % (cond[0], _jump(e, c, v[0])), _uses([cond, v]))
+
+def _br_on_null(e, ins):
+    c = _target(e, ins[1])
+    if _takes(c):
+        fail("zig: br_on_null with a value")
+    v = e["st"][-1]
+    _line(e, "if (%s == 0) %s" % (v[0], _jump(e, c)), _uses([v]))
+
+def _br_on_non_null(e, ins):
+    v = _pop(e)
+    _line(e, "if (%s != 0) %s" % (v[0], _jump(e, _target(e, ins[1]), v[0])), _uses([v]))
+
+def _return(e, ins):
+    c = e["ctrl"][0]
+    if _takes(c):
+        v = _pop(e)
+        _line(e, _jump(e, c, v[0]), _uses([v]))
+    else:
+        _line(e, _jump(e, c))
+    e["dead"] = True
+
+def _pos(e, ins):
+    e["tag"] = ins[3] + 1
+
+def _called(e, f, sig, more):
+    args = _popn(e, len(sig["params"]))
+    given = ", ".join([a[0] for a in args])
+    text = "%s(%s)" % (f, given)
+    if e["frame"] >= 0:
+        text = "@call(.never_inline, %s, .{ %s })" % (f, given)
+        _line(e, "rt.before();")
+    if sig["results"]:
+        _put(e, text, sig["results"][0], _uses(args) + more)
+    else:
+        _line(e, text + ";", _uses(args) + more)
+    if e["frame"] >= 0:
+        # (rt.zig's MARK, its numbers and END; as one text, since Zig takes long to make it)
+        _line(e, "asm volatile (\"661: .pushsection raisin_marks,\\\"aR\\\",@progbits\\n .long 661b - ., %d, %d\\n .popsection\");" % (e["frame"], e["tag"]))
+    e["tag"] = 0
+
+def _call(e, ins):
+    f, sig, _ = e["z"]["funcs"][ins[1]]
+    _called(e, f, sig, [])
+
+def _fn_type(sig):
+    return "fn (%s) callconv(.c) %s" % (", ".join([_zt(p) for p in sig["params"]]), _zt(sig["results"][0]) if sig["results"] else "void")
+
+def _call_ref(e, ins):
+    f = _pop(e)
+    sig = e["lay"]["types"][ins[1]]
+    _called(e, "rt.func(%s, %s)" % (_fn_type(sig), f[0]), sig, _uses([f]))
+
+def _drop(e, ins):
+    _pop(e)
+
+def _nop(e, ins):
+    pass
+
+def _local_get(e, ins):
+    i = e["locals"][ins[1]]
+    t = e["ltypes"][i]
+    if e["in_place"][i]:
+        e["st"].append(("p%d" % i, t, -1))
+        e["params_used"][i] = True
+    else:
+        _put(e, e["at"] + str(i), t, [], True)
+
+def _local_set(e, ins):
+    v = _pop(e)
+    _line(e, "%s%d = %s;" % (e["at"], e["locals"][ins[1]], v[0]), _uses([v]))
+
+def _local_tee(e, ins):
+    v = e["st"][-1]
+    _line(e, "%s%d = %s;" % (e["at"], e["locals"][ins[1]], v[0]), _uses([v]))
+
+def _global_get(e, ins):
+    g, t = e["z"]["globals"][ins[1]]
+    _put(e, g, t, [], True)
+
+def _global_set(e, ins):
+    v = _pop(e)
+    _line(e, "%s = %s;" % (e["z"]["globals"][ins[1]][0], v[0]), _uses([v]))
+
+def _const(e, ins):
+    t = _I32 if ins[0] == "i32.const" else (0x7e, False, "")
+    n = ins[3]
+    if t[0] == 0x7f and n >= 2147483648:
+        n -= 4294967296
+    e["st"].append(("@as(%s, %d)" % (_zt(t), n), t, -1))
+
+def _ref_null(e, ins):
+    e["st"].append(("@as(usize, 0)", (0, True, ins[1]), -1))
+
+def _ref_func(e, ins):
+    _put(e, "@intFromPtr(%s)" % e["z"]["funcs"][ins[1]][2], (0, False, "func"), [], True)
+
+def _ref_is_null(e, ins):
+    v = _pop(e)
+    _put(e, "@intFromBool(%s == 0)" % v[0], _I32, _uses([v]), True)
+
+def _ref_eq(e, ins):
+    a, b = _popn(e, 2)
+    _put(e, "@intFromBool(%s == %s)" % (a[0], b[0]), _I32, _uses([a, b]), True)
+
+def _ref_as_non_null(e, ins):
+    v = e["st"][-1]
+    _line(e, "if (%s == 0) rt.trap(.null);" % v[0], _uses([v]))
+
+def _ref_i31(e, ins):
+    v = _pop(e)
+    _put(e, "rt.ref31(%s)" % v[0], (0, False, "i31"), _uses([v]), True)
+
+def _i31_get(e, ins):
+    v = _pop(e)
+    _put(e, "rt.%s(%s)" % ("i31s" if ins[0] == "i31.get_s" else "i31u", v[0]), _I32, _uses([v]), True)
+
+def _is_of(e, v, t):
+    """The condition that value v is of the reference type t; "true": it always is."""
+    lay = e["lay"]
+    ht = t[2]
+    small = "false" if v[1][2] in lay["types"] else "true"  # (may it be a small int?)
+    if ht in lay["types"]:
+        if lay["types"][ht]["kind"] == "func":
+            c = "true"
+        else:
+            c = "rt.isT(%s, %d, %d, %s)" % (v[0], lay["first"][ht], lay["last"][ht], small)
+    elif ht in ("any", "eq"):
+        c = "true"
+    elif ht == "none":
+        c = "false"
+    elif ht == "i31":
+        c = "rt.isI31(%s)" % v[0]
+    elif ht == "struct" or ht == "array":
+        c = "rt.isT(%s, %d, %d, %s)" % (v[0], lay["ends"][ht][0], lay["ends"][ht][1], small)
+    else:
+        fail("zig: a test of type %r" % ht)
+    if c == "true":
+        return "true" if t[1] else "%s != 0" % v[0]
+    return "%s == 0 or %s" % (v[0], c) if t[1] else c
+
+def _ref_test(e, ins):
+    v = _pop(e)
+    _put(e, "@intFromBool(%s)" % _is_of(e, v, ins[4]), _I32, _uses([v]), True)
+
+def _ref_cast(e, ins):
+    v = _pop(e)
+    c = _is_of(e, v, ins[4])
+    if c != "true":
+        _line(e, "if (!(%s)) rt.trap(.cast);" % c, _uses([v]))
+    e["st"].append((v[0], ins[4], v[2]))
+
+def _struct_new(e, ins):
+    n = ins[1]
+    lay = e["lay"]
+    fields = lay["offsets"][n].values()
+    args = _popn(e, len(fields)) if ins[0] == "struct.new" else [("0", _I32, -1) for _ in fields]
+    _put(e, "rt.newStruct(%d, %d, %s)" % (lay["first"][n], lay["size"][n], "true" if lay["plain"][n] else "false"), (0, False, n), [])
+    o = e["st"][-1]
+    for i, (off, ft) in enumerate(fields):
+        _line(e, "rt.st(%s, %s, %d, %s);" % (_zt(ft), o[0], off, args[i][0]), _uses([o, args[i]]))
+
+def _struct_get(e, ins):
+    off, ft = e["lay"]["offsets"][ins[1]][ins[2]]
+    v = _pop(e)
+    _put(e, "rt.ld(%s, %s, %d)" % (_zt(ft), v[0], off), ft, _uses([v]), True)
+
+def _struct_set(e, ins):
+    off, ft = e["lay"]["offsets"][ins[1]][ins[2]]
+    o, v = _popn(e, 2)
+    if ft[0] == 0:
+        _line(e, "rt.stRef(%s, %d, %s, %d);" % (o[0], off, v[0], e["lay"]["size"][ins[1]]), _uses([o, v]))
+    else:
+        _line(e, "rt.st(%s, %s, %d, %s);" % (_zt(ft), o[0], off, v[0]), _uses([o, v]))
+
+def _as_elem(t, v):
+    """Value v as an array of elements of type t stores it."""
+    return "rt.low(%s)" % v[0] if t[0] == 0x78 else v[0]
+
+def _array_new(e, ins):
+    op = ins[0]
+    n = ins[1]
+    t = e["lay"]["types"][n]["elem"]
+    head = "%s, %d" % (_elem(t), e["lay"]["first"][n])
+    plain = "false" if t[0] == 0 else "true"
+    made = (0, False, n)
+    if op == "array.new_fixed":
+        args = _popn(e, ins[3])
+        _put(e, "rt.newArray(%s, %d, %s)" % (head, ins[3], plain), made, [])
+        o = e["st"][-1]
+        for i, a in enumerate(args):
+            _line(e, "rt.st(%s, %s, %d, %s);" % (_elem(t), o[0], 8 + i * _SIZE[t[0]], _as_elem(t, a)), _uses([o, a]))
+    elif op == "array.new_default":
+        k = _pop(e)
+        _put(e, "rt.newArrayZero(%s, %s, %s)" % (head, k[0], plain), made, _uses([k]))
+    elif op == "array.new":
+        v, k = _popn(e, 2)
+        _put(e, "rt.newArrayOf(%s, %s, %s, %s)" % (head, k[0], plain, _as_elem(t, v)), made, _uses([v, k]))
+    else:
+        s, k = _popn(e, 2)
+        _put(e, "rt.newArrayData(%s, &%s, %s, %s)" % (head, e["z"]["data"][ins[2]], s[0], k[0]), made, _uses([s, k]))
+
+def _array_get(e, ins):
+    t = e["lay"]["types"][ins[1]]["elem"]
+    a, i = _popn(e, 2)
+    if ins[0] == "array.get_s":
+        fail("zig: array.get_s")
+    if t[0] == 0x78:
+        _put(e, "rt.get8(%s, %s)" % (a[0], i[0]), _I32, _uses([a, i]), True)
+    else:
+        _put(e, "rt.get(%s, %s, %s)" % (_elem(t), a[0], i[0]), t, _uses([a, i]), True)
+
+def _array_set(e, ins):
+    t = e["lay"]["types"][ins[1]]["elem"]
+    a, i, v = _popn(e, 3)
+    _line(e, "rt.set(%s, %s, %s, %s);" % (_elem(t), a[0], i[0], _as_elem(t, v)), _uses([a, i, v]))
+
+def _array_len(e, ins):
+    v = _pop(e)
+    _put(e, "rt.len(%s)" % v[0], _I32, _uses([v]), True)
+
+def _array_copy(e, ins):
+    t = e["lay"]["types"][ins[1]]["elem"]
+    args = _popn(e, 5)
+    _line(e, "rt.copy(%s, %s);" % (_elem(t), ", ".join([a[0] for a in args])), _uses(args))
+
+def _array_fill(e, ins):
+    t = e["lay"]["types"][ins[1]]["elem"]
+    a, i, v, n = _popn(e, 4)
+    _line(e, "rt.fill(%s, %s, %s, %s, %s);" % (_elem(t), a[0], i[0], _as_elem(t, v), n[0]), _uses([a, i, v, n]))
+
+_INSTRUCTIONS = {
+    "@pos": _pos,
+    "nop": _nop,
+    "unreachable": _unreachable,
+    "drop": _drop,
+    "block": _block,
+    "loop": _loop,
+    "if": _if,
+    "try_table": _try,
+    "throw": _throw,
+    "br": _br,
+    "br_if": _br_if,
+    "br_on_null": _br_on_null,
+    "br_on_non_null": _br_on_non_null,
+    "return": _return,
+    "call": _call,
+    "call_ref": _call_ref,
+    "local.get": _local_get,
+    "local.set": _local_set,
+    "local.tee": _local_tee,
+    "global.get": _global_get,
+    "global.set": _global_set,
+    "i32.const": _const,
+    "i64.const": _const,
+    "ref.null": _ref_null,
+    "ref.func": _ref_func,
+    "ref.is_null": _ref_is_null,
+    "ref.eq": _ref_eq,
+    "ref.as_non_null": _ref_as_non_null,
+    "ref.i31": _ref_i31,
+    "i31.get_s": _i31_get,
+    "i31.get_u": _i31_get,
+    "ref.test": _ref_test,
+    "ref.cast": _ref_cast,
+    "struct.new": _struct_new,
+    "struct.new_default": _struct_new,
+    "struct.get": _struct_get,
+    "struct.set": _struct_set,
+    "array.new": _array_new,
+    "array.new_default": _array_new,
+    "array.new_fixed": _array_new,
+    "array.new_data": _array_new,
+    "array.get": _array_get,
+    "array.get_s": _array_get,
+    "array.get_u": _array_get,
+    "array.set": _array_set,
+    "array.len": _array_len,
+    "array.copy": _array_copy,
+    "array.fill": _array_fill,
+}
+
+# ---------------------------------------------------------------- numbers
+
+_CODE = {"i32": 0x7f, "i64": 0x7e, "f32": 0x7d, "f64": 0x7c}
+_WRAPPING = {"add": "+%", "sub": "-%", "mul": "*%", "and": "&", "or": "|", "xor": "^"}
+_FLOATING = {"add": "+", "sub": "-", "mul": "*", "div": "/"}
+_COMPARE = {"eq": "==", "ne": "!=", "lt": "<", "gt": ">", "le": "<=", "ge": ">="}
+_RT2 = ("shl", "shr_s", "shr_u", "div_s", "div_u", "rem_s", "rem_u", "min", "max", "copysign")
+_RT1 = ("clz", "ctz", "popcnt", "abs", "neg", "ceil", "floor", "trunc", "nearest", "sqrt")
+_CONVERT = {  # (what of the value %s)
+    "i32.wrap_i64": "@truncate(%s)",
+    "i64.extend_i32_s": "%s",
+    "i64.extend_i32_u": "@as(u32, @bitCast(%s))",
+    "f64.convert_i64_s": "@floatFromInt(%s)",
+    "f64.convert_i64_u": "@floatFromInt(@as(u64, @bitCast(%s)))",
+    "f32.demote_f64": "@floatCast(%s)",
+    "f64.promote_f32": "@floatCast(%s)",
+    "i32.reinterpret_f32": "@bitCast(%s)",
+    "f32.reinterpret_i32": "@bitCast(%s)",
+    "i64.reinterpret_f64": "@bitCast(%s)",
+    "f64.reinterpret_i64": "@bitCast(%s)",
+}
+
+def _number_op(e, ins):
+    op = ins[0]
+    if op in _CONVERT:
+        v = _pop(e)
+        _put(e, _CONVERT[op] % v[0], (_CODE[op[:3]], False, ""), _uses([v]), True)
+        return
+    if op == "i64.trunc_f64_s":
+        v = _pop(e)
+        _put(e, "rt.trunc_f64(%s)" % v[0], (0x7e, False, ""), _uses([v]))
+        return
+    ty, _, name = op.partition(".")
+    if ty not in _CODE:
+        fail("zig: %s: instruction %r" % (e["name"], ins))
+    t = (_CODE[ty], False, "")
+    if name.startswith("load"):
+        v = _pop(e)
+        _put(e, "rt.%s_%s(%s, %d)" % (name, ty, v[0], ins[3]), t, _uses([v]))
+    elif name.startswith("store"):
+        a, v = _popn(e, 2)
+        _line(e, "rt.%s_%s(%s, %d, %s);" % (name, ty, a[0], ins[3], v[0]), _uses([a, v]))
+    elif name == "eqz":
+        v = _pop(e)
+        _put(e, "@intFromBool(%s == 0)" % v[0], _I32, _uses([v]), True)
+    elif name in _RT1:
+        v = _pop(e)
+        _put(e, "rt.%s(%s, %s)" % (name, ty, v[0]), t, _uses([v]), True)
+    elif name in _RT2:
+        a, b = _popn(e, 2)
+        _put(e, "rt.%s(%s, %s, %s)" % (name, ty, a[0], b[0]), t, _uses([a, b]))
+    elif ty[0] == "i" and name in _WRAPPING:
+        a, b = _popn(e, 2)
+        _put(e, "%s %s %s" % (a[0], _WRAPPING[name], b[0]), t, _uses([a, b]), True)
+    elif ty[0] == "f" and name in _FLOATING:
+        a, b = _popn(e, 2)
+        _put(e, "%s %s %s" % (a[0], _FLOATING[name], b[0]), t, _uses([a, b]), True)
+    elif name[:2] in _COMPARE:
+        a, b = _popn(e, 2)
+        form = "@as(u" + ty[1:] + ", @bitCast(%s))" if name.endswith("_u") else "%s"
+        _put(e, "@intFromBool(%s %s %s)" % (form % a[0], _COMPARE[name[:2]], form % b[0]), _I32, _uses([a, b]), True)
+    else:
+        fail("zig: %s: instruction %r" % (e["name"], ins))
+
+# ---------------------------------------------------------------- text
+
+def _render(lines):
+    used = {}
+    return "".join(reversed(_render_lines(lines, used)))
+
+def _render_lines(lines, used):
+    """The text of lines, last piece first: a constant that nothing after it
+    uses is left out, or its value dropped, which is seen going backwards."""
+    out = []
+    for i in range(len(lines) - 1, -1, -1):
+        tmp, pure, text, uses, close, body = lines[i]
+        idle = tmp >= 0 and not used.get(tmp, False)
+        if body or close != "":
+            if close != "":
+                out.append((close if not idle else "});") + "\n")
+            out.extend(_render_lines(body, used))
+            if idle:
+                head, _, rest = text.partition(" = ")
+                text = "_ = @as(%s, %s" % (head[head.find(": ") + 2:], rest)
+            out.append(text + "\n")
+        elif idle and pure:
+            continue
+        else:
+            out.append(("_ = " + text[text.find(" = ") + 3:] if idle else text) + "\n")
+        for n in uses:
+            used[n] = True
+    return out
+
+def _function(z, lay, name, params, results, locals, code, frame, index):
+    """The Zig function name, and those of its try bodies."""
+    ltypes = [t for _, t in params] + [t for _, t in locals]
+    names = {}
+    for i, (n, _) in enumerate(params + locals):
+        names[n] = i
+    is_set = {}
+    has_try = False
+    for ins in code:
+        if ins[0] == "local.set" or ins[0] == "local.tee":
+            is_set[names[ins[1]]] = True
+        elif ins[0] == "try_table":
+            has_try = True
+    in_place = [not has_try and i < len(params) and not is_set.get(i, False) for i in range(len(ltypes))]
+    res = results[0] if results else (_NONE, False, "")
+    e = {
+        "z": z, "lay": lay, "name": name, "code": code, "pc": 0,
+        "lines": [], "st": [], "ctrl": [], "dead": False,
+        "fn": 0, "exits": [], "nt": 0, "nl": 0, "ntry": 0, "tag": 0,
+        "locals": names, "ltypes": ltypes, "in_place": in_place, "params_used": {},
+        "at": "c.L" if has_try else "L",
+        "frame": index if frame else -1,
+        "extra": [],
+    }
+    _open(e, "fn", res, "")
+    _run(e)
+    if not e["dead"]:
+        if results:
+            v = _pop(e)
+            _line(e, "return %s;" % v[0], _uses([v]))
+        else:
+            _line(e, "return;")
+    head = []
+    if has_try:
+        # (its locals are where the functions of its try bodies find them)
+        fields = ["L%d: %s" % (i, _zt(t)) for i, t in enumerate(ltypes)] + ["x_usize: usize = 0", "x_i32: i32 = 0", "x_i64: i64 = 0", "x_f64: f64 = 0"]
+        e["extra"].append("const %s_C = struct { %s };\n" % (name, ", ".join(fields)))
+        given = [".L%d = %s" % (i, "p%d" % i if i < len(params) else "0") for i in range(len(ltypes))]
+        head.append("    var ctx: %s_C = .{ %s };\n    const c = &ctx;\n    _ = &c;\n" % (name, ", ".join(given)))
+    else:
+        for i, t in enumerate(ltypes):
+            if not in_place[i]:
+                head.append("    var L%d: %s = %s;\n    _ = &L%d;\n" % (i, _zt(t), "p%d" % i if i < len(params) else "0", i))
+            elif not e["params_used"].get(i, False):
+                head.append("    _ = p%d;\n" % i)
+    decl = "fn %s(%s) callconv(.c) %s {\n    @setEvalBranchQuota(10000000);\n" % (
+        name,
+        ", ".join(["p%d: %s" % (i, _zt(t)) for i, (_, t) in enumerate(params)]),
+        _zt(res) if results else "void",
+    )
+    return "".join([decl] + head + [_render(e["lines"]), "}\n"] + e["extra"])
+
+def _string(data):
+    """Bytes as a Zig string literal."""
+    out = []
+    for b in data:
+        out.append(_BYTES[b])
+    return "\"" + "".join(out) + "\""
+
+def _byte_texts():
+    digits = "0123456789abcdef"
+    out = []
+    plain = " !#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+    known = {ord(c): c for c in plain.elems()}
+    for b in range(256):
+        out.append(known.get(b, "\\x" + digits[b // 16] + digits[b % 16]))
+    return out
+
+_BYTES = _byte_texts()
+
+_SMALL = 60  # instructions of a function that is in each part that calls it
+
+def _piece(slot, name):
+    """Function name, whose code is b<name>'s, which is in one part only."""
+    return ("const %s = rt.piece(%d, \"%s\", b%s);\ncomptime {\n    if (rt.mine(%d)) @export(&b%s, .{ .name = \"%s\" });\n}\n" %
+            (name, slot, name, name, slot, name, name))
+
+def zig_source(m):
+    """The Zig source of module m: a list of strings.
+
+    It can be compiled in parts, at the same time (native/build.sh): each is
+    all of it, but of the functions that aren't small, each has some, and
+    calls the others'. A small one is in each part that calls it, so that it
+    can be built into its callers."""
+    lay = _layout(m)
+    funcs = {}  # name -> (Zig's name, its signature, a pointer to it)
+    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\nconst h = @import(\"host\");\n"]
+    for f in m["imports"]:
+        sig = m["types"][f["type"]]["comp"]
+        zname = "h_" + f["field"]
+        out.append("const %s = if (rt.part == 0) &h.imports.@\"%s\" else @extern(*const %s, .{ .name = \"raisin_%s\" });\n" % (zname, f["field"], _fn_type(sig), zname))
+        funcs[f["name"]] = (zname, sig, zname)
+    n = len(m["imports"])
+    total = 0
+    for f in m["funcs"]:
+        total += len(f["body"])
+    before = 0
+    slots = []  # of each function: -1 (small), or which 32nd of the code it is in
+    for i, f in enumerate(m["funcs"]):
+        size = len(f["body"])
+        zname = "f%d_%s" % (n + i, _word(f["name"]))
+        small = size <= _SMALL
+        slots.append(-1 if small else (before * 32) // max(total, 1))
+        before += size
+        funcs[f["name"]] = (zname, {"params": [t for _, t in f["params"]], "results": f["results"]}, "&" + zname if small else zname)
+    globals_ = {}
+    for i, g in enumerate(m["globals"]):
+        globals_[g["name"]] = ("g%d_%s.*" % (i, _word(g["name"])), g["type"])
+    data = {}
+    for i, (dname, _) in enumerate(m["data"]):
+        data[dname] = "d%d" % i
+    z = {"funcs": funcs, "globals": globals_, "data": data}
+    for dname, bytes in m["data"]:
+        out.append("const %s = %s.*;\n" % (data[dname], _string(bytes)))
+    memory = m["memory"]
+    out.append("pub const memory = %d;\n" % (65536 * memory[0] if type(memory) != "NoneType" else 0))
+    for cname, bytes in m["customs"]:
+        if cname in ("raisin.debug", "raisin.pos"):
+            out.append("pub const %s = %s;\n" % (_word(cname), _string(bytes)))
+    out.append(_type_table(lay))
+    inits = [[]]  # code that sets the others, in functions of some each
+    for g in m["globals"]:
+        name, t = globals_[g["name"]]
+        init = instructions(g["init"])
+        start = "0"
+        if len(init) == 1 and init[0][0] in ("i32.const", "i64.const"):
+            start = str(init[0][3])
+        elif len(init) != 1 or init[0][0] != "ref.null":
+            if len(inits[-1]) > 500:
+                inits.append([])
+            inits[-1].extend(init)
+            inits[-1].append(("global.set", g["name"], "", 0, _NONNULL, _NONNULL))
+        out.append("const %s = rt.shared(%s, \"%s\", %s);\n" % (name[:-2], _zt(t), name[:-2], start))
+    # (part 0 has them, whether it uses them or not)
+    out.append("comptime {\n    @setEvalBranchQuota(10000000);\n    if (rt.part == 0) {\n" +
+               "".join(["        _ = %s;\n" % g[0][:-2] for g in globals_.values()]) + "    }\n}\n")
+    for i, code in enumerate(inits):
+        name = "init%d" % i
+        out.append(_piece(i % 32, name))
+        out.append(_function(z, lay, "b" + name, [], [], [], code, False, -1))
+    for i, f in enumerate(m["funcs"]):
+        zname = funcs[f["name"]][0]
+        if slots[i] >= 0:
+            out.append(_piece(slots[i], zname))
+            zname = "b" + zname
+        out.append(_function(z, lay, zname, f["params"], f["results"], f["locals"], f["body"], m["frames"].get(f["name"], False), n + i))
+    out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\npub const exports = struct {\n")
+    for ename, kind, i in m["exports"]:
+        if kind == 0:
+            out.append("    pub const %s = %s;\n" % (ename, funcs[m["funcs"][i - n]["name"]][0]))
+    out.append("};\n")
+    return out

@@ -321,6 +321,7 @@ fn wrapped(comptime name: []const u8) v8.Callback {
                 i32 => v8.v8__ReturnValue__Value__Set__Int32(&out, result),
                 f64 => v8.v8__ReturnValue__Value__Set__Double(&out, result),
                 void => {},
+                Program.Ref => unreachable, // (none of those gives one yet)
                 else => @compileError("a host function gives " ++ @typeName(@TypeOf(result))),
             }
         }
