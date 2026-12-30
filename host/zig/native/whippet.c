@@ -1,5 +1,4 @@
 // Starts Whippet, and has the variables that all units share (common.zig).
-#include <stdio.h>
 #include <stdlib.h>
 #include "gc-api.h"
 #include "gc-null-event-listener.h"
@@ -17,7 +16,6 @@ void *raisin_allocate(struct gc_mutator *mut, size_t size, int kind) {
   for (int i = 0; i < 4; i++) {
     void *p = gc_allocate_slow(mut, size, kind);
     if (p) return p;
-    if (getenv("RAISIN_GC_RETRY")) fprintf(stderr, "retry %d of %zu\n", i, size);
   }
   return 0;
 }

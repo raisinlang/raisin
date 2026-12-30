@@ -1,7 +1,0 @@
-# A field that isn't there (tests/hints/typed.ray).
-# option:starlarkcompat (as it is compiled there)
-def field(s):
-    return s.a
-
-print(field(struct(a = 1)))
-print(field(struct(b = 2)))

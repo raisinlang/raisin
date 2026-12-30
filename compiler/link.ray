@@ -1,0 +1,92 @@
+# Compiling a program against a base: one Wasm module, compiled once, with
+# the runtime, all of the prelude and every extension's run time, which the
+# modules of many programs import (the REPL's sessions, which are compiled
+# again at each input). Such a program's module has only its own code.
+#
+# The base is lib/base.ray, which is empty, compiled with --as_base. What it
+# exports is in its custom section raisin.names, which the compile of a
+# program is given as a file (--base=FILE). The base has the same
+# --starlarkcompat as the program; no other option matters to it. The host
+# runs the two together: host/wasmhost.mjs's runModule, opts.base.
+#
+# The section's lines, each a kind and its fields, between tabs:
+#   func    name, type name (if it isn't structural), parameters, results
+#   global  name, type, "mut" or ""
+#   tag     name, parameters
+#   def     a definition of the prelude: name, its parameters
+# Types are their (lib/wasm.ray's) three parts joined by ",", and lists of
+# them by " ". A parameter is as in source, its default just "=".
+
+load("../lib/wasm.ray", "import_base", "instructions")
+
+def names_of(m, defs):
+    """The lines of a base: what module m exports for it, and defs, {name:
+    def node}."""
+    out = []
+    exported = {e: True for e, _, _ in m["exports"]}
+    for f in m["funcs"]:
+        if "f " + f["name"] not in exported:
+            continue
+        out.append("\t".join(["func", f["name"], f["typ"], _types([t for _, t in f["params"]]), _types(f["results"])]))
+    for g in m["globals"]:
+        if "g " + g["name"] not in exported:
+            continue
+        out.append("\t".join(["global", g["name"], _type(g["type"]), "mut" if g["mutable"] else ""]))
+    for name in m["tag_index"]:
+        out.append("\t".join(["tag", name, _types(m["tag_params"][name])]))
+    for name in defs:
+        out.append("\t".join(["def", name, " ".join([p["star"] + (p["name"] or "") + ("=" if type(p["default"]) != "NoneType" else "") for p in defs[name]["params"]])]))
+    return "\n".join(out) + "\n"
+
+def _type(t):
+    return str(t[0]) + "," + ("1" if t[1] else "") + "," + t[2]
+
+def _types(ts):
+    return " ".join([_type(t) for t in ts])
+
+def _read_types(s):
+    out = []
+    for t in s.split(" ") if s else []:
+        code, null, heap = t.split(",")
+        out.append((int(code), null == "1", heap))
+    return out
+
+def read_names(text):
+    """What a base's lines say: {"func": {name: fields}, ...}."""
+    base = {"func": {}, "global": {}, "tag": {}, "def": {}}
+    for line in text.split("\n"):
+        if line:
+            f = line.split("\t")
+            base[f[0]][f[1]] = f
+    return base
+
+def base_defs(base):
+    """The base's definitions of the prelude, as nodes of defs with no body:
+    {name: def node}."""
+    defs = {}
+    for name in base["def"]:
+        params = []
+        for p in base["def"][name][2].split(" ") if base["def"][name][2] else []:
+            star = "**" if p.startswith("**") else "*" if p.startswith("*") else ""
+            n = p[len(star):].removesuffix("=")
+            params.append({"name": n if n else None, "star": star, "default": {"kind": "name", "id": "None", "pos": (0, 0)} if p.endswith("=") else None, "pos": (0, 0)})
+        defs[name] = {"kind": "def", "name": name, "pos": (0, 0), "params": params, "body": []}
+    return defs
+
+def link(m, base):
+    """Import into m, of the base's functions, globals and tags, those that
+    its code names and it doesn't define."""
+    funcs, globals_, tags = {}, {}, {}
+    kinds = [(m["func_index"], base["func"], funcs), (m["global_index"], base["global"], globals_), (m["tag_index"], base["tag"], tags)]
+    for body in [f["body"] for f in m["funcs"]] + [instructions(g["init"]) for g in m["globals"]]:
+        for ins in body:
+            op, a = ins[0], ins[1]
+            k = 0 if op in ("call", "return_call", "ref.func") else 1 if op in ("global.get", "global.set") else 2 if op in ("try_table", "throw") else -1
+            if k >= 0 and a not in kinds[k][0] and a in kinds[k][1]:
+                kinds[k][2][a] = True
+    import_base(
+        m,
+        [(n, base["func"][n][2], _read_types(base["func"][n][3]), _read_types(base["func"][n][4])) for n in funcs],
+        [(n, _read_types(base["global"][n][2])[0], base["global"][n][3] == "mut") for n in globals_],
+        [(n, _read_types(base["tag"][n][2])) for n in tags],
+    )

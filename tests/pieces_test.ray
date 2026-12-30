@@ -1,0 +1,29 @@
+# The prelude's sources, cut into definitions (compiler/pieces.ray), parse to
+# what each parses to as a whole, positions too. Run:
+#   bin/raisinhost --recursion tests/pieces_test.ray
+
+load("../compiler/ext/none.ray", none = "RUNTIME", none_off = "RUNTIME_OFF", none_on = "RUNTIME_ON")
+load("../compiler/ext/reactive.ray", reactive = "RUNTIME")
+load("../compiler/parser.ray", "parse_file")
+load("../compiler/pieces.ray", "parsed", "pieces")
+load("../lib/math.ray", "MATH_PRELUDE")
+load("../lib/prelude.ray", "PRELUDE")
+load("../lib/proto.ray", "PROTO_PRELUDE")
+load("../lib/time.ray", "TIME_PRELUDE")
+
+def test():
+    n = 0
+    for name, src in [("prelude", PRELUDE), ("proto", PROTO_PRELUDE), ("time", TIME_PRELUDE), ("math", MATH_PRELUDE), ("reactive", reactive), ("none on", none + none_on), ("none off", none + none_off)]:
+        whole = parse_file(src, name)
+        cut = pieces(src, name)
+        if len(whole) != len(cut):
+            fail(name + ": " + str(len(cut)) + " pieces of " + str(len(whole)) + " statements")
+        for p, s in zip(cut, whole):
+            if repr(parsed(p)) != repr([s]):
+                fail(name + ": " + p["name"] + " parses differently on its own")
+            if p["name"] != (s["name"] if p["def"] else s["lhs"]["id"]):
+                fail(name + ": " + p["name"] + " isn't what line " + str(p["line"]) + " defines")
+            n += 1
+    print("pieces: ok (" + str(n) + " definitions)")
+
+test()

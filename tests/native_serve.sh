@@ -26,7 +26,7 @@ kept=$keep/$({ echo "serve $build $file"; cat "$file"; find "$templates" -maxdep
 for x in "$@"; do # (as "$@", without what it was built with)
   shift
   case "$x" in
-    --templates=*|--descriptor_set=*|--globalreassign|--recursion|--starlarkcompat|--optimize) ;;
+    --templates=*|--descriptor_set=*|--globalreassign|--recursion|--starlarkcompat) ;;
     --*) set -- "$@" "$x" ;;
   esac
 done

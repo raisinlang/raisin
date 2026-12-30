@@ -6,8 +6,9 @@
 // (host/wasmhost.mjs, host/system.mjs, host/repl_core.mjs), compiler.wasm, the compiler
 // compiled to Wasm (host/wasmcache.mjs's default compiler; building it
 // needs bin/raisinhost), and typecheck.wasm, the type checker
-// (typecheck/main.ray) compiled by it, and session.wasm, the REPL's session
-// (session/main.ray); and bin/raisinserve's web platform,
+// (typecheck/main.ray) compiled by it, session.wasm, the REPL's session
+// (session/main.ray), and base.wasm, what the compiler compiles its inputs
+// against (compiler/link.ray); and bin/raisinserve's web platform,
 // run by the browser itself (NOTES.md, "Serving in a browser"): serve.wasm
 // (serve/main.ray, which loads serve/serve.ray: host/wasmcache.mjs's
 // compileServe, as bin/raisinserve runs it), the service worker serve_sw.js over host/serve_web.mjs,
@@ -25,7 +26,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileServe, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../host/wasmcache.mjs";
+import { compileServe, compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../host/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
@@ -102,6 +103,7 @@ files.set("compiler.wasm", defaultCompiler());
 files.set("typecheck.wasm", compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 // the REPL's session (repl_worker.js, session_text.js)
 files.set("session.wasm", compileSession());
+files.set("base.wasm", compileBase());
 // serve/serve.ray, for the sites (serve_sw.js)
 files.set("serve.wasm", compileServe());
 // starlark-go (bin/raisinhost), which some tests compare raisin with, for the
@@ -140,6 +142,7 @@ const refs = [ // [file, the reference in it, exactly]
   ...GITHUB.flatMap((f) => (files.get(`github/${f}`).match(/from "\.\/\w+\.js"/g) ?? []).map((ref) => [`github/${f}`, ref])),
   ["repl_worker.js", 'fetch("session.wasm")'],
   ["repl_worker.js", 'fetch("compiler.wasm")'],
+  ["repl_worker.js", 'fetch("base.wasm")'],
   ["repl_worker.js", 'fetch("typecheck.wasm")'],
   ["host/repl_core.mjs", 'from "./system.mjs"'],
   ["host/system.mjs", 'from "./wasmhost.mjs"'],

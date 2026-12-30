@@ -641,7 +641,8 @@ def next_token(st):
         here_error(st, "unexpected input character '" + ch + "'")
     fail("lexer: no progress")
 
-def lex(src, filename):
+def lex(src, filename, line = 1):
+    """The tokens of src, whose first line is line `line` of the file."""
     # "\r\n" and "\r" read as "\n" (starlark-go's readRune)
     src = src.replace("\r\n", "\n").replace("\r", "\n")
     st = {
@@ -651,7 +652,7 @@ def lex(src, filename):
         "file": filename,
         "toks": [],
         "i": 0,
-        "line": 1,
+        "line": line,
         "col": 1,
         "line_start": True,
         "indents": [0],

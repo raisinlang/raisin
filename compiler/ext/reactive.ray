@@ -55,7 +55,7 @@
 load("../../lib/dsl.ray", "In", "and_", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "eqz", "field", "for_i32", "get", "gget", "gset", "i32", "if_", "inc", "is_", "is_null", "new", "null", "op", "or_", "ref_eq", "ret", "seq", "seq_of", "set", "while_")
 load("../../lib/runtime.ray", "S")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
-load("../parser.ray", "parse_file")
+load("../pieces.ray", "pieces")
 load("component.ray", "expand_components")
 load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
@@ -3141,7 +3141,7 @@ CASE = 97  # a case value's kind (_CASE in lib/prelude.ray)
 def prelude(mc):
     if not mc["ext"].get("reactive", False):
         return [], []
-    return parse_file(RUNTIME, "compiler/ext/reactive.ray"), ["_reactive_input"]
+    return pieces(RUNTIME, "compiler/ext/reactive.ray"), ["_reactive_input"]
 
 # ---------------------------------------------------------------- runtime
 

@@ -1,9 +1,0 @@
-# A list index out of range, where the index's hint is int
-# (tests/hints/typed.ray).
-# option:starlarkcompat (as it is compiled there)
-def at(l, i):
-    return l[i]
-
-print(at([1, 2, 3], 2))
-print(at([1, 2, 3], -3))
-print(at([1, 2, 3], 3))

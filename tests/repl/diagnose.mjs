@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
+import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session, sessionText } from "../../host/repl_core.mjs";
 
 const { diagnosticRange } = sessionText(loadModule(compileSession()));
@@ -35,6 +35,7 @@ const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
   session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
+  base: loadModule(compileBase([], compilerBytes)),
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),

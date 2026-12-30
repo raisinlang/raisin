@@ -46,7 +46,7 @@ const USAGE = if (native)
 else
     \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
     \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
-    \\              [--globalreassign] [--recursion] [--starlarkcompat] [--optimize] <program.ray>
+    \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -92,7 +92,7 @@ const Options = struct {
     // false: that isn't one of them
     fn take(o: *Options, a: Allocator, x: []const u8) !bool {
         if (native) {
-            for ([_][]const u8{ "--templates", "--descriptor_set", "--globalreassign", "--recursion", "--starlarkcompat", "--optimize" }) |y| if (starts(u8, x, y)) return false; // (it is built with them)
+            for ([_][]const u8{ "--templates", "--descriptor_set", "--globalreassign", "--recursion", "--starlarkcompat" }) |y| if (starts(u8, x, y)) return false; // (it is built with them)
             if (eql(u8, x, "--resume")) {
                 o.@"resume" = true;
                 return true;
@@ -113,7 +113,7 @@ const Options = struct {
             o.fresh = true;
         } else if (eql(u8, x, "--join=none")) {
             o.alone = true;
-        } else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release") or eql(u8, x, "--optimize")) {
+        } else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
             o.play = o.play or eql(u8, x, "--mode=play");
             o.replay = o.replay or eql(u8, x, "--replay");
@@ -488,7 +488,7 @@ pub const Serve = struct {
         if (!files.exists(o.program)) return s.failed("{s}: there is no {s}", .{ what, o.program });
         const t = &s.shared.tools;
         const forms = t.formOptions(o.templates) catch |e| return s.failed("--templates={s}: {s}", .{ o.templates, files.why(e) });
-        const checked = t.check(o.program, o.compiler.items, forms, false) catch |e| return if (e == error.Failed) s.failed("{s}", .{t.why}) else e;
+        const checked = t.check(o.program, o.compiler.items, forms) catch |e| return if (e == error.Failed) s.failed("{s}", .{t.why}) else e;
         files.put(2, checked.text);
         if (checked.status != .fine) return s.failed("{s}: {s}", .{ what, if (checked.status == .errors) "the program has type errors" else "the type checker failed" });
     }

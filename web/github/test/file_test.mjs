@@ -3,18 +3,19 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
-import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
+import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
 import { loadModule } from "../../../host/wasmhost.mjs";
 import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
+const base = loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null));
 const sessionModule = loadModule(compileSession());
 const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
 function session(dialectFlags = []) {
   const files = new Map();
   let printed = "";
   const s = new Session({
-    session: sessionModule, compiler, dialectFlags, checking: true, checker: () => checker, sessionPath: "session.ray", wasmPath: "session.wasm",
+    session: sessionModule, compiler, base, dialectFlags, checking: true, checker: () => checker, sessionPath: "session.ray", wasmPath: "session.wasm",
     readFile: (p) => files.get(p) ?? readFileSync(p),
     writeFile: (p, data) => files.set(p, data.slice()),
     out: (t) => (printed += t), err: (t) => (printed += t),

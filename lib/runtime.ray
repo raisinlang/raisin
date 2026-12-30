@@ -341,6 +341,14 @@ def add_value_types(m):
     # one can be given another's: rt_same, rt_data below)
     group_types(m, "raisin.values")
 
+def add_strings(m):
+    """What S needs: each module has the constants of its own code."""
+    m["strpool"] = {"bytes": [], "consts": {}}
+    add_data(m, "strings", m["strpool"]["bytes"])
+    add_func(m, "rt_str_from_data", [("off", I32), ("n", I32)], [STR], seq(
+        new("Str", i32(0), seq(get("off"), get("n"), I("array.new_data", "U8", "strings"))),
+    ))
+
 def _declare(m, test = False):
     add_value_types(m)
     import_func(m, "host", "write", [I32, I32, I32], [], as_name = "host_write")
@@ -405,8 +413,7 @@ def _declare(m, test = False):
         import_func(m, "host", "floateq", [F64, F64], [I32], as_name = "host_floateq")
     add_memory(m, 1, export = "memory")  # I/O staging buffer for host_write
 
-    m["strpool"] = {"bytes": [], "consts": {}}
-    add_data(m, "strings", m["strpool"]["bytes"])
+    add_strings(m)
 
     add_global(m, "None", ref("NoneType"), False, seq(I("ref.null", "eq"), I("ref.null", "NoneType"), I("struct.new", "NoneType")))
     add_global(m, "True", ref("Bool"), False, seq(i32(1), I("struct.new", "Bool")))
@@ -1697,10 +1704,6 @@ def _strings(m):
             )),
         )),
         get("best"),
-    ))
-
-    add_func(m, "rt_str_from_data", [("off", I32), ("n", I32)], [STR], seq(
-        new("Str", i32(0), seq(get("off"), get("n"), I("array.new_data", "U8", "strings"))),
     ))
 
     add_func(m, "rt_str_concat", [("a", STR), ("b", STR)], [STR], locals = [

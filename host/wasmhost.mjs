@@ -496,8 +496,16 @@ class StarlarkError extends Error {}
 Error.stackTraceLimit = 200000; // starlark-go tracebacks can be 100,000 frames deep
 
 const debugCache = new WeakMap();
+const baseOf = new WeakMap(); // module -> the base that it was run with (opts.base)
 
+// With the base's functions, all hidden or the runtime's, as `base`.
 function readDebugInfo(mod) {
+  const debug = readOwnDebugInfo(mod);
+  if (debug && baseOf.has(mod)) debug.base = readOwnDebugInfo(baseOf.get(mod))?.funcs;
+  return debug;
+}
+
+function readOwnDebugInfo(mod) {
   if (debugCache.has(mod)) return debugCache.get(mod);
   const dbg = WebAssembly.Module.customSections(mod, "raisin.debug");
   const mk = WebAssembly.Module.customSections(mod, "raisin.marks");
@@ -564,7 +572,8 @@ function starlarkFrames(dbg, stack, plain, callnames = []) {
     const m = /wasm-function\[(\d+)\]:0x([0-9a-f]+)/.exec(line);
     if (!m) continue;
     const f = Number(m[1]), off = parseInt(m[2], 16);
-    const fn = dbg.funcs.get(f);
+    // (V8's URL of a module: wasm://wasm/NAME-HASH, a base's name being raisin.base)
+    const fn = (dbg.base && line.includes("wasm/raisin.base") ? dbg.base : dbg.funcs).get(f);
     if (!fn) continue;
     if (fn.kind === "hidden") { // prelude code and wrappers act like builtins
       // (private prelude functions, "_..." , only called by generated code
@@ -898,6 +907,8 @@ export function callable(module) {
  *   opts.beforeWrite(paths, update)  called before files are written;
  *                    update: are they those of a reactive program's update
  *                    (or startup)? Then false says not to write them
+ *   opts.base        the module that this one was compiled against, if it was
+ *                    (compiler/link.ray): the runtime and the prelude
  *   opts.clock(t)    called whenever the program asks for the time (t: the
  *                    clock's answer); what it returns, if anything, is the
  *                    answer instead
@@ -1189,7 +1200,13 @@ export function runModule(module, opts = {}) {
   // parameter, try_call or catch: it throws. Then supply them all: the
   // module takes just its own.)
   let wanted = imports;
+  let base = null;
+  if (opts.base) {
+    base = new WebAssembly.Instance(opts.base, imports);
+    baseOf.set(module, opts.base);
+  }
   try {
+    if (base) throw null; // (it imports from its base only)
     wanted = {};
     for (const imp of WebAssembly.Module.imports(module)) {
       wanted[imp.module] ??= {};
@@ -1198,7 +1215,10 @@ export function runModule(module, opts = {}) {
   } catch {
     wanted = imports;
   }
-  instance = new WebAssembly.Instance(module, wanted);
+  if (base) {
+    instance = base; // (whose memory the host functions use)
+    instance = { exports: { ...base.exports, ...new WebAssembly.Instance(module, { base: base.exports }).exports } };
+  } else instance = new WebAssembly.Instance(module, wanted);
   if (opts.told) opts.told.text = instance.exports.reactive_text;
 
   const fn = instance.exports[exportName];

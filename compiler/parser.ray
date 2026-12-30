@@ -217,8 +217,9 @@ def node(kind, t):
 
 # ---------------------------------------------------------------- statements
 
-def parse_file(src, filename):
-    p = {"toks": lex(src, filename), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False, "matches": 0, "in_def": False}
+def parse_file(src, filename, line = 1):
+    """The statements of src, whose first line is line `line` of the file."""
+    p = {"toks": lex(src, filename, line), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False, "matches": 0, "in_def": False}
     stmts = []
     for _ in range(len(p["toks"]) + 1):
         if tok(p) == "eof":

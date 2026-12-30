@@ -317,12 +317,6 @@ pub const Tools = struct {
 
     // ---- the type checker
 
-    /// Where a check of file writes hints for the compiler (--optimize).
-    pub fn hintsPath(t: *Tools, file: []const u8, flags: Flags) ![]const u8 {
-        const p = try t.cachePath(file, flags);
-        return std.fmt.allocPrint(t.a, "{s}.hints", .{p[0 .. p.len - ".wasm".len]});
-    }
-
     pub const Checked = struct { status: enum { fine, errors, failed } = .fine, text: []const u8 = "" };
 
     /// Check file with the checker's options. text: what is wrong with it; if
@@ -410,54 +404,35 @@ pub const Tools = struct {
 
     /// Check program file, to be compiled with flags, if it has reactive
     /// variables. A check that passed is remembered, with its warnings, which
-    /// are the text then. optimize: also write the hints for the compiler,
-    /// for any program.
-    pub fn check(t: *Tools, file: []const u8, flags: Flags, forms: Flags, optimize: bool) !Checked {
+    /// are the text then.
+    pub fn check(t: *Tools, file: []const u8, flags: Flags, forms: Flags) !Checked {
         const a = t.a;
         try t.readChecker();
         const plain = try ownOptions(a, flags, forms);
         const options = try std.mem.concat(a, []const u8, &.{ &.{ "--print", "--reactive_only" }, plain });
         const wasm_path = try t.cachePath(file, flags);
-        const path = try std.fmt.allocPrint(a, "{s}{s}.check.json", .{ wasm_path[0 .. wasm_path.len - ".wasm".len], if (optimize) ".optimize" else "" });
-        if (t.remembered(path, file, options, optimize)) |w| return .{ .text = w };
-        const hints = try t.hintsPath(file, flags);
-        // (the hints are written beside, then put in place at once: others may
-        // be compiling the same program with them)
-        const written = try std.fmt.allocPrint(a, "{s}.{d}.tmp", .{ hints, std.c.getpid() });
-        const hint_option = try std.fmt.allocPrint(a, "--hints={s}", .{written});
+        const path = try std.fmt.allocPrint(a, "{s}.check.json", .{ wasm_path[0 .. wasm_path.len - ".wasm".len] });
+        if (t.remembered(path, file, options)) |w| return .{ .text = w };
         std.Io.Dir.cwd().createDirPath(files.io, std.fs.path.dirname(path).?) catch {};
         var r = Run{ .a = a, .annotations = true };
-        var res = try t.runChecker(file, if (optimize) try std.mem.concat(a, []const u8, &.{ options, &.{hint_option} }) else options, &r);
-        if (optimize) {
-            if (res.status == .fine and !files.exists(written)) {
-                // (not checked: no reactive variables)
-                const only = try t.runChecker(file, try std.mem.concat(a, []const u8, &.{ plain, &.{hint_option} }), &r);
-                if (only.status == .failed) res = only;
-            }
-            // (left as they are if they are the same: a compile with them stays fresh)
-            if (res.status == .fine) if (files.read(a, written)) |new| {
-                if (!std.mem.eql(u8, new, files.read(a, hints) catch "")) files.rename(written, hints) catch {};
-            } else |_| {};
-            files.remove(written);
-        }
+        const res = try t.runChecker(file, options, &r);
         if (res.status != .fine) return res;
         const warnings = try warningsIn(a, res.text);
         var text: std.Io.Writer.Allocating = .init(a);
-        try std.json.Stringify.value(.{ .checker = t.checker_id, .name = file, .options = options, .optimize = optimize, .deps = r.deps.values(), .warnings = warnings }, .{}, &text.writer);
+        try std.json.Stringify.value(.{ .checker = t.checker_id, .name = file, .options = options, .deps = r.deps.values(), .warnings = warnings }, .{}, &text.writer);
         _ = files.replace(a, path, text.written());
         return .{ .text = warnings };
     }
 
     // The warnings of a check that passed, if nothing changed since.
-    fn remembered(t: *Tools, path: []const u8, file: []const u8, options: Flags, optimize: bool) ?[]const u8 {
+    fn remembered(t: *Tools, path: []const u8, file: []const u8, options: Flags) ?[]const u8 {
         const text = files.read(t.a, path) catch return null;
         const v = std.json.parseFromSliceLeaky(std.json.Value, t.a, text, .{}) catch return null;
         if (v != .object) return null;
         const h = v.object;
-        const o = h.get("optimize") orelse return null;
         const w = h.get("warnings") orelse return null;
         const same = sameText(h.get("checker"), t.checker_id) and sameText(h.get("name"), file) and sameFlags(h.get("options"), options) and
-            o == .bool and o.bool == optimize and w == .string and fresh(h.get("deps") orelse .null);
+            w == .string and fresh(h.get("deps") orelse .null);
         return if (same) w.string else null;
     }
 };
