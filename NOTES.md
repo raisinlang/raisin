@@ -2447,7 +2447,7 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 
 - `raisin repl` needed three things: a session's questions answered (host/zig/repl.zig, on system.zig's Programs), compiling against the base (there already),
   and a line editor (host/zig/terminal.zig, 400 lines), in place of Node's readline.
-- `raisin check` of a small program takes CHECK_ZIG s, where Node took CHECK_NODE.
+- `raisin check` of a small program takes 0.16 s, where Node took 0.26.
 - Until this, tests of programs ran twice, with Node and with Zig (tests/zig.sh). What they expect is the same, so nothing is lost by one run.
 - The real disk is compared with the pretend one (tests/files.mjs) through `raisin --%call DIR`, which calls one of raisin's own programs from outside.
 
