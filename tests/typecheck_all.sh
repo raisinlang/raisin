@@ -18,7 +18,7 @@
 #
 # The type checker (bin/raisin check --print) on every Starlark and
 # raisin source file in the repository (git ls-files '*.ray' '*.star', but
-# for repl/, the web REPL's sessions: web/github/), each
+# for repl/, the web REPL's sessions: web/github/, and starlark-go's own tests: tests/upstream/), each
 # checked as it is run:
 #   --starlarkcompat  for the tools that are plain Starlark (the compiler, the
 #                     libraries, the checker, the template language, the
@@ -116,10 +116,10 @@ result() {
 
 if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
 rm -rf out/typecheck_all; mkdir -p out/typecheck_all
-git ls-files '*.ray' '*.star' ':!repl/' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
+git ls-files '*.ray' '*.star' ':!repl/' ':!tests/upstream/starlark-go/' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
 : > out/typecheck_all.txt
 : > out/typecheck_all.gate
-git ls-files '*.ray' '*.star' ':!repl/' | while read -r f; do
+git ls-files '*.ray' '*.star' ':!repl/' ':!tests/upstream/starlark-go/' | while read -r f; do
   l="out/typecheck_all/$(printf '%s' "$f" | tr / %).line"
   if implementation "$f"; then cat "$l" >> out/typecheck_all.gate; else cat "$l" >> out/typecheck_all.txt; fi
 done

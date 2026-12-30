@@ -92,7 +92,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
     compiler/main.ray    driver: raisin --recursion --starlarkcompat compiler/main.ray in.ray out.wasm
-    compiler/host.ray    all that the compiler asks of its host (read a file, write one, its arguments)
+    compiler/host.ray    all that the compiler asks of its host (read a file, write one, its arguments, a cast)
     compiler/stored.wasm the compiler, compiled: what a fresh checkout begins with
     compiler/options.ray  its options, and native.ray's
     compiler/native.ray  the same, but to Zig source (lib/zig.ray), for
@@ -2436,7 +2436,7 @@ Go was there for three things: a server (host/serve, 21,000 lines), a first comp
 few functions that the compiler asks of its host), and starlark-go as what tests are compared with. The last commit with all of it is ab35efc.
 
 **The first compiler is now the compiler itself**, compiled, in the repository: 3.1 MB, 1.0 MB compressed in git. It compiles the compiler
-in 3 s, where raisinhost took 17. It isn't a file that has to be trusted: compiler/ and lib/ are plain Starlark but for one module, compiler/host.ray (read a file, write one, the arguments),
+in 3 s, where raisinhost took 17. It isn't a file that has to be trusted: compiler/ and lib/ are plain Starlark but for one module, compiler/host.ray (read a file, write one, the arguments, a cast),
 so `node tools/stored_compiler.mjs --check STARLARK` has the stock `starlark` command (`go install go.starlark.net/cmd/starlark@latest`) compile the compiler from its source, with that module
 replaced, and compares: byte for byte the same (24 s). It has no part in test.sh.
 

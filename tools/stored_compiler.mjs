@@ -53,6 +53,9 @@ def write_out(path, data):
     for i in range(0, len(data), 4096):
         print("%s: %s" % (path, " ".join([str(b) for b in data[i:i + 4096]])))
 
+def as_list(x):
+    return x
+
 def arguments():
     return ${JSON.stringify([...TOOL_FLAGS, MAIN, "out"])}
 `);
