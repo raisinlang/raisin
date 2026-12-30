@@ -90,6 +90,8 @@
 //!                   (`raisin serve`) pauses and stops it when asked to, by
 //!                   a line on file descriptor 3 (`pause`, `stop`), and says
 //!                   when that is done by a line on standard input
+//!   --of=N          with --rollback: the release that is to go
+//!   --note          only says which release runs, and which one it could go back to
 //!   --into=FILE     with --live, for one of several copies: FILE, which `stop`
 //!                   makes a copy of the journal, is rolled back instead, and
 //!                   the program isn't stopped (copies.zig)
@@ -241,6 +243,8 @@ const Options = struct {
     expect: ?struct { key: []const u8, leads: []const u8, asked: []const u8 } = null,
     live: bool = false,
     into: ?[]const u8 = null,
+    of: u32 = 0,
+    note: bool = false,
     backup: ?[]const u8 = null,
     restore: ?[]const u8 = null,
     until: ?[]const u8 = null,
@@ -287,6 +291,8 @@ const Options = struct {
             o.upgrade = .yes;
         } else if (after(x, "--upgrade=")) |v| {
             o.upgrade = if (eql(u8, v, "check")) .check else if (eql(u8, v, "key")) .key else return false;
+        } else if (after(x, "--of=")) |v| {
+            o.of = std.fmt.parseInt(u32, v, 10) catch return false;
         } else if (after(x, "--into=")) |v| {
             o.into = v;
         } else if (after(x, "--backup=")) |v| {
@@ -295,7 +301,7 @@ const Options = struct {
             o.restore = v;
         } else if (starts(u8, x, "--until=")) {
             o.until = x["--until=".len..];
-        } else inline for (.{ .{ "--releases", "releases" }, .{ "--copy", "copy" }, .{ "--replay", "replay" }, .{ "--release", "anew" }, .{ "--resume", "resume" }, .{ "--which", "which" }, .{ "--finish", "finish" }, .{ "--live", "live" }, .{ "--play_on", "play_on" } }) |f| {
+        } else inline for (.{ .{ "--releases", "releases" }, .{ "--copy", "copy" }, .{ "--replay", "replay" }, .{ "--release", "anew" }, .{ "--resume", "resume" }, .{ "--which", "which" }, .{ "--finish", "finish" }, .{ "--live", "live" }, .{ "--note", "note" }, .{ "--play_on", "play_on" } }) |f| {
             if (eql(u8, x, f[0])) {
                 @field(o, f[1]) = true;
                 break;
@@ -433,7 +439,7 @@ pub const Command = struct {
         }
         // (a native program is the file, and what isn't an option is its own)
         const about = if (native) try abouts.ofSelf(a) else null;
-        const does = o.rollback != null or o.backup != null or o.restore != null or o.until != null or o.finish or o.play_on; // (it isn't run)
+        const does = o.rollback != null or o.backup != null or o.restore != null or o.until != null or o.finish or o.play_on or o.note; // (it isn't run)
         if (native) {
             const own_args = c.args.items;
             c.args = .empty;
@@ -460,12 +466,16 @@ pub const Command = struct {
             journals.finish(k.journal, a, path) catch |x| return c.failed("can't use {s}: {s}", .{ path, if (x == error.Failed) k.journal.why else files.why(x) });
         }
         if (o.finish) return 0;
+        if (o.note) {
+            try c.answer(try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.askRelease(Value, "release_note", .{o.journal orelse return c.wrong("--note needs a journal (--journal=FILE)", .{})}), .{})}));
+            return 0;
+        }
         if (o.rollback) |how| {
             const path = o.journal orelse return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
             if (file != null) return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
             const k = try c.own();
             if (o.live) k.disk.server = askServer;
-            const fine = k.askRelease(bool, a, print, "roll_back", .{ path, how, o.live, o.into }) catch |e| return c.failed("can't roll back {s}: {s}", .{ path, c.reason(e) });
+            const fine = k.askRelease(bool, a, print, "roll_back", .{ path, how, o.live, o.into, o.of }) catch |e| return c.failed("can't roll back {s}: {s}", .{ path, c.reason(e) });
             return if (fine) 0 else 1;
         }
         const plays = eql(u8, o.mode, "play");

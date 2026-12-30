@@ -319,16 +319,21 @@ def _files_of(w):
 def _day(rel):
     return day(int_of(rel["number"]), str_of(rel["date"]))
 
-def roll_back(path, mode, live, into):
+def roll_back(path, mode, live, into, of = 0):
     """Rolls the journal at path back, or (mode "check") only says what that
     comes to; mode "accept:ID": though it has that list of problems. live: a
     server runs the program, which pauses and stops it when asked. into: the
     switch is made in the journal at that path instead, a copy of this one
     which the server made as it stopped the program, and whose files it
-    writes. True if all is well."""
+    writes. of: the release that is to go (0: the current one). True if all is well."""
     cur = current_release(path)
     if cur is None:
         fail("%s.releases has no release: only what ran with --releases can be rolled back" % path)
+    if of > 0 and int_of(cur["number"]) != of:
+        if int_of(dict_of(cur.get("rolledBack")).get("number")) == of:
+            say("Release %d was rolled back already." % of)
+            return True
+        fail("release %d runs by now, and not release %d: ask again" % (int_of(cur["number"]), of))
     if (cur.get("pending") ?? False) == True:
         back = cur.get("rolledBack") is not None
         what = "rollback" if back else "upgrade"

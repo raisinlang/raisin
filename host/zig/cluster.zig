@@ -1599,6 +1599,18 @@ pub const Cluster = struct {
         }
     }
 
+    /// ... of the group, at a server that has a copy of it: all that is said.
+    pub fn askBack(k: *Cluster, a: Allocator, to: []const u8, group: u16, line: []const u8) ![]const u8 {
+        const l = try a.create(Link);
+        try copies.connectTo(l, to, k.key, .back, group);
+        defer _ = c.close(l.fd);
+        copies.within(l.fd, 0);
+        try put(l, a, &.{line});
+        var out: std.ArrayList(u8) = .empty;
+        var buf: [4096]u8 = undefined;
+        while (true) try out.appendSlice(a, buf[0 .. l.read(&buf) catch return out.items]);
+    }
+
     fn back(k: *Cluster, a: Allocator, l: *Link) !void {
         const line = try get(l, a);
         const fd = try @import("live.zig").connect(a, k.journal) orelse return error.Closed;

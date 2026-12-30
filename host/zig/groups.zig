@@ -26,6 +26,7 @@ const grpc = @import("grpc.zig");
 const serve = @import("serve.zig");
 const Fronts = @import("fronts.zig").Fronts;
 const command = @import("command.zig");
+const live = @import("live.zig");
 const asks = @import("readers.zig").asks;
 const writeSynced = @import("cluster.zig").writeSynced;
 const unavailable = @import("cluster.zig").Cluster.unavailable;
@@ -110,7 +111,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
             x.groups = if (eql(u8, v, "auto")) 0 else std.fmt.parseInt(u32, v, 10) catch MOST + 1;
             if (x.groups.? > MOST or x.groups.? == 0 and !eql(u8, v, "auto")) return wrong("--groups=N: want a number, 1 to {d}, or auto", .{MOST});
         } else {
-            for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} can't be used with --independent-by yet", .{y});
+            for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} is given without --independent-by and the like: the server knows them", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
             for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups" }) |y| {
                 if (eql(u8, name, y)) break;
@@ -320,6 +321,11 @@ pub const Front = struct {
     signer: auth.Signer = undefined,
     health: grpc.Health = .{},
     views: *Views = undefined,
+    release: []const u8 = "", // the last group's, when these were made
+    tried: i64 = 0, // when they were to be made last
+    switcher: live.Server = .{ .begin = undefined, .waits = undefined, .pause = undefined, .stop = undefined, .again = undefined, .passes = passes },
+    switches: ?*live.Listener = null,
+    changing: std.atomic.Value(bool) = .init(false),
     busy: std.atomic.Value(usize) = .init(0), // requests with one answer that are being passed on
 
     mutex: std.Io.Mutex = .init,
@@ -460,6 +466,12 @@ pub const Front = struct {
         };
         f.health.knows(services.items, true);
         if (f.among) |x| x.opened.store(true, .release);
+        f.release = f.releaseOf(a, &f.groups[n - 1]);
+        if (journal.len > 0 and !o.play) f.switches = live.Listener.start(a, journal, &f.switcher) catch |e| blk: {
+            say("warning: --upgrade and --rollback will need the server stopped: {s}", .{files.why(e)});
+            break :blk null;
+        };
+        defer if (f.switches) |l| l.close();
         if (calls) |*x| {
             say("grpc://{s}", .{grpc_name});
             _ = try std.Thread.spawn(.{}, h2.Server.work, .{x});
@@ -684,7 +696,7 @@ pub const Front = struct {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const a = arena.allocator();
-        const m = for (f.methods) |*m| {
+        const m = for (f.keysNow().methods) |*m| {
             if (eql(u8, m.path, path)) break m;
         } else return s.end(null, .{ .code = .UNIMPLEMENTED, .message = try std.fmt.allocPrint(a, "{s}: there is no such method", .{path}) });
         const n: u32 = @intCast(f.groups.len);
@@ -978,10 +990,156 @@ pub const Front = struct {
         @atomicStore(*const Keys, &f.keys, k, .release);
     }
 
+    // ---- another release (release/together.ray)
+
+    const Round = struct { i32, i32, []const u8 };
+    const Ask = struct { u32, []const u8 };
+
+    fn passes(x: *live.Server, a: Allocator, line_: []const u8, what: live.What, fd: c.fd_t) anyerror!bool {
+        const f: *Front = @alignCast(@fieldParentPtr("switcher", x));
+        if (f.changing.swap(true, .acquire)) {
+            live.tell(a, fd, "raisin: the program is being rolled back or upgraded already\n\x001\n", .{});
+            return true;
+        }
+        defer f.changing.store(false, .release);
+        errdefer x.why = f.why;
+        const status = try f.changes(a, line_, what, fd);
+        live.tell(a, fd, "\x00{d}\n", .{status});
+        return true;
+    }
+
+    fn changes(f: *Front, a: Allocator, asked: []const u8, what: live.What, fd: c.fd_t) !i32 {
+        var line_ = asked;
+        if (what == .note or what == .key) return error.InvalidArgument;
+        if (what == .upgrade) {
+            const u = what.upgrade;
+            if (u.descriptor.len > 0) {
+                const path = if (std.fs.path.isAbsolute(u.descriptor)) u.descriptor else try std.fs.path.join(a, &.{ u.dir, u.descriptor });
+                const set = files.read(a, path) catch |e| return f.failed("{s}: {s}", .{ path, files.why(e) });
+                const methods = (proto.Pool.init(a, set) catch return f.failed("{s}: not a descriptor set", .{path})).methods;
+                const was = f.keysNow();
+                const now: *const Keys = try .of(a, was.split, methods, &f.why);
+                if (try now.moves(a, was)) |why| return f.failed("{s}\nNot upgraded: all groups go on as before.", .{why});
+            }
+            // (others are to have the same program)
+            if (f.among != null) line_ = for (f.groups) |*g| {
+                if (!f.isHere(g)) continue;
+                const got = try live.askText(a, try f.journalOf(a, g), try std.fmt.allocPrint(a, "--key {f}", .{std.json.fmt(u, .{})})) orelse continue;
+                if (got.status != 0) return f.failed("{s}", .{std.mem.trim(u8, after(got.text, "raisin: ") orelse got.text, " \n")});
+                break std.mem.trim(u8, got.text, "\n");
+            } else return f.failed("the program doesn't run on this server: ask beside another one (--servers says what each has)", .{});
+        }
+        const shared = try a.create(command.Shared);
+        shared.* = try .init(gpa);
+        const k = command.Keepers.start(&shared.tools) catch |e| return if (e == error.Failed) f.failed("{s}", .{shared.tools.why}) else e;
+        const away: []const []const u8 = if (f.among) |x| try x.away(a) else &.{};
+        var rounds: std.ArrayList([]const Round) = .empty;
+        while (true) {
+            const got = k.askRelease(struct { text: []const u8, ask: []const Ask, status: i32 }, a, warns, "all_groups", .{ line_, @as(u32, @intCast(f.groups.len)), rounds.items, away }) catch |e| return if (e == error.Failed) f.failed("{s}", .{k.why}) else e;
+            if (got.ask.len == 0) {
+                if (f.among == null) f.follows(f.releaseOf(a, &f.groups[f.groups.len - 1])) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) f.why else files.why(e)});
+                live.tell(a, fd, "{s}", .{got.text});
+                return got.status;
+            }
+            var b: [1]u8 = undefined;
+            if (c.recv(fd, &b, 1, c.MSG.DONTWAIT) == 0) return 1; // (whoever asked has given up)
+            try rounds.append(a, try f.askGroups(a, got.ask));
+        }
+    }
+
+    // Asks groups, each its line. Those that one server leads take turns, so that it has cores left for what it serves.
+    fn askGroups(f: *Front, a: Allocator, all: []const Ask) ![]const Round {
+        const Each = struct {
+            f: *Front,
+            all: []const Ask,
+            by: []const []const u8, // who leads each
+            arenas: []std.heap.ArenaAllocator,
+            out: []Round,
+
+            fn does(x: @This(), i: usize) void {
+                for (x.by[0..i]) |y| if (eql(u8, y, x.by[i])) return; // (the first of them does them all)
+                for (x.all[i..], x.by[i..], x.out[i..], x.arenas[i..]) |y, by, *to, *arena| if (eql(u8, by, x.by[i])) {
+                    const got = x.f.askGroup(arena.allocator(), &x.f.groups[y[0] - 1], y[1]) catch |e| live.Answer{ .text = files.why(e), .status = 1 };
+                    to.* = .{ @intCast(y[0]), got.status, got.text };
+                };
+            }
+        };
+        const n = all.len;
+        const x = Each{ .f = f, .all = all, .by = blk: {
+            const by = try a.alloc([]const u8, n);
+            for (by, all) |*to, y| to.* = if (f.among) |z| z.leaderOf(y[0]) else "";
+            break :blk by;
+        }, .arenas = try a.alloc(std.heap.ArenaAllocator, n), .out = try a.alloc(Round, n) };
+        for (x.arenas) |*y| y.* = .init(gpa);
+        defer for (x.arenas) |y| y.deinit();
+        each(n, x, Each.does);
+        for (x.out) |*y| y[2] = try a.dupe(u8, y[2]);
+        return x.out;
+    }
+
+    // ... again for a while, if it has no leader, or that one ended: asked twice, nothing is done twice.
+    fn askGroup(f: *Front, a: Allocator, g: *Group, line_: []const u8) !live.Answer {
+        const until = h2.clock() + 30_000;
+        var last = live.Answer{ .text = try std.fmt.allocPrint(a, "group {d} can't be reached", .{g.number}), .status = 1 };
+        var n: usize = 0;
+        while (true) : (n += 1) {
+            const got = if (f.isHere(g)) try live.askText(a, try f.journalOf(a, g), line_) else if (f.among) |x| blk: {
+                const to = x.changesAt(g.number, n) orelse break :blk null;
+                break :blk live.Answer.of(x.k.askBack(a, to, @intCast(g.number), line_) catch "");
+            } else null;
+            if (got) |y| {
+                last = y;
+                if (y.status == 0) return y;
+                const passing = for ([_][]const u8{ "no copy of the server leads", "leads no more: ask again", "can't be reached any more", "can't be asked", "being rolled back or upgraded already" }) |t| {
+                    if (std.mem.indexOf(u8, y.text, t) != null) break true;
+                } else false;
+                if (!passing) return y;
+            }
+            if (h2.clock() > until or f.stopped()) return last;
+            pause(200);
+        }
+    }
+
+    fn journalOf(f: *const Front, a: Allocator, g: *const Group) ![]const u8 {
+        return std.fmt.allocPrint(a, "{s}.group{d}", .{ f.journal, g.number });
+    }
+
+    /// Which release a group runs here.
+    pub fn releaseOf(f: *const Front, a: Allocator, g: *const Group) []const u8 {
+        if (f.journal.len == 0) return "";
+        return std.mem.trim(u8, files.read(a, std.fmt.allocPrint(a, "{s}.group{d}.releases/current", .{ f.journal, g.number }) catch return "") catch "", " \n");
+    }
+
+    /// The last of the groups runs that release now, and so all do: the pages are made with that one's.
+    pub fn follows(f: *Front, release: []const u8) !void {
+        if (release.len == 0 or eql(u8, release, f.release) or h2.clock() - f.tried < 2000) return;
+        const first = f.release.len == 0;
+        const own = try gpa.dupe(u8, release);
+        if (!first) {
+            f.tried = h2.clock();
+            const g = &f.groups[f.groups.len - 1];
+            const set = (try f.fromLeader(f.a, g, "methods")).body;
+            const keys = if (set.len > 0) blk: {
+                const methods = (proto.Pool.init(f.a, set) catch return f.failed("its descriptor set can't be read", .{})).methods;
+                break :blk try Keys.of(f.a, f.keysNow().split, methods, &f.why);
+            } else f.keysNow();
+            if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
+            f.setKeys(keys);
+            f.tried = 0;
+        }
+        f.release = own;
+    }
+
+    fn fromLeader(f: *Front, a: Allocator, g: *Group, comptime what: []const u8) !web.Answer {
+        const r = web.Request{ .method = "GET", .path = INSIDE ++ what, .target = "/%25group/" ++ what, .headers = &.{} };
+        const got = if (f.among) |x| (if (eql(u8, x.leaderOf(g.number), x.k.address)) try toOne(a, &r, g) else try x.page(a, &r, g.number) orelse return error.Gone) else try toOne(a, &r, g);
+        return if (got.status == 200) got else error.Gone;
+    }
+
     /// Another of the servers was given more keys: these hold from now on.
     pub fn takesKeys(f: *Front, a: Allocator, split: []const u8) !void {
         if (eql(u8, f.keysNow().split, split)) return;
-        const keys: *const Keys = try .of(a, split, f.methods, &f.why);
+        const keys: *const Keys = try .of(a, split, f.keysNow().methods, &f.why);
         if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
         f.setKeys(keys);
         say("the events are split with {s} from now on", .{try keys_.optionsOf(a, split)});
@@ -990,7 +1148,7 @@ pub const Front = struct {
     fn startPages(f: *Front, keys: *const Keys, was: ?*const Keys) !*Views {
         const a = f.a;
         const n = @max(f.o.readers, 1);
-        const got = toOne(a, &.{ .method = "GET", .path = INSIDE ++ "config", .target = "/%25group/config", .headers = &.{} }, &f.groups[0]) catch return f.failed("group 1 can't be reached", .{});
+        const got = f.fromLeader(a, &f.groups[f.groups.len - 1], "config") catch return f.failed("group {d} can't be reached", .{f.groups.len});
         var conf = try std.json.parseFromSliceLeaky(Value, a, got.body, .{ .parse_numbers = false });
         // (as a group's, but that it runs nothing)
         for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes" }) |k| _ = conf.object.orderedRemove(k);
