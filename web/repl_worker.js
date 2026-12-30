@@ -13,7 +13,7 @@
 // "started", error, transcript}; the files of its repository can be read,
 // {type: "edit-file", path, text} saying what the user made of one (null: it is
 // as on GitHub again): what runs from then on reads it,
-// tools: {compiler, checker}, the WebAssembly.Modules to use, or null for the
+// tools: {compiler, checker, base}, the WebAssembly.Modules to use, or null for the
 // site's (web/pages/, when a pull request changes them);
 // then {type: "line", line} for each line typed, and {type: "complete", id,
 // text, cursor, at?} for Tab (at: in an earlier input being edited, {num,
@@ -52,6 +52,7 @@
 // Files live in memory: read_file/write_file and load() see the files
 // written in this session (the session file itself is session.ray).
 import { Session } from "./host/repl_core.mjs";
+import { against } from "./host/wasmhost.mjs";
 import { repoReader } from "./github/repo_reader.js";
 
 let session = null;
@@ -87,18 +88,17 @@ async function init(flags, journal, schema, file, tools) {
   let checker = null, checkerError = null;
   const checkerThere = (tools ? Promise.resolve(tools.checker) : compiled("typecheck.wasm", fetch("typecheck.wasm")))
     .then((m) => (checker = m), (e) => (checkerError = e));
-  // The site's base is its compiler's, for the default options. Inputs work
-  // without it, but take longer: so a new session doesn't wait for it, and
-  // one with inputs to run does.
-  const based = !tools && !flags.includes("--starlarkcompat");
-  const loadBase = () => compiled("base.wasm", fetch("base.wasm")).catch(() => null);
   let compiler, sessionModule, base;
   try {
+    // (the site's programs are compiled against its base)
     [compiler, sessionModule, base] = await Promise.all([
       tools ? tools.compiler : compiled("compiler.wasm", fetch("compiler.wasm")),
       compiled("session.wasm", fetch("session.wasm")),
-      based && (journal || file) ? loadBase() : null,
+      compiled("base.wasm", fetch("base.wasm")),
     ]);
+    against(sessionModule, base);
+    if (tools) base = tools.base;
+    else against(compiler, base);
   } catch (e) {
     post({
       type: "fatal",
@@ -130,7 +130,7 @@ async function init(flags, journal, schema, file, tools) {
     err: (text) => text && post({ type: "err", text }),
     checker() {
       if (checkerError) throw checkerError;
-      return checker;
+      return tools || !checker ? checker : against(checker, base);
     },
     onChange() {
       const saved = {};
@@ -157,7 +157,6 @@ async function init(flags, journal, schema, file, tools) {
     post({ type: "started", error: r.ok ? null : r.error, transcript: r.transcript ?? [] });
   }
   post({ type: "ready" });
-  if (based && !base) loadBase().then((m) => session.useBase(m));
   await checkerThere;
 }
 

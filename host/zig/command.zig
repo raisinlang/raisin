@@ -14,12 +14,6 @@
 //!   --compiler=FILE.wasm
 //!                   compile with this compiler (e.g. out/stage2.wasm);
 //!                   default: compiler/main.ray, itself compiled when needed
-//!   --whole         compile it as one module, as what runs with a journal, is
-//!                   served or tests (--test) always is. Otherwise it is
-//!                   compiled against raisin's runtime and prelude, which are
-//!                   compiled once for all programs (compiler/link.ray): in a
-//!                   fraction of the time, but what computes much can run
-//!                   up to a quarter slower
 //!   --compile       only compile (if needed), don't run: as python -m py_compile
 //!   --forms=DIR     type-check it with the forms of DIR's templates (as
 //!                   `raisin serve` serves it: typecheck.zig's --forms)
@@ -188,7 +182,7 @@ const USAGE = if (native)
 else
     \\usage: raisin <file.wasm, or a native program> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
-    \\              [--compiler=FILE.wasm] [--whole] [--compile] [--forms=DIR] [--mode=play|releasable|safe]
+    \\              [--compiler=FILE.wasm] [--compile] [--forms=DIR] [--mode=play|releasable|safe]
     \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh] [--releases [--release_with=FILE]... [--replay]]]
     \\              [--changes[=live] [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
     \\       raisin --journal=FILE --rollback[=check|accept:LIST]
@@ -216,7 +210,6 @@ const Options = struct {
     flags: std.ArrayList([]const u8) = .empty, // the compiler's options
     compiler: ?[]const u8 = null,
     compile_only: bool = false,
-    whole: bool = false, // as one module, not against a base (tools.zig's compileBased)
     native: bool = false, // raisin build
     output: []const u8 = "",
     site_: ?Site = null, // that program's, if it is a server
@@ -255,8 +248,6 @@ const Options = struct {
             o.compiler = v;
         } else if (eql(u8, x, "--compile")) {
             o.compile_only = true;
-        } else if (eql(u8, x, "--whole")) {
-            o.whole = true;
         } else if (after(x, "--forms=")) |v| {
             o.forms = v;
         } else if (after(x, "--mode=")) |v| {
@@ -306,7 +297,7 @@ const Options = struct {
 
     // Does it say how a program is compiled?
     fn compiles(x: []const u8) bool {
-        for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat", "--compile", "--whole" }) |f| if (eql(u8, x, f)) return true;
+        for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat", "--compile" }) |f| if (eql(u8, x, f)) return true;
         for ([_][]const u8{ "--descriptor_set=", "--compiler=", "--forms=" }) |f| if (starts(u8, x, f)) return true;
         return false;
     }
@@ -516,18 +507,12 @@ pub const Command = struct {
             if (o.@"resume" and rel == .null) return c.failed("{s}.releases has no release to run", .{path});
         }
         var bytes: []const u8 = "";
-        var base: ?*engine.Module = null;
         var sources: Value = .null;
         var of: ?abouts.About = about; // a native program's
         if (native) {
             if (o.journal != null and (recording or o.save != null)) bytes = try files.read(a, "/proc/self/exe");
         } else if (star) {
-            // (what has a journal or is served is one module, as is what tests)
-            if (o.journal != null or c.called != null or c.other != null) o.whole = true;
-            for (o.flags.items) |f| if (eql(u8, f, "--test")) {
-                o.whole = true;
-            };
-            const r = compile(a, &c.shared.tools, file.?, o, &base) catch |x| {
+            const r = compile(a, &c.shared.tools, file.?, o) catch |x| {
                 c.why = c.shared.tools.why;
                 return x;
             };
@@ -630,7 +615,6 @@ pub const Command = struct {
         }
         var why: []const u8 = "";
         const module = if (native) engine.module("main").? else c.shared.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
-        if (!native) if (base) |b| try module.against(b);
         o.run.keys = null;
         const its = try apart.ownArgs(a, args_, &o.run.keys);
         if (c.called) |to| {
@@ -815,8 +799,7 @@ fn build(a: Allocator, args: []const [:0]const u8) !i32 {
     };
     var t = Tools{ .a = a, .root = try root(a), .engine = engine.Engine.init() };
     o.output = output orelse f[0 .. f.len - ".ray".len];
-    var base: ?*engine.Module = null; // (it has none)
-    const r = compile(a, &t, f, &o, &base) catch |x| switch (x) {
+    const r = compile(a, &t, f, &o) catch |x| switch (x) {
         error.Failed => {
             files.put(2, t.why);
             return 1;
@@ -831,8 +814,7 @@ pub fn compileNative(a: Allocator, t: *Tools, file: []const u8, flags: []const [
     var o = Options{ .native = true, .output = output, .forms = forms, .site_ = site };
     try o.flags.appendSlice(a, flags);
     if (mode.len > 0) o.mode = mode;
-    var base: ?*engine.Module = null; // (it has none)
-    return (try compile(a, t, file, &o, &base)).status;
+    return (try compile(a, t, file, &o)).status;
 }
 
 // raisin's own directory: the one that has bin/, with this program.
@@ -844,8 +826,7 @@ pub fn root(a: Allocator) ![]const u8 {
 
 const Compiled = union(enum) { bytes: []const u8, status: i32 };
 
-// base: gets the base that the program is compiled against, unless it is whole.
-fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options, base: *?*engine.Module) !Compiled {
+fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
     if (o.compiler) |c| try t.useCompiler(files.read(a, c) catch |x| {
         try say(a, "raisin: {s}, open '{s}'\n", .{ files.why(x), c });
         return .{ .status = 1 };
@@ -866,7 +847,7 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options, base: *?*engi
     if (!o.compile_only) {
         const c = try t.check(file, o.flags.items, forms);
         if (c.status != .fine) {
-            _ = if (o.whole or o.native) try t.compile(file, flags) else (try t.compileBased(file, flags)).bytes; // (a compile error is told first)
+            _ = try t.compile(file, flags); // (a compile error is told first)
             files.put(2, c.text);
             files.put(2, if (c.status == .errors) "raisin: not run: it has type errors\n" else "raisin: the type checker failed\n");
             return .{ .status = if (c.status == .errors) 1 else 3 };
@@ -889,11 +870,7 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options, base: *?*engi
         try @import("native.zig").build(t, file, flags, try t.checkOptions(o.flags.items, o.forms), o.site_, o.output);
         return .{ .status = 0 };
     }
-    const bytes = if (o.whole) try t.compile(file, flags) else blk: {
-        const x = try t.compileBased(file, flags);
-        base.* = x.base;
-        break :blk x.bytes;
-    };
+    const bytes = try t.compile(file, flags);
     files.put(2, warnings);
     if (o.compile_only) return .{ .status = 0 };
     return .{ .bytes = bytes };

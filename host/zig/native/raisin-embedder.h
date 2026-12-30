@@ -14,7 +14,7 @@ struct raisin_type {
   uint32_t array;
   uint64_t refs;  // which words of a struct are references; an array: 1 if its elements are
 };
-extern const struct raisin_type *raisin_types; // of all units (common.zig)
+extern const struct raisin_type *raisin_types; // the base's (common.zig)
 
 static inline size_t gc_finalizer_priority_count(void) { return 1; }
 static inline int gc_is_valid_conservative_ref_displacement(uintptr_t d) { return d == 0; }

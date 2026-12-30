@@ -1,8 +1,10 @@
 //! Runs the programs that are built into this one as native code (lib/zig.ray),
 //! for host.zig: with what engine_v8.zig has of the same name. Each is a unit
-//! (native/common.zig); they share a thread, a stack and a collector. A
-//! unit can be run several times at once, by this: its variables are in one
-//! place, so those of another run of it are kept aside meanwhile.
+//! (native/common.zig), and so is the base that they are compiled against
+//! (compiler/link.ray); they share a thread, a stack and a collector. A
+//! unit can be run several times at once, and the base is part of every run,
+//! by this: its variables are in one place, so those of other runs are kept
+//! aside meanwhile.
 const std = @import("std");
 const host = @import("host.zig");
 const files = @import("files.zig");
@@ -31,19 +33,37 @@ const NAMES = common.UNITS;
 
 pub const Module = struct {
     unit: *const common.Unit,
-    debug: Debug,
-    first: []const u8, // its variables, as they are before it runs
-    in_place: ?*Program = null, // whose variables are where its code has them
+    marks: Marks,
+    debug: Debug = undefined,
+    vars: []u8, // where its code has its variables
+    first: []const u8, // as they are before it runs (none is an object)
+    in_place: ?*Program = null, // whose are there
+    ready: bool = false, // has it made what is the same for each run?
     active: bool = false, // is it being called?
 
-    fn vars(m: *const Module) []u8 {
-        return m.unit.vars[0 .. @intFromPtr(m.unit.vars_end) - @intFromPtr(m.unit.vars)];
+    fn of(u: *const common.Unit) !Module {
+        const vars = u.vars[0 .. @intFromPtr(u.vars_end) - @intFromPtr(u.vars)];
+        return .{ .unit = u, .marks = .{ .unit = u }, .vars = vars, .first = try gpa.dupe(u8, vars) };
     }
-    fn mem(m: *const Module) []u8 {
-        return @constCast(m.unit.mem.all());
+    fn init(m: *Module) void {
+        if (!m.ready) m.unit.init();
+        m.ready = true;
+    }
+
+    // Puts p's variables in place, and those that are there aside, at `at` of what is a program's.
+    fn place(m: *Module, p: *Program, at: usize) !void {
+        if (m.in_place == p) return;
+        if (m.in_place) |other| {
+            // (release/main.ray's are more, but it never runs twice at once)
+            if (at + m.vars.len > aside[other.index].len) return error.TooManyVariables;
+            @memcpy(aside[other.index][at..][0..m.vars.len], m.vars);
+        }
+        m.in_place = p;
+        @memcpy(m.vars, if (p.began) aside[p.index][at..][0..m.vars.len] else m.first);
     }
 };
 
+var base: Module = undefined;
 var modules: [NAMES.len]?Module = undefined;
 var bottom: usize = 0; // where the stack begins
 
@@ -54,19 +74,19 @@ fn unitOf(comptime name: []const u8) ?*const common.Unit {
 /// Before anything else here, by the thread that runs programs, near the beginning of its stack.
 pub fn start() !void {
     bottom = @frameAddress() + 16;
-    // (its pages are only taken where they are used)
-    const types = try std.heap.page_allocator.alloc(common.Type, NAMES.len * common.TYPES);
     inline for (NAMES, &modules) |name, *m| {
         m.* = null;
         if (unitOf(name)) |u| {
-            @memcpy(types[u.base..][0..u.types_count], u.types[0..u.types_count]);
-            m.* = .{ .unit = u, .debug = .{ .unit = u }, .first = undefined };
-            m.*.?.first = try gpa.dupe(u8, m.*.?.vars());
+            m.* = try .of(u);
+            m.*.?.debug = .{ .own = &m.*.?.marks, .base = &base.marks };
         }
     }
+    base = try .of(unitOf("base").?);
+    common.raisin_mem_len = base.unit.memory;
     const options = files.env("RAISIN_GC") orelse "heap-size-policy=growable";
-    raisin_gc_init(bottom, try gpa.dupeSentinel(u8, options, 0), types.ptr);
+    raisin_gc_init(bottom, try gpa.dupeSentinel(u8, options, 0), base.unit.types.?);
     mine = true;
+    base.init();
     try faults();
 }
 
@@ -106,9 +126,9 @@ pub const Tools = struct {
 // Programs are here, and their variables while they aren't in place, where the
 // collector finds what they refer to: it looks through all of a program's own data.
 var programs: [8]?Program = @splat(null);
-var aside: [programs.len][1 << 16]u8 align(8) = undefined;
+var aside: [programs.len][1 << 15]u8 align(8) = undefined; // (the base's, then its own)
 
-var now: *Program = undefined; // the one that runs
+var now: ?*Program = null; // the one that runs
 
 pub const Program = struct {
     pub const Ref = usize;
@@ -117,7 +137,8 @@ pub const Program = struct {
     debug: *Debug,
     host: Host,
     index: usize,
-    mem: []u8 = &.{}, // while it isn't in place
+    mem: []u8, // what it shares with the host
+    began: bool = false,
     top: usize = 0, // where its part of the stack begins
     passing: Passing = undefined,
 
@@ -141,17 +162,18 @@ pub const Program = struct {
         const i = for (programs, 0..) |x, i| {
             if (x == null) break i;
         } else return error.TooManyPrograms;
-        programs[i] = .{ .module = m, .debug = &m.debug, .index = i, .host = undefined };
+        const mem = try gpa.alloc(u8, base.unit.memory);
+        @memset(mem, 0);
+        programs[i] = .{ .module = m, .debug = &m.debug, .index = i, .host = undefined, .mem = mem };
         const p = &programs[i].?;
         p.host = .{ .engine = p, .client = client, .args = args };
-        try p.place();
-        @memcpy(m.vars(), m.first);
-        @memset(m.mem(), 0);
         return p;
     }
 
     pub fn close(p: *Program) void {
-        if (p.module.in_place == p) p.module.in_place = null;
+        for ([_]*Module{ &base, p.module }) |m| if (m.in_place == p) {
+            m.in_place = null;
+        };
         gpa.free(p.mem);
         p.host.deinit();
         @memset(&aside[p.index], 0);
@@ -163,45 +185,35 @@ pub const Program = struct {
         return p.enter(.again);
     }
 
-    // Puts its variables in place, and those that are there aside.
+    // Puts what is its own where the code has it.
     fn place(p: *Program) !void {
-        const m = p.module;
-        if (m.active) return error.Busy;
-        if (m.in_place == p) return;
-        const vars = m.vars();
-        if (m.in_place) |other| {
-            // (release/main.ray's are more, but it never runs twice at once)
-            if (vars.len > aside[other.index].len) return error.TooManyVariables;
-            if (other.mem.len == 0) other.mem = try gpa.alloc(u8, m.mem().len);
-            @memcpy(other.mem, m.mem());
-            @memcpy(aside[other.index][0..vars.len], vars);
-        }
-        m.in_place = p;
-        if (p.mem.len == 0) return; // (it begins)
-        @memcpy(m.mem(), p.mem);
-        @memcpy(vars, aside[p.index][0..vars.len]);
+        try base.place(p, 0);
+        try p.module.place(p, base.vars.len);
+        p.began = true;
+        common.raisin_mem = p.mem.ptr;
+        now = p;
     }
 
     fn enter(p: *Program, comptime what: enum { begin, again }) !i32 {
-        try p.place();
+        if (p.module.active) return error.Busy;
         const before = now;
+        try p.place();
+        p.module.init();
         p.top = @frameAddress();
         p.module.active = true;
-        now = p;
         const S = struct {
             fn go(c: *anyopaque) callconv(.c) c_int {
                 const x: *Program = @ptrCast(@alignCast(c));
-                const u = x.module.unit;
                 if (what == .begin) {
-                    u.init();
-                    u.main();
-                } else (if (x.host.client.keeps == .entry) u.test_call0 else u.reactive_call0).?(x.host.kept_call.?);
+                    x.module.unit.main.?();
+                } else (if (x.host.client.keeps == .entry) base.unit.test_call0 else base.unit.reactive_call0).?(x.host.kept_call.?);
                 return 0;
             }
         };
         const threw = common.raisin_guard(p, &S.go) != 0;
-        now = before;
         p.module.active = false;
+        now = null;
+        if (before) |x| try x.place(); // (it called the host, which called this)
         if (!threw) return 0;
         return switch (p.passing) {
             .raised => |r| p.host.report(r),
@@ -213,7 +225,7 @@ pub const Program = struct {
     // ---- for host.zig
 
     pub fn memory(p: *Program) []u8 {
-        return p.module.mem();
+        return p.mem;
     }
 
     pub fn stack(p: *Program, a: std.mem.Allocator, limit: usize) ![]u32 {
@@ -238,10 +250,8 @@ pub const Program = struct {
     }
 
     pub fn callnames(p: *Program, a: std.mem.Allocator) ![]const []const u8 {
-        const u = p.module.unit;
-        const count = u.callname_count orelse return &.{};
-        const names = try a.alloc([]const u8, @intCast(count()));
-        for (names, 0..) |*out, i| out.* = try a.dupe(u8, p.memory()[0..@intCast(u.callname_get.?(@intCast(i)))]);
+        const names = try a.alloc([]const u8, @intCast(base.unit.callname_count.?()));
+        for (names, 0..) |*out, i| out.* = try a.dupe(u8, p.memory()[0..@intCast(base.unit.callname_get.?(@intCast(i)))]);
         return names;
     }
 
@@ -250,7 +260,7 @@ pub const Program = struct {
     }
 
     pub fn call(p: *Program, comptime name: []const u8, f: Ref) host.Stop!?*const host.Raised {
-        const g = @field(p.module.unit, name) orelse return p.host.broken("this program has no " ++ name);
+        const g = @field(base.unit, name).?;
         const Call = struct {
             g: *const fn (usize) callconv(.c) void,
             f: usize,
@@ -272,8 +282,44 @@ pub const Program = struct {
 };
 
 /// Which calls of the program's are at which addresses: what trace.zig asks.
-/// Each of a stack's is the index of the mark after it.
+/// Each of a stack's is the index of the mark after it, with BASE added if it is one of the
+/// base's; so are the functions of that.
 const Debug = struct {
+    own: *Marks,
+    base: *Marks,
+    files: []const []const u8 = &.{},
+    builtins: []const []const u8 = &.{},
+    pos: []wasm.Pos = &.{},
+
+    const BASE = 1 << 31;
+
+    fn read(d: *Debug) void {
+        d.own.read();
+        d.base.read();
+        d.files = d.own.files;
+        d.builtins = d.own.builtins;
+        d.pos = d.own.pos;
+    }
+
+    fn at(d: *const Debug, address: usize) ?u32 {
+        return d.own.at(address) orelse if (d.base.at(address)) |i| i | BASE else null;
+    }
+    pub fn indexAt(d: *const Debug, i: usize) usize {
+        return if (i & BASE != 0) d.base.marks[i - BASE].func | BASE else d.own.marks[i].func;
+    }
+    pub fn func(d: *const Debug, index: usize) wasm.Func {
+        const funcs = if (index & BASE != 0) d.base.funcs else d.own.funcs;
+        return if (index % BASE < funcs.len) funcs[index % BASE] else .{};
+    }
+    /// (For the program's own functions: none of the base's has a place that is shown.)
+    pub fn tagAt(d: *const Debug, _: usize, i: usize, _: ?usize) ?usize {
+        const tag = d.own.marks[i].tag;
+        return if (tag == 0) null else tag - 1;
+    }
+};
+
+/// A unit's part of that.
+const Marks = struct {
     unit: *const common.Unit,
     marks: []Place = &.{}, // by address
     ready: bool = false,
@@ -285,7 +331,7 @@ const Debug = struct {
     const Place = struct { address: usize, func: u32, tag: u32 };
 
     // Read when it is first needed: most programs have no errors.
-    fn read(d: *Debug) void {
+    fn read(d: *Marks) void {
         if (d.ready) return;
         d.ready = true;
         var w = wasm.Debug{ .bytes = "", .ends = &.{} };
@@ -307,7 +353,7 @@ const Debug = struct {
         }.less);
     }
 
-    fn at(d: *const Debug, address: usize) ?u32 {
+    fn at(d: *const Marks, address: usize) ?u32 {
         var lo: usize = 0;
         var hi = d.marks.len;
         while (lo < hi) { // the first at or after it
@@ -316,17 +362,6 @@ const Debug = struct {
         }
         if (lo == 0 or lo == d.marks.len or d.marks[lo].func == common.BEFORE or d.marks[lo - 1].func != common.BEFORE) return null;
         return @intCast(lo);
-    }
-
-    pub fn indexAt(d: *const Debug, i: usize) usize {
-        return d.marks[i].func;
-    }
-    pub fn func(d: *const Debug, index: usize) wasm.Func {
-        return if (index < d.funcs.len) d.funcs[index] else .{};
-    }
-    pub fn tagAt(d: *const Debug, _: usize, i: usize, _: ?usize) ?usize {
-        const tag = d.marks[i].tag;
-        return if (tag == 0) null else tag - 1;
     }
 };
 
@@ -338,13 +373,13 @@ export fn raisin_trapped(t: common.Trap) callconv(.c) noreturn {
 }
 
 fn fault(why: []const u8, at: ?usize, fp: usize) noreturn {
-    const all = now.walk(gpa, 200000, at, fp) catch &.{};
-    now.passing = .{ .trap = .{ .why = why, .stack = all } };
+    const all = now.?.walk(gpa, 200000, at, fp) catch &.{};
+    now.?.passing = .{ .trap = .{ .why = why, .stack = all } };
     common.unwind();
 }
 
 export fn raisin_uncaught() callconv(.c) noreturn {
-    now.passing = .{ .thrown = common.raisin_thrown };
+    now.?.passing = .{ .thrown = common.raisin_thrown };
     common.unwind();
 }
 
@@ -388,11 +423,11 @@ fn done(got: anytype) result(@TypeOf(got)) {
     if (@typeInfo(@TypeOf(got)) != .error_union) return got;
     return got catch |e| {
         switch (@as(anyerror, e)) {
-            error.Passing => if (now.passing == .thrown) common.throw(now.passing.thrown),
-            error.Raised => now.passing = .{ .raised = now.host.raised },
+            error.Passing => if (now.?.passing == .thrown) common.throw(now.?.passing.thrown),
+            error.Raised => now.?.passing = .{ .raised = now.?.host.raised },
             else => {
-                _ = @intFromError(now.host.broken(@errorName(e)));
-                now.passing = .{ .raised = now.host.raised };
+                _ = @intFromError(now.?.host.broken(@errorName(e)));
+                now.?.passing = .{ .raised = now.?.host.raised };
             },
         }
         common.unwind();
@@ -406,27 +441,27 @@ fn wrapped(comptime name: []const u8) Wrapped(name) {
     return switch (P.len) {
         1 => struct {
             fn go() callconv(.c) R {
-                return done(f(&now.host));
+                return done(f(&now.?.host));
             }
         }.go,
         2 => struct {
             fn go(a: P[1].?) callconv(.c) R {
-                return done(f(&now.host, a));
+                return done(f(&now.?.host, a));
             }
         }.go,
         3 => struct {
             fn go(a: P[1].?, b: P[2].?) callconv(.c) R {
-                return done(f(&now.host, a, b));
+                return done(f(&now.?.host, a, b));
             }
         }.go,
         4 => struct {
             fn go(a: P[1].?, b: P[2].?, c: P[3].?) callconv(.c) R {
-                return done(f(&now.host, a, b, c));
+                return done(f(&now.?.host, a, b, c));
             }
         }.go,
         5 => struct {
             fn go(a: P[1].?, b: P[2].?, c: P[3].?, d: P[4].?) callconv(.c) R {
-                return done(f(&now.host, a, b, c, d));
+                return done(f(&now.?.host, a, b, c, d));
             }
         }.go,
         else => @compileError(name),

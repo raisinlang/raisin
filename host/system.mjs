@@ -2,7 +2,7 @@
 // (NOTES.md, "Host code in raisin"): it runs one (Raisin), and answers what
 // it asks to run compiled programs (Programs). It uses no Node-only API, so
 // a browser runs it too.
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { against, loadModule, namesOf, runModule } from "./wasmhost.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -84,23 +84,15 @@ export class Raisin {
  * named(name): the WebAssembly.Module that it calls so, or null if there is
  * none (then the name is the path of its Wasm). readFile, writeFile: the
  * programs' file access, as runModule's (default: Node's). base: the module
- * that "compiler" is to compile programs against, and that those are then
- * run with (compiler/link.ray), or null.
+ * that "compiler" is to compile programs against (compiler/link.ray).
  */
 export class Programs {
   constructor({ named = () => null, readFile, writeFile, base = null } = {}) {
     Object.assign(this, { named, readFile, writeFile });
-    this.bases = new Map(); // what the compiler wrote -> the base that it needs, or null
-    this.useBase(base);
+    this.base = base;
     this.read = readFile ?? globalThis.process?.getBuiltinModule?.("node:fs").readFileSync;
     this.live = new Map(); // id -> program
     this.lastId = 0;
-  }
-
-  /** Compile programs against base from now on. */
-  useBase(base) {
-    this.base = base;
-    this.names = base && new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
   }
 
   /** The answer to a question of system/programs.ray's, or undefined if q isn't one. */
@@ -129,11 +121,11 @@ export class Programs {
     const out = [];
     let err = "";
     const status = runModule(module, {
-      progArgs: this.base && program === "compiler" ? [`--base=${NAMES}`, ...args] : args,
+      progArgs: program === "compiler" ? [`--base=${NAMES}`, ...args] : args,
       stdout: (b) => out.push(b),
       stderr: (t) => (err += t),
       readFile: (p) => {
-        if (p === NAMES) return this.names;
+        if (p === NAMES) return namesOf(this.base);
         if (Object.hasOwn(files, p)) return encoder.encode(files[p]);
         try {
           return this.read(p);
@@ -142,10 +134,7 @@ export class Programs {
           throw e;
         }
       },
-      writeFile: program !== "compiler" ? this.writeFile : (p, data) => {
-        this.bases.set(p, this.base);
-        return (this.writeFile ?? globalThis.process.getBuiltinModule("node:fs").writeFileSync)(p, data);
-      },
+      writeFile: this.writeFile,
     });
     return { status, out: decoder.decode(concat(out)), err };
   }
@@ -157,9 +146,7 @@ export class Programs {
       if (last?.[0] === kind && data) last[1].push(data);
       else p.events.push([kind, data ? [data] : []]);
     };
-    const own = this.named(program);
-    const status = runModule(own ?? loadModule(this.read(program)), {
-      base: own ? null : this.bases.get(program) ?? null,
+    const status = runModule(this.named(program) ?? against(loadModule(this.read(program)), this.base), {
       stdout: (b) => note("out", b),
       host: (t) => note("host", encoder.encode(t)),
       stderr: (t) => (p.err += t),

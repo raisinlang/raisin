@@ -84,10 +84,15 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 - **The host** is host/zig/host.zig, as with V8; host/zig/engine_native.zig is what differs. What the program itself calls is in
   host/zig/native/rt.zig: objects, arithmetic, exceptions.
 - **Several Raisin programs are in one file**: the one that is built, and the four that keep its journal and its releases
-  (journal/main.ray, parts.ray and releases.ray, release/main.ray), if it has reactive variables. They make it about 30 MB larger (the exchange is 37 MB), most of it
-  release/main.ray. Each is a *unit*, with names and type
-  numbers of its own (host/zig/native/common.zig). They share a thread, a stack and the collector, and call each other through
-  the host. A unit that runs twice at once (journal/parts.ray) has its variables swapped.
+  (journal/main.ray, parts.ray and releases.ray, release/main.ray), if it has reactive variables. They make it about 21 MB larger, most of it
+  release/main.ray. Each is a *unit*, with names of its own (host/zig/native/common.zig, own.zig). They share a thread, a stack and the collector, and call each other through
+  the host.
+- **The base is a unit too**: the runtime and the prelude, which every program is compiled against (NOTES.md, "A base for many programs"),
+  are in the file once. The others are translated and compiled without it: they see its source without the code of its large functions, so its small
+  ones can still be built into their callers. All that a value is made of has the same type numbers in every unit.
+- **Each run of a program has variables of its own**, but the code has them in one place. So the host swaps the base's (8 KB), and those of a unit
+  that runs twice at once (journal/parts.ray), when one program calls another. What is the same whoever makes it, such as a constant string, is made once
+  and shared.
 - **Snapshots and saved states are made by another process of the same file**, where V8 has a thread with a collector of its own. It
   ends with the program that waits for it, so it never changes a journal that another start uses.
 - **A release of a native program keeps its file** (`FILE.releases/<n>/program`), in place of its WebAssembly. Where a release is to be run apart, for
@@ -112,8 +117,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
   assembly code that a throw returns to.
 - **Too deep recursion** is found by the runtime, as in V8, at 100,000 calls. If the stack is used up before that, a
   page after it can't be used, and a signal handler turns the fault into the same error as in V8.
-- **Building**: the exchange takes 45 seconds on 4 cores. The host, Whippet and the journal's programs are compiled
-  once (three minutes, and two more for a server's) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
+- **Building**: the exchange takes 10 seconds on 4 cores, a small program 5. The base, the host, Whippet and the journal's programs are compiled
+  once (under two minutes, and half a minute more for a server's) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
   No part has more than 12 MB of source, which takes about 1 GB of memory to compile.
 
@@ -140,7 +145,7 @@ server, checked as `bin/raisin serve` checks at a start. It is run as
 - **A journal goes over from V8's server** with `bin/raisin serve --journal=FILE SERVER`, at a start, not while it serves.
 - **The admin's prompt** (`/admin/ask`) can't answer, since it needs the compiler, and says so.
 
-It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 60 MB.
+It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 57 MB.
 
 ## Guesses that can be changed
 

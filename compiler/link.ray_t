@@ -1,0 +1,2 @@
+# Declared types of link.ray's functions, for the type checker (EXTENSIONS.md).
+def read_names(text: str) -> dict[str, dict[str, list[str]]]

@@ -57,28 +57,21 @@ pub const Bytes = extern struct {
 
 /// Of an object (raisin-embedder.h).
 pub const Type = extern struct { size: u32, array: u32, refs: u64 };
-/// The units that there can be: the numbers of the k-th's types begin at k * TYPES.
+/// The units that there can be, but for "base", which all have.
 pub const UNITS = [_][]const u8{ "journal", "parts", "releases", "release", "serve", "main" };
-pub const TYPES = 1 << 14;
 
-pub fn baseOf(unit: []const u8) usize {
-    for (UNITS, 0..) |u, k| if (@import("std").mem.eql(u8, u, unit)) return k * TYPES;
-    unreachable;
-}
-
+/// The base's: test_call0 to memory, and types.
 pub const Unit = extern struct {
     init: *const fn () callconv(.c) void,
-    main: *const fn () callconv(.c) void,
+    main: ?*const fn () callconv(.c) void,
     test_call0: ?*const fn (usize) callconv(.c) void,
     reactive_call0: ?*const fn (usize) callconv(.c) void,
     callname_count: ?*const fn () callconv(.c) i32,
     callname_get: ?*const fn (i32) callconv(.c) i32,
-    mem: Bytes,
+    memory: usize, // its size
     debug: Bytes,
     pos: Bytes,
-    types: [*]const Type,
-    types_count: usize,
-    base: u32,
+    types: ?[*]const Type,
     marks: *const Mark,
     marks_end: *const Mark,
     vars: [*]u8,
@@ -91,6 +84,10 @@ pub extern fn raisin_uncaught() callconv(.c) noreturn;
 
 /// Whippet's handle for this thread: where it allocates next, and up to where.
 pub extern var raisin_mut: [*]usize;
+
+/// The memory of the program that runs, which it shares with the host.
+pub extern var raisin_mem: [*]u8;
+pub extern var raisin_mem_len: usize;
 
 // ---- exceptions: raisin_try calls f(c) and gives what it returns, or -1 if
 // it threw. raisin_guard does the same for the host's calls of a program: a

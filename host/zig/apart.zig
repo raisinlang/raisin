@@ -6,7 +6,6 @@ const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
-const wasm = @import("wasm.zig");
 const Tools = @import("engine.zig").Tools;
 const native = @import("engine.zig").native;
 const about_ = @import("about.zig");
@@ -345,7 +344,7 @@ const Told = struct {
 
 /// What answers for a disk.Disk.
 pub const Apart = struct {
-    runs: disk.Runs = .{ .apart = apart, .callable = callable },
+    runs: disk.Runs = .{ .apart = apart },
     tools: *Tools,
     modules: std.StringHashMapUnmanaged(*engine.Module) = .empty, // by hash
     started: ?struct { key: []const u8, path: []const u8, fd: std.c.fd_t } = null, // a native program's
@@ -527,16 +526,5 @@ pub const Apart = struct {
             return if (all(1, try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .failed = files.why(e), .given = .{}, .rest = 0 }, .{})}))) 1 else 3;
         };
         return if (try send(a, 1, &d, d.given.keys()[had..], "", said)) 0 else 3;
-    }
-
-    // Does it give its host a function to call: does it import host.keep?
-    fn callable(r: *disk.Runs, a: Allocator, d: *disk.Disk, about: []const u8) anyerror!bool {
-        _ = r;
-        const q = try std.json.parseFromSliceLeaky(struct { program: Ref }, a, about, .{ .ignore_unknown_fields = true });
-        const bytes = try q.program.contents(a, d);
-        if (about_.isNative(bytes)) return true;
-        var parts = wasm.sections(bytes);
-        while (parts.next()) |s| if (s.id == 2) return std.mem.indexOf(u8, s.body, "\x04host\x04keep") != null;
-        return false;
     }
 };

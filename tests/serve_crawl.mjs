@@ -16,11 +16,12 @@
 //                                      -v: each request)
 //   --serve=FILE  serve the Wasm of FILE (a copy of serve/main.ray) instead
 //   --stop        stop at the first failure (tests/mutate_serve.mjs)
+import { loadModule } from "../host/wasmhost.mjs";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebServer } from "../host/serve_web.mjs";
-import { compileServe, compileStar, defaultCompiler, SYSTEM_FLAGS, TOOL_FLAGS } from "../tools/wasmcache.mjs";
+import { compileBase, compileServe, compileStar, defaultCompiler, SYSTEM_FLAGS, TOOL_FLAGS } from "../tools/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const verbose = process.argv.includes("-v");
@@ -40,9 +41,10 @@ const MAX = 600; // requests for one program
 const HOST = "localhost:8080";
 const U = `http://${HOST}`;
 
-const serve = new WebAssembly.Module(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SYSTEM_FLAGS) : compileServe());
-const compiler = new WebAssembly.Module(defaultCompiler());
-const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
+const serve = loadModule(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SYSTEM_FLAGS) : compileServe());
+const compiler = loadModule(defaultCompiler());
+const base = loadModule(compileBase());
+const checker = loadModule(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 
 function filesOf(dir, at) {
   const files = new Map();
@@ -130,7 +132,7 @@ const STATIC = /\.(css|js|png|jpg|svg|ico|woff2?)$/;
 function crawl({ dir, program, admin }) {
   const files = filesOf(dir, "/app");
   let log = "";
-  const s = new WebServer({ serve, compiler, checker, files, store: new Map(), now: () => Date.parse("2026-12-10T20:00:00Z"), log: (t) => (log += t) });
+  const s = new WebServer({ serve, compiler, base, checker, files, store: new Map(), now: () => Date.parse("2026-12-10T20:00:00Z"), log: (t) => (log += t) });
   s.start({ program: `/app/${program}`, journal: "/data/crawl.journal" });
   const failures = [];
   let count = 0;

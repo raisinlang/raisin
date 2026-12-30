@@ -4,6 +4,7 @@
 // or if this browser can't run it (the REPL's worker says so), they leave
 // the text as it is.
 import { sessionText } from "./host/repl_core.mjs";
+import { against } from "./host/wasmhost.mjs";
 
 export let text = {
   needsMore: () => false,
@@ -12,7 +13,11 @@ export let text = {
 };
 export const ready = (async () => {
   try {
-    const res = await fetch(new URL("session.wasm", import.meta.url));
-    if (res.ok) text = sessionText(await WebAssembly.compile(await res.arrayBuffer()));
+    const [session, base] = await Promise.all([new URL("session.wasm", import.meta.url), new URL("base.wasm", import.meta.url)].map(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return WebAssembly.compile(await res.arrayBuffer());
+    }));
+    text = sessionText(against(session, base));
   } catch {}
 })();

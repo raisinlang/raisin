@@ -50,15 +50,15 @@ function uleb(n) {
   return Buffer.from(out);
 }
 
-function withHeader(wasm, header) {
-  const name = Buffer.from(SECTION);
-  const body = Buffer.concat([uleb(name.length), name, Buffer.from(JSON.stringify(header))]);
+function withSection(wasm, name, data) {
+  const body = Buffer.concat([uleb(name.length), Buffer.from(name), data]);
   return Buffer.concat([wasm, Buffer.from([0]), uleb(body.length), body]);
 }
+const withHeader = (wasm, header) => withSection(wasm, SECTION, Buffer.from(JSON.stringify(header)));
 
-// The header's section in cached Wasm bytes: [where it starts, its JSON],
-// or null.
-function findHeader(bytes) {
+// The custom section of that name in Wasm bytes: [where it starts, what it
+// has], or null.
+function findSection(bytes, name) {
   const uint = (p) => {
     let n = 0, shift = 0, b;
     do {
@@ -76,9 +76,7 @@ function findHeader(bytes) {
     const end = p.at + size;
     if (id === 0) {
       const n = uint(p);
-      if (bytes.toString("utf8", p.at, p.at + n) === SECTION) {
-        return [start, bytes.toString("utf8", p.at + n, end)];
-      }
+      if (bytes.toString("utf8", p.at, p.at + n) === name) return [start, bytes.subarray(p.at + n, end)];
     }
     p.at = end;
   }
@@ -88,7 +86,7 @@ function findHeader(bytes) {
 /** The header of cached Wasm bytes, or null. */
 function readHeader(bytes) {
   try {
-    return JSON.parse(findHeader(bytes)?.[1] ?? "null");
+    return JSON.parse(findSection(bytes, SECTION)?.[1].toString() ?? "null");
   } catch {
     return null;
   }
@@ -97,7 +95,19 @@ function readHeader(bytes) {
 /** Cached Wasm bytes as compiled, without the header (which has the times of
  *  the files: it differs when nothing in them does). */
 export function withoutHeader(bytes) {
-  const found = findHeader(bytes);
+  const found = findSection(bytes, SECTION);
+  return found ? bytes.subarray(0, found[0]) : bytes;
+}
+
+// A program's file is compiled against a base, a module that has the runtime
+// and the prelude (compiler/link.ray). It is kept without it, but given with
+// it, in a last section, raisin.base (host/zig/wasm.zig's joined).
+const BASE = "raisin.base";
+const NAMES = "<names>"; // what the base has, as a file for the compiler
+
+/** A program's bytes without its base (for web/build.mjs, whose programs share one). */
+export function withoutBase(bytes) {
+  const found = findSection(bytes, BASE);
   return found ? bytes.subarray(0, found[0]) : bytes;
 }
 
@@ -228,18 +238,21 @@ const compilers = new Map(); // compiler bytes' hash -> WebAssembly.Module
  */
 export function compileStar(src, flags = [], compilerBytes = null) {
   statSync(src); // a missing file: ENOENT, before building any compiler
-  compilerBytes ??= defaultCompiler();
-  return compileCached(src, flags, compilerBytes, cachePath(src, flags));
+  const base = compileBase(compilerBytes);
+  const own = withoutHeader(compileCached(src, flags, compilerBytes ?? defaultCompiler(), cachePath(src, flags), findSection(base, "raisin.names")[1]));
+  return withSection(own, BASE, base);
 }
 
-function compileCached(src, flags, compilerBytes, path) {
+// names: what the base has that src is compiled against; none: it is to have all itself.
+function compileCached(src, flags, compilerBytes, path, names = null) {
   const id = createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16);
   const want = { compiler: id, name: src, flags };
   let bytes = cached(path, want);
   if (bytes) return bytes;
 
   const deps = new Map(); // stamped before reading, as want's freshness check
-  const out = compileWith(id, compilerBytes, src, flags, (p) => {
+  const out = compileWith(id, compilerBytes, src, names ? [`--base=${NAMES}`, ...flags] : flags, (p) => {
+    if (p === NAMES) return names;
     const s = stamp(resolve(p));
     const data = readFileSync(p); // throws for a missing file: the compiler reports it
     deps.set(s[0], s);
@@ -282,15 +295,13 @@ const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_F
  *  (host/zig/serve.zig's as its own), and a browser (host/serve_web.mjs). */
 export const compileServe = () => compileSystem("serve");
 
-/** The base for programs compiled with flags (compiler/link.ray): runModule's
- *  opts.base, once loadModule has it. compilerBytes: as compileStar's; the
+/** What programs are compiled against (compiler/link.ray): lib/base.ray, in
+ *  one module. compilerBytes: as compileStar's; the
  *  bases of other compilers than the default one are kept in a file of their
  *  own, so that tests of both at the same time don't compile them in turns. */
-export function compileBase(flags = [], compilerBytes = null) {
+export function compileBase(compilerBytes = null) {
   const src = join(ROOT, "lib/base.ray");
-  const all = ["--as_base", ...flags.filter((f) => f === "--starlarkcompat")];
-  const path = cachePath(src, compilerBytes ? [...all, "--other"] : all);
-  return compileCached(src, all, compilerBytes ?? defaultCompiler(), path);
+  return withoutHeader(compileCached(src, [], compilerBytes ?? defaultCompiler(), cachePath(src, [compilerBytes ? "--whole-other" : "--whole"])));
 }
 
 /** The REPL's session (host/repl_core.mjs). */

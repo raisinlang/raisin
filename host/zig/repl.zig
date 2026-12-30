@@ -95,9 +95,7 @@ const Repl = struct {
     fn module(p: *system.Programs, name: []const u8) anyerror!*engine.Module {
         const r: *Repl = @fieldParentPtr("programs", p);
         if (!eql(u8, name, COMPILED)) return error.FileNotFound;
-        const m = try r.tools.load(r.compiled);
-        try m.against(r.base);
-        return m;
+        return r.tools.engine.loadWith(r.compiled, r.base, &r.tools.why);
     }
 
     fn run(r: *Repl, a: Allocator, arg: []const u8) ![]const u8 {
@@ -193,7 +191,7 @@ fn start(a: Allocator, t: *Tools, flags: []const []const u8, schema: []const []c
     // (the session, and the checker, are compiled by raisin's own compiler)
     var with = Tools{ .a = a, .root = t.root, .engine = t.engine };
     if (other) |path| try with.useCompiler(try files.read(a, path));
-    const base = with.baseFor(flags) catch |e| {
+    const base = with.base() catch |e| {
         t.why = with.why;
         return e;
     };

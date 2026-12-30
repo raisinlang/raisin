@@ -1,96 +1,12 @@
 //! What programs translated by lib/zig.ray use: objects and their collector
-//! (Whippet), exceptions, the memory that the host shares, arithmetic.
+//! (Whippet), exceptions, the memory that the host shares, arithmetic. What there is of
+//! each unit is own.zig's.
 const std = @import("std");
-const prog = @import("prog");
-const opt = @import("opt");
-const common = @import("common.zig");
-
-// A native program has more than one of Raisin's: the one it is built from, and
-// the journal's. Each is a unit, by name (opt.unit), and compiled in opt.count
-// parts, at the same time (lib/zig.ray). Part 0 has what its parts share.
-pub const part = opt.part;
-
-/// Does this part have the functions of slot (0-31)?
-pub fn mine(comptime slot: comptime_int) bool {
-    return slot * opt.count / 32 == part;
-}
-
-/// f, or where another part has it.
-pub fn piece(comptime slot: comptime_int, comptime name: []const u8, comptime f: anytype) *const @TypeOf(f) {
-    return if (mine(slot)) &f else @extern(*const @TypeOf(f), .{ .name = opt.unit ++ "_" ++ name });
-}
-
-/// Of a function in one part: f, for the others.
-pub fn publish(comptime slot: comptime_int, comptime name: []const u8, comptime f: anytype) void {
-    if (mine(slot)) @export(f, .{ .name = opt.unit ++ "_" ++ name });
-}
-
-/// A variable that is one in all parts. A unit's are next to each other, so that
-/// the host can put others in their place (../engine_native.zig).
-pub fn shared(comptime T: type, comptime name: []const u8, comptime start: T) *T {
-    const full = opt.unit ++ "_" ++ name;
-    if (part != 0) return @extern(*T, .{ .name = full });
-    const S = struct {
-        const which = name; // (without it, all of one type would be one)
-        var v: T linksection("raisin_vars_" ++ opt.unit) = start;
-    };
-    @export(&S.v, .{ .name = full });
-    return &S.v;
-}
+pub const common = @import("common.zig");
 
 pub noinline fn trap(t: common.Trap) noreturn {
     @branchHint(.cold);
     common.raisin_trapped(t);
-}
-
-// What the host knows of this unit.
-fn exported(comptime name: []const u8) type {
-    return struct {
-        fn none() callconv(.c) void {
-            @field(prog.exports, name)();
-        }
-        fn one(f: usize) callconv(.c) void {
-            _ = @field(prog.exports, name)(f);
-        }
-        fn count() callconv(.c) i32 {
-            return @field(prog.exports, name)();
-        }
-        fn at(i: i32) callconv(.c) i32 {
-            return @field(prog.exports, name)(i);
-        }
-    };
-}
-fn has(comptime name: []const u8) bool {
-    return @hasDecl(prog.exports, name);
-}
-fn init() callconv(.c) void {
-    prog.init();
-}
-comptime {
-    if (part == 0) {
-        const end = opt.unit;
-        @export(&own_mem, .{ .name = end ++ "_mem" });
-        @export(&common.Unit{
-            .init = &init,
-            .main = &exported("main").none,
-            .test_call0 = if (has("test_call0")) &exported("test_call0").one else null,
-            .reactive_call0 = if (has("reactive_call0")) &exported("reactive_call0").one else null,
-            .callname_count = if (has("callname_count")) &exported("callname_count").count else null,
-            .callname_get = if (has("callname_get")) &exported("callname_get").at else null,
-            .mem = .of(&own_mem),
-            .debug = .of(prog.raisin_debug),
-            .pos = .of(prog.raisin_pos),
-            .types = @ptrCast(&prog.types),
-            .types_count = prog.types.len,
-            .base = opt.base,
-            .marks = @extern(*const common.Mark, .{ .name = "__start_raisin_marks_" ++ end }),
-            .marks_end = @extern(*const common.Mark, .{ .name = "__stop_raisin_marks_" ++ end }),
-            .vars = @extern([*]u8, .{ .name = "__start_raisin_vars_" ++ end }),
-            .vars_end = @extern([*]u8, .{ .name = "__stop_raisin_vars_" ++ end }),
-        }, .{ .name = "raisin_unit_" ++ end });
-        if (@import("builtin").cpu.arch != .x86_64) @compileError("native programs are for x86-64 yet");
-        if (prog.types.len > common.TYPES) @compileError("too many types");
-    }
 }
 
 /// False, but LLVM doesn't know.
@@ -101,20 +17,17 @@ pub inline fn never() bool {
     ) != 0;
 }
 
-// ---- where the program's calls are: common.zig's marks. A mark is assembly that
-// puts nothing in the code. (lib/zig.ray writes those after a call out: joining
-// texts for each takes too long)
-pub inline fn before() void {
-    asm volatile ("661: .pushsection raisin_marks_" ++ opt.unit ++ ",\"aR\",@progbits\n .long 661b - ., 0xffffffff, 0\n .popsection");
-}
-
 // ---- objects: a type's number (u32), then fields; arrays: number, length, elements at 8.
-// The collector is one for all units, so each unit's numbers begin at its own (opt.base).
+// The numbers are the same in all units: the base has all types that there are.
 pub inline fn ld(comptime T: type, p: usize, comptime off: usize) T {
     return @as(*const T, @ptrFromInt(p + off)).*;
 }
 pub inline fn st(comptime T: type, p: usize, comptime off: usize, v: T) void {
     @as(*T, @ptrFromInt(p + off)).* = v;
+}
+/// Where a function is that is in each part (it is one), or in one (it is where that is).
+pub inline fn where(comptime f: anytype) usize {
+    return @intFromPtr(if (@typeInfo(@TypeOf(f)) == .pointer) f else &f);
 }
 pub inline fn func(comptime F: type, p: usize) *const F {
     return @ptrFromInt(p);
@@ -190,20 +103,20 @@ pub inline fn isT(p: usize, comptime lo: u32, comptime hi: u32, comptime maybe31
     if (p == 0) return false;
     if (maybe31 and p & 1 != 0) return false;
     const h = ld(u32, p, 0);
-    return if (lo == hi) h == lo + 2 * opt.base else h -% (lo + 2 * opt.base) <= hi - lo;
+    return if (lo == hi) h == lo else h -% (lo) <= hi - lo;
 }
 
 // ---- making them
 pub inline fn newStruct(comptime id: u32, comptime size: usize, comptime atomic: bool) usize {
     const p = alloc(size, atomic);
-    st(u32, p, 0, id + 2 * opt.base);
+    st(u32, p, 0, id);
     return p;
 }
 pub inline fn newArray(comptime E: type, comptime id: u32, n: i32, comptime atomic: bool) usize {
     const un: usize = @as(u32, @bitCast(n));
     if (un > 1 << 30) trap(.length);
     const p = alloc((8 + un * @sizeOf(E) + 15) & ~@as(usize, 15), atomic);
-    st(u32, p, 0, id + 2 * opt.base);
+    st(u32, p, 0, id);
     st(i32, p, 4, n);
     return p;
 }
@@ -266,12 +179,10 @@ pub fn fill(comptime E: type, d: usize, di: i32, v: E, n: i32) void {
 }
 
 // ---- linear memory (a buffer for the host)
-pub const mem = if (part == 0) &own_mem else @extern(*[prog.memory]u8, .{ .name = opt.unit ++ "_mem" });
-var own_mem: [prog.memory]u8 = @splat(0);
 inline fn at(a: i32, comptime off: usize, comptime n: usize) [*]u8 {
     const x = @as(usize, @as(u32, @bitCast(a))) + off;
-    if (x + n > mem.len) trap(.memory);
-    return mem[x..].ptr;
+    if (x + n > common.raisin_mem_len) trap(.memory);
+    return common.raisin_mem + x;
 }
 inline fn mld(comptime T: type, a: i32, comptime off: usize) T {
     return @as(*align(1) const T, @ptrCast(at(a, off, @sizeOf(T)))).*;

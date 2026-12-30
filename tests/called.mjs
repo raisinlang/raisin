@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileStar } from "../tools/wasmcache.mjs";
 import { changes, hostLines } from "../host/changes.mjs";
-import { Values, callable, loadModule, runModule } from "../host/wasmhost.mjs";
+import { Values, loadModule, runModule } from "../host/wasmhost.mjs";
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const read = (path) => (existsSync(path) ? readFileSync(path, "utf8") : "");
@@ -56,6 +56,7 @@ function run(module, input, told) {
     readLine: (before) => (before === 0 && due.length ? Buffer.from(due.shift()) : null),
     keep: (f) => (call = f),
   });
+  if (!call) return null; // (it has no reactive variables)
   let calls = 0;
   for (const line of ["\0changes", ...input.split("\n").slice(0, input.endsWith("\n") ? -1 : undefined)]) {
     if (status !== 0) break;
@@ -75,11 +76,11 @@ for (const path of ["tests/called_values.ray", ...readdirSync("tests/frp").filte
   if (read(path).startsWith("# error: ")) continue; // (it doesn't compile)
   const base = path.slice(0, -".ray".length);
   const module = loadModule(compileStar(path));
-  if (!callable(module)) continue; // (it has no reactive variables)
   if (!Values.shared(module, reader)) throw new Error(`${path} has other types of values than another program`);
-  programs++;
   for (const told of [null, values]) {
     const got = run(module, read(`${base}.in`), told);
+    if (!got) break;
+    if (told) programs++;
     calls += got.calls;
     for (const [what, want] of [["out", read(`${base}.out`)], ["err", read(`${base}.err`)], ["status", 0]]) {
       if (got[what] === want) continue;

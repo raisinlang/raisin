@@ -1,2 +1,2 @@
-# Nothing: compiled with --as_base, this is the module that has the runtime and
+# Nothing: compiled without --base, this is the module that has the runtime and
 # the prelude for the programs that are compiled against it (compiler/link.ray).
