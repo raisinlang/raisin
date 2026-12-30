@@ -2465,6 +2465,15 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 - **The check runs the program apart** (system/apart.ray), first whole, then once for each group, where it was N + 1 processes in step.
 - **Speed.** The exchange, 12 clients, 4 cores that they share: 900 orders a second whole, 1390 in 2 groups, 1400 in 3. It was 217 and 500 (3 groups) when Go's server had
   them, though much of that is from what the server and the program have gained since. Pages over 3 groups, 200 rows: 160 a second, and 288 with `--readers=2`; 267 and 507 whole.
+
+### On several servers
+
+- **The list of the servers is one more log**, by the same Raft and the same code as a group's (cluster.zig), whose "program" is the last line: a dict that Raisin decides on (cluster/list.ray). In Go it had a
+  store and messages of its own.
+- **One port for all.** A connection's first two bytes are its group's number. The server in front reads those, and passes the socket itself to the group's process (SCM_RIGHTS). So no byte between copies goes through it.
+- **Who does what:** every 0.2 s each server says which groups it leads and who has them. The one that leads the list moves two groups at a time, one copy at a time, and the group's own leader does it.
+- **A lead is handed over only to a copy that has nearly all.** Without that, a group that had just come to a server went back and forth between two leaders under load, and requests waited over 2 s.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
