@@ -1,0 +1,36 @@
+#!/bin/sh
+# The host in Zig (host/zig, design/native.md): builds bin/raisin, and runs
+# the tests of programs with it in place of node host/run.mjs. It says so
+# and does nothing if there is no Zig.
+set -u
+cd "$(dirname "$0")/.."
+
+if [ -z "${ZIG:-}" ] && ! command -v zig > /dev/null && ! python3 -c 'import ziglang' 2> /dev/null; then
+  echo "zig: skipped (no Zig: pip install ziglang==0.17.1)"
+  exit 0
+fi
+if [ ! -x bin/raisin ] || [ -n "$(find host/zig -type f -newer bin/raisin)" ]; then
+  host/zig/build.sh || exit 1
+fi
+
+export RAISIN=bin/raisin
+out=out/zig
+mkdir -p "$out"
+status=0
+# (a few at a time: compile.sh and extensions.sh use all cores themselves)
+together() {
+  pids=
+  for t in "$@"; do
+    case "$t" in *.mjs) node "tests/$t" ;; *) "tests/$t" ;; esac > "$out/$t.txt" 2>&1 &
+    pids="$pids $t:$!"
+  done
+  for p in $pids; do
+    if wait "${p#*:}"; then echo "zig: ${p%:*} ok"
+    else status=1; echo "zig: ${p%:*} FAILED"; grep -v ': ok' "$out/${p%:*}.txt" | tail -20
+    fi
+  done
+}
+together compile.sh compile_errors.sh
+together extensions.sh
+together frp.sh guide.mjs index.mjs lists.mjs
+exit $status

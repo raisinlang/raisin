@@ -4,6 +4,8 @@
 # and exits 1 if anything failed.
 set -u
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 mkdir -p out
 fail=0
 
@@ -26,7 +28,7 @@ demo() {
 run() { # run <name> <export> [args...]
   name=$1; shift
   golden="tests/golden/$name.$1.txt"
-  got=$(node host/run.mjs "out/$name.wasm" "$@")
+  got=$($RAISIN "out/$name.wasm" "$@")
   if [ "$got" = "$(cat "$golden")" ]; then
     echo "$name.$1: ok"
   else
@@ -41,7 +43,7 @@ run() { # run <name> <export> [args...]
 runtime() {
   bin/raisinhost tests/runtime/expect.ray > out/runtime_expect.txt
   bin/raisinhost --recursion tests/runtime/build.ray out/runtime_test.wasm
-  node host/run.mjs out/runtime_test.wasm main > out/runtime_got.txt || true
+  $RAISIN out/runtime_test.wasm main > out/runtime_got.txt || true
   if diff -u out/runtime_expect.txt out/runtime_got.txt; then
     echo "runtime differential: ok ($(wc -l < out/runtime_expect.txt | tr -d ' ') lines)"
   else
@@ -52,7 +54,7 @@ runtime() {
   for e in $(sed 's/:.*//' tests/golden/runtime_errors.txt); do
     printf '%s: ' "$e" >> out/runtime_errors.txt
     status=0
-    node host/run.mjs out/runtime_test.wasm "$e" 2>> out/runtime_errors.txt >/dev/null || status=$?
+    $RAISIN out/runtime_test.wasm "$e" 2>> out/runtime_errors.txt >/dev/null || status=$?
     if [ "$status" != 1 ]; then
       echo "$e: expected exit status 1, got $status"
       fail=1
@@ -90,7 +92,7 @@ frontend() {
   for f in lib/*.ray compiler/*.ray compiler/ext/*.ray typecheck/*.ray tests/*.ray tests/runtime/*.ray tests/selfhost/*.ray examples/*.ray; do
     # Files in tests/compile_errors fail to lex/parse: both must fail alike.
     s1=0; bin/raisinhost --recursion out/frontend.ray "$f" > out/fe.expect 2> out/fe.experr || s1=1
-    s2=0; node host/run.mjs --recursion --starlarkcompat out/frontend.ray -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
+    s2=0; $RAISIN --recursion --starlarkcompat out/frontend.ray -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
     if cmp -s out/fe.expect out/fe.got && [ $s1 = $s2 ]; then
       n=$((n+1))
     else
@@ -109,8 +111,8 @@ frontend() {
 # out/stage2.wasm.
 stages() {
   bin/raisinhost --recursion compiler/main.ray --recursion --starlarkcompat compiler/main.ray out/stage1.wasm &&
-    node host/run.mjs out/stage1.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage2.wasm &&
-    node host/run.mjs out/stage2.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage3.wasm || fail=1
+    $RAISIN out/stage1.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage2.wasm &&
+    $RAISIN out/stage2.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage3.wasm || fail=1
   if [ $fail = 0 ] && cmp -s out/stage1.wasm out/stage2.wasm && cmp -s out/stage2.wasm out/stage3.wasm; then
     echo "bootstrap: fixpoint reached, stage1 == stage2 == stage3 ($(wc -c < out/stage1.wasm | tr -d ' ') bytes)"
   else
@@ -136,7 +138,7 @@ bootstrap() {
     gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
     case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
     s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" ${o}_interp.wasm 2> ${o}_interp.err || s1=1
-    s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" ${o}_self.wasm 2> ${o}_self.err || s2=1
+    s2=0; $RAISIN out/stage2.wasm -- $gr "$src" ${o}_self.wasm 2> ${o}_self.err || s2=1
     if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s ${o}_interp.wasm ${o}_self.wasm; then
       n=$((n+1))
     elif [ $s1 = 1 ] && [ $s2 = 1 ] && [ "$(tail -1 ${o}_interp.err)" = "$(tail -1 ${o}_self.err)" ]; then

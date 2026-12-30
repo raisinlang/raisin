@@ -1,0 +1,316 @@
+//! Files, for programs and for the host itself.
+const std = @import("std");
+const builtin = @import("builtin");
+const Dir = std.Io.Dir;
+const Allocator = std.mem.Allocator;
+
+/// Set by main, once, before anything else here is used.
+pub var io: std.Io = undefined;
+pub var environ: *const std.process.Environ.Map = undefined;
+
+pub fn env(name: []const u8) ?[]const u8 {
+    return environ.get(name);
+}
+
+/// Nanoseconds since 1970-01-01 UTC.
+pub fn now() i64 {
+    return @intCast(std.Io.Clock.real.now(io).nanoseconds);
+}
+
+pub fn read(a: Allocator, path: []const u8) ![]u8 {
+    return Dir.cwd().readFileAlloc(io, path, a, .unlimited);
+}
+
+pub fn write(path: []const u8, data: []const u8) !void {
+    return Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data });
+}
+
+pub fn stat(path: []const u8) ?Dir.Stat {
+    return Dir.cwd().statFile(io, path, .{}) catch null;
+}
+
+pub fn exists(path: []const u8) bool {
+    return stat(path) != null;
+}
+
+pub fn remove(path: []const u8) void {
+    Dir.cwd().deleteFile(io, path) catch {};
+}
+
+pub fn rename(from: []const u8, to: []const u8) !void {
+    return Dir.cwd().rename(from, Dir.cwd(), to, io);
+}
+
+/// Whole, or not at all; false if it can't be written.
+pub fn replace(a: Allocator, path: []const u8, data: []const u8) bool {
+    const temp = std.fmt.allocPrint(a, "{s}.{d}.tmp", .{ path, std.c.getpid() }) catch return false;
+    if (std.fs.path.dirname(path)) |d| Dir.cwd().createDirPath(io, d) catch return false;
+    if (write(temp, data)) |_| {
+        if (rename(temp, path)) |_| return true else |_| {}
+    } else |_| {}
+    remove(temp);
+    return false;
+}
+
+/// The absolute path, without "." and "..".
+pub fn resolve(a: Allocator, path: []const u8) ![]const u8 {
+    const cwd = try std.process.currentPathAlloc(io, a);
+    return std.fs.path.resolve(a, &.{ cwd, path });
+}
+
+/// All of data, to an open file.
+pub fn put(fd: std.posix.fd_t, data: []const u8) void {
+    const f = std.Io.File{ .handle = fd, .flags = .{ .nonblocking = false } };
+    var rest = data;
+    while (rest.len > 0) {
+        const n = std.c.write(f.handle, rest.ptr, rest.len);
+        if (n > 0) {
+            rest = rest[@intCast(n)..];
+            continue;
+        }
+        switch (std.posix.errno(n)) {
+            .INTR => {},
+            // (a pipe whose reader is slow, and that others made non-blocking)
+            .AGAIN => wait(fd, std.posix.POLL.OUT),
+            else => return, // (nobody reads it any more)
+        }
+    }
+}
+
+/// Until there is something to read from fd, or room to write.
+pub fn wait(fd: std.posix.fd_t, events: i16) void {
+    var p = [_]std.posix.pollfd{.{ .fd = fd, .events = events, .revents = 0 }};
+    _ = std.c.poll(&p, 1, -1);
+}
+
+/// Why, as Node words it (a program can be told, and prints it).
+pub fn why(e: anyerror) []const u8 {
+    return switch (e) {
+        error.FileNotFound => "ENOENT: no such file or directory",
+        error.AccessDenied => "EACCES: permission denied",
+        error.PermissionDenied => "EPERM: operation not permitted",
+        error.NotDir => "ENOTDIR: not a directory",
+        error.IsDir => "EISDIR: illegal operation on a directory",
+        error.NoSpaceLeft => "ENOSPC: no space left on device",
+        error.DiskQuota => "EDQUOT: disk quota exceeded",
+        error.ReadOnlyFileSystem => "EROFS: read-only file system",
+        error.PathAlreadyExists => "EEXIST: file already exists",
+        error.NameTooLong => "ENAMETOOLONG: name too long",
+        error.SymLinkLoop => "ELOOP: too many symbolic links encountered",
+        error.FileTooBig => "EFBIG: file too large",
+        error.FileBusy => "ETXTBSY: text file is busy",
+        error.InputOutput => "EIO: i/o error",
+        error.ProcessFdQuotaExceeded => "EMFILE: too many open files",
+        error.BrokenPipe => "EPIPE: broken pipe",
+        else => @errorName(e),
+    };
+}
+
+/// A file to be added to or cut, rather than written: the path that the
+/// program gives write_file for it is "\0a\0" + path (data is added at its
+/// end) or "\0c" + size + "\0" + path (it is cut back to size bytes): files
+/// that the program writes a line at a time (compiler/ext/reactive.ray,
+/// _r_write_files).
+pub const Named = struct { path: []const u8, op: enum { whole, add, cut } = .whole, size: u64 = 0 };
+
+pub fn named(p: []const u8) Named {
+    if (p.len == 0 or p[0] != 0) return .{ .path = p };
+    const j = std.mem.indexOfScalarPos(u8, p, 1, 0) orelse return .{ .path = p };
+    if (p[1] == 'a') return .{ .path = p[j + 1 ..], .op = .add };
+    return .{ .path = p[j + 1 ..], .op = .cut, .size = std.fmt.parseInt(u64, p[2..j], 10) catch 0 };
+}
+
+pub const Output = struct { path: []const u8, data: []const u8 };
+
+const Step = struct {
+    path: []const u8,
+    target: []const u8,
+    data: []const u8,
+    st: ?Dir.Stat,
+    in_place: bool = false,
+    temp: ?[]const u8 = null,
+    old: ?[]const u8 = null,
+    backup: ?[]const u8 = null,
+};
+const Edit = struct { path: []const u8, op: @FieldType(Named, "op"), size: u64, data: []const u8 };
+const Done = union(enum) {
+    step: *Step,
+    cut: struct { path: []const u8, tail: []const u8 },
+    added: struct { path: []const u8, size: ?u64 },
+};
+
+/// Write files, in order, all of them or, if one can't be written, none:
+/// null, or why not. Each is first written beside its target, under a
+/// temporary name, which finds nearly everything that can go wrong (no such
+/// directory, no permission, a full disk) while nothing has changed; then
+/// each is renamed to its target. If a rename fails even so, those done are
+/// undone. What this can't do: a crash between two renames leaves the first
+/// files new and the others old (each file is whole), and so another process
+/// may see them; and a pipe or a device is written as it is, last, and can't
+/// be undone.
+pub fn writeAll(a: Allocator, all: []const Output) !?[]const u8 {
+    var w = Writing{ .a = a };
+    defer for (w.temps.items) |t| remove(t); // (renamed, or never made)
+    w.run(all) catch |e| {
+        const reason = w.reason orelse why(e);
+        var kept: std.ArrayList(u8) = .empty;
+        std.mem.reverse(Done, w.done.items);
+        for (w.done.items) |d| w.undo(d) catch {
+            const path = switch (d) {
+                .step => |s| s.path,
+                .cut => |c| c.path,
+                .added => |x| x.path,
+            };
+            try kept.appendSlice(a, if (kept.items.len > 0) ", " else "");
+            try kept.appendSlice(a, path);
+        };
+        const text = try std.fmt.allocPrint(a, "cannot write {s}: {s}", .{ w.path, reason });
+        return if (kept.items.len == 0) text else try std.fmt.allocPrint(a, "{s} (and couldn't put back {s})", .{ text, kept.items });
+    };
+    return null;
+}
+
+const Writing = struct {
+    a: Allocator,
+    path: []const u8 = "", // being worked on
+    reason: ?[]const u8 = null,
+    temps: std.ArrayList([]const u8) = .empty,
+    done: std.ArrayList(Done) = .empty,
+
+    fn temp(w: *Writing, target: []const u8) ![]const u8 {
+        const name = try std.fmt.allocPrint(w.a, ".raisin-{d}-{x}-{d}.tmp", .{ std.c.getpid(), @as(u64, @bitCast(now())), w.temps.items.len });
+        const t = try std.fs.path.join(w.a, &.{ std.fs.path.dirname(target) orelse ".", name });
+        try w.temps.append(w.a, t);
+        return t;
+    }
+
+    fn run(w: *Writing, all: []const Output) !void {
+        const a = w.a;
+        var steps: std.StringArrayHashMapUnmanaged(*Step) = .empty; // by target: the last write of a file is the one that counts
+        var streams: std.ArrayList(Output) = .empty;
+        var edits: std.ArrayList(Edit) = .empty;
+        const cwd = Dir.cwd();
+        for (all) |f| {
+            const n = named(f.path);
+            w.path = n.path;
+            const st = stat(n.path);
+            if (st) |s| if (s.kind == .directory) return error.IsDir;
+            if (n.op != .whole) {
+                try edits.append(a, .{ .path = n.path, .op = n.op, .size = n.size, .data = f.data });
+                continue;
+            }
+            if (if (st) |s| s.kind != .file else if (cwd.statFile(io, n.path, .{ .follow_symlinks = false })) |_| true else |_| false) {
+                try streams.append(a, .{ .path = n.path, .data = f.data }); // (a pipe, a device, a link to nothing yet)
+                continue;
+            }
+            if (st != null) try cwd.access(io, n.path, .{ .write = true }); // (a rename would replace a read-only file)
+            const target = if (st != null)
+                try cwd.realPathFileAlloc(io, n.path, a)
+            else
+                try std.fs.path.join(a, &.{ try cwd.realPathFileAlloc(io, std.fs.path.dirname(n.path) orelse ".", a), std.fs.path.basename(n.path) });
+            const s = try a.create(Step);
+            s.* = .{ .path = n.path, .target = target, .data = f.data, .st = st };
+            _ = steps.orderedRemove(target);
+            try steps.put(a, target, s);
+        }
+        const backups = steps.count() + streams.items.len > 1; // (one rename needs no undoing)
+        for (steps.values()) |s| {
+            w.path = s.path;
+            // (written in place, where a new file would lose something: its
+            // other names, its owner)
+            if (s.st) |st| s.in_place = st.nlink > 1 or !ours(a, s.target);
+            if (!s.in_place) {
+                const t = try w.temp(s.target);
+                if (makeTemp(t, s)) |_| s.temp = t else |e| {
+                    // (a file that may be written, in a directory that may not)
+                    if (s.st == null or (e != error.AccessDenied and e != error.PermissionDenied)) return e;
+                    s.in_place = true;
+                }
+            }
+            if (s.in_place) {
+                s.old = read(a, s.target) catch null; // (may be written, not read: can't be undone)
+            } else if (s.st != null and backups) {
+                const b = try w.temp(s.target);
+                cwd.hardLink(s.target, cwd, b, io, .{}) catch
+                    try cwd.copyFile(s.target, cwd, b, io, .{}); // (a file system without links)
+                s.backup = b;
+            }
+        }
+        // what is added to files, or cut off, first: it may still fail for want
+        // of space, and is undone by cutting back, or adding back
+        for (edits.items) |e| {
+            w.path = e.path;
+            const size: ?u64 = if (stat(e.path)) |st| st.size else null;
+            if (e.op == .cut) {
+                if ((size orelse 0) < e.size) {
+                    w.reason = try std.fmt.allocPrint(a, "it has {d} bytes, fewer than the {d} that it had (it was cut short, or replaced)", .{ size orelse 0, e.size });
+                    return error.Refused;
+                }
+                if (size == null or size.? == e.size) continue;
+                const old = try read(a, e.path);
+                try w.done.append(a, .{ .cut = .{ .path = e.path, .tail = old[e.size..] } });
+                try cut(e.path, e.size);
+            } else {
+                try w.done.append(a, .{ .added = .{ .path = e.path, .size = size } });
+                try add(e.path, e.data);
+            }
+        }
+        // those that may still fail for want of space first
+        for ([_]bool{ true, false }) |in_place| for (steps.values()) |s| {
+            if (s.in_place != in_place) continue;
+            w.path = s.path;
+            if (in_place) try w.done.append(a, .{ .step = s }); // (a write that fails may have done a part)
+            if (in_place) try write(s.target, s.data) else try rename(s.temp.?, s.target);
+            if (!in_place) try w.done.append(a, .{ .step = s });
+        };
+        for (streams.items) |s| {
+            w.path = s.path;
+            try write(s.path, s.data);
+        }
+    }
+
+    fn undo(_: *Writing, d: Done) !void {
+        switch (d) {
+            .cut => |c| try add(c.path, c.tail),
+            .added => |x| if (x.size) |n| try cut(x.path, n) else try Dir.cwd().deleteFile(io, x.path),
+            .step => |s| if (s.old) |old| {
+                try write(s.target, old);
+            } else if (s.backup) |b| {
+                try rename(b, s.target);
+            } else if (s.st == null) {
+                try Dir.cwd().deleteFile(io, s.target);
+            } else return error.Lost,
+        }
+    }
+};
+
+fn makeTemp(path: []const u8, s: *const Step) !void {
+    try Dir.cwd().writeFile(io, .{ .sub_path = path, .data = s.data, .flags = .{ .exclusive = true } });
+    if (s.st) |st| try Dir.cwd().setFilePermissions(io, path, st.permissions, .{});
+}
+
+/// Data at the end of a file, made if it isn't there.
+pub fn add(path: []const u8, data: []const u8) !void {
+    const f = try Dir.cwd().createFile(io, path, .{ .truncate = false });
+    defer f.close(io);
+    try f.writePositionalAll(io, data, try f.length(io));
+}
+
+pub fn cut(path: []const u8, size: u64) !void {
+    const f = try Dir.cwd().openFile(io, path, .{ .mode = .read_write });
+    defer f.close(io);
+    try f.setLength(io, size);
+}
+
+// Is the file at path this user's?
+fn ours(a: Allocator, path: []const u8) bool {
+    const p = a.dupeSentinel(u8, path, 0) catch return true;
+    if (builtin.os.tag == .linux) {
+        const linux = std.os.linux;
+        var x: linux.Statx = undefined;
+        if (linux.errno(linux.statx(linux.AT.FDCWD, p, 0, .{ .UID = true }, &x)) != .SUCCESS) return true;
+        return x.uid == linux.getuid();
+    }
+    var st: std.c.Stat = undefined;
+    return std.c.stat(p, &st) != 0 or st.uid == std.c.getuid();
+}

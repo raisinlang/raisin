@@ -6,7 +6,9 @@
 # a line "# option:globalreassign" or "# option:recursion" is compiled (and
 # run by starlark-go) with that option on.
 cd "$(dirname "$0")/.."
-# Compiled by node host/run.mjs --compile, with the options RUNFLAGS (as
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
+# Compiled by $RAISIN --compile, with the options RUNFLAGS (as
 # in tests/compile.sh); it prints a compile error as "file:line:col: msg".
 mkdir -p out
 fail=0
@@ -16,7 +18,7 @@ for src in tests/compile_errors/*.ray; do
   want=$(head -1 "$src" | sed 's/^# error: //')
   gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')"
   # (starlark-go's programs: --starlarkcompat, as in tests/compile.sh)
-  if node host/run.mjs --compile $RUNFLAGS --starlarkcompat $gr "$src" 2> out/err.txt; then
+  if $RAISIN --compile $RUNFLAGS --starlarkcompat $gr "$src" 2> out/err.txt; then
     echo "compile_errors/$(basename "$src"): compiled, but expected error: $want"; fail=1
     continue
   elif ! grep -qF -- "$want" out/err.txt; then

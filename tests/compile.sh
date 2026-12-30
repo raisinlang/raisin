@@ -9,6 +9,8 @@
 # "# option:globalreassign" or "# option:recursion" runs with that option
 # on, in both.
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 # Programs are compiled and run by node host/run.mjs (which caches their
 # Wasm in __wasmcache__/), with the options RUNFLAGS, e.g.
 # RUNFLAGS=--compiler=out/stage2.wasm; default: none (the compiler built

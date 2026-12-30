@@ -49,6 +49,9 @@ the tests), at the top of the checkout:
     node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
     printf 'qty: 3\n' | node host/run.mjs --changes examples/total.ray   # a reactive program: what each line changes
 
+    pip install ziglang==0.17.1 && host/zig/build.sh     # optional: the same without Node (no journal yet; design/native.md)
+    bin/raisin examples/hello.ray
+
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
     bin/raisinserve examples/order/order.ray             # a reactive program as a web site: http://localhost:8080/
     bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \

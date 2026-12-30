@@ -25,6 +25,8 @@
 #               why)
 # and the summary counts them.
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 mkdir -p out/frp
 fail=0
 direct=0; workaround=0; gap=0; na=0
@@ -40,7 +42,7 @@ for src in tests/frp/*.ray; do
   esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
   if [ -n "$want" ]; then
-    if node host/run.mjs --compile "$src" 2> "out/frp/$name.cerr"; then
+    if $RAISIN --compile "$src" 2> "out/frp/$name.cerr"; then
       echo "frp/$name: compiled, but expected error: $want"; fail=1
     elif ! grep -qF -- "$want" "out/frp/$name.cerr"; then
       echo "frp/$name: wrong error"; echo "    want: $want"; echo "    got:  $(tail -1 "out/frp/$name.cerr")"; fail=1
@@ -62,8 +64,8 @@ for src in tests/frp/*.ray; do
   input=/dev/null
   [ -f "tests/frp/$name.in" ] && input="tests/frp/$name.in"
   prog=$src
-  [ -n "$twant" ] && node host/run.mjs --compile "$src" && prog=$(node tests/wasm_of.mjs "$src")
-  if ! node host/run.mjs --changes "$prog" < "$input" > "out/frp/$name.got" 2> "out/frp/$name.goterr"; then
+  [ -n "$twant" ] && $RAISIN --compile "$src" && prog=$(node tests/wasm_of.mjs "$src")
+  if ! $RAISIN --changes "$prog" < "$input" > "out/frp/$name.got" 2> "out/frp/$name.goterr"; then
     echo "frp/$name: FAILED"; sed 's/^/    /' "out/frp/$name.goterr"; fail=1; continue
   fi
   experr=/dev/null

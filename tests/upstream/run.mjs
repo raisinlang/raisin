@@ -40,6 +40,7 @@ import { spawn, execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve, basename } from "node:path";
+import { RAISIN } from "../raisin.mjs";
 
 const ROOT = resolve(new URL("../..", import.meta.url).pathname);
 const OUT = join(ROOT, "out/upstream");
@@ -329,12 +330,12 @@ async function runChunk(job) {
       ...(/option:recursion/.test(chunk.src) ? ["--recursion"] : []),
     ];
     const flags = [...RUNFLAGS, "--test", "--starlarkcompat", ...reassign, ...fds.map((f) => `--descriptor_set=${f}`)];
-    sw = await run("node", [join(ROOT, "host/run.mjs"), "--compile", ...flags, src], ROOT);
+    sw = await run(RAISIN[0], [...RAISIN.slice(1), "--compile", ...flags, src], ROOT);
     if (sw.code !== 0) {
       // a compile error: "file:line:col: msg"
       sw = { code: 1, out: "", err: sw.err.trim().split("\n").at(-1) + "\n" };
     } else if (file.mode === "exec") {
-      sw = await run("node", [join(ROOT, "host/run.mjs"), ...flags, src], dir);
+      sw = await run(RAISIN[0], [...RAISIN.slice(1), ...flags, src], dir);
     }
   }
   const swc = check(sw, true);

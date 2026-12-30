@@ -19,6 +19,8 @@
 # skipped when RUNFLAGS has --globalreassign (it tests what that allows). Each is compiled (if needed) and run by
 # node host/run.mjs, with the options RUNFLAGS as in tests/compile.sh.
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 mkdir -p out
 # its files: out/ext_NAME.*, and out/ext_globalreassign_NAME.* with RUNFLAGS=--globalreassign
 # (the two run side by side: tests/parts.txt)
@@ -34,7 +36,7 @@ for src in tests/extensions/*.ray; do
   prog=$src
   grep -q '^# option:unchecked' "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $opts)
   if [ -n "$want" ]; then
-    if node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
+    if $RAISIN --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
       echo "extensions/$name: compiled, but expected error: $want"; fail=1
     elif ! grep -qF -- "$want" "$o$name.cerr"; then
       echo "extensions/$name: wrong error"; echo "    want: $want"; echo "    got:  $(tail -1 "$o$name.cerr")"; fail=1
@@ -43,7 +45,7 @@ for src in tests/extensions/*.ray; do
     fi
     continue
   fi
-  if ! node host/run.mjs --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
+  if ! $RAISIN --compile $RUNFLAGS $opts "$src" 2> "$o$name.cerr"; then
     echo "extensions/$name: COMPILE FAILED"; sed 's/^/    /' "$o$name.cerr"; fail=1; continue
   fi
   input=/dev/null
@@ -52,7 +54,7 @@ for src in tests/extensions/*.ray; do
   wantst=$(sed -n 's/^# status: //p' "$src" | head -1)
   [ "$prog" = "$src" ] && popts="$RUNFLAGS $opts" || popts=""
   grep -q '^# option:changes' "$src" && popts="$popts --changes"
-  st=0; node host/run.mjs $popts "$prog" < "$input" > "$o$name.got" 2> "$o$name.goterr" || st=$?
+  st=0; $RAISIN $popts "$prog" < "$input" > "$o$name.got" 2> "$o$name.goterr" || st=$?
   if [ "$st" != "${wantst:-0}" ]; then
     echo "extensions/$name: FAILED (exit status $st)"; sed 's/^/    /' "$o$name.goterr"; fail=1; continue
   fi
