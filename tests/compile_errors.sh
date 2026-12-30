@@ -1,8 +1,7 @@
 #!/bin/sh
 # Each tests/compile_errors/*.ray starts with "# error: <text>"; compiling
 # it must fail with a message containing <text>. If there is an .err file beside it,
-# that is what starlark-go says first of the file (when it rejected it before it ran), and the
-# compiler's message ("line:col: msg") must be exactly that. A file with
+# the compiler's message ("file:line:col: msg") must be exactly that. A file with
 # a line "# option:globalreassign" or "# option:recursion" is compiled
 # with that option on.
 cd "$(dirname "$0")/.."
@@ -32,9 +31,9 @@ for src in tests/compile_errors/*.ray; do
     if [ "$got" = "$sg" ]; then
       same=$((same+1))
     else
-      echo "compile_errors/$(basename "$src"): differs from starlark-go"; echo "    starlark-go: $sg"; echo "    compiler:    $got"; fail=1
+      echo "compile_errors/$(basename "$src"): another message"; echo "    want: $sg"; echo "    got:  $got"; fail=1
     fi
   fi
 done
-[ $fail = 0 ] && echo "compile errors: ok ($n files; $same identical to starlark-go's)"
+[ $fail = 0 ] && echo "compile errors: ok ($n files; $same with the whole message)"
 exit $fail

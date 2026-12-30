@@ -26,9 +26,9 @@ build                first     node tests/build.mjs
 unit                 together  tests/parts.sh unit
 # An example module, built, and its exports' output against golden files.
 demo                 together  tests/parts.sh demo
-# The runtime: it prints what starlark-go did; and its errors.
+# The runtime: what it prints, and its errors.
 runtime              together  tests/parts.sh runtime
-# Compiler: compiled programs do what they did in starlark-go
+# Compiler: what compiled programs print, and their tracebacks
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
 base                 together  node tests/base.mjs

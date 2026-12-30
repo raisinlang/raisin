@@ -48,9 +48,9 @@ export const ABOUT = {
   extensions: "it must print exactly its .out file, or fail to compile as its first line says (tests/extensions.sh)",
   frp: "it must type check, and its changes be exactly its .out file (tests/frp.sh)",
   types: "the types inferred must be exactly its .ray_it.expected file, or the errors its .err file (tests/types.sh)",
-  compile: "it must print exactly its .out file, as starlark-go does (tests/compile.sh)",
-  errors: "it must fail with exactly its .err file, starlark-go's traceback (tests/compile.sh)",
-  compile_errors: "it must fail to compile as its first line says, and as in starlark-go (tests/compile_errors.sh)",
+  compile: "it must print exactly its .out file (tests/compile.sh)",
+  errors: "it must fail with exactly its .err file, a traceback (tests/compile.sh)",
+  compile_errors: "it must fail to compile as its first line says, and with its .err file's message, if there is one (tests/compile_errors.sh)",
 };
 
 // ---- the dialect
@@ -289,7 +289,7 @@ function compiled({ env, src, source, text, beside, detail }) {
   if (diffs.length) {
     // (the .out file is of a machine whose time is UTC: tests/compile.sh)
     if (/time_basic/.test(src) && new Date(0).getTimezoneOffset() !== 0) throw new CantTell("it needs a computer whose time zone is UTC");
-    return { ...fail("not as in starlark-go", diffs), cases };
+    return { ...fail("other output", diffs), cases };
   }
   if (mayFail && want.status === 0) return { ...fail("it was expected to fail"), cases };
   return { ...pass(mayFail ? "the same traceback" : "the same output"), cases };
@@ -303,7 +303,7 @@ function compileErrors({ env, src, source, text, beside }) {
   const wrong = wrongError(want, error);
   if (wrong) return { ...wrong, cases };
   const theirs = text(beside(".err"));
-  if (theirs !== null && theirs.trimEnd() !== error.trimEnd().split("\n").pop()) return fail("not as in starlark-go", [diff("the error", theirs, error, beside(".err"))]);
+  if (theirs !== null && theirs.trimEnd() !== error.trimEnd().split("\n").pop()) return fail("another error", [diff("the error", theirs, error, beside(".err"))]);
   return { ...pass("the error expected"), cases };
 }
 

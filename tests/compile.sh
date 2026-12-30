@@ -1,14 +1,12 @@
 #!/bin/sh
-# Programs that must do what they do in starlark-go: each tests/compile/*.ray
+# Programs of plain Starlark (--starlarkcompat), and what they print: each tests/compile/*.ray
 # and tests/errors/*.ray must print what is in the .out file beside it (nothing,
 # if there is none). It must fail if there is an .err file, and say exactly what
 # is in that (a traceback with file:line:col of every frame, and the message), else not.
 # Programs named err_*, and all in tests/errors/, are to fail.
 #
-# These files are what starlark-go said, when it still ran beside raisin (December
-# 2026). For a new program they are what raisin says, once you have checked it: starlark-go's own
-# command (go install go.starlark.net/cmd/starlark@latest) runs those that need no more than plain
-# Starlark. Local time is UTC. Tests run in parallel (JOBS, default: CPU count);
+# For a new program, or a change that is meant, they are what raisin says, once you
+# have checked it. Local time is UTC. Tests run in parallel (JOBS, default: CPU count);
 # each is tests/compile_one.sh. A program with a line
 # "# option:globalreassign" or "# option:recursion" runs with that option
 # on.

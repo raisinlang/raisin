@@ -32,8 +32,8 @@ see and to check.
   against in starlark-go, so the expected output is written by hand and
   checked against Python where the feature comes from Python.
   `tests/extensions.sh` runs them.
-- tests/compile/ and tests/errors/ say what starlark-go does (their `.out` and `.err`
-  files are what it said): a program there must not use an extension.
+- tests/compile/ and tests/errors/ are programs of plain Starlark (`--starlarkcompat`): one there
+  must not use an extension.
 
 ## dir() with no arguments
 

@@ -36,7 +36,7 @@ run() { # run <name> <export> [args...]
 }
 
 # Runtime: a program built on the generated runtime must print what the same
-# program printed as plain Starlark in starlark-go (tests/golden/runtime.txt).
+# program does as plain Starlark (tests/runtime/expect.ray; tests/golden/runtime.txt).
 # Then its error paths: each export must exit 1 with the golden message.
 runtime() {
   $RAISIN --recursion --starlarkcompat tests/runtime/build.ray -- out/runtime_test.wasm
@@ -44,7 +44,7 @@ runtime() {
   if diff -u tests/golden/runtime.txt out/runtime_got.txt; then
     echo "runtime differential: ok ($(wc -l < tests/golden/runtime.txt | tr -d ' ') lines)"
   else
-    echo "runtime differential: MISMATCH (diff above is starlark-go vs raisin)"
+    echo "runtime differential: MISMATCH (diff above: expected vs got)"
     fail=1
   fi
   : > out/runtime_errors.txt
