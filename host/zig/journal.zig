@@ -12,6 +12,11 @@ const plain = @import("plain.zig");
 const wasm = @import("wasm.zig");
 const Tools = @import("tools.zig").Tools;
 const Raisin = @import("system.zig").Raisin;
+const Keepers = @import("system.zig").Keepers;
+const apart = @import("apart.zig");
+const Lines = apart.Lines;
+const Reads = apart.Reads;
+const Recorded = apart.Recorded;
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
@@ -27,15 +32,26 @@ pub const Run = struct {
     args: []const []const u8,
     keys: ?[]const u8 = null, // as plain.zig's
     key: []const u8 = "", // tells it from other programs
+    recorded: ?*Recorded = null, // it is a release, run as it was recorded
+    releases: bool = false,
 
-    /// The hash of the program, but for how it was compiled, and its arguments.
-    pub fn init(a: Allocator, path: []const u8, root: []const u8, bytes: []const u8, args: []const []const u8, keys: ?[]const u8) !Run {
-        const with_keys = if (keys) |k| try std.mem.concat(a, []const u8, &.{ args, &.{try std.fmt.allocPrint(a, "%keys={s}", .{k})} }) else args;
-        const code = try disk.hex(a, wasm.without(bytes, "raisin.cache"));
-        const text = try std.fmt.allocPrint(a, "{s}{f}", .{ code, std.json.fmt(with_keys, .{}) });
-        return .{ .path = path, .root = root, .bytes = bytes, .args = args, .keys = keys, .key = try disk.hex(a, text) };
+    /// args: with a `%keys=`, if it has one.
+    pub fn init(a: Allocator, path: []const u8, root: []const u8, bytes: []const u8, args: []const []const u8) !Run {
+        var keys: ?[]const u8 = null;
+        const own = try apart.ownArgs(a, args, &keys);
+        return .{ .path = path, .root = root, .bytes = bytes, .args = own, .keys = keys, .key = try keyOf(a, bytes, args) };
+    }
+
+    fn of(r: *const Run, inputs: ?*Recorded) apart.Of {
+        return .{ .args = r.args, .keys = r.keys, .recorded = inputs };
     }
 };
+
+/// The hash of a program, but for how it was compiled, and its arguments.
+pub fn keyOf(a: Allocator, bytes: []const u8, args: []const []const u8) ![]const u8 {
+    const code = try disk.hex(a, wasm.without(bytes, "raisin.cache"));
+    return disk.hex(a, try std.fmt.allocPrint(a, "{s}{f}", .{ code, std.json.fmt(args, .{}) }));
+}
 
 /// Finishes a change of the journal at path's files that was cut short, or
 /// takes it back if it hadn't begun (unless a program that runs makes it).
@@ -53,108 +69,69 @@ pub fn finish(r: *Raisin, a: Allocator, path: []const u8) !void {
     return error.Failed;
 }
 
-// ---- playing: running a program on a journal to try things out (--mode=play).
-// A journal that was ever run so is marked, by a file FILE.mode that says so,
-// and no release can be made from it. A real one isn't touched: the program
-// runs on a copy beside it, FILE.play, which is marked.
-
 fn with(a: Allocator, path: []const u8, of: []const u8) ![]const u8 {
     return std.mem.concat(a, u8, &.{ path, of });
 }
 
-fn isThere(a: Allocator, path: []const u8) !bool {
-    return files.exists(path) or files.exists(try with(a, path, ".snapshot"));
-}
+// ---- its releases (journal/recording.ray)
 
-fn played(a: Allocator, path: []const u8) !bool {
-    return files.exists(try with(a, path, ".mode")) and try isThere(a, path);
-}
+const Value = std.json.Value;
 
-pub const Played = struct { path: []const u8, copy: bool };
+/// A run of a program that isn't the current release run as it was recorded:
+/// what the release that it may be has.
+pub const Kind = struct {
+    path: []const u8, // the journal's
+    file: []const u8,
+    program: []const u8, // Run's key
+    bytes: []const u8, // of its Wasm: their hash
+    args: []const []const u8,
+    files: []const []const u8, // --release_with's
+    publishes: []const []const u8,
+    site: Value,
+    sources: Value,
+    mode: []const u8,
+    replay: bool,
+    anew: bool,
+    recursion: bool,
+};
 
-/// The journal that a program given the one at path plays on: that itself, if it
-/// is new or marked; else its copy, made now if there is none, or if fresh.
-/// error.Failed: r.why.
-pub fn playOn(r: *Raisin, a: Allocator, path: []const u8, fresh: bool) !Played {
-    if (try played(a, path)) {
-        const said = std.mem.trim(u8, try files.read(a, try with(a, path, ".mode")), " \n");
-        if (!fresh) return .{ .path = path, .copy = said.len > "play ".len };
-        r.why = try std.fmt.allocPrint(a, "--fresh is for a copy of a real journal, and {s} was made in play mode: remove it to begin again", .{path});
-        return error.Failed;
-    }
-    if (!try isThere(a, path)) {
-        _ = try r.call("mark_played", .{ path, true });
-        return .{ .path = path, .copy = false };
-    }
-    const to = try with(a, path, ".play");
-    if (try played(a, to) and !fresh) {
-        const copy = !eql(u8, std.mem.trim(u8, try files.read(a, try with(a, to, ".mode")), " \n"), "play"); // (or else made before there was one to copy)
-        files.put(2, if (copy)
-            try std.fmt.allocPrint(a, "Playing on {s}, the copy of {s} that was made before (--fresh makes a new one)\n", .{ to, path })
-        else
-            try std.fmt.allocPrint(a, "Playing on {s}, as before (--fresh makes a copy of {s})\n", .{ to, path }));
-        return .{ .path = to, .copy = copy };
-    }
-    if (files.exists(to)) if (try r.get(?struct { pid: i64 }, a, "running", .{to})) |x| {
-        r.why = try std.fmt.allocPrint(a, "a program plays on {s} (process {d}): stop it first", .{ to, x.pid });
-        return error.Failed;
-    };
-    _ = try r.call("copy_journal", .{ path, to });
-    files.put(2, try std.fmt.allocPrint(a, "Playing on {s}, a copy of {s}, which stays as it is\n", .{ to, path }));
-    return .{ .path = to, .copy = true };
-}
+pub const Releases = struct {
+    kind: ?Kind, // null: as recorded
+    current: Value = .null, // the record of the journal's current release
+    dir: []const u8 = "", // of that
+    begun: bool = false, // is what is run recorded as that?
+    reads: Reads = .empty, // of the program's top level, until then
+    times: std.ArrayList([]const u8) = .empty,
+    written: std.StringHashMapUnmanaged(void) = .empty, // the files that it wrote
 
-// ---- reading it
-
-// Lines that a program is given: the host's commands, and files' whole lines.
-const Lines = struct {
-    parts: std.ArrayList(Part) = .empty,
-    next_part: usize = 0,
-
-    const Part = struct { text: []const u8, command: bool, at: usize = 0, whole: []const u8 };
-    const Next = struct { line: []const u8, command: bool };
-
-    fn command(l: *Lines, text: []const u8) !void {
-        try l.parts.append(gpa, .{ .text = text, .command = true, .whole = if (eql(u8, text, DUMP)) "" else text });
-    }
-
-    /// The lines of data: each is one only if it has its end, "\n".
-    fn data(l: *Lines, all: []const u8) !void {
-        const end = if (std.mem.lastIndexOfScalar(u8, all, '\n')) |i| i + 1 else return gpa.free(all);
-        try l.parts.append(gpa, .{ .text = all[0..end], .command = false, .whole = all });
-    }
-
-    fn left(l: *const Lines) bool {
-        return l.next_part < l.parts.items.len;
-    }
-
-    // It is there until the one after it is asked for.
-    fn next(l: *Lines) ?Next {
-        if (!l.left()) return null;
-        const p = &l.parts.items[l.next_part];
-        if (p.command) {
-            l.next_part += 1;
-            return .{ .line = p.text, .command = true };
-        }
-        const end = std.mem.indexOfScalarPos(u8, p.text, p.at, '\n').?;
-        defer {
-            p.at = end + 1;
-            if (p.at == p.text.len) l.next_part += 1;
-        }
-        return .{ .line = p.text[p.at..end], .command = false };
-    }
-
-    fn drop(l: *Lines) void {
-        l.next_part = l.parts.items.len;
-    }
-
-    fn deinit(l: *Lines) void {
-        for (l.parts.items) |p| gpa.free(p.whole);
-        l.parts.deinit(gpa);
+    fn set(x: *Releases, a: Allocator, path: []const u8, rel: Value) !void {
+        x.current = rel;
+        x.dir = try dirOf(a, path, rel);
     }
 };
 
-const DUMP = "\x00dump";
+/// The directory of release rel of the journal at path.
+pub fn dirOf(a: Allocator, path: []const u8, rel: Value) ![]const u8 {
+    if (rel != .object) return "";
+    return std.fmt.allocPrint(a, "{s}.releases/{d}", .{ path, rel.object.get("number").?.integer });
+}
+
+/// What rel, a release's record, says that its top level read.
+pub fn recorded(a: Allocator, dir: []const u8, rel: Value) !*Recorded {
+    const x = try a.create(Recorded);
+    x.* = .{ .dir = dir };
+    const known = try std.json.parseFromValueLeaky(struct { reads: []const Read, clock: []const []const u8 }, a, rel, .{ .ignore_unknown_fields = true });
+    for (known.reads) |r| try x.reads.put(a, r[0], r[1]);
+    x.times = known.clock;
+    return x;
+}
+
+pub fn warn(text: []const u8) void {
+    files.put(2, "raisin: ");
+    files.put(2, text);
+}
+
+// ---- reading it
 
 const Snapshot = struct { through: i64, start: u64, end: u64 };
 const Saved = struct { offset: u64, reads: []const Read, start: u64, end: u64 };
@@ -177,7 +154,7 @@ const Reader = struct {
     fn restore(rd: Reader, lines: *Lines, path: []const u8, from: u64, to: u64) !void {
         const state = try rd.file(gpa, path, from, to);
         defer gpa.free(state);
-        try lines.command(try std.mem.concat(gpa, u8, &.{ "\x00restore ", state }));
+        try lines.command(try std.mem.concat(gpa, u8, &.{ apart.RESTORE, state }));
     }
 
     // What the snapshot holds: through which segment.
@@ -195,9 +172,9 @@ const Reader = struct {
     // The saved state, if it can stand for a replay.
     fn saved(rd: Reader, a: Allocator, seq: i64) !?Saved {
         const s = try rd.r.get(?Saved, a, "read_state", .{ rd.run.path, seq, rd.run.key }) orelse return null;
-        for (s.reads) |x| {
-            const path, const key = x;
-            const now = if (files.read(a, path)) |d| try disk.hex(a, d) else |_| null;
+        for (s.reads) |known| {
+            const path, const key = known;
+            const now = if (rd.run.recorded) |x| x.reads.get(path) orelse null else if (files.read(a, path)) |d| try disk.hex(a, d) else |_| null;
             if ((now == null) != (key == null) or (now != null and !eql(u8, now.?, key.?))) return null;
         }
         return s;
@@ -211,9 +188,11 @@ const Reader = struct {
 // ---- the program's journal, while it runs
 
 pub const Journal = struct {
-    link: plain.Journal = .{ .vtable = &.{ .replaying = replaying, .replay = replay, .due = due, .add = add, .snapshot = snapshot, .writes = writes } },
-    r: *Raisin,
+    link: plain.Journal = .{ .vtable = &.{ .replaying = replaying, .replay = replay, .due = due, .add = add, .snapshot = snapshot, .writes = writes, .sent = sent, .read = read, .clock = clock } },
+    keepers: *Keepers,
+    r: *Raisin, // the journal's
     run: Run,
+    releases: ?*Releases,
     arena: std.heap.ArenaAllocator = .init(gpa),
     is_open: bool = false, // (or was it tried)
     is_running: bool = false,
@@ -226,9 +205,10 @@ pub const Journal = struct {
     states: ?*States = null,
 
     /// seconds: a saved state is due after the program worked that long; null: none are made.
-    pub fn init(r: *Raisin, run: Run, seconds: ?u64) !*Journal {
+    pub fn init(k: *Keepers, run: Run, releases: ?*Releases, seconds: ?u64) !*Journal {
         const j = try gpa.create(Journal);
-        j.* = .{ .r = r, .run = run };
+        j.* = .{ .keepers = k, .r = k.journal, .run = run, .releases = releases };
+        j.run.releases = releases != null;
         if (seconds) |s| {
             j.states = try gpa.create(States);
             j.states.?.* = .{ .run = &j.run, .seconds = s };
@@ -255,8 +235,13 @@ pub const Journal = struct {
         j.is_open = true;
         const a = j.arena.allocator();
         const rd = Reader{ .r = j.r, .run = &j.run };
-        _ = try rd.snapshot(a, &j.lines);
-        const found = try j.r.get(struct { segment: i64, later: []const i64, size: u64 }, a, "open", .{ j.run.path, false });
+        if (j.releases) |x| {
+            const rel, const said = try j.r.get(struct { Value, []const u8 }, a, "open_recording", .{j.run.path});
+            try x.set(a, j.run.path, rel);
+            if (said.len > 0) warn(said);
+        }
+        const through = try rd.snapshot(a, &j.lines);
+        const found = try j.r.get(struct { segment: i64, later: []const i64, size: u64 }, a, "open", .{ j.run.path, if (j.releases) |x| x.current != .null else false });
         j.is_running = true;
         j.size = found.size;
         j.seq = found.segment;
@@ -268,7 +253,12 @@ pub const Journal = struct {
             try rd.give(a, &j.lines, s);
             j.states.?.up_to = s.offset;
             j.restoring = true;
-        } else for (found.later) |n| try rd.segment(a, &j.lines, n);
+        } else {
+            for (found.later) |n| try rd.segment(a, &j.lines, n);
+            if (through != null) if (j.releases) |x| {
+                j.restoring = if (x.kind) |kind| try j.r.get(bool, a, "goes_on", .{kind}) else true;
+            };
+        }
         try j.lines.data(try rd.file(gpa, j.run.path, if (state) |s| s.offset else 0, j.size));
     }
 
@@ -290,8 +280,9 @@ pub const Journal = struct {
     }
 
     /// The program is done with all lines so far.
-    fn due(l: *plain.Journal) void {
+    fn due(l: *plain.Journal) anyerror!void {
         const j = of(l);
+        j.record() catch |e| return j.failed(e, "");
         if (j.snapshots == null) if (j.states) |s| s.save(j.size, j.seq);
     }
 
@@ -303,6 +294,56 @@ pub const Journal = struct {
         const size = j.r.tell("add", second, line) catch |e| return j.failed(e, "the line was not applied");
         j.size = try std.fmt.parseInt(u64, size, 10);
         if (j.states) |s| s.given();
+    }
+
+    // The journal was replayed: if this program isn't the release it was run
+    // with last, a new release begins here.
+    fn record(j: *Journal) !void {
+        const x = j.releases orelse return;
+        if (x.begun) return;
+        x.begun = true;
+        const a = j.arena.allocator();
+        if (x.kind) |kind| {
+            const reads = try readList(a, x.reads);
+            if (!try j.r.get(bool, a, "start_again", .{ kind, reads, x.times.items })) {
+                _ = j.keepers.askRelease(Value, a, warn, "begin", .{ kind, x.current, reads, x.times.items, j.seq, j.size }) catch |e| {
+                    if (e == error.Failed) j.r.why = j.keepers.why;
+                    return e;
+                };
+            }
+        }
+        try x.set(a, j.run.path, try j.r.get(Value, a, "begun", .{}));
+        j.r.disk.forget(0);
+    }
+
+    /// What was sent to other systems for the last event. false: that isn't recorded.
+    fn sent(l: *plain.Journal, said: []const u8) anyerror!bool {
+        const j = of(l);
+        const x = j.releases orelse return false;
+        _ = j.r.tell("sent", x.dir, said) catch |e| return j.failed(e, "it was not noted as sent");
+        _ = j.r.tell("settle", "", "") catch |e| return j.failed(e, "it was not noted as sent");
+        return true;
+    }
+
+    fn read(l: *plain.Journal, a: Allocator, path: []const u8) anyerror![]u8 {
+        const j = of(l);
+        if (j.run.recorded) |r| return r.read(a, path);
+        const data = files.read(a, path);
+        if (j.releases) |x| if (!x.begun) {
+            const own = j.arena.allocator();
+            try x.reads.put(own, try own.dupe(u8, path), if (data) |d| try j.r.disk.keep(d) else |_| null);
+        };
+        return data;
+    }
+
+    fn clock(l: *plain.Journal, now: []const u8) []const u8 {
+        const j = of(l);
+        if (j.run.recorded) |r| return r.clock(now);
+        if (j.releases) |x| if (!x.begun) {
+            const own = j.arena.allocator();
+            x.times.append(own, own.dupe(u8, now) catch return now) catch {};
+        };
+        return now;
     }
 
     /// The journal so far becomes a segment, and a thread is asked for a
@@ -323,11 +364,29 @@ pub const Journal = struct {
     /// May the program's files be written? What startup's values wrote: a
     /// state restored next has others, whose files were written when they
     /// were computed.
-    fn writes(l: *plain.Journal, by: host.Client.Writer) anyerror!bool {
+    fn writes(l: *plain.Journal, all: []const files.Output, by: host.Client.Writer) anyerror!bool {
         const j = of(l);
-        if (by != .update) return true;
-        j.open() catch |e| return j.failed(e, "");
-        return !j.restoring or j.begun;
+        if (by == .update) {
+            j.open() catch |e| return j.failed(e, "");
+            if (j.restoring and !j.begun) return false;
+        }
+        const x = j.releases orelse return true;
+        const a = j.arena.allocator();
+        var new: std.ArrayList([]const u8) = .empty;
+        for (all) |f| {
+            const path = files.named(f.path).path;
+            if (x.written.contains(path)) continue;
+            const own = try a.dupe(u8, path);
+            try x.written.put(a, own, {});
+            try new.append(a, own);
+        }
+        if (new.items.len == 0) return true;
+        _ = j.r.call("before_write", .{new.items}) catch |e| {
+            for (new.items) |p| _ = x.written.remove(p);
+            return j.failed(e, "");
+        };
+        if (x.begun) j.r.disk.forget(0);
+        return true;
     }
 
     /// Once the program is done. The snapshots that were asked for are made
@@ -341,100 +400,31 @@ pub const Journal = struct {
             _ = try j.r.call("settle", .{});
             _ = try j.r.call("close", .{});
         }
+        if (j.releases != null) _ = try j.r.call("close_recording", .{});
     }
 };
 
-// ---- a program run apart, for its state
-
-const Reads = std.StringArrayHashMapUnmanaged(?[]const u8);
-
-const Apart = struct {
-    client: host.Client = .{ .vtable = &.{ .write = write, .line = line, .read = read, .save = save, .clock = clock } },
-    a: Allocator,
-    lines: *Lines,
-    keys: ?[]const u8,
-    dumping: bool = false,
-    out: std.ArrayList(u8) = .empty,
-    err: std.ArrayList(u8) = .empty,
-    reads: Reads = .empty, // what its top level read, and its hash
-    clocked: bool = false,
-    since: ?i64 = null,
-    spent: i64 = 0, // ns, for the lines, without restoring a state and writing it
-
-    fn of(c: *host.Client) *Apart {
-        return @fieldParentPtr("client", c);
-    }
-    // (its output is dropped)
-    fn write(c: *host.Client, to: host.Stream, b: []const u8) void {
-        const p = of(c);
-        if (!p.dumping or to == .out) return;
-        (if (to == .err) p.err.appendSlice(p.a, b) else p.out.appendSlice(p.a, b)) catch @panic("no memory");
-    }
-    fn read(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
-        const p = of(c);
-        const data = files.read(a, path) catch |e| {
-            try p.reads.put(p.a, try p.a.dupe(u8, path), null);
-            return e;
-        };
-        try p.reads.put(p.a, try p.a.dupe(u8, path), try disk.hex(p.a, data));
-        return data;
-    }
-    // (the program did that already)
-    fn save(_: *host.Client, _: Allocator, _: []const files.Output, _: host.Client.Writer) anyerror!?[]const u8 {
-        return null;
-    }
-    fn clock(c: *host.Client) void {
-        const p = of(c);
-        p.clocked = true;
-        p.lines.drop(); // (no need to go on)
-    }
-    fn line(c: *host.Client, before: i32) anyerror!?[]const u8 {
-        const p = of(c);
-        if (p.keys) |k| {
-            p.keys = null;
-            const slash = std.mem.indexOfScalar(u8, k, '/').?;
-            return try std.fmt.allocPrint(p.a, "\x00keys {s} {s}", .{ k[0..slash], k[slash + 1 ..] });
-        }
-        if (before != 0) return null;
-        const at = files.now();
-        if (p.since) |t| p.spent += at - t;
-        p.since = null;
-        const next = p.lines.next() orelse return null;
-        if (!next.command) p.since = at;
-        p.dumping = !p.lines.left();
-        return next.line;
-    }
-};
-
-const State = struct { text: []const u8, reads: Reads, spent: i64 };
-
-// The state (a line, with its "\n") of the program after lines. error.Failed:
-// why; error.Clock: it reads the clock, so that a replay gives another one.
-fn stateAfter(a: Allocator, m: *engine.Module, run: *const Run, lines: *Lines, why: *[]const u8) !State {
-    try lines.command(DUMP);
-    var p = Apart{ .a = a, .lines = lines, .keys = run.keys };
-    const status = try engine.Program.run(m, &p.client, run.args, "main", &.{});
-    if (p.clocked) return error.Clock;
-    const prefix = "snapshot "; // (what it answers to that command)
-    const out = p.out.items;
-    if (status != 0 or !std.mem.startsWith(u8, out, prefix) or std.mem.indexOfScalar(u8, out, '\n') != out.len - 1) {
-        const said = std.mem.trim(u8, p.err.items, " \n");
-        why.* = if (said.len > 0) said[if (std.mem.lastIndexOfScalar(u8, said, '\n')) |i| i + 1 else 0..] else try std.fmt.allocPrint(a, "the program ended (exit status {d}) before its state was printed", .{status});
-        return error.Failed;
-    }
-    return .{ .text = out[prefix.len..], .reads = p.reads, .spent = p.spent };
+fn readList(a: Allocator, reads: Reads) ![]const Read {
+    const all = try a.alloc(Read, reads.count());
+    for (all, reads.keys(), reads.values()) |*to, path, key| to.* = .{ path, key };
+    return all;
 }
 
-// What a thread needs to run it: a V8 of its own, and the journal's programs.
+// What a thread needs to run a program apart: a V8 of its own, and the journal's programs.
 const Own = struct {
     r: *Raisin,
     module: *engine.Module,
+    inputs: ?*Recorded, // (the program's own goes on meanwhile)
 
     fn init(run: *const Run, why: *[]const u8) !Own {
         const t = try gpa.create(Tools);
         t.* = .{ .a = gpa, .root = run.root, .engine = engine.Engine.init() };
         errdefer why.* = t.why;
-        return .{ .r = try Raisin.start(t, "journal"), .module = try t.load(run.bytes) };
+        const d = try gpa.create(disk.Disk);
+        d.* = .{};
+        const inputs = if (run.recorded != null) try gpa.create(Recorded) else null;
+        if (inputs) |x| x.* = run.recorded.?.*;
+        return .{ .r = try Raisin.start(t, "journal", d), .module = try t.load(run.bytes), .inputs = inputs };
     }
 };
 
@@ -494,13 +484,12 @@ const Snapshots = struct {
         const through = try rd.snapshot(a, &lines) orelse 0;
         if (through >= n) return; // (taken in already)
         for (try r.get([]const i64, a, "segments", .{s.run.path})) |k| if (k > through and k <= n) try rd.segment(a, &lines, k);
-        const state = stateAfter(a, own.*.?.module, s.run, &lines, why) catch |e| {
+        const state = apart.stateAfter(a, own.*.?.module, s.run.of(own.*.?.inputs), &lines, false, why) catch |e| {
             why.* = try gpa.dupe(u8, why.*);
             return e;
         };
-        r.disk.given = &.{.{ .name = "state", .data = state.text }};
-        defer r.disk.given = &.{};
-        _ = try r.call("take_snapshot", .{ s.run.path, n, false });
+        defer r.disk.forget(0);
+        _ = try r.call("take_snapshot", .{ s.run.path, n, s.run.releases, try r.disk.keep(state.text) });
     }
 };
 
@@ -600,16 +589,13 @@ const States = struct {
         errdefer why.* = gpa.dupe(u8, why.*) catch "";
         const rd = Reader{ .r = r, .run = s.run };
         const old = try rd.saved(a, seq);
-        var got = try s.after(a, own.*.?.module, rd, old, offset, why);
+        var got = try s.after(a, &own.*.?, rd, old, offset, why);
         // (a file changed since: the old state isn't what a replay gives now)
         if (old) |o| if (!same(o.reads, got.reads)) {
-            got = try s.after(a, own.*.?.module, rd, null, offset, why);
+            got = try s.after(a, &own.*.?, rd, null, offset, why);
         };
-        const reads = try a.alloc(Read, got.reads.count());
-        for (reads, got.reads.keys(), got.reads.values()) |*to, path, key| to.* = .{ path, key };
-        r.disk.given = &.{.{ .name = "state", .data = got.text }};
-        defer r.disk.given = &.{};
-        _ = try r.call("save_state", .{ s.run.path, offset, seq, s.run.key, reads, try disk.hex(a, got.text) });
+        defer r.disk.forget(0);
+        _ = try r.call("save_state", .{ s.run.path, offset, seq, s.run.key, try readList(a, got.reads), try r.disk.keep(got.text) });
         return files.now() - began - got.spent;
     }
 
@@ -622,7 +608,7 @@ const States = struct {
         return true;
     }
 
-    fn after(s: *States, a: Allocator, m: *engine.Module, rd: Reader, old: ?Saved, offset: u64, why: *[]const u8) !State {
+    fn after(s: *States, a: Allocator, own: *const Own, rd: Reader, old: ?Saved, offset: u64, why: *[]const u8) !apart.State {
         var lines = Lines{};
         defer lines.deinit();
         if (old) |o| try rd.give(a, &lines, o) else {
@@ -630,6 +616,6 @@ const States = struct {
             for (try rd.r.get([]const i64, a, "segments", .{s.run.path})) |k| if (k > through) try rd.segment(a, &lines, k);
         }
         try lines.data(try rd.file(gpa, s.run.path, if (old) |o| o.offset else 0, offset));
-        return stateAfter(a, m, s.run, &lines, why);
+        return apart.stateAfter(a, own.module, s.run.of(own.inputs), &lines, true, why);
     }
 };

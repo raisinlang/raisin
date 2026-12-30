@@ -7,6 +7,7 @@ const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine_v8.zig");
 const disk = @import("disk.zig");
+const Apart = @import("apart.zig").Apart;
 const Tools = @import("tools.zig").Tools;
 
 const Allocator = std.mem.Allocator;
@@ -17,13 +18,12 @@ const eql = std.mem.eql;
 const HOST = "/%host/";
 
 /// Raisin's program in one directory, dir/main.ray, and the programs that it
-/// runs, dir/NAME.ray.
+/// runs, journal/NAME.ray.
 pub const Raisin = struct {
     client: host.Client = .{ .vtable = &.{ .write = write, .read = read, .save = save }, .keeps = .entry },
     tools: *Tools,
-    dir: []const u8,
     program: *engine.Program = undefined,
-    disk: disk.Disk = .{},
+    disk: *disk.Disk,
     request: []const u8 = "",
     response: ?[]const u8 = null, // these last until the next call, as why does
     err: std.ArrayList(u8) = .empty,
@@ -34,10 +34,10 @@ pub const Raisin = struct {
     last: u32 = 0,
     why: []const u8 = "", // of error.Failed: what the program said, or its traceback
 
-    /// It stays where it is. error.Failed: tools.why says why.
-    pub fn start(t: *Tools, dir: []const u8) !*Raisin {
+    /// It stays where it is. d: what answers about files. error.Failed: tools.why says why.
+    pub fn start(t: *Tools, dir: []const u8, d: *disk.Disk) !*Raisin {
         const r = try gpa.create(Raisin);
-        r.* = .{ .tools = t, .dir = dir };
+        r.* = .{ .tools = t, .disk = d };
         const m = try t.system(dir);
         var status: i32 = 0;
         r.program = try engine.Program.open(m, &r.client, &.{}, &status) orelse
@@ -173,9 +173,49 @@ pub const Raisin = struct {
     fn module(r: *Raisin, name: []const u8) !*engine.Module {
         if (r.modules.get(name)) |m| return m;
         const t = r.tools;
-        const m = try t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/{s}.ray", .{ t.root, r.dir, name }), &.{}));
+        const m = try t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/journal/{s}.ray", .{ t.root, name }), &.{}));
         try r.modules.put(gpa, try gpa.dupe(u8, name), m);
         return m;
+    }
+};
+
+/// The two that keep a journal: journal/main.ray, and release/main.ray, which
+/// is only loaded when it is asked. They share the contents that they name.
+pub const Keepers = struct {
+    disk: disk.Disk = .{},
+    apart: Apart,
+    journal: *Raisin,
+    release: ?*Raisin = null,
+    why: []const u8 = "", // of error.Failed
+
+    pub fn start(t: *Tools) !*Keepers {
+        const k = try gpa.create(Keepers);
+        k.* = .{ .apart = .{ .tools = t }, .journal = undefined };
+        k.disk.runs = &k.apart.runs;
+        k.journal = try .start(t, "journal", &k.disk);
+        return k;
+    }
+
+    /// The journal's program's answer.
+    pub fn ask(k: *Keepers, comptime T: type, a: Allocator, name: []const u8, args: anytype) !T {
+        return k.journal.get(T, a, name, args) catch |e| return k.failed(k.journal, e);
+    }
+
+    /// The releases' program's. print: is given what it says meanwhile.
+    pub fn askRelease(k: *Keepers, comptime T: type, a: Allocator, print: *const fn ([]const u8) void, name: []const u8, args: anytype) !T {
+        if (k.release == null) k.release = Raisin.start(k.journal.tools, "release", &k.disk) catch |e| {
+            if (e == error.Failed) k.why = std.mem.trimEnd(u8, k.journal.tools.why, "\n");
+            return e;
+        };
+        k.disk.print = print;
+        const had = k.disk.given.count();
+        defer k.disk.forget(had); // (they may be many MB)
+        return k.release.?.get(T, a, name, args) catch |e| return k.failed(k.release.?, e);
+    }
+
+    fn failed(k: *Keepers, r: *Raisin, e: anyerror) anyerror {
+        if (e == error.Failed) k.why = r.why;
+        return e;
     }
 };
 

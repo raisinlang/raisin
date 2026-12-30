@@ -340,26 +340,44 @@ pub const Tools = struct {
         return out.items;
     }
 
+    /// The checker's options, of a program compiled with flags and served with forms' templates.
+    pub fn checkOptions(t: *Tools, flags: Flags, forms: ?[]const u8) !Flags {
+        return ownOptions(t.a, flags, if (forms) |d| try t.formOptions(d) else &.{});
+    }
+
+    fn ownOptions(a: Allocator, flags: Flags, forms: Flags) !Flags {
+        var out: std.ArrayList([]const u8) = .empty;
+        for (flags) |f| if (std.mem.startsWith(u8, f, "--descriptor_set=") or std.mem.eql(u8, f, "--starlarkcompat")) try out.append(a, f);
+        try out.appendSlice(a, forms);
+        return out.items;
+    }
+
+    fn readChecker(t: *Tools) !void {
+        if (t.checker_bytes.len > 0) return;
+        // (by raisin's own compiler, whatever compiles the program)
+        var own = Tools{ .a = t.a, .root = t.root, .engine = t.engine };
+        t.checker_bytes = own.compile(try std.fmt.allocPrint(t.a, "{s}/typecheck/main.ray", .{t.root}), &TOOL_FLAGS) catch |e| {
+            t.why = own.why;
+            return e;
+        };
+        t.checker_id = try hash(t.a, t.checker_bytes);
+    }
+
+    pub fn ownChecker(t: *Tools) !*engine.Module {
+        try t.readChecker();
+        if (t.checker == null) t.checker = try t.load(t.checker_bytes);
+        return t.checker.?;
+    }
+
     /// Check program file, to be compiled with flags, if it has reactive
     /// variables. A check that passed is remembered, with its warnings, which
     /// are the text then. optimize: also write the hints for the compiler,
     /// for any program.
     pub fn check(t: *Tools, file: []const u8, flags: Flags, forms: Flags, optimize: bool) !Checked {
         const a = t.a;
-        const main = try std.fmt.allocPrint(a, "{s}/typecheck/main.ray", .{t.root});
-        if (t.checker_bytes.len == 0) {
-            // (by raisin's own compiler, whatever compiles the program)
-            var own = Tools{ .a = a, .root = t.root, .engine = t.engine };
-            t.checker_bytes = own.compile(main, &TOOL_FLAGS) catch |e| {
-                t.why = own.why;
-                return e;
-            };
-            t.checker_id = try hash(a, t.checker_bytes);
-        }
-        var plain: std.ArrayList([]const u8) = .empty;
-        for (flags) |f| if (std.mem.startsWith(u8, f, "--descriptor_set=") or std.mem.eql(u8, f, "--starlarkcompat")) try plain.append(a, f);
-        try plain.appendSlice(a, forms);
-        const options = try std.mem.concat(a, []const u8, &.{ &.{ "--print", "--reactive_only" }, plain.items });
+        try t.readChecker();
+        const plain = try ownOptions(a, flags, forms);
+        const options = try std.mem.concat(a, []const u8, &.{ &.{ "--print", "--reactive_only" }, plain });
         const wasm_path = try t.cachePath(file, flags);
         const path = try std.fmt.allocPrint(a, "{s}{s}.check.json", .{ wasm_path[0 .. wasm_path.len - ".wasm".len], if (optimize) ".optimize" else "" });
         if (t.remembered(path, file, options, optimize)) |w| return .{ .text = w };
@@ -374,7 +392,7 @@ pub const Tools = struct {
         if (optimize) {
             if (res.status == .fine and !files.exists(written)) {
                 // (not checked: no reactive variables)
-                const only = try t.runChecker(file, try std.mem.concat(a, []const u8, &.{ plain.items, &.{hint_option} }), &r);
+                const only = try t.runChecker(file, try std.mem.concat(a, []const u8, &.{ plain, &.{hint_option} }), &r);
                 if (only.status == .failed) res = only;
             }
             // (left as they are if they are the same: a compile with them stays fresh)
@@ -420,6 +438,15 @@ fn warningsIn(a: Allocator, out: []const u8) ![]const u8 {
         try found.append(a, '\n');
     }
     return found.items;
+}
+
+/// The files that compiled bytes were made of (by this).
+pub fn sourcesOf(a: Allocator, bytes: []const u8) ![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    const h = header(a, bytes) orelse return &.{};
+    const deps = h.get("deps") orelse return &.{};
+    for (deps.array.items) |d| try out.append(a, d.array.items[0].string);
+    return out.items;
 }
 
 const Entry = struct { name: []const u8, kind: std.Io.File.Kind };

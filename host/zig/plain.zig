@@ -22,10 +22,13 @@ pub const Journal = struct {
     pub const VTable = struct {
         replaying: *const fn (*Journal) anyerror!bool,
         replay: *const fn (*Journal) anyerror!?[]const u8,
-        due: *const fn (*Journal) void,
+        due: *const fn (*Journal) anyerror!void,
         add: *const fn (*Journal, []const u8) anyerror!void,
         snapshot: *const fn (*Journal) anyerror!void,
-        writes: *const fn (*Journal, host.Client.Writer) anyerror!bool,
+        writes: *const fn (*Journal, []const files.Output, host.Client.Writer) anyerror!bool,
+        sent: *const fn (*Journal, []const u8) anyerror!bool,
+        read: *const fn (*Journal, Allocator, []const u8) anyerror![]u8,
+        clock: *const fn (*Journal, []const u8) []const u8,
     };
     vtable: *const VTable,
     why: []const u8 = "",
@@ -57,7 +60,7 @@ pub const Options = struct {
 
 /// A program on its own: its input is standard input, a line at a time.
 pub const Plain = struct {
-    client: host.Client = .{ .vtable = &.{ .write = write, .line = line, .save = save } },
+    client: host.Client = .{ .vtable = &.{ .write = write, .line = line, .save = save, .read = readFile, .clock = clock } },
     a: Allocator,
     options: Options,
     journal: ?*Journal = null,
@@ -131,7 +134,7 @@ pub const Plain = struct {
     }
 
     fn save(c: *host.Client, a: Allocator, all: []const files.Output, by: host.Client.Writer) anyerror!?[]const u8 {
-        if (of(c).journal) |j| if (!(j.vtable.writes(j, by) catch true)) return null; // (as above)
+        if (of(c).journal) |j| if (!(j.vtable.writes(j, all, by) catch |e| return if (e == error.Refused) try a.dupe(u8, j.why) else e)) return null;
         return files.writeAll(a, all);
     }
 
@@ -141,6 +144,16 @@ pub const Plain = struct {
             if (p.journal) |j| c.why = j.why;
             return e;
         };
+    }
+
+    fn readFile(c: *host.Client, a: Allocator, path: []const u8) anyerror![]u8 {
+        const j = of(c).journal orelse return files.read(a, path);
+        return j.vtable.read(j, a, path);
+    }
+
+    fn clock(c: *host.Client, now: []const u8) []const u8 {
+        const j = of(c).journal orelse return now;
+        return j.vtable.clock(j, now);
     }
 
     // Input applies after the program's top level: none at sync points.
@@ -164,7 +177,7 @@ pub const Plain = struct {
         }
         if (p.journal) |j| {
             if (try j.vtable.replay(j)) |l| return l;
-            j.vtable.due(j);
+            try j.vtable.due(j);
         }
         while (true) {
             const own = p.told.items.len > 0;
@@ -183,6 +196,8 @@ pub const Plain = struct {
                 return p.given;
             } else if (eql(u8, std.mem.trim(u8, l, " \t\r"), ".snapshot")) {
                 if (p.journal) |j| try j.vtable.snapshot(j) else files.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
+            } else if (starts(u8, l, ".sent ") and p.journal != null and try p.journal.?.vtable.sent(p.journal.?, l[6..])) {
+                // (noted)
             } else if (l.len > 0 and l[0] == 0) {
                 files.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
             } else {
