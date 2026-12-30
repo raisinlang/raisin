@@ -4,6 +4,7 @@
 # what Deno publishes for its Rust bindings (rusty_v8, whose C functions
 # v8.zig declares), into $RAISIN_CACHE (default ~/.cache/raisin).
 # OPT is Zig's optimization mode: ReleaseSafe by default, Debug to build faster.
+#   host/zig/build.sh --watch    builds it, and again within a second whenever its source changes, until it is stopped (build.zig)
 set -eu
 cd "$(dirname "$0")"
 
@@ -39,6 +40,12 @@ if [ -z "${ZIG:-}" ]; then
 fi
 
 h2=$(ZIG="$ZIG" sh ./nghttp2.sh)
+if [ "${1:-}" = --watch ]; then
+  # (Zig's own code generator and linker, which this needs, do that only here)
+  [ "$(uname -s)-$(uname -m)" = Linux-x86_64 ] || { echo "build.sh: --watch is for Linux on x86-64" >&2; exit 1; }
+  cd ../..
+  exec $ZIG build --build-file host/zig/build.zig --watch -fincremental --prefix . --cache-dir out/zig -Dv8="$lib" -Dnghttp2="$h2"
+fi
 mkdir -p ../../bin
 $ZIG build-exe main.zig "$lib" "$h2" -lc $([ "$(uname -s)" = Linux ] && echo -lunwind) -O"${OPT:-ReleaseSafe}" -fstrip --name raisin -femit-bin=../../bin/raisin.new "$@"
 mv ../../bin/raisin.new ../../bin/raisin # (one that runs goes on with its own)
