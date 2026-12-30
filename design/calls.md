@@ -1,6 +1,6 @@
 # Calls instead of processes
 
-**Status: the server is built this way; Go as the only host was measured, and isn't built.**
+**Status: the server is built this way; Go as the only host was measured, and isn't built: Zig is to be the host instead ([native.md](native.md)).**
 A reactive program is something that its host calls for each line of input, not
 only a process that reads them. So `bin/raisinserve` runs it in the same Node
 thread as `serve.ray`, and gets an answer with one call. How to use a server is in
@@ -70,7 +70,6 @@ in Node, so this would make servers simpler, not faster:
 - Compiling a program to machine code takes 2 s, once: the result can be kept,
   and loads in 5 ms.
 
-The JavaScript that runs programs would still be needed in browsers and
-for the command line, and its work would have to exist in Go too. It is worth
-another look when Wasmtime's pauses are short. The measurements are in
+So Go isn't to be the only host: a host in Zig can link V8 itself, as fast as Node
+([native.md](native.md)). The measurements are in
 [NOTES.md](../NOTES.md) ("Wasmtime's speed").

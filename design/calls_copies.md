@@ -28,8 +28,8 @@ A server without these options is asked, and asks, none of this.
 **Go keeps the network and the agreement between copies.** An update that takes long blocks Node's thread. If
 Raft ran there, the others would think that the leader had died.
 
-**Go as the only host** isn't needed for this. If it is taken up one day ([calls.md](calls.md) says why not now), the three
-questions become three function calls.
+**One host in place of Go and Node** ([native.md](native.md)) isn't needed for this. When it comes, the three questions become
+three function calls.
 
 ## Several requests in one call
 
