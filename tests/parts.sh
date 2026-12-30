@@ -71,10 +71,6 @@ extensions_reassign() {
   RUNFLAGS=--globalreassign tests/extensions.sh > out/extensions_reassign.txt || { cat out/extensions_reassign.txt; fail=1; }
   echo "extensions with --globalreassign: $(grep -c ': ok' out/extensions_reassign.txt) ok"
 }
-extensions_whole() {
-  RUNFLAGS=--whole tests/extensions.sh > out/extensions_whole.txt || { cat out/extensions_whole.txt; fail=1; }
-  echo "extensions with --whole: $(grep -c ': ok' out/extensions_whole.txt) ok"
-}
 
 # starlark-go's own test files (tests/upstream/README.md): fails on any
 # failure not in tests/upstream/known_failures.txt.
@@ -210,7 +206,7 @@ validate() {
 }
 
 case ${1:-} in
-  unit|demo|runtime|extensions_reassign|extensions_whole|upstream|stages|repl|github|site|validate) "$1" ;;
-  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|extensions_whole|upstream|stages|repl|github|site|validate" >&2; exit 2 ;;
+  unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate) "$1" ;;
+  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate" >&2; exit 2 ;;
 esac
 exit $fail

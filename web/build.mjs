@@ -3,11 +3,10 @@
 //   node web/build.mjs [outdir]        (default out/site)
 //
 // outdir gets web/'s page, the host code it shares with the Node REPL
-// (host/wasmhost.mjs, host/system.mjs, host/repl_core.mjs), compiler.wasm, the compiler
-// compiled to Wasm (tools/wasmcache.mjs's default compiler), and typecheck.wasm, the type checker
-// (typecheck/main.ray) compiled by it, session.wasm, the REPL's session
-// (session/main.ray), and base.wasm, what the compiler compiles its inputs
-// against (compiler/link.ray); and raisin serve's web platform,
+// (host/wasmhost.mjs, host/system.mjs, host/repl_core.mjs), base.wasm, what all of
+// raisin's programs are compiled against (compiler/link.ray), compiler.wasm, the compiler
+// (compiler/main.ray), typecheck.wasm, the type checker (typecheck/main.ray), and
+// session.wasm, the REPL's session (session/main.ray); and raisin serve's web platform,
 // run by the browser itself (NOTES.md, "Serving in a browser"): serve.wasm
 // (serve/main.ray, which loads serve/serve.ray: tools/wasmcache.mjs's
 // compileServe, as bin/raisin serve runs it), the service worker serve_sw.js over host/serve_web.mjs,
@@ -25,7 +24,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileServe, compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../tools/wasmcache.mjs";
+import { compileServe, compileBase, compileSession, compileStar, TOOL_FLAGS, withoutBase } from "../tools/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
@@ -97,14 +96,15 @@ for (const f of ["index.html", "404.html"]) {
   if (files.get(f).split(BUILD_MARK).length !== 2) throw new Error(`web/build.mjs: ${f} should contain ${BUILD_MARK} once`);
   if (/^\d+$/.test(run ?? "")) files.set(f, files.get(f).replace(BUILD_MARK, `<span class="build" title="GitHub Pages build ${run}${sha && `, commit ${sha}`}">${run}</span>`));
 }
-files.set("compiler.wasm", defaultCompiler());
-// the type checker (.type, .types, .check), fetched when first used
-files.set("typecheck.wasm", compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
-// the REPL's session (repl_worker.js, session_text.js)
-files.set("session.wasm", compileSession());
+// what all of them are compiled against (compiler/link.ray), and the compiler
 files.set("base.wasm", compileBase());
+files.set("compiler.wasm", withoutBase(compileStar(join(ROOT, "compiler/main.ray"), TOOL_FLAGS)));
+// the type checker (.type, .types, .check), fetched when first used
+files.set("typecheck.wasm", withoutBase(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS)));
+// the REPL's session (repl_worker.js, session_text.js)
+files.set("session.wasm", withoutBase(compileSession()));
 // serve/serve.ray, for the sites (serve_sw.js)
-files.set("serve.wasm", compileServe());
+files.set("serve.wasm", withoutBase(compileServe()));
 
 // Browsers cache GitHub Pages' files for 10 minutes, so after a deploy a
 // reload could run the new page with the old scripts. Each reference
@@ -123,12 +123,15 @@ const refs = [ // [file, the reference in it, exactly]
   ["github/site_files.js", 'fetch("files.json")'],
   ["text_field.js", 'from "./session_text.js"'],
   ["session_text.js", 'from "./host/repl_core.mjs"'],
+  ["session_text.js", 'from "./host/wasmhost.mjs"'],
   ["session_text.js", 'new URL("session.wasm"'],
+  ["session_text.js", 'new URL("base.wasm"'],
   ["repl.js", 'from "./text_field.js"'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./session_text.js"'],
   ["repl.js", 'from "./github/github.js"'],
   ["repl_worker.js", 'from "./host/repl_core.mjs"'],
+  ["repl_worker.js", 'from "./host/wasmhost.mjs"'],
   ["repl_worker.js", 'from "./github/repo_reader.js"'],
   ["github/github.js", 'new URL("github.css"'],
   ...GITHUB.flatMap((f) => (files.get(`github/${f}`).match(/from "\.\/\w+\.js"/g) ?? []).map((ref) => [`github/${f}`, ref])),
@@ -139,6 +142,8 @@ const refs = [ // [file, the reference in it, exactly]
   ["host/repl_core.mjs", 'from "./system.mjs"'],
   ["host/system.mjs", 'from "./wasmhost.mjs"'],
   ["serve_sw.js", 'from "./host/serve_web.mjs"'],
+  ["serve_sw.js", 'from "./host/wasmhost.mjs"'],
+  ["serve_sw.js", 'module("base.wasm")'],
   ["serve_sw.js", 'module("serve.wasm")'],
   ["serve_sw.js", 'module("compiler.wasm")'],
   ["serve_sw.js", 'module("typecheck.wasm")'],

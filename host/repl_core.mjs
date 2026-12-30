@@ -28,10 +28,8 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  * A REPL session.
  *   session       session/main.ray compiled (a WebAssembly.Module)
  *   compiler      the compiler (a WebAssembly.Module)
- *   base          (optional) the base that the compiler made for these
- *                 options (compiler/link.ray, wasmcache.mjs's compileBase, a
- *                 WebAssembly.Module): with it an input takes a fraction of
- *                 the time. useBase(module) gives it later
+ *   base          the base that the compiler made (compiler/link.ray,
+ *                 wasmcache.mjs's compileBase, a WebAssembly.Module)
  *   dialectFlags  compiler options (--globalreassign, --recursion, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
@@ -55,7 +53,7 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  * error), diagnose and journal.
  */
 export class Session {
-  constructor({ session, compiler, base = null, checker, dialectFlags = [], descriptorSet, sessionPath, wasmPath, readFile, writeFile, out, err, web = false, checking = false, onHeld, onChange }) {
+  constructor({ session, compiler, base, checker, dialectFlags = [], descriptorSet, sessionPath, wasmPath, readFile, writeFile, out, err, web = false, checking = false, onHeld, onChange }) {
     let checkerModule = null;
     const programs = new Programs({
       named: (name) => name === "compiler" ? compiler : name === "checker" ? (checkerModule ??= checker?.() ?? null) : null,
@@ -66,7 +64,6 @@ export class Session {
       held: (arg) => onHeld?.(...arg.split("\0")),
       changed: () => (this.changed = true),
     };
-    this.useBase = (module) => programs.useBase(module);
     this.onChange = onChange;
     this.raisin = new Raisin(session, {
       answer: (q, arg) => programs.answer(q, arg) ?? (told[q](arg), ""),

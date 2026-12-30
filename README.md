@@ -43,7 +43,7 @@ From a checkout, on Linux or macOS, with Zig 0.17.1 (`pip install ziglang==0.17.
 
     host/zig/build.sh                                    # build bin/raisin
 
-    bin/raisin examples/hello.ray                        # run a program (--whole: slower to compile, faster to run)
+    bin/raisin examples/hello.ray                        # run a program
     printf 'qty: 3\n' | bin/raisin --changes examples/total.ray   # a reactive program: what each line changes
     bin/raisin serve examples/order/order.ray            # a reactive program as a web site: http://localhost:8080/
     bin/raisin serve --addr=none --descriptor_set=examples/grpc/shop.binpb \

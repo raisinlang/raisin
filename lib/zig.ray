@@ -11,11 +11,16 @@
 # An object starts with its type's number, 2 k + 1. A type's subtypes have the
 # numbers after its own (_number), so that a cast compares with a range.
 #
-# A call in a function that tracebacks show is between rt.before() and
+# A call in a function that tracebacks show is between own.before() and
 # another mark, F and T, F being the function's index in the module and T the call's
 # source marker + 1 (0: none): they put where in the program they are in a
-# table (host/zig/native/rt.zig), which says for an address on the stack which
+# table (host/zig/native/own.zig), which says for an address on the stack which
 # call it is. So such a call is never built into its caller.
+#
+# A program that is compiled against a base (compiler/link.ray) names the
+# base's functions and variables as Zig's module "base", which is the base's
+# own source without the code of its large functions (host/zig/native.zig).
+# The types that they have in common have the same numbers in both.
 
 load("wasm.ray", "instructions")
 
@@ -61,7 +66,7 @@ def _layout(m):
         last[n] = 2 * count[0] + 1
 
     ends = {}
-    for kind in ["struct", "array"]:
+    for kind in ["array", "struct"]:  # (what only a base has are structs)
         ends[kind] = [2 * count[0] + 3, 0]
         for n in tops[kind]:
             number(n)
@@ -420,18 +425,18 @@ def _called(e, f, sig, more):
     text = "%s(%s)" % (f, given)
     if e["frame"] >= 0:
         text = "@call(.never_inline, %s, .{ %s })" % (f, given)
-        _line(e, "rt.before();")
+        _line(e, "own.before();")
     if sig["results"]:
         _put(e, text, sig["results"][0], _uses(args) + more)
     else:
         _line(e, text + ";", _uses(args) + more)
     if e["frame"] >= 0:
-        # (rt.zig's MARK, its numbers and END; as one text, since Zig takes long to make it)
+        # (own.zig's MARK, its numbers and END; as one text, since Zig takes long to make it)
         _line(e, "asm volatile (\"661: .pushsection raisin_marks_%s,\\\"aR\\\",@progbits\\n .long 661b - ., %d, %d\\n .popsection\");" % (e["z"]["unit"], e["frame"], e["tag"]))
     e["tag"] = 0
 
 def _call(e, ins):
-    f, sig, _ = e["z"]["funcs"][ins[1]]
+    f, sig = e["z"]["funcs"][ins[1]]
     _called(e, f, sig, [])
 
 def _fn_type(sig):
@@ -484,7 +489,7 @@ def _ref_null(e, ins):
     e["st"].append(("@as(usize, 0)", (0, True, ins[1]), -1))
 
 def _ref_func(e, ins):
-    _put(e, "@intFromPtr(%s)" % e["z"]["funcs"][ins[1]][2], (0, False, "func"), [], True)
+    _put(e, "rt.where(%s)" % e["z"]["funcs"][ins[1]][0], (0, False, "func"), [], True)
 
 def _ref_is_null(e, ins):
     v = _pop(e)
@@ -838,24 +843,28 @@ _SMALL = 60  # instructions of a function that is in each part that calls it
 
 def _piece(slot, name):
     """Function name, whose code is b<name>'s, which is in one part only."""
-    return ("const %s = rt.piece(%d, \"%s\", b%s);\ncomptime {\n    rt.publish(%d, \"%s\", &b%s);\n}\n" %
+    return ("const %s = own.piece(%d, \"%s\", b%s);\ncomptime {\n    own.publish(%d, \"%s\", &b%s);\n}\n" %
             (name, slot, name, name, slot, name, name))
 
 def zig_source(m, unit):
-    """The Zig source of module m: a list of strings. unit: its name (rt.zig).
+    """The Zig source of module m: a list of strings. unit: its name (own.zig).
 
     It can be compiled in parts, at the same time (native/build.sh): each is
     all of it, but of the functions that aren't small, each has some (native.zig
     leaves out the others' code), and calls the others'. A small one is in each part that calls it, so that it
     can be built into its callers."""
     lay = _layout(m)
-    funcs = {}  # name -> (Zig's name, its signature, a pointer to it)
-    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\n"]
+    funcs = {}  # name -> (Zig's name, its signature)
+    linked = any([f["module"] == "base" for f in m["imports"]])
+    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\nconst own = @import(\"own\");\n" + ("const base = @import(\"base\");\n" if linked else "")]
     for f in m["imports"]:
         sig = m["types"][f["type"]]["comp"]
+        if linked:
+            funcs[f["name"]] = ("base.exports.@\"%s\"" % f["field"], sig)
+            continue
         zname = "h_" + f["field"]
         out.append("const %s = @extern(*const %s, .{ .name = \"raisin_%s\" });\n" % (zname, _fn_type(sig), zname))
-        funcs[f["name"]] = (zname, sig, zname)
+        funcs[f["name"]] = (zname, sig)
     n = len(m["imports"])
     total = 0
     for f in m["funcs"]:
@@ -868,8 +877,10 @@ def zig_source(m, unit):
         small = size <= _SMALL
         slots.append(-1 if small else (before * 32) // max(total, 1))
         before += size
-        funcs[f["name"]] = (zname, {"params": [t for _, t in f["params"]], "results": f["results"]}, "&" + zname if small else zname)
+        funcs[f["name"]] = (zname, {"params": [t for _, t in f["params"]], "results": f["results"]})
     globals_ = {}
+    for gname, t, _ in m["global_imports"]:
+        globals_[gname] = ("base.exports.@\"g %s\".*" % gname, t)
     for i, g in enumerate(m["globals"]):
         globals_[g["name"]] = ("g%d_%s.*" % (i, _word(g["name"])), g["type"])
     data = {}
@@ -878,12 +889,16 @@ def zig_source(m, unit):
     z = {"funcs": funcs, "globals": globals_, "data": data, "unit": unit}
     for dname, bytes in m["data"]:
         out.append("const %s = %s.*;\n" % (data[dname], _string(bytes)))
-    memory = m["memory"]
-    out.append("pub const memory = %d;\n" % (65536 * memory[0] if type(memory) != "NoneType" else 0))
+    if linked:
+        if any([t["name"] for t in m["types"][m["own_group"]:]]):
+            fail("zig: a type that isn't the base's")
+    else:
+        memory = m["memory"]
+        out.append("pub const memory = %d;\n" % (65536 * memory[0] if type(memory) != "NoneType" else 0))
+        out.append(_type_table(lay))
     for cname, bytes in m["customs"]:
         if cname in ("raisin.debug", "raisin.pos"):
             out.append("pub const %s = %s;\n" % (_word(cname), _string(bytes)))
-    out.append(_type_table(lay))
     inits = [[]]  # code that sets the others, in functions of some each
     for g in m["globals"]:
         name, t = globals_[g["name"]]
@@ -896,10 +911,10 @@ def zig_source(m, unit):
                 inits.append([])
             inits[-1].extend(init)
             inits[-1].append(("global.set", g["name"], "", 0, _NONNULL, _NONNULL))
-        out.append("const %s = rt.shared(%s, \"%s\", %s);\n" % (name[:-2], _zt(t), name[:-2], start))
+        out.append("const %s = own.%s(%s, \"%s\", %s);\n" % (name[:-2], "shared" if g["mutable"] and not g["once"] else "once", _zt(t), name[:-2], start))
     # (part 0 has them, whether it uses them or not)
-    out.append("comptime {\n    @setEvalBranchQuota(10000000);\n    if (rt.part == 0) {\n" +
-               "".join(["        _ = %s;\n" % g[0][:-2] for g in globals_.values()]) + "    }\n}\n")
+    out.append("comptime {\n    @setEvalBranchQuota(10000000);\n    if (own.part == 0) {\n" +
+               "".join(["        _ = %s;\n" % globals_[g["name"]][0][:-2] for g in m["globals"]]) + "    }\n}\n")
     for i, code in enumerate(inits):
         name = "init%d" % i
         out.append(_piece(i % 32, name))
@@ -918,6 +933,8 @@ def zig_source(m, unit):
     out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\npub const exports = struct {\n")
     for ename, kind, i in m["exports"]:
         if kind == 0:
-            out.append("    pub const %s = %s;\n" % (ename, funcs[m["funcs"][i - n]["name"]][0]))
+            out.append("    pub const @\"%s\" = %s;\n" % (ename, funcs[m["funcs"][i - n]["name"]][0]))
+        elif kind == 3:
+            out.append("    pub const @\"%s\" = %s;\n" % (ename, globals_[m["globals"][i]["name"]][0][:-2]))
     out.append("};\n")
     return out

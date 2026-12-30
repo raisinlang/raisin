@@ -75,8 +75,6 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           runtime and all of the prelude ("A base for many
                           programs")
     lib/base.ray         what the base is compiled from (nothing)
-    compiler/pieces.ray  the prelude's text cut into definitions, so that only
-                          those that a program reaches are parsed
     compiler/resolve.ray scope analysis: which variables closures capture (cells)
     compiler/codegen.ray AST -> Wasm module (scopes, calls, loops, closures)
     compiler/extensions.ray  hook points for extensions (EXTENSIONS.md)
@@ -255,8 +253,8 @@ program is just compiled in memory. The compiler itself is
 compiler/__wasmcache__/main.recursion.starlarkcompat.wasm, built by compiler/stored.wasm (stage1)
 whenever a .ray file under compiler/ or lib/ changes. `--compile`
 compiles without running (python -m py_compile); `--compiler=FILE.wasm`
-uses another compiler; `--whole` makes one module that needs no other ("A base
-for many programs"). A single test, e.g.:
+uses another compiler. What all programs have in common, the runtime and the prelude,
+is lib/__wasmcache__/base.whole.wasm, compiled the same way ("A base for many programs"). A single test, e.g.:
 
     bin/raisin tests/extensions/reactive_basic.ray < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
 
@@ -1281,16 +1279,10 @@ for value representation, hot operations, internals, and fast primitives.
 - The source is a raw string (PRELUDE) loaded by codegen.ray, so the
   compiler carries it along and stage2.wasm is self-contained. Line numbers
   inside the string equal the file's lines.
-- add_prelude() adds it as one more module and keeps only what the program
-  can reach: a syntactic scan of identifiers and method names in the user
-  modules, closed over references between prelude defs/assignments. A
-  program using none of it pays nothing.
-- Only what is kept is parsed: compiler/pieces.ray cuts the text at the lines
-  that start a definition, and add_prelude parses a piece when it is reached
-  (the same for the other sources it adds: the reactive run time, proto, time
-  and math). So each top-level statement there is a `def` or `name = ...`,
-  and no line of a docstring starts at the margin; tests/pieces_test.ray
-  checks that each piece parses to what it is in the whole.
+- add_prelude_module() makes it one more module. It is compiled once, all of it, with
+  the runtime, as the base that programs import from ("A base for many programs").
+  (Before the base, a scan found what of it a program could reach, and only
+  that was parsed and compiled.)
 - Names: public prelude functions are found after the program's own
   globals (so user code can shadow them) and before generated builtins.
   `x.m(...)` uses the generated rt_m_<m> if there is one, else the prelude's
@@ -2366,7 +2358,7 @@ call again: 0.7 to 0.85 ms).
 A small program is mostly runtime and prelude, compiled again each time. With
 a base (compiler/link.ray) they are compiled once, as a module of their own:
 
-- `--as_base` compiles lib/base.ray, an empty program, with the runtime, all
+- lib/base.ray, an empty program, is compiled without a base, so with the runtime, all
   of the prelude, proto, time, math and the reactive run time (1.7 MB, 1.7
   s). It exports its functions, globals and tags, and lists them, with their
   types and the parameters of the prelude's defs, in its section raisin.names.
@@ -2375,7 +2367,7 @@ a base (compiler/link.ray) they are compiled once, as a module of their own:
   is generated). What the program needs otherwise than another (its case
   values, its descriptor set) its main gives the base first. A definition of
   the program hides one of the same name in the base.
-- wasmhost.mjs's `opts.base` runs both: a new instance of the base for each
+- A host runs both: a new instance of the base for each
   run, so programs share no state, only V8's code for it. A trace has frames
   of both; the base's are known by its module name, raisin.base.
 - The types of values were a group of their own already ("raisin.values");
@@ -2395,17 +2387,27 @@ interpreter for the REPL, for which one was tried that reads the code
 generator's instructions (PR 334: 550 lines, a loop 150 times as slow as
 compiled), was dropped.
 
-bin/raisin uses one too for a program that runs without a journal, which is
-how most tests and a program being written run (compileBased in
-tools.zig; the module is in __wasmcache__/prog.base.wasm). With nothing
-compiled yet, tests/frp.sh takes 67 -> 31 s and tests/compile.sh 139 -> 96 (of
-which most is starting Node, twice a program). A start with all compiled is 10
-to 20 ms slower. V8 doesn't inline across modules, so what computes much is
-slower: seven small loops took 1% (integers) to 26% (lists, dicts, strings)
-longer. So what is served, has a journal or is a release is compiled whole,
-as ever, and so is any program with --whole. test.sh's extensions_whole runs tests/extensions/ on whole programs, and
-tests/base.mjs compares the two kinds.
-An edited examples/total.ray starts in 0.26 s (with Node 0.64).
+V8 doesn't inline across modules, so what computes much is slower: seven small loops took 1%
+(integers) to 26% (lists, dicts, strings) longer than compiled as one module, the
+compiler 8 to 12%, the type checker 9%. The exchange (0.42 ms an order in, 0.68 all told) and the OMS were as fast. A start with
+all compiled is 10 to 20 ms slower. An edited examples/total.ray starts in 0.26 s, not 0.64.
+
+At first only the REPL and programs without a journal used a base, and the rest was compiled whole.
+**Now every program is compiled against the base, and there is one base.**
+
+- compiler/codegen.ray has one way through: 350 lines that found which parts of the prelude a program
+  reaches are gone, and so are compiler/pieces.ray, the second base (for `--starlarkcompat`), `--as_base` and `--whole`.
+  What differed between programs in the prelude's own code is now a variable that the program's main sets.
+- Without `--base` the compiler makes a module that needs no other. That is how the base is made, and
+  compiler/stored.wasm and the compiler built from it, which have to run before there is a base.
+- **A program's file, wherever it is kept to be run later or elsewhere, has its base in it**: a custom section at its end
+  (raisin.base; wasm.zig's `joined`). So releases keep the base that they were made with, and journals, backups and rollbacks needed
+  no change. Each is 1.8 MB larger. (Releases from before the change aren't supported.) Only __wasmcache__/ and the browser's files
+  are without it. bin/raisin gives V8 a base once, however many programs have it.
+- In native programs the base is a unit of its own (design/native.md). A build of a small program with reactive variables
+  takes 4.6 s, not 11, and the first one, with all that is kept, 1 min 50, not 2 min 20. Compiled in one piece with
+  the base, the source would have been 23 MB, not 9, for each unit. The exchange as a native server is as
+  fast as before (an order that rests 1.33 ms, one that trades 1.99; 1.37 and 2.04).
 
 V8 15, bin/raisin's, can say for optimized code that another call is being made
 than the one that is, one before it. If that one was inlined, its function is
@@ -2416,9 +2418,9 @@ A value that both make on first use needs to be one: `cast(x, str)` compares
 str with the prelude's own str. So the globals of such values are the base's
 where it has them (add_value_global).
 
-The web REPL's page has its prompt before the base is there, unless it has a
-session to run again (at 20 Mbit/s after 1.7 s, not 1.95): inputs until then
-are compiled whole.
+The web REPL's page needs the base before its prompt, which is there 1.84 s after the start at 20
+Mbit/s; it took 1.52 s when the first inputs could be compiled whole. The other files are smaller: the compiler
+and the base are 1.54 MB compressed, 1.01 before, but the session's program is 0.41, not 0.51, and the type checker's 1.04, not 1.15.
 
 ## Without Go (December 2026)
 

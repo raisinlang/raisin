@@ -496,7 +496,7 @@ class StarlarkError extends Error {}
 Error.stackTraceLimit = 200000; // starlark-go tracebacks can be 100,000 frames deep
 
 const debugCache = new WeakMap();
-const baseOf = new WeakMap(); // module -> the base that it was run with (opts.base)
+const baseOf = new WeakMap(); // module -> what it was compiled against (against)
 
 // With the base's functions, all hidden or the runtime's, as `base`.
 function readDebugInfo(mod) {
@@ -688,10 +688,23 @@ const TRY_TABLE = new Uint8Array([
   10, 13, 1, 11, 0, 0x02, 0x40, 0x1f, 0x40, 1, 2, 0, 0x0b, 0x0b, 0x0b,
 ]);
 
-/** Compile Wasm bytes; throws an Error("invalid module: ...") on failure. */
+/** Say that a program's module was compiled against base, a module that has the
+ *  runtime and the prelude (compiler/link.ray): the module, for runModule. */
+export function against(module, base) {
+  baseOf.set(module, base);
+  return module;
+}
+
+/** The names that a program is compiled against base with: the compiler's --base=FILE. */
+export const namesOf = (base) => new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
+
+/** Compile a program's bytes; throws an Error("invalid module: ...") on failure.
+ *  Its base may be in them, as their last section, raisin.base (tools/wasmcache.mjs). */
 export function loadModule(bytes) {
   try {
-    return new WebAssembly.Module(bytes);
+    const module = new WebAssembly.Module(bytes);
+    const [base] = WebAssembly.Module.customSections(module, "raisin.base");
+    return base ? against(module, new WebAssembly.Module(base)) : module;
   } catch (e) {
     const old = WebAssembly.validate(TRY_TABLE) ? "" :
       " (this engine lacks WebAssembly's try_table: Node needs to be 22.19+, 24.15+ or 25+)";
@@ -716,17 +729,8 @@ export class Values {
   }
 }
 
-/** Does this module, of a program with reactive variables, give its host a function to call (opts.keep below)? */
-export function callable(module) {
-  try {
-    return WebAssembly.Module.imports(module).some((i) => i.module === "host" && i.name === "keep");
-  } catch {
-    return true; // (Safari can't say, and has no module from before)
-  }
-}
-
 /**
- * Run a compiled module: its main().
+ * Run a compiled module (loadModule's, or against's): its main().
  *   opts.progArgs    what the program sees as argv (strings)
  *   opts.stdout(bytes: Uint8Array), opts.stderr(text: string)
  *   opts.host(text: string)  what a reactive program tells its host: lines
@@ -742,8 +746,7 @@ export function callable(module) {
  *                    null, any number of times (the instance lives on), and
  *                    returns an exit status as below: after one that isn't 0,
  *                    the program is over. Default: it asks for its lines
- *                    itself, until there are none (as do programs compiled
- *                    before there was this: callable() below)
+ *                    itself, until there are none
  *   opts.told        Values, for a program with reactive variables: it adds
  *                    each value that a line of its change feed is about, and
  *                    writes "\0" and its number in place of its text.
@@ -762,8 +765,6 @@ export function callable(module) {
  *                    in a browser). The files a reactive program's update
  *                    writes are written one by one, up to one that fails
  *                    (bin/raisin writes all or none)
- *   opts.base        the module that this one was compiled against, if it was
- *                    (compiler/link.ray): the runtime and the prelude
  * Returns the exit status: 0 ok, 1 Starlark error or exit(1), 3 internal
  * error (a Wasm trap).
  */
@@ -1042,30 +1043,10 @@ export function runModule(module, opts = {}) {
     },
   };
 
-  // Only supply the imports the module actually asks for. (Safari can't
-  // list the imports of a module importing a function with a GC reference
-  // parameter, try_call or catch: it throws. Then supply them all: the
-  // module takes just its own.)
-  let wanted = imports;
-  let base = null;
-  if (opts.base) {
-    base = new WebAssembly.Instance(opts.base, imports);
-    baseOf.set(module, opts.base);
-  }
-  try {
-    if (base) throw null; // (it imports from its base only)
-    wanted = {};
-    for (const imp of WebAssembly.Module.imports(module)) {
-      wanted[imp.module] ??= {};
-      wanted[imp.module][imp.name] = imports[imp.module]?.[imp.name];
-    }
-  } catch {
-    wanted = imports;
-  }
-  if (base) {
-    instance = base; // (whose memory the host functions use)
-    instance = { exports: { ...base.exports, ...new WebAssembly.Instance(module, { base: base.exports }).exports } };
-  } else instance = new WebAssembly.Instance(module, wanted);
+  const base = baseOf.get(module);
+  instance = new WebAssembly.Instance(base ?? module, imports);
+  // (whose memory the host functions use)
+  if (base) instance = { exports: { ...instance.exports, ...new WebAssembly.Instance(module, { base: instance.exports }).exports } };
   if (opts.told) opts.told.text = instance.exports.reactive_text;
 
   return guarded(() => instance.exports.main());

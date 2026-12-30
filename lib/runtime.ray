@@ -159,7 +159,7 @@ def S(m, s):
         idx = len(pool["consts"])
         g = "str%d" % idx
         fn = "strconst%d" % idx
-        add_global(m, g, ref("Str", True), True, null("Str"))
+        add_global(m, g, ref("Str", True), True, null("Str"), once = True)
         add_func(m, fn, [], [STR], seq(
             if_(is_null(gget(g)), gset(g, call("rt_str_from_data", i32(off), i32(len(b))))),
             non_null(gget(g)),
@@ -349,7 +349,7 @@ def add_strings(m):
         new("Str", i32(0), seq(get("off"), get("n"), I("array.new_data", "U8", "strings"))),
     ))
 
-def _declare(m, test = False):
+def _declare(m):
     add_value_types(m)
     import_func(m, "host", "write", [I32, I32, I32], [], as_name = "host_write")
     import_func(m, "host", "exit", [I32], [], as_name = "host_exit")
@@ -394,23 +394,22 @@ def _declare(m, test = False):
     # question in the bytes (see _time_host there) at memory 0 and returns
     # the answer's length, or -1 if there is none.
     import_func(m, "host", "time_query", [I32, I32], [I32], as_name = "host_time_query")
-    if test:
-        # Test-only builtins (compile with --test; see add_test_builtins in
-        # builtins.ray and tests/upstream/). Strings use memory as above.
-        #   catch(f) -> -1, or the length of f()'s error message (at 0);
-        #               the host calls f through the test_call0 export
-        #   test_error(ptr, len)   report a test failure with a traceback
-        #   matches(plen, slen) -> 0/1: does the string at plen match the
-        #               regular expression at 0
-        #   floateq(x, y) -> 0/1: equal within 1 ULP (both NaN counts)
-        import_func(m, "host", "catch", [EQREF], [I32], as_name = "host_catch")
-        import_func(m, "host", "test_error", [I32, I32], [], as_name = "host_test_error")
-        #   value(i)               a value of the program that the host runs
-        #   value_text(v)          that program's repr of it
-        import_func(m, "host", "value", [I32], [V], as_name = "host_value")
-        import_func(m, "host", "value_text", [V], [V], as_name = "host_value_text")
-        import_func(m, "host", "matches", [I32, I32], [I32], as_name = "host_matches")
-        import_func(m, "host", "floateq", [F64, F64], [I32], as_name = "host_floateq")
+    # Test-only builtins (compile with --test; see add_test_builtins in
+    # builtins.ray and tests/upstream/). Strings use memory as above.
+    #   catch(f) -> -1, or the length of f()'s error message (at 0);
+    #               the host calls f through the test_call0 export
+    #   test_error(ptr, len)   report a test failure with a traceback
+    #   matches(plen, slen) -> 0/1: does the string at plen match the
+    #               regular expression at 0
+    #   floateq(x, y) -> 0/1: equal within 1 ULP (both NaN counts)
+    import_func(m, "host", "catch", [EQREF], [I32], as_name = "host_catch")
+    import_func(m, "host", "test_error", [I32, I32], [], as_name = "host_test_error")
+    #   value(i)               a value of the program that the host runs
+    #   value_text(v)          that program's repr of it
+    import_func(m, "host", "value", [I32], [V], as_name = "host_value")
+    import_func(m, "host", "value_text", [V], [V], as_name = "host_value_text")
+    import_func(m, "host", "matches", [I32, I32], [I32], as_name = "host_matches")
+    import_func(m, "host", "floateq", [F64, F64], [I32], as_name = "host_floateq")
     add_memory(m, 1, export = "memory")  # I/O staging buffer for host_write
 
     add_strings(m)
@@ -3123,11 +3122,10 @@ def _printing(m):
 
 # ---------------------------------------------------------------- entry point
 
-def add_runtime(m, test = False):
+def add_runtime(m):
     """Add the Starlark runtime to module m. Call before defining other
-    functions (it declares the host imports, which must come first).
-    test: also declare the imports used by add_test_builtins."""
-    _declare(m, test)
+    functions (it declares the host imports, which must come first)."""
+    _declare(m)
     _buffers(m)
     _basics(m)
     _ints(m)

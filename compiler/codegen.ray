@@ -90,20 +90,19 @@ load("ext/method.ray", "method_calls")
 load("host.ray", "as_list", "read_text")
 load("parser.ray", "parse_file")
 load("link.ray", "base_defs", "link", "names_of", "read_names")
-load("pieces.ray", "parsed", "pieces")
 load("recursion.ray", "check_recursion")
 load("resolve.ray", "collect_bindings", "module_name", "plain_name", "resolve_module", "target_names")
 load("spell.ray", "nearest")
 load(
     "extensions.ray",
     "EXT_INTRINSICS",
+    "EXT_PRELUDE",
     "ext_assign",
     "ext_cond",
     "ext_direct_call",
     "ext_dynamic_call",
     "ext_expr",
     "ext_imports",
-    "ext_prelude",
     "ext_runtime",
     "ext_stmt",
     "ext_transform",
@@ -157,16 +156,6 @@ def _node(x):
 def _kind_of(x):
     """x's kind if x, any value, is a node, else ""."""
     return _text(x.get("kind")) if type(x) == "dict" else ""
-
-def _literal_attr(a):
-    """The attribute that argument a names, if it is a string literal
-    passed by position (getattr(x, "name")), else None."""
-    if type(a) != "dict" or type(a.get("name")) != "NoneType" or _text(a.get("star")) != "":
-        return None
-    v = a.get("value")
-    if _kind_of(v) != "string":
-        return None
-    return v["val"]
 
 def _rebinds(s):
     """The (local, remote) names of load statement s that are module
@@ -502,12 +491,8 @@ def lookup(mc, fc, name, posn, early = None):
             return ("func", key)
     if not in_prelude and not name.startswith("_") and type(pre["funcs"].get(name)) != "NoneType":
         return ("func", pre["funcs"][name])  # a builtin written in Starlark
-    if name == "proto" and type(pre["funcs"].get("_proto_module")) != "NoneType":
-        return ("protomod", pre["funcs"]["_proto_module"])  # starlark-go's lib/proto (lib/proto.ray)
-    if name == "time" and type(pre["funcs"].get("_time_module")) != "NoneType":
-        return ("protomod", pre["funcs"]["_time_module"])  # starlark-go's lib/time (lib/time.ray)
-    if name == "math" and type(pre["funcs"].get("_math_module")) != "NoneType":
-        return ("protomod", pre["funcs"]["_math_module"])  # starlark-go's lib/math (lib/math.ray)
+    if name in ("proto", "time", "math"):
+        return ("protomod", pre["funcs"]["_" + name + "_module"])  # starlark-go's lib/proto, lib/time and lib/math (ours: lib/proto.ray, ...)
     if type(BUILTINS.get(name)) != "NoneType" and (in_prelude or not name.startswith("_")) and (mc["test"] or not TEST_BUILTINS.get(name, False)):
         return ("builtin", name)
     cerr(mc, posn, "undefined: " + name + spell_hint(name, early if type(early) != "NoneType" else visible_names(mc, fc)))
@@ -525,10 +510,7 @@ def is_builtin(mc, name):
         return True  # ext/none.ray's, in the programs that have it
     names = mc["prelude_names"]
     if type(names) == "NoneType":
-        if mc["linked"]:
-            names = {name: True for name in mc["base"]["def"]}
-        else:
-            names = {p["name"]: True for p in pieces(PRELUDE, "lib/prelude.ray") if p["def"]}
+        names = {name: True for name in (mc["base_defs"] if mc["linked"] else [s["name"] for s in _prelude() if s["kind"] == "def"])}
         mc["prelude_names"] = names
     return names.get(name, False)
 
@@ -745,7 +727,7 @@ def float_const(mc, text):
         idx = len(mc["floats"])
         g = "flt" + str(idx)
         fn = "fltconst" + str(idx)
-        add_global(m, g, V, True, null("eq"))
+        add_global(m, g, V, True, null("eq"), once = True)
         add_func(m, fn, [], [V], seq(
             if_(op("ref.is_null", gget(g)), gset(g, call("rt_parse_float", as_("Str", S(m, text))))),
             gget(g),
@@ -923,7 +905,7 @@ def builtin_value(mc, name, posn):
 def add_value_global(mc, g):
     """The global g of a builtin's or method's function value: the base's, if
     it has one (link.ray), so that both have the same value (cast compares)."""
-    if g not in mc["base"]["global"]:
+    if g not in mc["base_globals"]:
         add_global(mc["m"], g, V, True, null("eq"))
 
 def method_func(mc, name):
@@ -963,8 +945,8 @@ def gen_binop(mc, fc, e):
 def arith_fn(mc, op_):
     """The runtime function of binary operator op_. With contagious None, /
     follows IEEE 754 (x / 0 is +inf, -inf or nan), as no other failure
-    could be handled by checking the divisor first."""
-    if op_ == "/" and type(mc) != "NoneType" and mc["contagious_none"]:
+    could be handled by checking the divisor first. So it does in the prelude."""
+    if op_ == "/" and type(mc) != "NoneType" and (mc["contagious_none"] or mc["mod"].get("prelude", False)):
         return "rt_div_ieee"
     return ARITH[op_]
 
@@ -2220,59 +2202,47 @@ def compile_module_init(mc, mod):
             body.append(call("rt_freeze", gget("fv_" + _text(mod["funcs"][name]))))
     add_func(m, "init" + str(mod["id"]), [], [], seq_of(body), locals = fc["wlocals"])
 
-def new_refs():
-    return {"names": {}, "methods": {}, "attrs": {}, "getattr_uses": 0, "getattr_literal": 0, "setattr": False}
-
-def collect_refs(x, refs):
-    """Record what AST x uses: identifiers (names), names called as methods
-    (methods), names taken as attributes, x.name or getattr(x, "name")
-    (attrs), and how many uses of getattr are not such literal calls."""
+def _names(x, out):
+    """The identifiers in AST x, added to out, {name: True}."""
     t = type(x)
     if t == "list" or t == "tuple":
         for e in x:
-            collect_refs(e, refs)
+            _names(e, out)
     elif t == "dict":
-        k = _kind_of(x)
-        if k == "name":
-            refs["names"][_text(x["id"])] = True
-            if _text(x["id"]) == "getattr":
-                refs["getattr_uses"] += 1
-        elif k == "call":
-            fn = _node(x["fn"])
-            args = x["args"]
-            if _kind_of(fn) == "dot":
-                refs["methods"][_text(fn["name"])] = True
-                collect_refs(fn["x"], refs)
-                collect_refs(args, refs)
-                return
-            if _kind_of(fn) == "name" and _text(fn["id"]) == "getattr" and type(args) == "list" and len(args) >= 2:
-                attr = _literal_attr(args[1])
-                if type(attr) != "NoneType":
-                    refs["attrs"][attr] = True
-                    refs["getattr_literal"] += 1
-        elif k == "dot":
-            refs["attrs"][_text(x["name"])] = True
-        elif k == "assign" and _kind_of(x["lhs"]) == "dot":
-            refs["setattr"] = True  # x.name = v
+        if _kind_of(x) == "name":
+            out[_text(x["id"])] = True
         for key in x:
             if _text(key) != "scope":
-                collect_refs(x[key], refs)
+                _names(x[key], out)
 
 def _cases_source(mc):
-    """The prelude's _CASES: the cases that the program creates (ext/case.ray)."""
+    """The prelude's _CASES: the cases that the program and its .proto files
+    create (ext/case.ray)."""
     cases = mc["ext"].get("cases", {})
     return "{" + ", ".join([repr(n) + ": " + repr(cases[n]) for n in sorted(cases)]) + "}\n"
 
-def add_prelude_module(mc, stmts, defs = {}):
+def _prelude():
+    """The statements of the prelude: builtins and methods that are written in
+    Raisin, the library modules, and what the extensions need."""
+    out = []
+    for src, file in [
+        (PRELUDE, "lib/prelude.ray"),
+        (PROTO_PRELUDE, "lib/proto.ray"),
+        (TIME_PRELUDE, "lib/time.ray"),
+        (MATH_PRELUDE, "lib/math.ray"),
+    ] + EXT_PRELUDE:
+        out.extend(parse_file(src, file))
+    return out
+
+def add_prelude_module(mc, stmts, defs):
     """The prelude as a module of the program: stmts, or for a program
     compiled against a base, which has them, defs (link.ray's base_defs)."""
-    mod = {"id": len(mc["mods"]), "path": "lib/prelude.ray", "stmts": stmts, "funcs": {}, "globals": {},
+    mod = {"id": -1, "path": "lib/prelude.ray", "stmts": stmts, "funcs": {}, "globals": {},
            "aliases": {}, "loading": False, "prelude": True}
     for name in defs:
-        name_prelude_def(mc, mod, defs[name])
-    mc["mods"].append(mod)
+        if name != "provenance" or mc["contagious_none"]:
+            name_prelude_def(mc, mod, defs[name])
     mc["prelude"] = mod
-    mc["order"] = [mod] + mc["order"]
     return mod
 
 def name_prelude_def(mc, mod, s):
@@ -2289,147 +2259,43 @@ def name_prelude_def(mc, mod, s):
     mod["funcs"][s["name"]] = key
     mc["allfuncs"][key] = s
 
-def add_prelude(mc):
-    """Add lib/prelude.ray (builtins and methods written in Starlark) as a
-    module, keeping only the functions the program can reach, so every
-    program doesn't carry the whole prelude. Also decides which methods the
-    program may take as values (mc["method_values"]) and whether it may
-    have structs (mc["has_struct"])."""
-    # the proto module (lib/proto.ray), if the program names it
-    # and the time and math modules (lib/time.ray, lib/math.ray), likewise
-    uses_proto = False
-    uses_time = False
-    uses_math = False
-    uses_struct = False
-    for mod in mc["mods"]:
-        r = new_refs()
-        collect_refs(mod["stmts"], r)
-        if r["names"].get("proto", False):
-            uses_proto = True
-        if r["names"].get("time", False):
-            uses_time = True
-        if r["names"].get("math", False):
-            uses_math = True
-        if r["names"].get("struct", False):
-            uses_struct = True
-    if mc["as_base"]:  # (it has all of it, for any program)
-        uses_proto, uses_time, uses_math, uses_struct = True, True, True, True
-    # case values: the cases that the program and its .proto files create
-    # (ext/case.ray), and whether the proto module's values have them
-    uses_cases = mc["ext"].get("uses_cases", False)
-    mc["has_obj"] = uses_proto or uses_time or uses_math or uses_cases
-    mc["has_struct"] = uses_struct
-    if mc["linked"]:
-        return add_prelude_module(mc, [], base_defs(mc["base"]))
-    found = pieces(PRELUDE, "lib/prelude.ray")  # (parsed only once they are reached)
-    ext_defs, ext_roots = ext_prelude(mc)  # runtime support of extensions in use
-    found += ext_defs
-    if uses_proto:
-        found += pieces(PROTO_PRELUDE, "lib/proto.ray")
-    if uses_time:
-        found += pieces(TIME_PRELUDE, "lib/time.ray")
-    if uses_math:
-        found += pieces(MATH_PRELUDE, "lib/math.ray")
-    found += pieces("_CASES = " + _cases_source(mc) + "_PR_CASES = " + ("False" if mc["starlarkcompat"] else "True") + "\n", "lib/prelude.ray")
-    if mc["has_obj"]:
-        # every operation on a library object comes here: to the module
-        # the object is of, by its kind (& 224: proto's 0, time's 32,
-        # math's 64, a case value's 96)
-        mods = [(kind, fn) for used, kind, fn in [(uses_proto, "0", "_pr_dispatch"), (uses_time, "32", "_tm_dispatch"), (uses_math, "64", "_mt_dispatch"), (uses_cases, "96", "_case_dispatch")] if used]
-        body = mods[0][1] + "(op, x, a, b)"
-        for kind, fn in mods[1:]:
-            body = fn + "(op, x, a, b) if _obj_kind(x) & 224 == " + kind + " else " + body
-        found += pieces("def _obj_dispatch(op, x, a, b):\n    return " + body + "\n", "lib/prelude.ray")
-    defs = {p["name"]: p for p in found}
-    used = {}  # names of the defs/assignments kept
-    work = []
-
-    def want(n):
-        if type(defs.get(n)) != "NoneType" and not used.get(n, False):
-            used[n] = True
-            work.append(n)
-
-    def want_refs(node, user):
-        refs = new_refs()
-        collect_refs(node, refs)
-        for n in refs["names"]:
-            if n.startswith("%prelude."):
-                want(n[len("%prelude."):])  # generated code (see lookup)
-            elif not (user and n.startswith("_")):
-                want(n)
-        for meth in refs["methods"]:
-            want("_m_" + meth)
-        return refs
-
-    # every method name: generated ones and _m_<name> in the prelude
-    universe = {}
-    for name in METHODS:
-        universe[name] = True
-    for name in defs:
+def add_base(mc):
+    """The runtime and the prelude, and rt_base(), their top level: the
+    prelude's module."""
+    m = mc["m"]
+    ext_imports(m)  # host imports come first
+    add_runtime(m)
+    add_builtins(m)
+    add_test_builtins(m)
+    ext_runtime(m)
+    pre = add_prelude_module(mc, _prelude(), {})
+    add_global(m, "pb_fds", V, True, null("eq"))  # _pb_descriptor_set(): the program's main sets it
+    add_func(m, "rt_pb_fds", [], [V], gget("pb_fds"))
+    mc["funcinfo"].append(("rt_obj_calldyn", "hidden", "%dyn", -1))  # see rt_obj_call
+    add_unicode_tables(m)
+    declare_module(mc, pre)
+    mc["has_struct"], mc["has_obj"] = True, True
+    compile_module_funcs(mc, pre)
+    compile_module_init(mc, pre)
+    add_global(m, "argv", V, True, null("eq"))
+    add_global(m, "call_depth", I32, True, i32(1))  # the top level counts, as in starlark-go
+    methods = {name: True for name in METHODS}
+    for name in pre["funcs"]:
         if name.startswith("_m_"):
-            universe[name[3:]] = True
-
-    user = new_refs()
-    for mod in mc["mods"]:
-        r = want_refs(mod["stmts"], True)
-        for key in ["names", "methods", "attrs"]:
-            for n in r[key]:
-                user[key][n] = True
-        user["getattr_uses"] += r["getattr_uses"]
-        user["getattr_literal"] += r["getattr_literal"]
-        if r["setattr"]:
-            user["setattr"] = True
-    attrs = user["attrs"]
-    if user["getattr_uses"] > user["getattr_literal"]:
-        attrs = universe  # getattr(x, name) with any name
-    if mc["as_base"]:
-        attrs = universe
-        for name in defs:
-            want(name)
-    values = {}
-    for name in attrs:
-        if universe.get(name, False):
-            values[name] = True
-            want("_m_" + name)
-    mc["method_values"] = sorted(values.keys())
-    if attrs or mc["has_struct"]:
-        want("_attr")
-    for meth in user["methods"]:
-        if not universe.get(meth, False):
-            want("_attr")  # x.unknown(...): a struct field, or an error at run time
-    if user["setattr"]:
-        want("_setattr")
-        want("_attr")  # x.name += v
-    if uses_proto:
-        for n in ["_proto_module", "_obj_dispatch", "_attr"]:
-            want(n)
-        for n in defs:
-            if n.startswith("_mod_proto__"):
-                want(n)
-    if uses_time:
-        for n in ["_time_module", "_obj_dispatch", "_attr"]:
-            want(n)
-    if uses_math:
-        for n in ["_math_module", "_obj_dispatch", "_attr"]:
-            want(n)
-    if uses_cases:
-        for n in ["_obj_dispatch", "_attr"]:
-            want(n)
-    for n in ext_roots:
-        want(n)
-    for _ in range(1 << 40):  # (no while loops: starlark-go's default dialect)
-        if not work:
-            break
-        want_refs(parsed(defs[work.pop()]), False)
-
-    kept = []
-    for p in found:
-        if used.get(p["name"], False):
-            kept += parsed(p)
-    return add_prelude_module(mc, kept)
+            methods[name[3:]] = True
+    body = [
+        gset("argv", call("rt_argv")),
+        call("init-1"),
+        # the dispatcher of library objects (see _objects in lib/builtins.ray)
+        gset("obj_ops", as_("Func", gget("fv_" + pre["funcs"]["_obj_dispatch"]))),
+        # the method table for bound methods (after the prelude's defs ran)
+        gset("method_funcs", call("rt_dict_new")),
+    ] + [call("rt_dict_set", non_null(gget("method_funcs")), S(m, name), method_func(mc, name)) for name in sorted(methods)]
+    add_func(m, "rt_base", [], [], seq_of(body))
+    return pre
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    starlarkcompat = False, pages = {}, base = None, as_base = False):
+                    starlarkcompat = False, pages = {}, base = None, exports = False):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to a Wasm module (lib/wasm.ray, whose
     encode() gives its bytes). test: make the test-only
@@ -2448,7 +2314,9 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     True} of what the HTML templates that it is served with read (their
     `$name`s: a give that none reads is a file, ext/files.ray).
     base: the names of the base that the program is compiled against
-    (link.ray), or None. as_base: make such a base (of an empty program)."""
+    (link.ray), or None: the module has the runtime and the prelude itself.
+    exports: it is to be a base for others."""
+    known = read_names(base if type(base) != "NoneType" else "")
     mc = {
         # the "contagious None" extension (ext/none.ray): on, but with
         # --starlarkcompat
@@ -2478,73 +2346,53 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         "tags": {},
         "funcinfo": [],  # (Wasm function name, "body" | "dyn" | "hidden", display name, entry tag)
         "prelude": None,  # the prelude module
-        "method_values": [],  # methods that may be taken as values (see add_prelude)
-        "has_struct": False,  # the program may create structs
-        "has_obj": False,  # the program may have library objects (uses proto)
+        "has_struct": False,  # the module being compiled may create structs
+        "has_obj": False,  # ... may have library objects (uses proto)
         "descriptor_set": descriptor_set,  # bytes of a FileDescriptorSet (string), or None
         "floats": {},  # float literal text -> getter function
         "ext": {},  # extensions' state (compiler/extensions.ray)
         "linked": type(base) != "NoneType",  # compiled against a base (link.ray)
-        "base": read_names(base if type(base) != "NoneType" else ""),  # what it has
-        "as_base": as_base,
+        "base_globals": known["global"],  # what it has (link.ray)
+        "base_defs": known["def"],
         "prelude_names": None,  # the names it defines (is_builtin)
         "pages": pages,  # {name: True}: what the templates that it is served with read, which is no file (ext/files.ray)
     }
     discover(mc, filename, src)
     ext_transform(CG, mc)  # may rewrite the parsed modules
-    if as_base:
-        mc["ext"]["reactive"] = True
-        mc["ext"]["uses_cases"] = True
-    linked = mc["linked"]
+    names = {}
+    _names([mod["stmts"] for mod in mc["mods"]], names)
+    has_obj = "proto" in names or "time" in names or "math" in names or mc["ext"]["uses_cases"]
     m = mc["m"]
     add_value_types(m)  # (before any other)
-    if linked:
+    if mc["linked"]:
         add_strings(m)
+        pre = add_prelude_module(mc, [], base_defs(known))
     else:
-        ext_imports(mc, m)  # host imports come first
-        add_runtime(m, test)
-        add_builtins(m)
-        if test:
-            add_test_builtins(m)
-        ext_runtime(mc, m)
-    pre = add_prelude(mc)  # (mc["prelude"] too)
-    if linked:
-        return _link_program(mc, pre)
-    # _pb_descriptor_set(): the FileDescriptorSet given to the compiler, as bytes
-    if as_base:
-        add_global(m, "pb_fds", V, True, null("eq"))
-        add_func(m, "rt_pb_fds", [], [V], gget("pb_fds"))
-    else:
-        add_func(m, "rt_pb_fds", [], [V], descriptors_code(mc))
-    mc["funcinfo"].append(("rt_obj_calldyn", "hidden", "%dyn", -1))  # see rt_obj_call
+        pre = add_base(mc)
+    mc["has_struct"], mc["has_obj"] = "struct" in names, has_obj
     for mod in mc["order"]:
         declare_module(mc, mod)
     if not mc["recursion"]:
-        check_recursion([mod for mod in mc["order"] if not mod.get("prelude", False)],
-                        lambda mod, name: def_key(mc, mod, name), lambda mod, posn, msg: mod_err(mc, mod, posn, msg))
-    # the class and case tables, if a method that needs them is kept
-    pfuncs = pre["funcs"]
-    if type(pfuncs.get("_casefn")) != "NoneType" or type(pfuncs.get("_classfn")) != "NoneType":
-        add_unicode_tables(m)
+        check_recursion(mc["order"], lambda mod, name: def_key(mc, mod, name), lambda mod, posn, msg: mod_err(mc, mod, posn, msg))
     for mod in mc["order"]:
         compile_module_funcs(mc, mod)
     for mod in mc["order"]:
         compile_module_init(mc, mod)
-    add_global(m, "argv", V, True, null("eq"))
-    add_global(m, "call_depth", I32, True, i32(1))  # the top level counts, as in starlark-go
-    main_body = [gset("argv", call("rt_argv")), call("init" + str(pre["id"]))]
-    if type(pre["funcs"].get("_obj_dispatch")) != "NoneType":
-        # the dispatcher of library objects (see _objects in lib/builtins.ray)
-        main_body.append(gset("obj_ops", as_("Func", gget("fv_" + pre["funcs"]["_obj_dispatch"]))))
-    if type(pre["funcs"].get("_attr")) != "NoneType":
-        # the method table for bound methods (after the prelude's defs ran)
-        main_body.append(gset("method_funcs", call("rt_dict_new")))
-        for name in mc["method_values"]:
-            main_body.append(call("rt_dict_set", non_null(gget("method_funcs")), S(m, name), method_func(mc, name)))
-    main_body.append(call("init0"))
-    add_func(m, "main", [], [], seq_of(main_body), export = "main")
-    if as_base:
-        add_func(m, "rt_base", [], [], call("main"))  # (a program has a main of its own)
+    # The base's top level, then what of it is this program's, then its own
+    # (constants only: no position in it is ever shown).
+    fc = new_fc("main", None, False)
+    cases = gen(mc, fc, parse_file(_cases_source(mc), "lib/prelude.ray")[0]["x"])
+    fds = mc["descriptor_set"]
+    add_func(m, "main", [], [], seq(
+        call("rt_base"),
+        gset("g_prelude._CASES", cases),
+        gset("g_prelude._PR_CASES", gget("False" if starlarkcompat else "True")),
+        gset("pb_fds", new("Bytes", i32(0), field("Str", "b", S(m, fds if type(fds) != "NoneType" else "")))),
+        call("init0"),
+    ), export = "main", locals = fc["wlocals"])
+    if mc["linked"]:
+        link(m, known)
+    if exports:
         export_all(m, PRIVATE)
         add_custom(m, "raisin.names", utf8(names_of(m, {n: mc["allfuncs"][pre["funcs"][n]] for n in pre["funcs"]})))
     m["frames"] = {f[0]: True for f in mc["funcinfo"]}
@@ -2554,33 +2402,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
 
 # The names of a base (link.ray) that only its own code uses: constants, and
 # what makes its functions and builtins values, which their globals have.
-PRIVATE = ("strconst", "str", "flt", "dyn_", "sig_", "bi_", "bm_", "init")
-
-def descriptors_code(mc):
-    fds = mc["descriptor_set"]
-    return new("Bytes", i32(0), field("Str", "b", S(mc["m"], fds if type(fds) != "NoneType" else "")))
-
-def _link_program(mc, pre):
-    """The rest of compile_program for a program compiled against a base."""
-    m = mc["m"]
-    for mod in mc["order"]:
-        declare_module(mc, mod)
-    if not mc["recursion"]:
-        check_recursion([mod for mod in mc["order"] if not mod.get("prelude", False)],
-                        lambda mod, name: def_key(mc, mod, name), lambda mod, posn, msg: mod_err(mc, mod, posn, msg))
-    for mod in mc["order"]:
-        compile_module_funcs(mc, mod)
-    for mod in mc["order"]:
-        compile_module_init(mc, mod)
-    # The base's top level, then what of it is this program's, then its own
-    # (constants only: no position in it is ever shown).
-    fc = new_fc("main", None, False)
-    cases = gen(mc, fc, parse_file(_cases_source(mc), "lib/prelude.ray")[0]["x"])
-    add_func(m, "main", [], [], seq(call("rt_base"), gset("g_prelude._CASES", cases), gset("pb_fds", descriptors_code(mc)), call("init0")), export = "main", locals = fc["wlocals"])
-    link(m, mc["base"])
-    add_custom(m, "raisin.debug", debug_section(mc))
-    add_custom(m, "raisin.pos", pos_section(mc))
-    return m
+PRIVATE = ("strconst", "str", "flt", "dyn_", "sig_", "bi_", "bm_", "init", "main")
 
 def def_key(mc, mod, name):
     """The key of the top-level def `name` means in mod, or None (for the

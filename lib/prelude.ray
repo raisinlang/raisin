@@ -472,11 +472,13 @@ def bytes(x):
 #
 # `.name(x, y)` (an extension: EXTENSIONS.md, "Case values and match"): a
 # library object whose data is (name, the tuple of the values it holds).
-# The parser writes them, and `match`, as calls of the functions here. In a
-# program with none, nothing here is kept but what unrepr and standard
-# input need. _CASES (codegen.ray's add_prelude adds it) has the cases that
-# the program and its .proto files create: name -> [how many values it holds].
+# The parser writes them, and `match`, as calls of the functions here. The
+# program's main sets _CASES (codegen.ray's compile_program), the cases that
+# the program and its .proto files create: name -> [how many values it holds],
+# and _PR_CASES, whether the proto module's values have such cases.
 
+_CASES = {}
+_PR_CASES = True
 _CASE = 97
 
 def _case_new(name, *values):
@@ -522,6 +524,12 @@ def _line_values(s):
     """The (name, where its value starts, value) of a line of standard input
     (lib/literal.ray's rt_line), or None if it has to be read the long way."""
     return _line(s, _CASES)
+
+def _obj_dispatch(op, x, a, b):
+    """Every operation on a library object comes here (see _objects in
+    lib/builtins.ray): to the module it is of, by its kind."""
+    k = _obj_kind(x) & 224
+    return _case_dispatch(op, x, a, b) if k == 96 else _mt_dispatch(op, x, a, b) if k == 64 else _tm_dispatch(op, x, a, b) if k == 32 else _pr_dispatch(op, x, a, b)
 
 def _case_dispatch(op, x, a, b):
     """Every operation on a case value (see _objects in lib/builtins.ray)."""

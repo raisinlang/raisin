@@ -55,7 +55,6 @@
 load("../../lib/dsl.ray", "In", "and_", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "eqz", "field", "for_i32", "get", "gget", "gset", "i32", "if_", "inc", "is_", "is_null", "new", "null", "op", "or_", "ref_eq", "ret", "seq", "seq_of", "set", "while_")
 load("../../lib/runtime.ray", "S")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
-load("../pieces.ray", "pieces")
 load("component.ray", "expand_components")
 load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
@@ -2939,9 +2938,7 @@ def direct_call(cg, mc, fc, e, kind, w):
     code += [call("rt_freeze", gget("fv_" + mod["funcs"][n])) for n in sorted(mod["funcs"]) if not n.startswith("%")]
     return seq(seq_of(code), gget("None"))
 
-def imports(mc, m):
-    if not mc["ext"].get("reactive", False):
-        return
+def imports(m):
     # read_line(before) -> length of the next line of standard input
     #     (fetched with file_chunk, like a file), or -1: at its end if
     #     before is 0, else if no line is due before source line `before`
@@ -2963,9 +2960,7 @@ def imports(mc, m):
     import_func(m, "host", "report_error", [I32, I32], [I32], as_name = "host_report_error")
     import_func(m, "host", "txn", [I32], [I32], as_name = "host_txn")
 
-def runtime(mc, m):
-    if not mc["ext"].get("reactive", False):
-        return
+def runtime(m):
     add_pack(m)
     add_func(m, "rt_read_line", [("before", V)], [V], locals = [("size", I32)], body = seq(
         set("size", call("host_read_line", op("i31.get_s", as_("i31", get("before"))))),
@@ -3138,14 +3133,9 @@ def _add_same(m):
 
 CASE = 97  # a case value's kind (_CASE in lib/prelude.ray)
 
-def prelude(mc):
-    if not mc["ext"].get("reactive", False):
-        return [], []
-    return pieces(RUNTIME, "compiler/ext/reactive.ray"), ["_reactive_input"]
-
 # ---------------------------------------------------------------- runtime
 
-# Added to the prelude of programs with reactive variables (its frames are
+# Added to the prelude (its frames are
 # hidden in tracebacks, like the prelude's). Compile errors in it give
 # line numbers counted from the start of the string.
 RUNTIME = r'''
@@ -5189,7 +5179,7 @@ def _r_input_bad(values, state, name, v):
     the update fails, as for a None (_r_bad): each fault is noted in
     state["abort"], with a None that carries the reason. (Not for a
     relation of errors, whose members hold a None.)"""
-    if not _n_on() or _n_none(v) or (name.endswith("_error") and name[:-6] in state["shapes"]):
+    if _n_none(v) or (name.endswith("_error") and name[:-6] in state["shapes"]):
         return False
     if name == "transaction" and state["txn"]:
         return False  # (the runtime's: _r_event)
@@ -8298,12 +8288,7 @@ def _r_drop_node(nodes, name):
 def _r_redefine(values, nodes, state, name, v):
     """A redefinition of lone variable name (--globalreassign) gave value
     v: set it, and recompute what reads it, as for standard input."""
-    if _n_on():
-        _r_transact(values, nodes, state, [(name, v)], 0)
-        return
-    _reactive_update(values, nodes, state, [(name, v)])
-    state["changed"] = {}
-    state["tid"] = None
+    _r_transact(values, nodes, state, [(name, v)], 0)
     state["wself"] = None
     state["trigger"] = None
 
@@ -8669,10 +8654,10 @@ def _r_self(values, name):
     return values[name]
 
 def _r_isnone(x):
-    """Is x a None, with contagious None (which passes through the
+    """Is x a None (which passes through the
     functions below as through any operation)? (By its type: comparing
     _identity with None fails during an update.)"""
-    return type(x) == "NoneType" and _n_on()
+    return type(x) == "NoneType"
 
 def _r_binop(op, x, y):
     if _r_isnone(x):

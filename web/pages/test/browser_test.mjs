@@ -113,6 +113,7 @@ async function testMarkdown() {
   const href = (text) => page.$eval(`article a:has-text("${text}")`, (a) => a.href);
   assert.equal(await href("tests/guide.mjs"), `${home}tests/guide.mjs`);
   await page.goto(`${home}README.md`);
+  await page.waitForSelector('article a:has-text("comparison to Sodium")');
   assert.equal(await href("comparison to Sodium"), `${home}tests/frp/ANALYSIS.md`);
   assert.equal(await page.$eval("article a:has-text('Starlark')", (a) => a.target), "_blank");
   await page.click("article a:has-text('SPECIFICATION')");

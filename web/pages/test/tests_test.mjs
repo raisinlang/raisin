@@ -3,13 +3,14 @@
 // changed.
 //   node web/pages/test/tests_test.mjs [site] [name of a kind, part of a path, or "changed"]...
 // ("changed": only the checks that a change to what is tested is noticed.)
-// site: web/build.mjs's (its compiler.wasm, typecheck.wasm).
+// site: web/build.mjs's (its base.wasm, compiler.wasm, typecheck.wasm).
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { casesAt } from "../cases.js";
+import { against } from "../../../host/wasmhost.mjs";
 import { buildTool, filesOf, runTest, testOf } from "../tests.js";
 
 if (isMainThread) process.chdir(fileURLToPath(new URL("../../..", import.meta.url)));
@@ -17,11 +18,13 @@ const site = isMainThread ? process.argv[2] ?? "out/site" : workerData.site;
 
 function environment(edits = {}) {
   const wasm = (name) => new WebAssembly.Module(readFileSync(`${site}/${name}.wasm`));
+  const base = wasm("base");
   const env = {
+    base,
     read: (path) => (path in edits ? Buffer.from(edits[path]) : existsSync(path) ? new Uint8Array(readFileSync(path)) : null),
     list: (dir) => readdirSync(dir),
-    compiler: wasm("compiler"),
-    checker: wasm("typecheck"),
+    compiler: against(wasm("compiler"), base),
+    checker: against(wasm("typecheck"), base),
   };
   return env;
 }
@@ -132,6 +135,7 @@ async function changed() {
   const env = environment(edits);
   env.compiler = new WebAssembly.Module(buildTool(env, "compiler/main.ray"));
   env.checker = new WebAssembly.Module(buildTool(env, "typecheck/main.ray"));
+  env.base = new WebAssembly.Module(buildTool(env, "lib/base.ray"));
   const cast = await runTest(env, of("tests/extensions/cast_err.ray"));
   assert.equal(cast.state, "fail");
   assert.match(cast.diffs[0].got, /cast: found/);
