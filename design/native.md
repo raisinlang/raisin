@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, with a journal but no releases or pages yet. Clusters are to come.** Today a server is a Go program
+**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, with a journal and releases but no pages or gRPC yet. Clusters are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -56,8 +56,7 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
      answers their questions, host/zig/apart.zig runs a program apart, host/zig/journal.zig keeps a program's journal.
      A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
    - *Done*: the journal in native programs: `--journal`, `.snapshot`, `--savestate`.
-   - *Next*: releases of native programs. A release then keeps the program's own file, which is run apart
-     by starting it, in place of its WebAssembly.
+   - *Done*: releases of native programs, below.
 3. **Pages** (done): `bin/raisin serve [options] prog.ray` is `bin/raisinserve` in one process, without Go or Node: pages,
    forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. It has the same options, files and answers, so either
    can take over from the other. What it doesn't have, it refuses: `--readers`, groups and clusters. It doesn't note how busy it is
@@ -86,20 +85,30 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
 
 `bin/raisin build [options] prog.ray [-o PROGRAM]` checks a program and makes one file of it:
 the program, the host and its collector, without V8. That is run as
-`PROGRAM [--changes] [--journal=FILE [--savestate]] [arguments]`, and gives the
-same output, errors and tracebacks as in V8. For now
+`PROGRAM [--changes] [--journal=FILE [--savestate] [--releases]] [arguments]`, and gives the
+same output, errors and tracebacks as in V8. It has `bin/raisin`'s other options for a journal too: `--rollback`,
+`--backup`, `--restore`, `--mode=play`. For now
 it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code).
 
 - **The translator** (lib/zig.ray, run by compiler/native.ray) is written in Raisin, beside the encoder that it takes the place
   of, and gets the same instructions. It gives Zig source.
 - **The host** is host/zig/host.zig, as with V8; host/zig/engine_native.zig is what differs. What the program itself calls is in
   host/zig/native/rt.zig: objects, arithmetic, exceptions.
-- **Several Raisin programs are in one file**: the one that is built, and the two that keep its journal
-  (journal/main.ray, journal/parts.ray), if it has reactive variables. Each is a *unit*, with names and type
+- **Several Raisin programs are in one file**: the one that is built, and the four that keep its journal and its releases
+  (journal/main.ray, parts.ray and releases.ray, release/main.ray), if it has reactive variables. They make it 40 MB larger, most of it
+  release/main.ray. Each is a *unit*, with names and type
   numbers of its own (host/zig/native/common.zig). They share a thread, a stack and the collector, and call each other through
   the host. A unit that runs twice at once (journal/parts.ray) has its variables swapped.
 - **Snapshots and saved states are made by another process of the same file**, where V8 has a thread with a collector of its own. It
   ends with the program that waits for it, so it never changes a journal that another start uses.
+- **A release of a native program keeps its file** (`FILE.releases/<n>/program`), in place of its WebAssembly. Where a release is to be run apart, for
+  its state at the end, say, that file is started, given what it needs through a pipe, and says what it did
+  (host/zig/apart.zig). When a program was rolled back, its start goes on as the release before it.
+- **What a program defines is found when it is built**, and is at the end of its file (host/zig/about.zig), as there is no type
+  checker where it runs. An upgrade compares that, as it compares the sources of programs that V8 runs. The
+  build also checks the program with PROGRAM.release, as a start in V8 does.
+- **A journal goes over from V8 to native code** with `bin/raisin --journal=FILE --releases PROGRAM`, which has both, and
+  then goes on as PROGRAM. A native program can't do that by itself, since the release before it needs V8. The way back is the same command with prog.ray.
 - **The collector is Whippet**, a C library: it collects new objects by themselves, and needs to be
   told of references stored in old ones, which the translator knows. Its source is downloaded once, and checked against a
   hash (host/zig/native/build.sh). Its pauses are 1 ms
@@ -115,11 +124,11 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 - **Too deep recursion** is found by the runtime, as in V8, at 100,000 calls. If the stack is used up before that, a
   page after it can't be used, and a signal handler turns the fault into the same error as in V8.
 - **Building**: the exchange takes 45 seconds on 4 cores. The host, Whippet and the journal's programs are compiled
-  once (a minute and a half) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
+  once (three minutes) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
 
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
-they print.
+they print. tests/native_releases.sh tests what native programs do with releases.
 
 ## Guesses that can be changed
 
@@ -129,4 +138,5 @@ they print.
 - A cluster's Raft last, and Go kept for clusters until then.
 - Whippet, though its pauses are longer than V8's for programs that keep much.
 - Native programs for Linux on x86-64 first. Others need their own 30 lines of assembly code, and a computer to test them on.
+- A native release keeps the whole program, not its source, which it doesn't need to be compared or run again.
 - Whippet's source is downloaded, not kept in this repository.

@@ -5,7 +5,7 @@
 # its tracebacks), and tests/extensions' and tests/frp's their .out.
 #   tests/native.sh           a few of each: a build takes 5 to 20 seconds
 #   tests/native.sh N         every Nth program of all (1: all, half an hour)
-# Then it runs tests/journal.sh with native programs, and with N the other tests of a journal.
+# Then it runs tests/journal.sh, releases.sh and native_releases.sh with native programs, and with N the other tests of a journal.
 # It says so and does nothing without Zig, or not on Linux on x86-64, which
 # is all that the translator knows.
 set -u
@@ -80,7 +80,7 @@ echo "native: $n programs ok"
 
 mkdir -p "$NATIVE_OUT/kept"
 export NATIVE_KEEP=$PWD/$NATIVE_OUT/kept
-for t in journal.sh $([ $# -eq 0 ] || echo snapshot.sh savestate.sh write_failed.sh rework.mjs); do
+for t in journal.sh releases.sh native_releases.sh $([ $# -eq 0 ] || echo rollback.sh backup.sh snapshot.sh savestate.sh write_failed.sh rework.mjs); do
   case "$t" in *.mjs) run=node ;; *) run= ;; esac
   if $run "tests/$t" > "$NATIVE_OUT/$t.txt" 2>&1; then echo "native: $t ok"
   else fail=1; echo "native: $t FAILED"; grep -v ': ok' "$NATIVE_OUT/$t.txt" | tail -20
