@@ -2148,6 +2148,9 @@ diagnostics.
     FILE.releases/events-<n>-<date>, and stay there: `--replay`, play mode and
     a backup use them. A release recorded by a version of raisin that didn't
     keep its source can't be compared, and is replayed.
+  - A native program (`bin/raisin build`) has the same options, and keeps itself in its releases. A journal goes over to one from a
+    program that V8 runs with `bin/raisin --journal=FILE --releases PROGRAM`
+    (design/native.md, "Native programs"). Node can't run a native release, nor roll back to one.
   - A `.snapshot` keeps the segments with the current release's events,
     so the journal's files grow until the next release.
   - The events aren't marked as accepted or refused, nor with the keys

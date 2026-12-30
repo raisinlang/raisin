@@ -53,4 +53,7 @@ export function recordedKey(rel) {
   return (f) => reads.get(f) ?? null;
 }
 
-export const releaseProgram = (rel) => readFileSync(join(rel.dir, "program.wasm"));
+export const releaseProgram = (rel) => {
+  if (rel.native) throw new Error(`release ${rel.number} is a native program (raisin build), which bin/raisin runs`);
+  return readFileSync(join(rel.dir, "program.wasm"));
+};

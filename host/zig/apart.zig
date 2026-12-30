@@ -8,6 +8,8 @@ const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
 const wasm = @import("wasm.zig");
 const Tools = @import("engine.zig").Tools;
+const native = @import("engine.zig").native;
+const about_ = @import("about.zig");
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
@@ -346,6 +348,7 @@ pub const Apart = struct {
     runs: disk.Runs = .{ .apart = apart, .callable = callable },
     tools: *Tools,
     modules: std.StringHashMapUnmanaged(*engine.Module) = .empty, // by hash
+    started: ?struct { key: []const u8, path: []const u8, fd: std.c.fd_t } = null, // a native program's
 
     fn module(x: *Apart, a: Allocator, d: *disk.Disk, ref: Ref) !*engine.Module {
         if (ref.named) |_| return x.tools.ownChecker(); // (the only one yet)
@@ -370,7 +373,15 @@ pub const Apart = struct {
 
     fn answer(x: *Apart, a: Allocator, d: *disk.Disk, about: []const u8, text: []const u8) ![]const u8 {
         const q = try std.json.parseFromSliceLeaky(Asked, a, about, .{ .ignore_unknown_fields = true });
-        var p = Told{ .a = a, .d = d, .q = &q };
+        if (q.program.named == null) {
+            const bytes = try q.program.contents(a, d);
+            if (about_.isNative(bytes)) return x.elsewhere(a, d, bytes, &q, about, text);
+        }
+        return told(try x.module(a, d, q.program), a, d, &q, text);
+    }
+
+    fn told(m: *engine.Module, a: Allocator, d: *disk.Disk, q: *const Asked, text: []const u8) ![]const u8 {
+        var p = Told{ .a = a, .d = d, .q = q };
         var from: usize = 0; // in text
         for (q.parts) |part| {
             try p.lines.parts.append(a, if (part.rest) |n| blk: {
@@ -384,7 +395,7 @@ pub const Apart = struct {
             });
         }
         const args = try ownArgs(a, q.args, &p.keys);
-        const status = try engine.Program.run(try x.module(a, d, q.program), &p.client, args, "main", &.{});
+        const status = try engine.Program.run(m, &p.client, args, "main", &.{});
         const reads = try a.alloc(struct { []const u8, ?[]const u8 }, p.reads.count());
         for (reads, p.reads.keys(), p.reads.values()) |*one, path, key| one.* = .{ path, key };
         const counts = try a.alloc(usize, q.parts.len);
@@ -416,13 +427,116 @@ pub const Apart = struct {
         return out.written();
     }
 
+    // ---- a native program is started, and runs itself apart: it is given the question and all
+    // contents that this names, and says the answer and what it kept. Both are a Head, in
+    // a line, then the contents, and then the question's or the answer's text.
+
+    /// The first argument for that.
+    pub const APART = "--%apart";
+    const Head = struct { about: []const u8 = "", failed: ?[]const u8 = null, given: []const struct { []const u8, usize }, rest: usize };
+
+    fn send(a: Allocator, to: std.c.fd_t, d: *disk.Disk, keys: []const []const u8, about: []const u8, text: []const u8) !bool {
+        const given = try a.alloc(struct { []const u8, usize }, keys.len);
+        for (given, keys) |*g, k| g.* = .{ k, (d.given.get(k) orelse return error.NotGiven).len };
+        if (!all(to, try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .about = about, .given = given, .rest = text.len }, .{})}))) return false;
+        for (keys) |k| if (!all(to, d.given.get(k).?)) return false;
+        return all(to, text);
+    }
+
+    fn all(to: std.c.fd_t, bytes: []const u8) bool {
+        var rest = bytes;
+        while (rest.len > 0) {
+            const n = std.c.write(to, rest.ptr, rest.len);
+            if (n < 0 and std.c.errno(n) == .INTR) continue;
+            if (n <= 0) return false;
+            rest = rest[@intCast(n)..];
+        }
+        return true;
+    }
+
+    // What the other sent; its contents are d's then.
+    fn receive(a: Allocator, from: std.c.fd_t, d: *disk.Disk) !struct { Head, []const u8 } {
+        var got: std.ArrayList(u8) = .empty;
+        while (true) {
+            try got.ensureUnusedCapacity(a, 1 << 16);
+            const n = std.c.read(from, got.unusedCapacitySlice().ptr, got.unusedCapacitySlice().len);
+            if (n < 0 and std.c.errno(n) == .INTR) continue;
+            if (n < 0) return error.InputOutput;
+            if (n == 0) break;
+            got.items.len += @intCast(n);
+        }
+        const b = got.items;
+        const nl = std.mem.indexOfScalar(u8, b, '\n') orelse return error.EndOfStream;
+        const head = try std.json.parseFromSliceLeaky(Head, a, b[0..nl], .{ .ignore_unknown_fields = true });
+        var at = nl + 1;
+        for (head.given) |g| {
+            if (b.len - at < g[1]) return error.EndOfStream;
+            _ = try d.keep(b[at..][0..g[1]]);
+            at += g[1];
+        }
+        if (b.len - at != head.rest) return error.EndOfStream;
+        return .{ head, b[at..] };
+    }
+
+    fn elsewhere(x: *Apart, a: Allocator, d: *disk.Disk, bytes: []const u8, q: *const Asked, about: []const u8, text: []const u8) ![]const u8 {
+        var keys: std.StringArrayHashMapUnmanaged(void) = .empty;
+        for (q.parts) |p| for ([_]?Ref{ p.then, p.lines }) |r| if (r) |y| if (y.given) |k| try keys.put(a, k, {});
+        for (q.reads.map.values()) |r| if (r) |y| if (y.given) |k| try keys.put(a, k, {});
+        const path = try x.startable(a, bytes);
+        var child = std.process.spawn(files.io, .{ .argv = &.{ path, APART }, .stdin = .pipe, .stdout = .pipe }) catch |e|
+            return x.tools.failed("a release's native program can't be started here: {s}", .{files.why(e)});
+        // (it reads all before it says anything)
+        _ = send(a, child.stdin.?.handle, d, keys.keys(), about, text) catch |e| {
+            child.kill(files.io);
+            return e;
+        };
+        child.stdin.?.close(files.io);
+        child.stdin = null;
+        const got = receive(a, child.stdout.?.handle, d) catch null;
+        const end = try child.wait(files.io);
+        const head, const said = got orelse return x.tools.failed("a release's native program ended before it had answered ({s} {d})", switch (end) {
+            .exited => |n| .{ "exit status", @as(u32, n) },
+            .signal => |s| .{ "signal", @as(u32, @intFromEnum(s)) },
+            else => .{ "status", 0 },
+        });
+        if (head.failed) |why| return x.tools.failed("{s}", .{why});
+        return said;
+    }
+
+    // (the last one is asked again, mostly)
+    fn startable(x: *Apart, a: Allocator, bytes: []const u8) ![]const u8 {
+        const key = try disk.hex(a, bytes);
+        if (x.started) |s| {
+            if (eql(u8, s.key, key)) return s.path;
+            _ = std.c.close(s.fd);
+            x.started = null;
+        }
+        const path, const fd = about_.startable(gpa, bytes) catch |e| return x.tools.failed("a release's native program can't be started here: {s}", .{files.why(e)});
+        x.started = .{ .key = try gpa.dupe(u8, key), .path = path, .fd = fd };
+        return path;
+    }
+
+    /// What that process does, in a native program: the exit status.
+    pub fn serve(a: Allocator, m: *engine.Module) !i32 {
+        _ = std.os.linux.prctl(@intFromEnum(std.os.linux.PR.SET_PDEATHSIG), @intFromEnum(std.posix.SIG.KILL), 0, 0, 0);
+        var d = disk.Disk{};
+        const head, const text = try receive(a, 0, &d);
+        const had = d.given.count();
+        const q = try std.json.parseFromSliceLeaky(Asked, a, head.about, .{ .ignore_unknown_fields = true });
+        const said = told(m, a, &d, &q, text) catch |e| {
+            return if (all(1, try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .failed = files.why(e), .given = .{}, .rest = 0 }, .{})}))) 1 else 3;
+        };
+        return if (try send(a, 1, &d, d.given.keys()[had..], "", said)) 0 else 3;
+    }
+
     // Does it give its host a function to call: does it import host.keep?
     fn callable(r: *disk.Runs, a: Allocator, d: *disk.Disk, about: []const u8) anyerror!bool {
         _ = r;
         const q = try std.json.parseFromSliceLeaky(struct { program: Ref }, a, about, .{ .ignore_unknown_fields = true });
         const bytes = try q.program.contents(a, d);
-        var all = wasm.sections(bytes);
-        while (all.next()) |s| if (s.id == 2) return std.mem.indexOf(u8, s.body, "\x04host\x04keep") != null;
+        if (about_.isNative(bytes)) return true;
+        var parts = wasm.sections(bytes);
+        while (parts.next()) |s| if (s.id == 2) return std.mem.indexOf(u8, s.body, "\x04host\x04keep") != null;
         return false;
     }
 };

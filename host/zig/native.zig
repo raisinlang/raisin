@@ -5,12 +5,14 @@
 const std = @import("std");
 const files = @import("files.zig");
 const Tools = @import("tools.zig").Tools;
+const About = @import("about.zig").About;
 
 const Unit = struct { name: []const u8, source: []const u8 }; // (native/common.zig)
 
 /// Writes the program built from file, compiled with flags, to output.
 /// error.Failed: t.why says why not.
-pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, output: []const u8) !void {
+/// options: the checker's.
+pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, options: []const []const u8, output: []const u8) !void {
     const a = t.a;
     const source = try t.translate(file, flags, "main");
     const dir = try std.fmt.allocPrint(a, "{s}.build{d}", .{ output, std.c.getpid() });
@@ -19,7 +21,14 @@ pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, output: []c
     const journal = if (std.mem.indexOf(u8, source, "\"raisin_h_keep\"") != null) try ofJournal(t) else "";
     try compile(t, dir, &.{.{ .name = "main", .source = source }});
     try script(t, &.{ "program", dir, journal });
-    try files.rename(try std.fmt.allocPrint(a, "{s}/program", .{dir}), output);
+    const made = try std.fmt.allocPrint(a, "{s}/program", .{dir});
+    if (journal.len > 0) {
+        const about = About{ .file = file, .definitions = try t.definitions(file, options), .recursion = for (flags) |f| {
+            if (std.mem.eql(u8, f, "--recursion")) break true;
+        } else false };
+        try about.write(a, made);
+    }
+    try files.rename(made, output);
 }
 
 // Compiles units to objects in dir, which it makes.
@@ -43,6 +52,8 @@ const System = struct { name: []const u8, file: []const u8, flags: []const []con
 const JOURNAL = [_]System{
     .{ .name = "journal", .file = "journal/main.ray", .flags = &.{ "--test", "--recursion" } },
     .{ .name = "parts", .file = "journal/parts.ray", .flags = &.{} },
+    .{ .name = "releases", .file = "journal/releases.ray", .flags = &.{} },
+    .{ .name = "release", .file = "release/main.ray", .flags = &.{ "--test", "--recursion" } },
 };
 
 // Where the journal's programs are, compiled. This takes most of a minute, so they are

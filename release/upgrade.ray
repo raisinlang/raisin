@@ -36,7 +36,7 @@ load("../system/files.ray", "read_part", "whole_size")
 load("../system/host.ray", "json_encode")
 load("again.ray", "dump", "end_state", "lines_before", "lines_from", "ran_whole", "restore", "saved_state", "why_not")
 load("compare.ray", "compare")
-load("file.ray", "definitions", "definitions_of", "located", "names_of")
+load("file.ray", "definitions_in", "definitions_of", "located", "names_of")
 load("program.ray", "program")
 load("record.ray", "announce", "begin", "new_record", "switch_to")
 
@@ -60,7 +60,7 @@ def _plan(up):
     sources = dict_of(run["sources"])
     file = str_of(sources["file"])
     old = definitions_of(up["path"], cur)
-    next = definitions(file, strings(sources["options"]))
+    next = definitions_in(run)
     sent = names_of(strings(cur.get("publishes"))) + names_of(strings(run.get("publishes")))
     c = compare(program(old), program(next), {s: True for s in sent}, str_of(run["mode"]) == "safe")
     if c.errors:

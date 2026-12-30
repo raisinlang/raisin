@@ -4,7 +4,8 @@
 #
 # FILE.releases/current        the current release's number, <n>
 # FILE.releases/<n>/release.json  what release n is (below)
-# FILE.releases/<n>/program.wasm  the program, as compiled
+# FILE.releases/<n>/program.wasm  the program, as compiled; or
+# FILE.releases/<n>/program    ... as built into native code ("raisin build")
 # FILE.releases/<n>/files/<sha256>  the contents of the files it is made
 #                              of (--release_with: a server's templates),
 #                              of those its top level read, and of its source
@@ -50,6 +51,8 @@
 #                  arguments and the files of --release_with
 #   program, args  a hash of the program as compiled (not of how) and its
 #                  arguments, which the host makes; and those
+#   native         true if it is a native program: that is another file, which
+#                  is started to run it (program_file)
 #   shards         only if it ran with --shards, which there was once: its
 #                  state is no program's now
 #   files, reads   [[path, sha256 or null if it couldn't be read]]: those
@@ -83,7 +86,8 @@
 # A run of a program is told of by its host as a dict: path, the journal's;
 # program and args, as release.json's; files, the paths of --release_with;
 # publishes and site; sources (read_sources), or None; and more for
-# release/upgrade.ray.
+# release/upgrade.ray. A native program's has also native, True, and definitions, what it defines
+# (release/file.ray), whose hash is in its sources.
 
 load("../system/apart.ray", "absolute", "current_dir", "give", "put_out", "relative", "take_in")
 load("../system/files.ray", "copy_whole", "dir_of", "info", "make_dirs", "read")
@@ -105,6 +109,13 @@ def dir_of_release(path, rel):
 def file_of(path, rel, key):
     """The file that has contents of the release."""
     return "%s/files/%s" % (dir_of_release(path, rel), key)
+
+def program_file(path, rel):
+    """Its program."""
+    return "%s/%s" % (dir_of_release(path, rel), program_name(rel))
+
+def program_name(rel):
+    return "program" if (rel.get("native") ?? False) == True else "program.wasm"
 
 def text_of(rel):
     """Its release.json: a line for each field, for people that read it."""
