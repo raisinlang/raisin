@@ -2321,7 +2321,20 @@ codes if that is known now, else a test. Nothing is evaluated from
 instructions there: where the code is generated anyway, asking what is known as it is generated
 is enough, and simpler.
 
-@@TABLE@@
+Measured (Node 22, 4 shared cores; before and after):
+
+| | `--optimize` | without |
+|---|---|---|
+| exchange example, bytes | 1,636,035 → 1,635,480 | 1,379,465 → 1,377,818 |
+| ints in a loop, 2e7 steps, ms | 530 → 562 | 832 → 698 |
+| floats | 550 → 595 | 1245 → 1345 |
+| list elements | 1092 → 1149 | 1236 → 1291 |
+| dict entries | 1160 → 1156 | 1281 → 1357 |
+| startswith and friends | 942 → 1889 | 6072 → 2158 |
+
+The exchange has 163 copies, 8 KB of its code. An order that rests and one that
+trades take the same time as before (0.42-0.46 ms and 0.71-0.78 ms, 500 in the
+book). The hints themselves gain it only about 3%; they pay in tight loops.
 
 codegen.ray went from 2,847 lines to 2,677; with specialize.ray, there are 110 more.
 So the gain isn't fewer lines yet, but that semantics are written once.
