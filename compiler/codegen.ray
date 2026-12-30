@@ -87,6 +87,7 @@ load(
 load("../lib/runtime.ray", "S", "add_runtime", "add_strings", "add_unicode_tables", "add_value_types", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
+load("host.ray", "read_text")
 load("parser.ray", "parse_file")
 load("link.ray", "base_defs", "link", "names_of", "read_names")
 load("pieces.ray", "parsed", "pieces")
@@ -188,7 +189,10 @@ def _method_name(e):
 
 def _byte_values(e):
     """The byte values of bytes literal e (the lexer's list of ints)."""
-    return cast(e["val"], list)
+    val = e["val"]
+    if type(val) != "list":
+        fail("internal error: not a list of bytes")
+    return val
 
 V = EQREF
 NONE = gget("None")
@@ -1972,7 +1976,7 @@ def discover(mc, path, src):
             child_path = path_join(path, s["module"])
             child = mc["modpath"].get(child_path)
             if type(child) == "NoneType":
-                child = discover(mc, child_path, read_file(child_path))
+                child = discover(mc, child_path, read_text(child_path))
             elif child["loading"]:
                 mc["file"] = path
                 cerr(mc, s["pos"], "cycle in load graph: " + child_path)

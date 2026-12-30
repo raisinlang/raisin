@@ -1,6 +1,6 @@
 # Compiler driver.
 #
-#   bin/raisinhost compiler/main.ray [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
+#   bin/raisin --recursion --starlarkcompat compiler/main.ray -- [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
 #                                   [--descriptor_set=FILE] [--form=FILE...] [--as_base] [--base=NAMES] input.ray output.wasm
 #   node host/run.mjs output.wasm        # runs the module's top level
 #   node host/run.mjs [options] input.ray   # both: compiles only when needed (host/wasmcache.mjs)
@@ -43,13 +43,14 @@
 
 
 load("../lib/wasm.ray", "encode")
+load("host.ray", "write_out")
 load("options.ray", "compile_args")
 
 def main():
-    m, output = compile_args("raisinhost compiler/main.ray")
+    m, output = compile_args("compiler/main.ray")
     wasm = encode(m)
     if type(wasm) == "NoneType":
         fail("encoding failed")  # (as in options.ray: with contagious None)
-    write_file(output, wasm)
+    write_out(output, wasm)
 
 main()

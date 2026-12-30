@@ -575,6 +575,12 @@ NODE_TYPES = {
     "slice": "sliceexpr",
 }
 
+def as_pos(l, c):
+    """(l, c), a node's line and column: ints, from the parser's tokens."""
+    if type(l) != "int" or type(c) != "int":
+        fail("internal error: not a position")
+    return (l, c)
+
 def start_of(e):
     """Where an expression starts (syntax.Start): its leftmost token."""
     for _ in range(100000):

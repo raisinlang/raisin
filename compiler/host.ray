@@ -1,0 +1,16 @@
+# What the compiler has of the program that runs it, and the only place that has
+# it: files, and its command line. The rest is plain Starlark, so that any
+# Starlark interpreter can run the compiler with a file of these three functions
+# in place of this one (tools/stored_compiler.mjs does).
+
+def read_text(path):
+    """The text of file path."""
+    return read_file(path)
+
+def write_out(path, data):
+    """Writes data, a str or a list of the bytes, to file path."""
+    write_file(path, data)
+
+def arguments():
+    """The command line's words after the program's name."""
+    return argv

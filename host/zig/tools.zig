@@ -128,6 +128,8 @@ const Run = struct {
     }
 };
 
+const STORED = "compiler/stored.wasm";
+
 pub const Tools = struct {
     a: Allocator, // (kept until the process ends)
     root: []const u8, // raisin's own directory
@@ -283,7 +285,7 @@ pub const Tools = struct {
         return t.engine.load(bytes, &why) catch return t.failed("raisin: {s}", .{why});
     }
 
-    // compiler/main.ray, compiled by the interpreted compiler (bin/raisinhost).
+    // compiler/main.ray, compiled by the stored compiler (tools/stored_compiler.mjs).
     // Others that want it at the same time wait for the one that makes it.
     fn ownCompiler(t: *Tools) ![]const u8 {
         const a = t.a;
@@ -298,8 +300,9 @@ pub const Tools = struct {
         while (true) {
             var deps: std.ArrayList(Stamp) = .empty; // (stamped before compiling, so an edit meanwhile recompiles next time)
             for ([_][]const u8{ "compiler", "lib" }) |d| try t.sources(try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, d }), &deps);
+            try deps.append(a, .of(try std.fmt.allocPrint(a, "{s}/" ++ STORED, .{t.root})));
             const kept = files.read(a, path) catch "";
-            if (header(a, kept)) |h| if (sameText(h.get("compiler"), "bin/raisinhost") and sameStamps(h.get("deps"), deps.items)) return kept;
+            if (header(a, kept)) |h| if (sameText(h.get("compiler"), STORED) and sameStamps(h.get("deps"), deps.items)) return kept;
             if (!locked) {
                 if (cwd.createFile(files.io, lock, .{ .exclusive = true })) |f| {
                     f.close(files.io);
@@ -310,22 +313,28 @@ pub const Tools = struct {
                 if (files.now() - began > 300 * std.time.ns_per_s) files.remove(lock); // a builder that died: take over
                 continue;
             }
-            const interpreter = try std.fmt.allocPrint(a, "{s}/bin/raisinhost", .{t.root});
-            if (!files.exists(interpreter)) return t.failed("raisin: {s} not found; it compiles the compiler. Build it:\n  (cd host && go build -o ../bin/raisinhost .)", .{interpreter});
-            const temp = try std.fmt.allocPrint(a, "{s}.{d}.build", .{ path, std.c.getpid() });
-            defer files.remove(temp);
-            var child = try std.process.spawn(files.io, .{
-                .argv = &(.{ interpreter, "--recursion", "compiler/main.ray" } ++ TOOL_FLAGS ++ .{ "compiler/main.ray", temp }),
-                .cwd = .{ .path = t.root },
-                .stdin = .ignore,
-            });
-            const end = try child.wait(files.io);
-            if (end != .exited or end.exited != 0) return t.failed("raisin: compiling the compiler failed", .{});
-            const bytes = try withHeader(a, try files.read(a, temp), .{ .version = VERSION, .compiler = "bin/raisinhost", .name = "compiler/main.ray", .flags = TOOL_FLAGS, .deps = deps.items });
+            var why: []const u8 = "";
+            const stored = files.read(a, try std.fmt.allocPrint(a, "{s}/" ++ STORED, .{t.root})) catch |e| return t.failed("raisin: {s}/" ++ STORED ++ ": {s}", .{ t.root, files.why(e) });
+            const with = t.engine.load(stored, &why) catch return t.failed("raisin: {s}", .{why});
+            var own = Own{ .root = t.root };
+            var r = Run{ .a = a, .from = &own.files };
+            t.compileWith(with, &r, "compiler/main.ray", &TOOL_FLAGS) catch |e| return if (e == error.Failed) t.failed("raisin: compiling the compiler failed: {s}", .{t.why}) else e;
+            const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = STORED, .name = "compiler/main.ray", .flags = TOOL_FLAGS, .deps = deps.items });
             _ = files.replace(a, path, bytes);
             return bytes;
         }
     }
+
+    // raisin's own files, by their names in its directory.
+    const Own = struct {
+        files: Files = .{ .read = read },
+        root: []const u8,
+
+        fn read(f: *const Files, a: Allocator, path: []const u8) anyerror![]u8 {
+            const o: *const Own = @fieldParentPtr("files", f);
+            return files.read(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ o.root, path }));
+        }
+    };
 
     fn sameStamps(v: ?std.json.Value, deps: []const Stamp) bool {
         const x = v orelse return false;
