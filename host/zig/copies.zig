@@ -743,7 +743,7 @@ pub const Copies = struct {
         const m = try std.json.parseFromSliceLeaky(Msg, a, body[0..end], .{});
         if (eql(u8, m.kind, "behind")) {
             // (not if it was said before this copy got the journal, or while it did)
-            if (x.now().last < m.last) x.tells.behind(x.tells, m.from, false);
+            if (!x.over and x.now().last < m.last) x.tells.behind(x.tells, m.from, false);
             arena.deinit();
             gpa.destroy(arena);
             return;

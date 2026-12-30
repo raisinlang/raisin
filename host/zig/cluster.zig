@@ -1596,7 +1596,6 @@ pub const Cluster = struct {
             break;
         }
         was.log.close();
-        k.lacks.store(false, .release);
         const has = files.read(a, k.journal) catch "";
         const log = (try Log.open(try with(k.a, k.dir, "/log"))) orelse return error.FileNotFound;
         // (the events of another release are none of this journal's. Did --failover have one lead without this one meanwhile?)
@@ -1612,6 +1611,8 @@ pub const Cluster = struct {
             say("copies: {d} events that only this server had, when --failover had another lead, are now in {s}, and nowhere else: look at them, and enter again what is missing", .{ std.mem.count(u8, only, "\n"), path });
         }
         try k.goOn(log);
+        // (only now: what the others said to the copy before doesn't count any more)
+        k.lacks.store(false, .release);
     }
 
     fn allOthers(k: *Cluster, a: Allocator, x: *Copies) ![]const []const u8 {
