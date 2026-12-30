@@ -61,6 +61,9 @@ journal_files        together  node tests/journal_files.mjs
 zig                  together  tests/zig.sh
 # How copies agree (cluster/raft.ray), in a hundred made-up worlds where all goes wrong.
 raft                 together  bin/raisin --recursion tests/raft.ray
+
+# Which servers get which groups (cluster/placing.ray), in made-up clusters that servers join and leave.
+placing              together  bin/raisin --recursion tests/placing.ray
 # Files as reactive variables (#287): what programs write, also after a restart.
 file_vars            together  node tests/file_vars.mjs
 # Backups, made beside a program and a server, and what is restored.

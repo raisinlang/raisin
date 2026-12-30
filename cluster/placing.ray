@@ -1,0 +1,100 @@
+# placing.ray — which servers have a copy of which groups (design/clusters.md,
+# "Groups on several servers"). The front that leads the list of the servers asks this, one move
+# at a time; each group's own copies then make it so (servers.ray).
+#
+# A group's copies are the names of servers, the first of which is to lead it. When servers come or
+# go, each gets as many copies as the others, give or take one, and leads as many; or, if they have
+# more or fewer cores, as many for each core. As few copies as possible move for it.
+
+AT_ONCE = 2  # how many groups move at a time
+
+def _counts(servers, names):
+    n = {s: 0 for s in servers}
+    for name in names:
+        if name in n:
+            n[name] += 1
+    return n
+
+def _gives(n, cores, hi, lo):
+    """Is one server to give another a copy, by how many each has?"""
+    return n[hi] * cores[lo] > (n[lo] + 1) * cores[hi]
+
+def _least(n, cores, names):
+    """Which of these would have the least for each core with one more, or None."""
+    best = None
+    for s in names:
+        if best is None or (n[s] + 1) * cores[best] < (n[best] + 1) * cores[s]:
+            best = s
+    return best
+
+def _enough(copies, n, cores, servers, alive, want):
+    """A group's copies, on servers that stay, as many as it is to have; or None: there
+    aren't enough servers yet."""
+    stay = [s for s in copies if s in servers]
+    # (rather those that are there; the one that leads goes on, if it can)
+    to = ([s for s in stay if s in alive] + [s for s in stay if s not in alive])[:want]
+    for _ in range(want - len(to)):
+        s = _least(n, cores, [s for s in servers if s in alive and s not in to])
+        if s is None:
+            return None
+        to.append(s)
+    return to
+
+def _towards(groups, free, n, cores, servers):
+    """Who is to lead what, when some lead too few: (a group, the server that is to lead
+    it), the first step of the shortest way from one that leads too many; or None."""
+    best, steps = None, len(servers) + 1
+    for lo in servers:
+        # {server that lo can get a lead from: (how many steps away, the last step, which is lo's)}
+        ways = {lo: (0, None)}
+        at = [lo]
+        for far in range(1, len(servers)):
+            further = []
+            for to in at:
+                for k in free:
+                    leads = groups[k][0]
+                    if to in groups[k] and leads not in ways:
+                        ways[leads] = (far, (k, lo) if to == lo else ways[to][1])
+                        further.append(leads)
+                        if far < steps and _gives(n, cores, leads, lo):
+                            best, steps = ways[leads][1], far
+            at = further
+    return best
+
+def next_place(groups, settled, servers, alive, want, cores):
+    """(which group, its copies from now on), or None: all are where they should be, or can't be yet.
+
+    groups: the copies of each; settled: whether each has them by now. servers: those that
+    stay, in the order that they came; alive: those of them that are there. want: how
+    many copies each group is to have. cores: of each server."""
+    if len([s for s in settled if not s]) >= AT_ONCE:
+        return None
+    free = [k for k in range(len(groups)) if settled[k]]
+    n = _counts(servers, [s for copies in groups for s in copies])
+    for k in free:
+        if len(groups[k]) != want or [s for s in groups[k] if s not in servers]:
+            to = _enough(groups[k], n, cores, servers, alive, want)
+            if to is not None:
+                return k, to
+    if len(alive) < len(servers):
+        return None  # (the one that is away may be back soon)
+
+    # the most uneven two first; rather a backup than the copy that leads
+    uneven = [
+        (n[hi] / cores[hi] - (n[lo] + 1) / cores[lo], hi, lo)
+        for lo in servers
+        for hi in servers
+        if _gives(n, cores, hi, lo)
+    ]
+    for _, hi, lo in sorted(uneven, key = lambda x: -x[0]):
+        can = [k for k in free if hi in groups[k] and lo not in groups[k]]
+        can = [k for k in can if groups[k][0] != hi] + [k for k in can if groups[k][0] == hi]
+        if can:
+            return can[0], [s for s in groups[can[0]] if s != hi] + [lo]
+    if want < 2:
+        return None
+    lead = _towards(groups, free, _counts(servers, [copies[0] for copies in groups]), cores, servers)
+    if lead is None:
+        return None
+    k, lo = lead
+    return k, [lo] + [s for s in groups[k] if s != lo]
