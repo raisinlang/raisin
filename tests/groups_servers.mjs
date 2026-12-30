@@ -24,7 +24,7 @@ const base = Number(process.env.GROUPS_SERVERS_PORT ?? 18760);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const bad = (text) => {
-  if (!failed) console.log(`groups on several servers: FAIL: ${text}`);
+  if (!failed || process.env.GROUPS_SERVERS_STEPS) console.log(`groups on several servers: FAIL: ${text}`);
   failed = true;
 };
 const same = (what, got, want) => {
@@ -172,7 +172,7 @@ const pause = under.refused.length > 0 ? (under.last() - killed) / 1000 : 0;
 if (pause > 4.5) bad(`orders were refused for ${pause} s after a server was killed: ${under.refused.at(-1)}`);
 if (under.refused.some((r) => !r.startsWith("14"))) bad(`orders refused: ${under.refused.find((r) => !r.startsWith("14"))}`);
 await there("after a kill", [0, 1, 3]);
-same("what is said of the killed server", (await about())[2]?.how.replace(/ since [\d:]+$/, ""), "away");
+same("what is said of the killed server", (await about())[2]?.how.replace(/ since [\d:]+( UTC)?$/, ""), "away");
 step("killed");
 
 // it comes back without its files, and gets them from the others
@@ -200,7 +200,7 @@ await Promise.all([
   command("--remove=localhost:1").then(({ code, text }) => (same("removing one that isn't there", code, 1), text.includes("the servers are") || bad(text))),
 ]);
 await refuses("a server with another secret", ["--independent-by=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
-await refuses("a server without the secret", ["--independent-by=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
+await refuses("a server without the secret", ["--independent-by=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "has no secret: copy the file from a server that is there");
 
 // the first is removed: it ends, and the others have all
 under = load([1, 2, 3]);

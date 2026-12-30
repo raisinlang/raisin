@@ -5790,6 +5790,7 @@ it on to the group's. A client may use one, or all.
 - **Removing a server** (`--remove=HOST:PORT`) has the others take over what it has, and then it ends, with status 0. One that is away can be removed too, unless
   nobody leads one of its groups. One that is only stopped (SIGTERM) hands over the groups that it leads, and keeps its place.
   The files of a group that has gone to other servers are put aside, in FILE.groupK.left. Nothing reads them.
+  A removed server that is started again joins as a new one, also if `raisin-cluster` names only itself: it noted where the others were.
 - A server that stays away isn't replaced by itself: remove it, and the others get the copies that are missing.
 - A group with two backups goes on while two of its three servers are there. When two servers
   fail, the groups that are on both take no events, and their

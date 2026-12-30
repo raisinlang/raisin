@@ -444,6 +444,9 @@ pub const Serve = struct {
     fn removed(w: *clusters.Work) void {
         const s = atWork(w);
         say("servers: {s} was removed: this server ends", .{s.cluster.?.address});
+        const until = h2.clock() + 5000;
+        if (s.grpc) |g| g.drain(until);
+        if (s.server) |x| x.close(5000);
         s.cluster.?.forgets();
         s.stop();
     }
