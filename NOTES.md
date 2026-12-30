@@ -2190,6 +2190,20 @@ examples/order with a journal, 4 cores, the clients on the same machine:
   WebAssembly that the host compares. (V8 takes structs of the same shape and the same recursion group for one type, whichever module made them.)
 - A test with malformed requests (tests/http.mjs) found that a request without any headers ended the server; 12,000 garbled ones then found nothing more.
 
+gRPC (host/zig/h2.zig with nghttp2, grpc.zig, proto.zig), against grpc-go and Go's dynamic messages. Milliseconds of an order of
+examples/exchange, with a journal, 500 in the book, one at a time; and requests a second of examples/grpc/prices.ray:
+
+| | Go and Node | Zig |
+| --- | --- | --- |
+| an order that rests, median (99%) | 2.90 (7.0) | 1.90 (2.9) |
+| an order that trades | 3.99 (7.1) | 3.03 (4.4) |
+| quotes a second, one client | 731 | 1412 |
+| the same, 8 clients | 2241 | 4275 |
+| the same, 4 clients with 16 at once each | 4402 | 5964 |
+
+- 860,000 connections with garbled HTTP/2 and messages found no crash. They did find that a connection's files stayed open until the program had
+  seen its last request, thousands of them if clients leave faster than the program works; now they are closed when it ends.
+
 ## Hints: faster code from the checker's types (December 2026)
 
 The compiler compiled each operation for values of any type: a call of the

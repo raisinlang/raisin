@@ -94,6 +94,8 @@ grpc_once            together  tests/grpc_once.sh
 grpc_stop            together  tests/grpc_stop.sh
 grpc_cut             together  tests/grpc_cut.sh
 exchange             together  tests/exchange.sh
+# HTTP/2 that is broken or garbled.
+h2                   together  env RAISINSERVE=bin/raisinserve node tests/h2.mjs
 # Where an order's time goes over gRPC (tools/exchange_times.mjs), with few orders: that it runs.
 exchange_times       together  node tools/exchange_times.mjs --book=20 --orders=20
 pages                together  node tests/pages.mjs
@@ -121,7 +123,7 @@ repl                 after:stages  tests/parts.sh repl
 github               after:stages  tests/parts.sh github
 site                 together  tests/parts.sh site
 
-# The tests of programs, and of servers without groups or gRPC, again, by the host in Zig (host/zig), if there is a Zig.
+# The tests of programs, and of servers without groups, again, by the host in Zig (host/zig), if there is a Zig.
 # (alone, since it writes the files of the parts that it repeats)
 zig                  alone     tests/zig.sh
 # Programs built to native code, which print the same (skipped without Zig).

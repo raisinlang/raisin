@@ -203,6 +203,10 @@ pub const Grpc = struct {
             defer arena.deinit();
             return s.end(null, try notServed(arena.allocator(), path));
         };
+        if (s.timeout == 0) {
+            defer arena.deinit();
+            return s.end(null, .{ .code = .DEADLINE_EXCEEDED, .message = "no time was left for it" });
+        }
         const fields = proto.fields(arena.allocator(), m.input, data) catch |e| {
             defer arena.deinit();
             return s.end(null, .{ .code = .INVALID_ARGUMENT, .message = switch (e) {

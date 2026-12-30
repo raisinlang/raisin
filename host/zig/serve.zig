@@ -5,7 +5,7 @@
 //! same V8. This answers what serve/host.ray asks. Connections have threads of
 //! their own (web.zig), whose requests wait for that one.
 //!
-//! What host/serve/main.go does, for one server: no groups, copies, readers or gRPC.
+//! What host/serve/main.go does, for one server: no groups, copies or readers.
 const std = @import("std");
 const files = @import("files.zig");
 const command = @import("command.zig");

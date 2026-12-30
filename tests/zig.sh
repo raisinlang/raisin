@@ -37,5 +37,9 @@ together frp.sh guide.mjs index.mjs lists.mjs
 together journal.sh snapshot.sh savestate.sh write_failed.sh file_vars.mjs rework.mjs
 together releases.sh rollback.sh backup.sh play.sh
 together serve.sh prompt.mjs http.mjs
+together grpc.sh exchange.sh
+together grpc_refire.sh grpc_once.sh grpc_stop.sh grpc_cut.sh
+together rollback_grpc.sh upgrade_grpc.sh
+together many.mjs h2.mjs
 together journal_serve.sh backup_serve.sh upgrade.sh
 exit $status
