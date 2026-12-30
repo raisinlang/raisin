@@ -38,6 +38,9 @@ export NATIVE_OUT=out/native
 rm -rf "$NATIVE_OUT"
 mkdir -p "$NATIVE_OUT"
 
+# (once first: what all builds share is compiled then, which it says)
+OPT=Debug bin/raisin build examples/total.ray -o "$NATIVE_OUT/total" > "$NATIVE_OUT/total.txt" 2>&1 || { cat "$NATIVE_OUT/total.txt"; exit 1; }
+
 cat > "$NATIVE_OUT/one.sh" <<'ONE'
 src=$1
 name=$(basename "$src" .ray)
