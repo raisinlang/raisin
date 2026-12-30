@@ -57,6 +57,17 @@ pub fn custom(bytes: []const u8, name: []const u8) ?[]const u8 {
     return null;
 }
 
+/// bytes up to its custom section of that name, or all.
+pub fn without(bytes: []const u8, name: []const u8) []const u8 {
+    var all = sections(bytes);
+    var from: usize = 8;
+    while (all.next()) |s| {
+        if (s.id == 0 and std.mem.eql(u8, s.name, name)) return bytes[0..from];
+        from = @intFromPtr(s.body.ptr) - @intFromPtr(bytes.ptr) + s.body.len;
+    }
+    return bytes;
+}
+
 pub const Kind = enum { none, star, hidden, dyn };
 pub const Func = struct { kind: Kind = .none, name: []const u8 = "", entry: usize = 0 };
 pub const Mark = struct { at: usize, tag: usize };

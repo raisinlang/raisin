@@ -7,6 +7,8 @@
 # was made from, or a `.snapshot` was taken since. A program that reads
 # the clock has none.
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 d=out/savestate
 rm -rf $d; mkdir -p $d
 fail=0
@@ -22,7 +24,7 @@ P
 echo 1 > $d/rate
 awk 'BEGIN { for (i = 1; i <= 5; i++) printf "request : struct(id = %d, order_id = %d)\n", i, i
   for (i = 1; i <= 60; i++) printf "fill : struct(id = %d, order_id = %d, qty = %d)\n", i, i % 6 + 1, i }' > $d/in
-run() { node host/run.mjs --changes --journal=$d/j "$@"; }
+run() { $RAISIN --changes --journal=$d/j "$@"; }
 # feed lines (with --savestate=0 a state is due after each), and keep the
 # input open until a state is saved
 saving() { rm -f $d/j.state; (cat "$1"; for _ in $(seq 600); do [ -s $d/j.state ] && break; sleep 0.1; done; [ -z "$2" ] || echo "$2") | run --savestate=${3:-0} ${4:-$d/p.ray} > $d/out 2> $d/err; }
@@ -31,7 +33,7 @@ used() { [ "$(grep -c '^%request = ' $d/got)" = 2 ]; } # (the values are printed
 exact() { # a saved state is the state of a snapshot of the lines it holds
   rm -f $d/k $d/k.*
   head -c $(head -1 $d/j.state | sed 's/.*"offset":\([0-9]*\).*/\1/') $d/j > $d/k
-  echo .snapshot | node host/run.mjs --journal=$d/k $d/p.ray > /dev/null 2>&1
+  echo .snapshot | $RAISIN --journal=$d/k $d/p.ray > /dev/null 2>&1
   cmp -s <(tail -n +2 $d/j.state) <(tail -n +2 $d/k.snapshot) || bad "$1: not the state of the lines it holds"
 }
 same() { # same <what> <used|replayed>: as a replay of everything
@@ -42,7 +44,7 @@ same() { # same <what> <used|replayed>: as a replay of everything
   if [ $u = replayed ]; then cmp -s $d/got $d/got1 || bad "$1: a different replay"; fi
 }
 
-node host/run.mjs $d/p.ray < /dev/null > /dev/null 2>&1 # (compiled, and the compiler too, if need be)
+$RAISIN $d/p.ray < /dev/null > /dev/null 2>&1 # (compiled, and the compiler too, if need be)
 saving $d/in; [ -s $d/j.state ] || { bad "no state saved: $(cat $d/err)"; exit 1; }
 cmp -s $d/j $d/in || bad "the journal isn't the whole input"
 same "restart" used

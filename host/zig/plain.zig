@@ -16,15 +16,32 @@ fn nameList(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_' or c == ',' or c == '*';
 }
 
+/// Where a program's input is kept, and comes from first (journal.zig). An
+/// error.Refused: why says why the program can't go on.
+pub const Journal = struct {
+    pub const VTable = struct {
+        replaying: *const fn (*Journal) anyerror!bool,
+        replay: *const fn (*Journal) anyerror!?[]const u8,
+        due: *const fn (*Journal) void,
+        add: *const fn (*Journal, []const u8) anyerror!void,
+        snapshot: *const fn (*Journal) anyerror!void,
+        writes: *const fn (*Journal, host.Client.Writer) anyerror!bool,
+    };
+    vtable: *const VTable,
+    why: []const u8 = "",
+};
+
 pub const Options = struct {
     changes: bool = false, // print what each update changed
+    live: bool = false, // ... but not those of the journal's replay
     changes_of: []const u8 = "",
     keys: ?[]const u8 = null, // K/N: it is to give only the keys K, K + N, K + 2N... to new members
 
     /// false: that isn't one of them.
     pub fn take(o: *Options, x: []const u8) bool {
         if (eql(u8, x, "--changes") or eql(u8, x, "--changes=live")) {
-            o.changes = true; // (live: without a journal it is the same)
+            o.changes = true;
+            o.live = x.len > "--changes".len;
         } else if (after(x, "--changes_of=")) |v| {
             for (v) |c| if (!nameList(c)) return false;
             o.changes_of = v;
@@ -40,9 +57,10 @@ pub const Options = struct {
 
 /// A program on its own: its input is standard input, a line at a time.
 pub const Plain = struct {
-    client: host.Client = .{ .vtable = &.{ .write = write, .line = line } },
+    client: host.Client = .{ .vtable = &.{ .write = write, .line = line, .save = save } },
     a: Allocator,
     options: Options,
+    journal: ?*Journal = null,
     asked: bool = false,
     names: enum { no, wanted, asked } = .no, // files that it takes the names of
     told: std.ArrayList([]u8) = .empty, // lines that its own updates gave it
@@ -86,11 +104,11 @@ pub const Plain = struct {
             rest = rest[i + 1 ..];
             const l = p.pending.items;
             if (after(l, "write_failed ")) |x| {
-                try p.told.append(p.a, try std.fmt.allocPrint(p.a, "write_failed : {s}", .{x[0 .. x.len - 1]}));
+                if (!p.replaying()) try p.told.append(p.a, try std.fmt.allocPrint(p.a, "write_failed : {s}", .{x[0 .. x.len - 1]}));
             } else if (eql(u8, l, "files\n")) {
                 if (p.names == .no) p.names = .wanted;
             } else if (after(l, "give ")) |x| {
-                try p.told.append(p.a, try p.a.dupe(u8, x[0 .. x.len - 1]));
+                if (!p.replaying()) try p.told.append(p.a, try p.a.dupe(u8, x[0 .. x.len - 1]));
             } else if (after(l, "answer ")) |x| {
                 files.put(1, "%");
                 files.put(1, x);
@@ -105,9 +123,24 @@ pub const Plain = struct {
         p.given = l;
     }
 
-    fn line(c: *host.Client, before: i32) ?[]const u8 {
+    // Files that couldn't be written, and what files have, come as lines of
+    // input, so the journal's replay has them already.
+    fn replaying(p: *Plain) bool {
+        const j = p.journal orelse return false;
+        return j.vtable.replaying(j) catch false; // (it is told when it asks for a line)
+    }
+
+    fn save(c: *host.Client, a: Allocator, all: []const files.Output, by: host.Client.Writer) anyerror!?[]const u8 {
+        if (of(c).journal) |j| if (!(j.vtable.writes(j, by) catch true)) return null; // (as above)
+        return files.writeAll(a, all);
+    }
+
+    fn line(c: *host.Client, before: i32) anyerror!?[]const u8 {
         const p = of(c);
-        return p.nextLine(before) catch @panic("no memory");
+        return p.nextLine(before) catch |e| {
+            if (p.journal) |j| c.why = j.why;
+            return e;
+        };
     }
 
     // Input applies after the program's top level: none at sync points.
@@ -119,14 +152,19 @@ pub const Plain = struct {
             return p.given;
         }
         if (before != 0) return null;
-        if (p.options.changes and !p.asked) {
+        const replays = if (p.journal) |j| try j.vtable.replaying(j) else false;
+        if (p.options.changes and !p.asked and !(p.options.live and replays)) {
             p.asked = true;
             try p.give(try changesCommand(p.a, p.options.changes_of));
             return p.given;
         }
-        if (p.names == .wanted) {
+        if (p.names == .wanted and !replays) {
             p.names = .asked;
             return "\x00files";
+        }
+        if (p.journal) |j| {
+            if (try j.vtable.replay(j)) |l| return l;
+            j.vtable.due(j);
         }
         while (true) {
             const own = p.told.items.len > 0;
@@ -144,10 +182,13 @@ pub const Plain = struct {
                 try p.give(x);
                 return p.given;
             } else if (eql(u8, std.mem.trim(u8, l, " \t\r"), ".snapshot")) {
-                files.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
+                if (p.journal) |j| try j.vtable.snapshot(j) else files.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
             } else if (l.len > 0 and l[0] == 0) {
                 files.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
-            } else return l;
+            } else {
+                if (p.journal) |j| try j.vtable.add(j, l);
+                return l;
+            }
         }
     }
 

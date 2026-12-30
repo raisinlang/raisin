@@ -4,6 +4,8 @@
 # also with a journal, whose replay gives the same state.
 # On startup, the program ends (exit status 1).
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 src=tests/write_failed.ray
 d=out/write_failed
 rm -rf $d; mkdir -p $d
@@ -23,7 +25,7 @@ for opts in "" "--journal"; do
   r=$d/run$(echo "$opts" | tr -dc 'a-z')
   mkdir -p $r/sub
   case "$opts" in *--journal) opts="$opts=$r/j";; esac
-  echo "$input" | node host/run.mjs --changes $opts $src -- $r > $r.out 2> $r.err || { echo "write_failed: $opts: exit status $?"; fail=1; }
+  echo "$input" | $RAISIN --changes $opts $src -- $r > $r.out 2> $r.err || { echo "write_failed: $opts: exit status $?"; fail=1; }
   check "files $opts" "./one.txt second
 ./start.txt started
 ./sub/two.txt second" "$(contents $r)"
@@ -37,7 +39,7 @@ for opts in "" "--journal"; do
   if [ -f $r/j ]; then
     cp $r/j $r.j
     check "journal $opts" 2 "$(grep -c '^write_failed : ' $r/j)"
-    node host/run.mjs --changes $opts $src -- $r < /dev/null > $r.again 2> /dev/null
+    $RAISIN --changes $opts $src -- $r < /dev/null > $r.again 2> /dev/null
     check "replay $opts" "$(grep '^%' $r.out)" "$(grep '^%' $r.again)"
     cmp -s $r/j $r.j || { echo "write_failed: $opts: the replay changed the journal"; fail=1; }
   fi
@@ -46,16 +48,16 @@ done
 check "order" '%problem done' "$(grep -o '^%problem +\|^done' $d/run.out | head -2 | tr -d '+\n')"
 # a crash between a line and the event about it: given on restart
 sed -i.bak '$d' $d/runjournal/j
-node host/run.mjs --journal=$d/runjournal/j $src -- $d/runjournal < /dev/null 2> /dev/null
+$RAISIN --journal=$d/runjournal/j $src -- $d/runjournal < /dev/null 2> /dev/null
 check "event cut off" 2 "$(grep -c '^write_failed : ' $d/runjournal/j)"
 
-st=0; node host/run.mjs $src -- $d startup < /dev/null 2> $d/startup.err || st=$?
+st=0; $RAISIN $src -- $d startup < /dev/null 2> $d/startup.err || st=$?
 check "startup status" 1 $st
 check "startup" "$src: startup failed: files not written: cannot write $d/none/start.txt: ENOENT: no such file or directory" "$(cat $d/startup.err)"
 
 # a program that is not reactive: an error like any other
 printf "write_file(argv[0], \"x\")\n" > $d/plain.ray
-st=0; node host/run.mjs $d/plain.ray -- $d/none/x 2> $d/plain.err || st=$?
+st=0; $RAISIN $d/plain.ray -- $d/none/x 2> $d/plain.err || st=$?
 check "plain status" 1 $st
 check "plain" "Error in write_file: write_file: cannot write $d/none/x: ENOENT: no such file or directory" "$(tail -1 $d/plain.err)"
 

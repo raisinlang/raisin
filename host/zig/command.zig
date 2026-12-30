@@ -1,11 +1,13 @@
 //! The command line: host/run.mjs's, which says what each option does. What
-//! this can't do yet (a journal, releases) it refuses.
+//! this can't do yet (releases, upgrades, backups) it refuses.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
 const engine = @import("engine_v8.zig");
 const native = @import("native.zig");
 const plain = @import("plain.zig");
+const journals = @import("journal.zig");
+const Raisin = @import("system.zig").Raisin;
 const Tools = @import("tools.zig").Tools;
 
 const Allocator = std.mem.Allocator;
@@ -14,7 +16,8 @@ const USAGE =
     \\usage: raisin <file.wasm> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
     \\              [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] [--mode=play|releasable|safe]
-    \\              [--changes [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
+    \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh]]
+    \\              [--changes[=live] [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
     \\       raisin build [--globalreassign] [--recursion] [--descriptor_set=FILE] [--starlarkcompat] <file.ray> [-o PROGRAM]
     \\
 ;
@@ -37,6 +40,9 @@ const Options = struct {
     output: []const u8 = "",
     forms: ?[]const u8 = null,
     play: bool = false,
+    journal: ?[]const u8 = null,
+    save: ?u64 = null, // saved states, once the program worked for so many seconds
+    fresh: bool = false,
     run: plain.Options = .{},
 
     // false: that isn't one of them
@@ -54,6 +60,14 @@ const Options = struct {
         } else if (after(x, "--mode=")) |v| {
             o.play = eql(u8, v, "play");
             if (!o.play and !eql(u8, v, "releasable") and !eql(u8, v, "safe")) return false;
+        } else if (after(x, "--journal=")) |v| {
+            o.journal = v;
+        } else if (eql(u8, x, "--savestate")) {
+            o.save = journals.SAVE_SECONDS;
+        } else if (after(x, "--savestate=")) |v| {
+            o.save = std.fmt.parseInt(u64, v, 10) catch return false;
+        } else if (eql(u8, x, "--fresh")) {
+            o.fresh = true;
         } else return o.run.take(x);
         return true;
     }
@@ -80,7 +94,7 @@ pub fn run(args: []const [:0]const u8) !i32 {
     var i: usize = 0;
     while (i < before.len and starts(u8, before[i], "--")) : (i += 1) {
         if (try o.take(a, before[i])) continue;
-        try say(a, "raisin: unknown option {s} (a journal and releases need node host/run.mjs still)\n{s}", .{ before[i], USAGE });
+        try say(a, "raisin: unknown option {s} (releases, upgrades and backups need node host/run.mjs still)\n{s}", .{ before[i], USAGE });
         return 2;
     }
     if (o.run.keys == null) for (program_args.items) |x| if (after(x, "%keys=")) |k| {
@@ -102,9 +116,34 @@ pub fn run(args: []const [:0]const u8) !i32 {
         try say(a, "raisin: options are for .ray (or .star) files\n{s}", .{USAGE});
         return 2;
     }
+    if (o.fresh and !(o.journal != null and o.play)) {
+        try say(a, "raisin: --fresh is for --mode=play on a journal (--journal=FILE)\n{s}", .{USAGE});
+        return 2;
+    }
     const e = engine.Engine.init();
+    var t = Tools{ .a = a, .root = if (star or o.journal != null) try root(a) else "", .engine = e };
+    var keeper: ?*Raisin = null;
+    if (o.journal) |path| {
+        if (files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path}))) {
+            try say(a, "raisin: {s} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove {s}.copies and {s}.cluster\n", .{ path, path, path });
+            return 1;
+        }
+        keeper = Raisin.start(&t, "journal") catch |x| {
+            if (x != error.Failed) return x;
+            files.put(2, t.why);
+            return 1;
+        };
+        const r = keeper.?;
+        journals.finish(r, a, path) catch |x| {
+            try say(a, "raisin: can't use {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
+            return 1;
+        };
+        if (o.play) o.journal = (journals.playOn(r, a, path, o.fresh) catch |x| {
+            try say(a, "raisin: can't play on {s}: {s}\n", .{ path, if (x == error.Failed) r.why else files.why(x) });
+            return 1;
+        }).path;
+    }
     const bytes = if (star) blk: {
-        var t = Tools{ .a = a, .root = try root(a), .engine = e };
         const r = compile(a, &t, file, &o) catch |x| switch (x) {
             error.Failed => {
                 files.put(2, t.why);
@@ -128,7 +167,15 @@ pub fn run(args: []const [:0]const u8) !i32 {
     var own: std.ArrayList([]const u8) = .empty;
     for (program_args.items) |x| if (!starts(u8, x, "%keys=")) try own.append(a, x);
     var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
-    return engine.Program.run(module, &p.client, own.items, name, ints.items);
+    const path = o.journal orelse return engine.Program.run(module, &p.client, own.items, name, ints.items);
+    const j = try journals.Journal.init(keeper.?, try .init(a, path, t.root, bytes, own.items, o.run.keys), o.save);
+    p.journal = &j.link;
+    const status = try engine.Program.run(module, &p.client, own.items, name, ints.items);
+    j.close() catch |x| {
+        try say(a, "raisin: journal {s}\n", .{if (x == error.Failed) j.r.why else files.why(x)});
+        return 3;
+    };
+    return status;
 }
 
 /// raisin build: a program of native code, checked as when it is run, and
