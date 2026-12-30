@@ -30,8 +30,8 @@ if [ "$what" = units ]; then
     unit=${part%-*}
     opt=${OPT:-ReleaseFast}
     case $unit in # (they are kept)
-      journal|parts) opt=ReleaseFast ;;
-      releases|release|serve) opt=ReleaseSmall ;; # (large, or seldom run)
+      journal|parts|serve) opt=ReleaseFast ;;
+      releases|release) opt=ReleaseSmall ;; # (large, or seldom run)
     esac
     echo "$ZIG build-obj $flags -O$opt --dep rt --dep prog -Mroot=native/part.zig --dep prog --dep opt -Mrt=native/rt.zig" \
       "--dep rt '-Mprog=$d/prog.zig' '-Mopt=$d/opt.zig' --name '$unit${part##*-}' '-femit-bin=$dir/$unit.${part##*-}.o'"

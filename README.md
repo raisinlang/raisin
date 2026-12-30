@@ -53,6 +53,7 @@ the tests), at the top of the checkout:
     bin/raisin examples/hello.ray
     bin/raisin serve examples/order/order.ray            # ... a web site, or gRPC, as with raisinserve below
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
+    bin/raisin build --serve examples/order/order.ray -o orders && ./orders    # ... and a web site, with its pages in it
 
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
     bin/raisinserve examples/order/order.ray             # a reactive program as a web site: http://localhost:8080/

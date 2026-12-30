@@ -2150,7 +2150,7 @@ diagnostics.
     keep its source can't be compared, and is replayed.
   - A native program (`bin/raisin build`) has the same options, and keeps itself in its releases. A journal goes over to one from a
     program that V8 runs with `bin/raisin --journal=FILE --releases PROGRAM`
-    (design/native.md, "Native programs"). Node can't run a native release, nor roll back to one.
+    (a server's: `bin/raisin serve --journal=FILE SERVER`; design/native.md, "Native programs"). Node can't run a native release, nor roll back to one.
   - A `.snapshot` keeps the segments with the current release's events,
     so the journal's files grow until the next release.
   - The events aren't marked as accepted or refused, nor with the keys
@@ -4677,6 +4677,8 @@ How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIO
 `bin/raisin serve`, once that is built (`host/zig/build.sh`), can take the place of `bin/raisinserve` in what
 follows: one process without Go or Node, on the same files. It has no `--readers`,
 groups, clusters or `--load` yet, and refuses them ([design/native.md](design/native.md)).
+`bin/raisin build --serve prog.ray -o SERVER` makes one native program of it, with its pages and descriptor set in it:
+`./SERVER --addr=:8080` (design/native.md, "Native servers").
 
 `bin/raisinserve prog.ray` runs a reactive program and serves pages made
 from HTML templates (the language of `template/`, see
