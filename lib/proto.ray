@@ -2,7 +2,7 @@ PROTO_PRELUDE = r'''# lib/proto.ray - starlark-go's lib/proto module, written in
 #
 # The compiler adds this to the prelude (lib/prelude.ray) of programs that
 # name `proto`, the predeclared module (codegen's lookup: _proto_module()).
-# It behaves like go.starlark.net/lib/proto, which bin/raisinhost predeclares:
+# It behaves like go.starlark.net/lib/proto, starlark-go's own module:
 # the same values, operations, outputs and error messages. Its parts:
 #
 #   descriptors   The pool is the binary FileDescriptorSet given to the

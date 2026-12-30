@@ -1,6 +1,6 @@
 # Unit tests for the type checker's operator precedence
 # (typecheck/precedence.ray, PRECEDENCE.md). Run:
-#   bin/raisinhost --recursion tests/precedence_test.ray
+#   bin/raisin --recursion --starlarkcompat tests/precedence_test.ray
 
 load("../compiler/parser.ray", "PREC", "parse_file")
 load("../typecheck/precedence.ray", "ASSOC", "BELOW", "GROUP", "NOT_GROUP", "check_stmts")

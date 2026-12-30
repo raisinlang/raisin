@@ -1,6 +1,6 @@
 # main.ray — the type checker's command line.
 #
-#   bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] prog.ray
+#   bin/raisin --recursion --starlarkcompat typecheck/main.ray -- [--print] [--start=FILE]... [--descriptor_set=FILE] prog.ray
 #   ... --repl [--only=NAME]: for the REPL (session/program.ray): `_` may be
 #       assigned values of different types at top level, source lines are
 #       shown without their numbers, and --only prints just NAME's type;
@@ -39,7 +39,7 @@
 # defines is printed instead of the types, as JSON (definitions.ray).
 #
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
-# compiled and run with (as bin/raisinhost's and the compiler's): the
+# compiled and run with (as the compiler's): the
 # proto module's values are then typed from its schema (proto.ray).
 #
 # Starlark can't ask whether a file exists, so which annotation files
@@ -48,9 +48,8 @@
 # file of every module, when the host gives an empty one for those that
 # don't exist (host/typecheck.mjs does).
 #
-# The checker is plain Starlark: it runs in starlark-go (bin/raisinhost) and
-# compiled by raisin (node host/run.mjs --recursion --starlarkcompat
-# typecheck/main.ray -- ...).
+# The checker is plain Starlark, as the compiler is (host/typecheck.mjs and
+# bin/raisin run it).
 
 load("builtins.ray", "load_builtins")
 load("definitions.ray", "definitions")

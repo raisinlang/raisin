@@ -1,6 +1,6 @@
 # Unit tests for the type checker's unification (typecheck/unify.ray), on
 # types written in its type language. Run:
-#   bin/raisinhost --recursion tests/types_test.ray
+#   bin/raisin --recursion --starlarkcompat tests/types_test.ray
 #
 # The row cases follow "Infix-Extensible Record Types for Tabular Data"
 # (Paszke & Xie, TyDe '23), section 3.4 and Fig. 10.

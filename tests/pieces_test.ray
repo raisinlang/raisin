@@ -1,6 +1,6 @@
 # The prelude's sources, cut into definitions (compiler/pieces.ray), parse to
 # what each parses to as a whole, positions too. Run:
-#   bin/raisinhost --recursion tests/pieces_test.ray
+#   bin/raisin --recursion --starlarkcompat tests/pieces_test.ray
 
 load("../compiler/ext/none.ray", none = "RUNTIME", none_off = "RUNTIME_OFF", none_on = "RUNTIME_ON")
 load("../compiler/ext/reactive.ray", reactive = "RUNTIME")

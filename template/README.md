@@ -143,4 +143,4 @@ include. The type checker checks a program's `give` definitions with it
 
 ## Tests
 
-    template/test.sh [interpreter]     # default: bin/raisinhost
+    template/test.sh

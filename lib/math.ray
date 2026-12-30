@@ -2,7 +2,7 @@ MATH_PRELUDE = r'''# lib/math.ray - starlark-go's lib/math module, written in St
 #
 # The compiler adds this to the prelude (lib/prelude.ray) of programs that
 # name `math`, the predeclared module (codegen's lookup: _math_module()).
-# It behaves like go.starlark.net/lib/math, which bin/raisinhost predeclares:
+# It behaves like go.starlark.net/lib/math, starlark-go's own module:
 # the same members, values, outputs and error messages.
 #
 # The functions are Go's math package (src/math/*.go, Go 1.25) ported to

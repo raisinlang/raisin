@@ -9,8 +9,6 @@
 //   list(dir)    the names of the files in a directory
 //   compiler, checker   WebAssembly.Modules of compiler/main.ray and
 //                typecheck/main.ray, compiled from the same files
-//   go(args, edits)   runs bin/raisinhost (starlark-go): a promise of
-//                {status, stdout, stderr}; edits: path -> text, read instead
 // }
 import { changes, hostLines } from "../../host/changes.mjs";
 import { warningsIn } from "../../host/warnings.mjs";
@@ -46,12 +44,12 @@ export const filesOf = ({ kind, src }, exists) =>
 /** What passing means, for the page. */
 export const ABOUT = {
   guide: "each example must type check and run, and each event change what is shown (tests/guide.mjs)",
-  unit: "it must run without an error, in starlark-go (test.sh)",
+  unit: "it must run without an error (test.sh)",
   extensions: "it must print exactly its .out file, or fail to compile as its first line says (tests/extensions.sh)",
   frp: "it must type check, and its changes be exactly its .out file (tests/frp.sh)",
   types: "the types inferred must be exactly its .ray_it.expected file, or the errors its .err file (tests/types.sh)",
-  compile: "compiled, it must do exactly what it does in starlark-go (tests/compile.sh)",
-  errors: "compiled, it must fail with exactly starlark-go's traceback (tests/compile.sh)",
+  compile: "it must print exactly its .out file, as starlark-go does (tests/compile.sh)",
+  errors: "it must fail with exactly its .err file, starlark-go's traceback (tests/compile.sh)",
   compile_errors: "it must fail to compile as its first line says, and as in starlark-go (tests/compile_errors.sh)",
 };
 
@@ -63,7 +61,7 @@ const DIALECT = ["globalreassign", "recursion"];
 
 /** The compiler's options that a file of the repository is compiled with. */
 export function flagsOf(path, text) {
-  // (the tools, and the unit tests, which starlark-go runs too)
+  // (the tools, and their unit tests)
   if (/^(compiler|lib|typecheck|template)\//.test(path) || /^tests\/\w+_test\.ray$/.test(path)) return ["--recursion", "--starlarkcompat"];
   const flags = optionsOf(text, [...DIALECT, "starlarkcompat"]);
   if (/^tests\/(compile|errors|compile_errors)\//.test(path) && !flags.includes("--starlarkcompat")) flags.push("--starlarkcompat");
@@ -76,16 +74,6 @@ export function flagsOf(path, text) {
 class CantTell extends Error {}
 // (test.sh gives programs a stack of 256 MB; a browser's is about 1)
 const DEEP = "it needs a deeper stack than a browser gives";
-
-// env.go(args)
-async function runGo(env, args, edits = {}) {
-  try {
-    return await env.go(args, edits);
-  } catch (e) {
-    if (/call stack|recursion/i.test(e.message)) throw new CantTell(DEEP);
-    throw e;
-  }
-}
 
 function concat(parts) {
   const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -202,14 +190,14 @@ export async function runTest(env, { kind, src, detail = false }) {
   }
 }
 
-async function unit({ env, src, source, detail }) {
-  const plain = () => runGo(env, ["--recursion", src]);
+function unit({ env, src, source, detail }) {
+  const plain = (text = source) => runProgram({ ...env, read: (p) => (p === src ? encoder.encode(text) : env.read(p)) }, src, TOOL_FLAGS, { unchecked: true });
   const traced = detail ? traceChecks(src, source) : null;
-  if (!traced) return unitResult(await plain());
-  const r = await runGo(env, ["--recursion", src], { [src]: traced.text });
+  if (!traced) return unitResult(plain());
+  const r = plain(traced.text);
   const cases = checkCases(traced.sites, r.stdout);
   // (what a failure says is of the test's own text, with its lines)
-  return { ...unitResult(r.status === 0 ? { ...r, stdout: untraced(r.stdout) } : await plain()), cases };
+  return { ...unitResult(r.status === 0 ? { ...r, stdout: untraced(r.stdout) } : plain()), cases };
 }
 function unitResult(r) {
   return r.status === 0 ? pass(r.stdout.trim()) : fail(`exit status ${r.status}`, [diff("what it says", null, r.stdout + r.stderr)]);
@@ -268,8 +256,7 @@ function frp({ env, src, source, text, beside, detail }) {
   return { ...(output(r, text(beside(".out")) ?? "", text(beside(".err")) ?? "", beside) ?? pass(verdict)), cases };
 }
 
-// (by the compiled checker; tests/types.sh also runs it in starlark-go, and
-// takes the types inferred as annotations)
+// (tests/types.sh also takes the types inferred as annotations)
 function types({ env, src, source, text, beside }) {
   const forms = source.split("\n").slice(0, 3).map((l) => /^# forms: (.*)/.exec(l)?.[1]).find(Boolean);
   const r = check(env, src, ["--print", ...(hasOption(source, "starlarkcompat") ? ["--starlarkcompat"] : []),
@@ -285,32 +272,38 @@ function types({ env, src, source, text, beside }) {
 
 const GO_OPTIONS = (source) => optionsOf(source, DIALECT);
 
-async function compiled({ env, src, source, detail }) {
+function compiled({ env, src, source, text, beside, detail }) {
   const flags = [...GO_OPTIONS(source), "--descriptor_set=tests/proto/test.binpb"];
-  const want = await runGo(env, [...flags, src]);
+  const [out, err] = [text(beside(".out")), text(beside(".err"))];
+  const want = { status: err === null ? 0 : 1, stdout: out ?? "", stderr: err ?? "" };
+  if (/ \[\d+ times\]$/m.test(want.stderr)) throw new CantTell(DEEP);
   const mayFail = src.startsWith("tests/errors/") || /\/err_[^/]*$/.test(src);
   const { bytes, error } = compile(env, src, [...flags, "--starlarkcompat"]);
   if (error !== null) return fail("it doesn't compile", [diff("the error", null, error)]);
   const writes = detail ? [] : null;
   const got = runProgram(env, src, [...flags, "--starlarkcompat"], { bytes, writes });
-  const cases = detail ? [...outputCases(src, source, want.stdout, writes, null), ...errorCases(src, source, want.stderr, got.stderr, null)] : [];
+  const cases = detail ? [...outputCases(src, source, want.stdout, writes, out === null ? null : beside(".out")), ...errorCases(src, source, want.stderr, got.stderr, err === null ? null : beside(".err"))] : [];
   const diffs = [];
-  if (got.stdout !== want.stdout) diffs.push(diff("output (expected: starlark-go's)", want.stdout, got.stdout));
-  if ((got.status === 0) !== (want.status === 0) || (want.status !== 0 && got.stderr !== want.stderr)) diffs.push(diff("standard error (expected: starlark-go's)", want.stderr, got.stderr));
-  if (diffs.length) return { ...fail("not as in starlark-go", diffs), cases };
+  if (got.stdout !== want.stdout) diffs.push(diff("output", want.stdout, got.stdout, beside(".out")));
+  if ((got.status === 0) !== (want.status === 0) || (want.status !== 0 && got.stderr !== want.stderr)) diffs.push(diff("standard error", want.stderr, got.stderr, beside(".err")));
+  if (diffs.length) {
+    // (the .out file is of a machine whose time is UTC: tests/compile.sh)
+    if (/time_basic/.test(src) && new Date(0).getTimezoneOffset() !== 0) throw new CantTell("it needs a computer whose time zone is UTC");
+    return { ...fail("not as in starlark-go", diffs), cases };
+  }
   if (mayFail && want.status === 0) return { ...fail("it was expected to fail"), cases };
   return { ...pass(mayFail ? "the same traceback" : "the same output"), cases };
 }
 
-async function compileErrors({ env, src, source }) {
+function compileErrors({ env, src, source, text, beside }) {
   const flags = GO_OPTIONS(source);
   const { error } = compile(env, src, ["--starlarkcompat", ...flags]);
   const want = /^(?:# error: )?(.*)/.exec(source)[1];
   const cases = compileErrorCases(src, want, error);
   const wrong = wrongError(want, error);
   if (wrong) return { ...wrong, cases };
-  const theirs = (await runGo(env, [...flags, src])).stderr.split("\n")[0];
-  if (theirs.startsWith(`${src}:`) && theirs !== error.trimEnd().split("\n").pop()) return fail("not as in starlark-go", [diff("the error (expected: starlark-go's)", theirs, error)]);
+  const theirs = text(beside(".err"));
+  if (theirs !== null && theirs.trimEnd() !== error.trimEnd().split("\n").pop()) return fail("not as in starlark-go", [diff("the error", theirs, error, beside(".err"))]);
   return { ...pass("the error expected"), cases };
 }
 

@@ -5,16 +5,15 @@
 //
 // Each test file is split into chunks at "---" lines, as starlark-go's
 // internal/chunkedfile does; a "### regexp" comment on a line means that
-// line must fail with an error matching regexp. Every chunk runs three ways:
+// line must fail with an error matching regexp. Every chunk is compiled and run
+// by `$RAISIN --test --starlarkcompat $RUNFLAGS` (syntax/testdata chunks: parsed by
+// tests/upstream/parse_only.ray), and compared with what is recorded
+// (recorded.json) of how starlark-go ran it, two ways:
 //
-//   upstream   bin/upstreamhost -options=file: starlark-go with only the
-//              dialect options the chunk names, as starlark-go's tests run
-//              it. Checks the harness (assert.star etc.) itself.
-//   reference  bin/upstreamhost -options=raisin: starlark-go with
-//              raisin's dialect for the options the chunk names, and
+//   upstream   with only the dialect options the chunk names, as starlark-go's
+//              tests run it.
+//   reference  with raisin's dialect for the options the chunk names, and
 //              raisin's predeclared names, i.e. what raisin should do.
-//   raisin   compiled and run by `node host/run.mjs --test --starlarkcompat $RUNFLAGS`
-//              (syntax/testdata chunks: parsed by tests/upstream/parse_only.ray)
 //
 // Verdict per chunk:
 //   pass       raisin meets every expectation (assertions and ### errors)
@@ -36,7 +35,7 @@
 // passes (so the list stays current). Results: out/upstream/report.txt and
 // out/upstream/results.json.
 
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, rmSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve, basename } from "node:path";
@@ -103,17 +102,11 @@ for (let i = 0; i < argv.length; i++) {
   else only.push(argv[i]);
 }
 
-// ---- the starlark-go source tree (the version host/go.mod pins)
+// ---- starlark-go's test files, and what it did with them: for "FILE:CHUNK",
+// {upstream, reference: what went wrong, if anything, out: what the reference printed}, if there is anything to say
 
-function upstreamDir() {
-  if (process.env.STARLARK_GO_DIR) return process.env.STARLARK_GO_DIR;
-  try {
-    return execFileSync("go", ["list", "-m", "-f", "{{.Dir}}", "go.starlark.net"], { cwd: join(ROOT, "host"), encoding: "utf8" }).trim();
-  } catch (e) {
-    console.error("can't find go.starlark.net's source: run `cd host && go mod download`, or set STARLARK_GO_DIR");
-    process.exit(2);
-  }
-}
+const FROM = join(ROOT, "tests/upstream/starlark-go");
+const recorded = JSON.parse(readFileSync(join(ROOT, "tests/upstream/recorded.json"), "utf8"));
 
 // ---- chunks (as go.starlark.net/internal/chunkedfile)
 
@@ -301,18 +294,14 @@ async function runChunk(job) {
   writeFileSync(join(dir, name), chunk.src);
   copyFileSync(join(ROOT, "tests/upstream/assert.star"), join(dir, "assert.star"));
   if (file.mode === "resolve") writeStubs(dir, chunk.src);
-  const fds = file.fds ? [join(upstreamDir(), file.fds)] : [];
-  const oracle = (options) => run(join(ROOT, "bin/upstreamhost"),
-    [`-options=${options}`, `-mode=${file.mode}`, ...fds.map((f) => `-descriptor_set=${f}`), "./" + name], dir);
+  const fds = file.fds ? [join(FROM, file.fds)] : [];
   const check = (r, firstOnly) => (file.mode === "exec" ? checkExec(r, chunk, name) : checkStatic(r, chunk, name, firstOnly));
 
-  const up = check(await oracle("file"), false);
-  const ref = await oracle("raisin");
-  const refc = check(ref, false);
+  const { upstream = [], reference = [], out = "" } = recorded[`${name}:${idx + 1}`] ?? {};
 
   let sw;
   if (file.mode === "parse") {
-    sw = await run(join(ROOT, "bin/raisinhost"), ["--recursion", "tests/upstream/parse_only.ray", join(dir, name)], ROOT);
+    sw = await run(RAISIN[0], [...RAISIN.slice(1), "--recursion", "--starlarkcompat", "tests/upstream/parse_only.ray", "--", join(dir, name)], ROOT);
   } else {
     let src = join(dir, name);
     if (file.unload) {
@@ -322,7 +311,7 @@ async function runChunk(job) {
       writeFileSync(src, chunk.src.replace(file.unload, ""));
       copyFileSync(join(ROOT, "tests/upstream/assert.star"), join(dir, "sw", "assert.star"));
     }
-    // the dialect options the chunk names, as upstreamhost -options=raisin:
+    // the dialect options the chunk names:
     // --globalreassign for globalreassign, while or toplevelcontrol (one
     // flag, as starlark-go's AllowGlobalReassign), --recursion for recursion
     const reassign = [
@@ -340,39 +329,32 @@ async function runChunk(job) {
   }
   const swc = check(sw, true);
   // exec: prints must match the reference too
-  if (file.mode === "exec" && refc.problems.length === 0 && swc.problems.length === 0 && sw.out !== ref.out) {
+  if (file.mode === "exec" && reference.length === 0 && swc.problems.length === 0 && sw.out !== out) {
     swc.problems.push("stdout differs from starlark-go's");
   }
 
   let verdict;
-  if (up.problems.length) verdict = "n/a";
-  else if (refc.problems.length) verdict = "dialect";
+  if (upstream.length) verdict = "n/a";
+  else if (reference.length) verdict = "dialect";
   else if (swc.problems.length) verdict = "FAIL";
   else if (swc.wording && swc.wording.length) verdict = "wording";
   else verdict = swc.unreported ? "first" : swc.compileTime ? "static" : "pass";
   return {
     file: file.path, chunk: idx + 1, lines: `${chunk.first}-${chunk.last}`, verdict,
-    problems: verdict === "n/a" ? up.problems : verdict === "dialect" ? refc.problems : verdict === "wording" ? swc.wording : swc.problems,
+    problems: verdict === "n/a" ? upstream : verdict === "dialect" ? reference : verdict === "wording" ? swc.wording : swc.problems,
     unreported: swc.unreported,
   };
 }
 
 // ---- main
 
-const dir = upstreamDir();
-for (const b of ["bin/raisinhost", "bin/upstreamhost"]) {
-  if (!existsSync(join(ROOT, b))) {
-    console.error(`${b} missing: see tests/upstream/README.md`);
-    process.exit(2);
-  }
-}
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 
 const files = only.length ? FILES.filter((f) => only.some((o) => f.path.endsWith(o))) : FILES;
 const jobsList = [];
 for (const file of files) {
-  let text = readFileSync(join(dir, file.path), "utf8");
+  let text = readFileSync(join(FROM, file.path), "utf8");
   if (file.lines) text = text.split("\n").slice(0, file.lines).join("\n") + "\n";
   if (file.blank) {
     const ls = text.split("\n");

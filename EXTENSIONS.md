@@ -31,11 +31,9 @@ see and to check.
   `tests/extensions/modules/<name>_*.ray`). There is nothing to compare
   against in starlark-go, so the expected output is written by hand and
   checked against Python where the feature comes from Python.
-  `tests/extensions.sh` runs them; test.sh runs it with both the
-  interpreted and the self-compiled compiler.
-- The starlark-go reference (bin/raisinhost) and the differential tests in
-  tests/compile/ and tests/errors/ stay pure starlark-go: a program there
-  must not use an extension.
+  `tests/extensions.sh` runs them.
+- tests/compile/ and tests/errors/ say what starlark-go does (their `.out` and `.err`
+  files are what it said): a program there must not use an extension.
 
 ## dir() with no arguments
 
@@ -168,11 +166,9 @@ checker what a value is when it can't know, as a cast does in Java.
   Without it (`--starlarkcompat`), None is not of type t, and fails.
 - A `type(x) == "list"` test narrows x the same way without failing
   (below, "Static types"); a cast says the other branch can't happen.
-- Code: `cast` in lib/prelude.ray (compiled programs) and host/main.go
-  (bin/raisinhost, starlark-go); `_sp_cast` and `check_casts` in
+- Code: `cast` in lib/prelude.ray; `_sp_cast` and `check_casts` in
   typecheck/infer.ray. Tests: tests/extensions/cast.ray,
-  cast_starlarkcompat.ray, cast_err.ray, tests/cast_test.ray
-  (starlark-go), tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
+  cast_starlarkcompat.ray, cast_err.ray, tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
   err_cast_known.ray, err_cast_starlarkcompat.ray.
 
 ## Functions called as methods
@@ -4618,9 +4614,6 @@ reads as empty, and the exit status).
   variables that may be unassigned, and item assignments that can't
   fail.
 - `main.ray`: the command line, diagnostics, the `.ray_it` writer.
-  `bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]...
-  [--descriptor_set=FILE] prog.ray` runs it interpreted (`--start=` names each `.ray_t` file that
-  exists, since Starlark can't ask).
 
 ### Not covered
 

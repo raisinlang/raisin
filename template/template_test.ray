@@ -1,5 +1,5 @@
 # Tests of template.ray. Run with any Starlark interpreter that resolves
-# load() relative to this file, e.g. bin/raisinhost template/template_test.ray
+# load() relative to this file, e.g. bin/raisin --recursion --starlarkcompat template/template_test.ray
 
 load("template.ray", "form_types", "page_reads", "refill", "render", "render_string", "input_widgets")
 

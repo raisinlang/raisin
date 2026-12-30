@@ -3,13 +3,12 @@
 // changed.
 //   node web/pages/test/tests_test.mjs [site] [name of a kind, part of a path, or "changed"]...
 // ("changed": only the checks that a change to what is tested is noticed.)
-// site: web/build.mjs's (its compiler.wasm, typecheck.wasm, raisinhost.wasm).
+// site: web/build.mjs's (its compiler.wasm, typecheck.wasm).
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { fileURLToPath } from "node:url";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { runGo } from "../go_host.js";
 import { casesAt } from "../cases.js";
 import { buildTool, filesOf, runTest, testOf } from "../tests.js";
 
@@ -18,14 +17,11 @@ const site = isMainThread ? process.argv[2] ?? "out/site" : workerData.site;
 
 function environment(edits = {}) {
   const wasm = (name) => new WebAssembly.Module(readFileSync(`${site}/${name}.wasm`));
-  if (!globalThis.Go) (0, eval)(readFileSync(`${site}/pages/wasm_exec.js`, "utf8"));
-  let go = null;
   const env = {
     read: (path) => (path in edits ? Buffer.from(edits[path]) : existsSync(path) ? new Uint8Array(readFileSync(path)) : null),
     list: (dir) => readdirSync(dir),
     compiler: wasm("compiler"),
     checker: wasm("typecheck"),
-    go: (args, edits) => runGo((go ??= wasm("raisinhost")), args, (path) => (path in edits ? Buffer.from(edits[path]) : env.read(path))),
   };
   return env;
 }
@@ -128,7 +124,7 @@ async function changed() {
   assert.deepEqual([r.diffs[0].path, r.diffs[0].got], [out, read(out)]);
   const guide = await runTest(environment({ "ON.md": read("ON.md").replace("qty = 10, status", "qty = 11, status") }), of("ON.md"));
   assert.deepEqual([guide.state, guide.diffs.length], ["fail", 1]);
-  // a module that a test loads, in starlark-go
+  // a module that a test loads
   assert.equal((await runTest(environment({ "compiler/lexer.ray": "def lex(x):\n    return []\n" }), of("tests/lexer_test.ray"))).state, "fail");
   // the compiler, and the type checker: made again from their sources
   const edits = { "lib/prelude.ray": read("lib/prelude.ray").replace("cast: got", "cast: found") };

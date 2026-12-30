@@ -68,9 +68,7 @@ expected file.
 
 A test is what a script of test.sh takes for one, and passes by the same
 rule (`ABOUT` in `tests.js`): `tests/*_test.ray`, `tests/extensions/`, `frp/`,
-`types/`, `compile/`, `errors/`, `compile_errors/` and ON.md. Where that
-compares with starlark-go, the page runs bin/raisinhost itself, compiled by
-Go to Wasm (3 MB, fetched when first needed).
+`types/`, `compile/`, `errors/`, `compile_errors/` and ON.md.
 
 Beside the file are the individual tests in it, each with its result; the
 one that the cursor is in is highlighted, and clicking one goes to it. What
@@ -90,12 +88,12 @@ of. In a list of a directory's tests, a file counts as one.
 
 Limits:
 
-- Changes to JavaScript and Go (`host/`, `web/`), and to the REPL's session
+- Changes to JavaScript and Zig (`host/`, `web/`), and to the REPL's session
   (`session/`, `system/`), have no effect: the page
   runs those it was published with. Neither do other kinds of tests
   (`serve`, `grpc`, `rollback`, ... of test.sh) run here.
-- `tests/errors/stack_overflow.ray` says "can't tell": starlark-go needs a
-  deeper stack for it than a browser gives.
+- `tests/errors/stack_overflow.ray` says "can't tell": it needs a
+  deeper stack than a browser gives. So does `tests/compile/time_basic.ray` where the time isn't UTC.
 - **Run** uses the REPL's dialect and its files in memory. It differs from
   the test's own run where a test has options.
 
@@ -131,7 +129,6 @@ this page has a token: DOMPurify lets only harmless HTML through.
     test_worker.js   ... in a worker; compiles the changed compiler
     test_pool.js     the workers, and which compiler they use
     test_panel.js    the results
-    go_host.js       runs bin/raisinhost, as Wasm, with files from memory
     dom.js           two helpers
     vendor/          marked 18.4.4 (MIT) and DOMPurify 3.5.2 (Apache 2.0 or
                      MPL 2.0), as published on npm, with their licenses

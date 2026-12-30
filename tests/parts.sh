@@ -9,18 +9,16 @@ export RAISIN="${RAISIN:-node host/run.mjs}"
 mkdir -p out
 fail=0
 
-# Starlark unit tests, interpreted by starlark-go. Tools (unit tests, the
-# interpreted compiler, generators) are recursive: bin/raisinhost
-# --recursion. Test programs get only the options they name.
+# Unit tests, of raisin's tools: plain Starlark, and recursive, as those are.
 unit() {
   for t in tests/*_test.ray; do
-    bin/raisinhost --recursion "$t" || fail=1
+    $RAISIN --recursion --starlarkcompat "$t" || fail=1
   done
 }
 
 # An example module, built, and its exports' output against golden files.
 demo() {
-  bin/raisinhost --recursion examples/demo.ray out/demo.wasm || { fail=1; return; }
+  $RAISIN --recursion --starlarkcompat examples/demo.ray -- out/demo.wasm || { fail=1; return; }
   run demo answer
   run demo fact 20
   run demo main
@@ -37,17 +35,16 @@ run() { # run <name> <export> [args...]
   fi
 }
 
-# Runtime: the same program as plain Starlark (run by starlark-go) and as
-# Wasm built on the generated runtime (run by Node) must print the same.
+# Runtime: a program built on the generated runtime must print what the same
+# program printed as plain Starlark in starlark-go (tests/golden/runtime.txt).
 # Then its error paths: each export must exit 1 with the golden message.
 runtime() {
-  bin/raisinhost tests/runtime/expect.ray > out/runtime_expect.txt
-  bin/raisinhost --recursion tests/runtime/build.ray out/runtime_test.wasm
+  $RAISIN --recursion --starlarkcompat tests/runtime/build.ray -- out/runtime_test.wasm
   $RAISIN out/runtime_test.wasm main > out/runtime_got.txt || true
-  if diff -u out/runtime_expect.txt out/runtime_got.txt; then
-    echo "runtime differential: ok ($(wc -l < out/runtime_expect.txt | tr -d ' ') lines)"
+  if diff -u tests/golden/runtime.txt out/runtime_got.txt; then
+    echo "runtime differential: ok ($(wc -l < tests/golden/runtime.txt | tr -d ' ') lines)"
   else
-    echo "runtime differential: MISMATCH (diff above is starlark-go vs wasm)"
+    echo "runtime differential: MISMATCH (diff above is starlark-go vs raisin)"
     fail=1
   fi
   : > out/runtime_errors.txt
@@ -82,72 +79,23 @@ upstream() {
   grep '^upstream: [0-9]' out/upstream.txt
 }
 
-# Self-hosting preview: compile the compiler's own front end (lexer +
-# parser), run it on every source file in the project, and compare its
-# token/AST dump with the interpreted front end's. (The bootstrap checks
-# the whole compiler; this covers the sources.)
-frontend() {
-  bin/raisinhost --recursion tests/selfhost/gen_frontend_test.ray out/frontend.ray || { fail=1; return; }
-  n=0
-  for f in lib/*.ray compiler/*.ray compiler/ext/*.ray typecheck/*.ray tests/*.ray tests/runtime/*.ray tests/selfhost/*.ray examples/*.ray; do
-    # Files in tests/compile_errors fail to lex/parse: both must fail alike.
-    s1=0; bin/raisinhost --recursion out/frontend.ray "$f" > out/fe.expect 2> out/fe.experr || s1=1
-    s2=0; $RAISIN --recursion --starlarkcompat out/frontend.ray -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
-    if cmp -s out/fe.expect out/fe.got && [ $s1 = $s2 ]; then
-      n=$((n+1))
-    else
-      echo "frontend self-test: MISMATCH on $f"; diff out/fe.expect out/fe.got | head -5; fail=1
-    fi
-  done
-  echo "frontend self-test: $n files parsed identically by interpreted and compiled front ends"
-}
-
 # Bootstrap: the compiler compiles itself.
-#   stage1 = interpreted compiler (starlark-go) compiling the compiler
+#   stage1 = the stored compiler (compiler/stored.wasm) compiling the compiler
 #   stage2 = stage1 compiling the compiler;  stage3 = stage2 compiling it
-# All three must be byte-identical (a fixpoint). (The compiler is
+# The last two must be byte-identical (a fixpoint). (The compiler is
 # recursive, and plain Starlark that compares with None: it is compiled
-# with --recursion --starlarkcompat.) The parts bootstrap and repl use
-# out/stage2.wasm.
+# with --recursion --starlarkcompat.) The parts repl and github use
+# out/stage2.wasm. That the stored compiler is what the sources say is checked by
+# node tools/stored_compiler.mjs --check, now and then: that needs starlark-go.
 stages() {
-  bin/raisinhost --recursion compiler/main.ray --recursion --starlarkcompat compiler/main.ray out/stage1.wasm &&
+  $RAISIN compiler/stored.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage1.wasm &&
     $RAISIN out/stage1.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage2.wasm &&
     $RAISIN out/stage2.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage3.wasm || fail=1
-  if [ $fail = 0 ] && cmp -s out/stage1.wasm out/stage2.wasm && cmp -s out/stage2.wasm out/stage3.wasm; then
-    echo "bootstrap: fixpoint reached, stage1 == stage2 == stage3 ($(wc -c < out/stage1.wasm | tr -d ' ') bytes)"
+  if [ $fail = 0 ] && cmp -s out/stage2.wasm out/stage3.wasm; then
+    echo "bootstrap: fixpoint reached, stage2 == stage3 ($(wc -c < out/stage2.wasm | tr -d ' ') bytes)"
   else
     echo "bootstrap: MISMATCH between stages"; ls -l out/stage*.wasm; fail=1
   fi
-}
-
-# The self-compiled compiler must emit the same bytes (or the same compile
-# error) for every test program as the interpreted one. (So the tests run
-# with the compiler host/run.mjs builds, i.e. stage1, hold for both
-# compilers.) bootstrap I/N: only every Nth program, from the Ith (several
-# parts share them out, since each takes the interpreted compiler a while).
-bootstrap() {
-  slice=${1:-1/1}
-  i=${slice%/*} each=${slice#*/}
-  o=out/bs_$i
-  n=0
-  nerr=0
-  k=0
-  for src in tests/compile/*.ray tests/compile_errors/*.ray tests/extensions/*.ray; do
-    k=$((k+1))
-    [ $(( (k - i) % each )) = 0 ] || continue
-    gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
-    case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
-    s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" ${o}_interp.wasm 2> ${o}_interp.err || s1=1
-    s2=0; $RAISIN out/stage2.wasm -- $gr "$src" ${o}_self.wasm 2> ${o}_self.err || s2=1
-    if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s ${o}_interp.wasm ${o}_self.wasm; then
-      n=$((n+1))
-    elif [ $s1 = 1 ] && [ $s2 = 1 ] && [ "$(tail -1 ${o}_interp.err)" = "$(tail -1 ${o}_self.err)" ]; then
-      nerr=$((nerr+1))
-    else
-      echo "bootstrap: self-compiled compiler differs from the interpreted one on $src"; fail=1
-    fi
-  done
-  echo "bootstrap: self-compiled compiler: identical output on $n programs, identical compile errors on $nerr${1:+ (programs $slice)}"
 }
 
 # A transcript test: the command (its last arguments: the files) must exit 0
@@ -258,8 +206,7 @@ validate() {
 }
 
 case ${1:-} in
-  bootstrap) bootstrap ${2:-} ;;
-  unit|demo|runtime|extensions_reassign|upstream|frontend|stages|repl|github|site|validate) "$1" ;;
-  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|frontend|stages|bootstrap [I/N]|repl|github|site|validate" >&2; exit 2 ;;
+  unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate) "$1" ;;
+  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate" >&2; exit 2 ;;
 esac
 exit $fail

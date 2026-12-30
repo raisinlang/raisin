@@ -1,4 +1,4 @@
-# Unit tests for compiler/parser.ray. Run: bin/raisinhost --recursion tests/parser_test.ray
+# Unit tests for compiler/parser.ray. Run: bin/raisin --recursion --starlarkcompat tests/parser_test.ray
 
 load("../compiler/parser.ray", "parse_file")
 

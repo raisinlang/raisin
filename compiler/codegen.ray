@@ -416,8 +416,8 @@ SIMPLE_BUILTINS = {
 BUILTINS.update({name: (lo, hi) for name, (_, lo, hi) in EXT_INTRINSICS.items()})
 SIMPLE_BUILTINS.update({name: rt for name, (rt, _, _) in EXT_INTRINSICS.items()})
 
-# Predeclared values: name -> Wasm global. argv (a list of strings, as in
-# bin/raisinhost) is filled in at the start of main.
+# Predeclared values: name -> Wasm global. argv (a list of strings)
+# is filled in at the start of main.
 CONSTANTS = {"None": "None", "True": "True", "False": "False", "argv": "argv"}
 
 MAX_I64 = 9223372036854775807

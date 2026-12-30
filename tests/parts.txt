@@ -22,13 +22,13 @@
 # (in parallel, each part would compile them itself).
 build                first     node tests/build.mjs
 
-# Starlark unit tests, interpreted by starlark-go.
+# Unit tests, of the compiler's parts and others.
 unit                 together  tests/parts.sh unit
 # An example module, built, and its exports' output against golden files.
 demo                 together  tests/parts.sh demo
-# The runtime: starlark-go and Wasm print the same; and its errors.
+# The runtime: it prints what starlark-go did; and its errors.
 runtime              together  tests/parts.sh runtime
-# Compiler: differential tests of compiled programs vs starlark-go
+# Compiler: compiled programs do what they did in starlark-go
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
 base                 together  node tests/base.mjs
@@ -99,24 +99,15 @@ h2                   together  env RAISINSERVE=bin/raisinserve node tests/h2.mjs
 # Where an order's time goes over gRPC (tools/exchange_times.mjs), with few orders: that it runs.
 exchange_times       together  node tools/exchange_times.mjs --book=20 --orders=20
 pages                together  node tests/pages.mjs
-# The type checker (typecheck/): expected inferred types and diagnostics,
-# with the checker interpreted and self-compiled.
+# The type checker (typecheck/): expected inferred types and diagnostics.
 types                together  tests/types.sh
 # Every Starlark and raisin file in the repository, type checked: each must
 # give its result in tests/typecheck_all.expected (ok, or its errors).
 typecheck_all        together  tests/typecheck_all.sh
 # starlark-go's own test files (tests/upstream/README.md).
 upstream             together  tests/parts.sh upstream
-# The compiler's front end, compiled, against the interpreted one.
-frontend             together  tests/parts.sh frontend
-# Bootstrap: the compiler compiles itself, to a fixpoint (out/stage2.wasm);
-# the self-compiled compiler emits what the interpreted one does, for each
-# test program (a quarter of them each: the slowest part, else).
+# Bootstrap: the compiler compiles itself, to a fixpoint (out/stage2.wasm).
 stages               together  tests/parts.sh stages
-bootstrap1           after:stages  tests/parts.sh bootstrap 1/4
-bootstrap2           after:stages  tests/parts.sh bootstrap 2/4
-bootstrap3           after:stages  tests/parts.sh bootstrap 3/4
-bootstrap4           after:stages  tests/parts.sh bootstrap 4/4
 # The REPL, on the self-compiled compiler; the browser REPL's files on
 # GitHub; and the pages of the repository's files (web/pages/).
 repl                 after:stages  tests/parts.sh repl
