@@ -4,17 +4,16 @@
 //! has
 //!   Ref                 a function or value of the program's
 //!   memory()            its memory
-//!   stack(a, limit)     where each of its functions being called is in the
-//!                       module, innermost first
+//!   stack(a, limit)     where each of its functions being called is, innermost
+//!                       first (in the module, or as native code)
 //!   callnames(a)        the library objects being called ("%dyn" frames)
 //!   call(name, f)       calls an export with f: what came of it. Any stop
 //!                       that isn't a program's error goes on up: error.Passing
-//!   debug               the module's wasm.Debug
+//!   debug               what trace.zig asks where each of those is
 const std = @import("std");
 const files = @import("files.zig");
 const floats = @import("floats.zig");
 const trace = @import("trace.zig");
-const wasm = @import("wasm.zig");
 const zones = @import("zones.zig");
 
 const gpa = std.heap.c_allocator;
@@ -379,10 +378,10 @@ pub fn Host(comptime E: type) type {
         pub fn told(_: *Self, _: E.Ref) i32 {
             return -1;
         }
-        pub fn value(h: *Self, _: i32) Stop!i32 {
+        pub fn value(h: *Self, _: i32) Stop!E.Ref {
             return h.broken("there is no program whose values these are");
         }
-        pub fn value_text(h: *Self, _: E.Ref) Stop!i32 {
+        pub fn value_text(h: *Self, _: E.Ref) Stop!E.Ref {
             return h.broken("there is no program whose values these are");
         }
     };

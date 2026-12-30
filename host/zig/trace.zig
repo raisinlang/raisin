@@ -1,7 +1,6 @@
 //! Tracebacks, as starlark-go prints them, from where each function on the
 //! stack is in the module (innermost first).
 const std = @import("std");
-const wasm = @import("wasm.zig");
 
 pub const Frame = struct { file: []const u8, line: usize, col: usize, name: []const u8, builtin: ?[]const u8 };
 
@@ -10,7 +9,8 @@ pub const Frame = struct { file: []const u8, line: usize, col: usize, name: []co
 /// direct call), or else by the outermost hidden frame called from it (a
 /// builtin called as a value). A hidden frame named "%dyn" (rt_obj_calldyn: a
 /// library object being called) takes its name from callnames, innermost first.
-pub fn frames(a: std.mem.Allocator, d: *const wasm.Debug, stack: []const u32, plain: bool, callnames: []const []const u8) ![]Frame {
+/// d is the engine's: what is at each of stack (wasm.Debug: offsets in the module).
+pub fn frames(a: std.mem.Allocator, d: anytype, stack: []const u32, plain: bool, callnames: []const []const u8) ![]Frame {
     var out: std.ArrayList(Frame) = .empty;
     var dyn: usize = 0;
     var hidden: ?[]const u8 = null; // outermost hidden frame since the last Starlark frame
