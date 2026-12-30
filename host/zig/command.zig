@@ -139,7 +139,10 @@ pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
     const a = arena.allocator();
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
-    var c = Command{ .a = a };
+    if (args.len > 0 and eql(u8, args[0], "serve")) return @import("serve.zig").run(a, args[1..]);
+    if (args.len > 0 and eql(u8, args[0], @import("question.zig").ASK)) return @import("question.zig").run(a);
+    var shared = Shared{ .tools = .{ .a = a, .root = "", .engine = engine.Engine.init() } };
+    var c = Command{ .a = a, .shared = &shared };
     return c.run(args) catch |e| {
         if (e != error.Failed) return e;
         files.put(2, c.why);
@@ -147,13 +150,40 @@ pub fn run(args: []const [:0]const u8) !i32 {
     };
 }
 
-const Command = struct {
+/// Raisin's own programs, for commands that one process runs one after another.
+pub const Shared = struct {
+    tools: Tools,
+    keepers: ?*Keepers = null,
+
+    pub fn init(a: Allocator) !Shared {
+        return .{ .tools = .{ .a = a, .root = try root(a), .engine = engine.Engine.init() } };
+    }
+};
+
+/// Another program in the same thread, which is given what one that is called says as values, not text.
+pub const Reader = struct { module: *engine.Module, values: *engine.Program.Values };
+
+/// A program that is kept, and called for the lines that it is given (serve.zig).
+pub const Called = struct {
+    program: *engine.Program,
+    plain: *plain.Plain,
+    journal: ?*journals.Journal,
+    io: plain.Plain.Called = .{},
+};
+
+pub const Command = struct {
     a: Allocator,
     o: Options = .{},
     args: std.ArrayList([]const u8) = .empty, // the program's
-    tools: Tools = undefined,
-    keepers: ?*Keepers = null,
+    shared: *Shared,
+    called: ?*?*Called = null, // for a program that is to be called: where it goes, if it goes on
+    reader: ?Reader = null, // of that program's values
+    out: ?*std.ArrayList(u8) = null, // what it says, in place of standard output
     why: []const u8 = "", // of error.Failed: all that is to be said
+
+    fn answer(c: *Command, text: []const u8) !void {
+        if (c.out) |o| try o.appendSlice(c.a, text) else print(text);
+    }
 
     // How it ends, when it can't go on.
     fn failed(c: *Command, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
@@ -167,17 +197,17 @@ const Command = struct {
     }
 
     fn own(c: *Command) !*Keepers {
-        if (c.keepers) |k| return k;
-        c.keepers = Keepers.start(&c.tools) catch |e| {
-            c.why = c.tools.why;
+        if (c.shared.keepers) |k| return k;
+        c.shared.keepers = Keepers.start(&c.shared.tools) catch |e| {
+            c.why = c.shared.tools.why;
             return e;
         };
-        return c.keepers.?;
+        return c.shared.keepers.?;
     }
 
     // Why the last question to them failed.
     fn reason(c: *Command, e: anyerror) []const u8 {
-        return if (e == error.Failed) (c.keepers orelse return std.mem.trimEnd(u8, c.why, "\n")).why else files.why(e);
+        return if (e == error.Failed) (c.shared.keepers orelse return std.mem.trimEnd(u8, c.why, "\n")).why else files.why(e);
     }
 
     fn ask(c: *Command, comptime T: type, name: []const u8, args: anytype) !T {
@@ -190,7 +220,8 @@ const Command = struct {
         return k.askRelease(T, c.a, journals.warn, name, args) catch |e| c.failed("{s}", .{c.reason(e)});
     }
 
-    fn run(c: *Command, args: []const [:0]const u8) !i32 {
+    /// The exit status. error.Failed: why.
+    pub fn run(c: *Command, args: []const [:0]const u8) !i32 {
         const a = c.a;
         const o = &c.o;
         const dash = for (args, 0..) |x, i| {
@@ -204,11 +235,10 @@ const Command = struct {
         }
         const rest = before[i..];
         const file: ?[]const u8 = if (rest.len > 0) rest[0] else null;
-        c.tools = .{ .a = a, .root = "", .engine = engine.Engine.init() };
         // (plain Starlark's .star too, e.g. starlark-go's own test files)
         const star = if (file) |f| ends(u8, f, ".ray") or ends(u8, f, ".star") else false;
         const backs_up = o.backup != null or o.restore != null or o.until != null;
-        if (star or o.journal != null or backs_up) c.tools.root = try root(a);
+        if (star or o.journal != null or backs_up) c.shared.tools.root = try root(a);
         if (backs_up) return c.backUp(file != null);
         if (o.journal) |path| {
             if (!o.copy and files.exists(try std.fmt.allocPrint(a, "{s}.copies", .{path})))
@@ -233,7 +263,7 @@ const Command = struct {
             const on = k.ask(struct { path: []const u8, copy: bool, said: []const u8 }, a, "play_on", .{ path, o.fresh }) catch |e| return c.failed("can't play on {s}: {s}", .{ path, c.reason(e) });
             files.put(2, on.said);
             if (o.play_on) {
-                print(try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .path = on.path, .copy = on.copy }, .{})}));
+                try c.answer(try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(.{ .path = on.path, .copy = on.copy }, .{})}));
                 return 0;
             }
             o.journal = on.path;
@@ -275,15 +305,15 @@ const Command = struct {
         var bytes: []const u8 = "";
         var sources: Value = .null;
         if (star) {
-            const r = compile(a, &c.tools, file.?, o) catch |x| {
-                c.why = c.tools.why;
+            const r = compile(a, &c.shared.tools, file.?, o) catch |x| {
+                c.why = c.shared.tools.why;
                 return x;
             };
             bytes = switch (r) {
                 .bytes => |b| b,
                 .status => |s| return s,
             };
-            const options = try c.tools.checkOptions(o.flags.items, o.forms);
+            const options = try c.shared.tools.checkOptions(o.flags.items, o.forms);
             if (recording) {
                 var from: std.ArrayList([]const u8) = .empty;
                 for (try sourcesOf(a, bytes)) |p| if (!ends(u8, p, ".hints")) try from.append(a, p);
@@ -339,7 +369,7 @@ const Command = struct {
                 }
             }
             if (o.which) {
-                if (recorded != null) print(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
+                if (recorded != null) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
                 return 0;
             }
             if (recorded != null) try c.sayRolledBack(current);
@@ -348,21 +378,56 @@ const Command = struct {
         } else if (o.which) return 0;
 
         var why: []const u8 = "";
-        const module = c.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
+        const module = c.shared.tools.engine.load(bytes, &why) catch return c.failed("{s}", .{why});
         o.run.keys = null;
         const its = try apart.ownArgs(a, args_, &o.run.keys);
+        if (c.called) |to| {
+            to.* = try c.call(module, its, bytes, args_, recorded, releases);
+            return if (to.* == null) 1 else 0;
+        }
         var p = plain.Plain{ .a = std.heap.c_allocator, .options = o.run };
-        const path = o.journal orelse return engine.Program.run(module, &p.client, its, name, ints.items);
-        var r = try journals.Run.init(a, path, c.tools.root, bytes, args_);
-        r.recorded = recorded;
-        const j = try journals.Journal.init(c.keepers.?, r, if (releases) |*x| x else null, o.save);
-        p.journal = &j.link;
+        const j = if (o.journal != null) try c.keep(bytes, args_, recorded, if (releases) |*x| x else null) else null;
+        if (j) |x| p.journal = &x.link;
         const status = try engine.Program.run(module, &p.client, its, name, ints.items);
-        j.close() catch |x| {
-            try say(a, "raisin: journal {s}\n", .{if (x == error.Failed) j.r.why else files.why(x)});
+        if (j) |x| x.close() catch |e| {
+            try say(a, "raisin: journal {s}\n", .{if (e == error.Failed) x.r.why else files.why(e)});
             return 3;
         };
         return status;
+    }
+
+    // The program's journal, for it to go on from and add to.
+    fn keep(c: *Command, bytes: []const u8, args: []const []const u8, recorded: ?*apart.Recorded, releases: ?*journals.Releases) !*journals.Journal {
+        var r = try journals.Run.init(c.a, c.o.journal.?, c.shared.tools.root, bytes, args);
+        r.recorded = recorded;
+        return journals.Journal.init(c.shared.keepers.?, r, releases, c.o.save);
+    }
+
+    // The program as far as it goes without a line of input; null: it has ended.
+    fn call(c: *Command, module: *engine.Module, its: []const []const u8, bytes: []const u8, args: []const []const u8, recorded: ?*apart.Recorded, releases: ?journals.Releases) !?*Called {
+        const x = try c.a.create(Called);
+        const p = try c.a.create(plain.Plain);
+        x.* = .{ .program = undefined, .plain = p, .journal = null };
+        p.* = .{ .a = std.heap.c_allocator, .options = c.o.run, .called = &x.io };
+        p.client.keeps = .input;
+        if (c.o.journal != null) {
+            const to = if (releases) |y| blk: {
+                const to = try c.a.create(journals.Releases);
+                to.* = y;
+                break :blk to;
+            } else null;
+            x.journal = try c.keep(bytes, args, recorded, to);
+            x.journal.?.late = true;
+            p.journal = &x.journal.?.link;
+        }
+        var status: i32 = 0;
+        const gives = if (c.reader) |y| engine.Program.Values.shared(module, y.module) else false;
+        x.program = try engine.Program.openWith(module, &p.client, its, .{ .gives = if (gives) c.reader.?.values else null }, &status) orelse {
+            files.put(2, x.io.printed.items);
+            if (x.journal) |j| j.close() catch {};
+            return null;
+        };
+        return x;
     }
 
     fn sayRolledBack(c: *Command, rel: Value) !void {

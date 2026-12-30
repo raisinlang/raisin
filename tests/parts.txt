@@ -121,7 +121,7 @@ repl                 after:stages  tests/parts.sh repl
 github               after:stages  tests/parts.sh github
 site                 together  tests/parts.sh site
 
-# The tests of programs again, by the host in Zig (host/zig), if there is a Zig.
+# The tests of programs, and of servers without groups or gRPC, again, by the host in Zig (host/zig), if there is a Zig.
 # (alone, since it writes the files of the parts that it repeats)
 zig                  alone     tests/zig.sh
 # Programs built to native code, which print the same (skipped without Zig).

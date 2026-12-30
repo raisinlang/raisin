@@ -424,14 +424,18 @@ pub fn Host(comptime E: type) type {
             h.kept_call = h.engine.hold(f);
             return 1;
         }
-        // (a server's: not yet here)
-        pub fn told(_: *Self, _: E.Ref) i32 {
-            return -1;
+        /// A value that a line of the change feed is about: its number among
+        /// those that another program reads, or -1: it is to be told as text.
+        pub fn told(h: *Self, v: E.Ref) !i32 {
+            return if (@hasDecl(E, "Values")) if (h.engine.gives) |x| x.add(v) else -1 else -1;
         }
-        pub fn value(h: *Self, _: i32) Stop!E.Ref {
-            return h.broken("there is no program whose values these are");
+        pub fn value(h: *Self, i: i32) Stop!E.Ref {
+            if (@hasDecl(E, "Values")) if (h.engine.reads) |x| if (i >= 0 and i < x.list.items.len) return x.list.items[@intCast(i)];
+            return h.broken("there is no such value");
         }
-        pub fn value_text(h: *Self, _: E.Ref) Stop!E.Ref {
+        /// Its text, by the program whose value it is.
+        pub fn value_text(h: *Self, v: E.Ref) Stop!E.Ref {
+            if (@hasDecl(E, "Values")) if (h.engine.reads) |x| return x.text(h.engine, v) orelse error.Passing;
             return h.broken("there is no program whose values these are");
         }
     };

@@ -5,6 +5,7 @@
 # events give it), while orders come in, and the old one stays if it
 # can't.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 command -v curl > /dev/null || { echo "upgrade: skipped (no curl)"; exit 0; }
 name="upgrade${1:+ $1}"
 replay=
@@ -33,14 +34,14 @@ sed -i "s#REPORT#$d/report.txt#" $d/shop/shop.ray
 printf 'events on from(transaction): (events ?? 0) + 1\nsaid : report(events ?? 0)\n' >> $d/shop/shop.ray
 echo '<h1>old</h1><p $for="order">$order.id: $order.fee</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/shop/index.html
 serve() {
-  bin/raisinserve --addr=localhost:$port --journal=$d/j $d/shop/shop.ray >> $d/server.log 2>&1 &
+  $serve --addr=localhost:$port --journal=$d/j $d/shop/shop.ray >> $d/server.log 2>&1 &
   pid=$!
   for _ in $(seq 1200); do curl -s -o /dev/null $u/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
   echo "$name: no server"; cat $d/server.log; exit 1
 }
 trap 'kill $pid 2> /dev/null; wait $pid 2> /dev/null' EXIT
 order() { curl -s -o /dev/null -w '%{http_code}\n' -e $u/ -d "qty=$1" $u/order_in; }
-upgrade() { bin/raisinserve --journal=$d/j --upgrade $replay "$@" > $d/out.txt 2>&1; }
+upgrade() { $serve --journal=$d/j --upgrade $replay "$@" > $d/out.txt 2>&1; }
 fees() { curl -s $u/ | sed 's/<p>/\n/g' | sed -n 's/^\([0-9]*\): \([0-9]*\).*/\1:\2/p' | tr '\n' ' '; }
 title() { curl -s $u/ | grep -o '<h1>[^<]*' | sed 's/<h1>//'; }
 release() { cat $d/j.releases/current; }
@@ -72,11 +73,11 @@ if [ ! "$replay" ]; then
   has "a new field" "new/more.ray:11:5: order.twice is new, and has no value for the members that are there: it refers to order_in, which isn't derived"
   has "a new field" "The program can't take the place of release 1"
   sed -i 's/twice: .*/twice: (order_in.qty * 2) ?? 0/' $d/new/more.ray
-  bin/raisinserve --journal=$d/j --upgrade=check $d/new/more.ray > $d/out.txt 2>&1 || bad "--upgrade=check: $(cat $d/out.txt)"
+  $serve --journal=$d/j --upgrade=check $d/new/more.ray > $d/out.txt 2>&1 || bad "--upgrade=check: $(cat $d/out.txt)"
   has "--upgrade=check" "order.twice: 0 in 2 of 2 rows"
   has "--upgrade=check" "It can take the place of release 1. Nothing was changed."
 fi
-upgrade --readers=2 $d/new/shop.ray && bad "another option can change"
+upgrade --proxy $d/new/shop.ray && bad "another option can change"
 has "another option" "can't change while the server runs"
 is "the old version stays" "$(release) $(title): $(fees)" "1 old: 1:1 2:2 "
 order 3 | grep -q 303 || bad "the old version takes no orders"
@@ -129,7 +130,7 @@ cp $d/was/shop.ray $d/shop/shop.ray
 upgrade $d/shop/shop.ray || bad "upgrading again: $(cat $d/out.txt)"
 once=$(for i in $(seq 60); do printf '%d:%d ' $i $i; done)
 is "upgraded again" "$(fees)" "$([ "$replay" ] && echo "$once" || echo "$want")"
-bin/raisinserve --journal=$d/j --rollback > $d/out.txt 2>&1 || bad "rolling back: $(cat $d/out.txt)"
+$serve --journal=$d/j --rollback > $d/out.txt 2>&1 || bad "rolling back: $(cat $d/out.txt)"
 is "rolled back" "$(fees)" "$want"
 upgrade $d/shop/shop.ray && bad "what was rolled back is taken again"
 has "what was rolled back" "which was rolled back"

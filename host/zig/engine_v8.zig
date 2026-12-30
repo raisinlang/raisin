@@ -146,6 +146,39 @@ pub const Program = struct {
     exports: ?*const Value = null, // (a global, as mem is, and what host.zig holds)
     mem: ?*const Value = null,
     host: Host,
+    gives: ?*Values = null, // what its change feed is about goes there, not as text
+    reads: ?*Values = null, // those of another program, that it is given
+
+    /// Values that a program gives another one in the same thread, which has
+    /// the same types of values.
+    pub const Values = struct {
+        engine: *Engine,
+        list: std.ArrayList(Ref) = .empty, // globals, by number
+        program: ?*Program = null, // that gives them
+
+        /// Do they have the same types (lib/wasm.ray's group_types)?
+        pub fn shared(x: *const Module, y: *const Module) bool {
+            const types = wasm.custom(x.bytes, "raisin.values") orelse return false;
+            return std.mem.eql(u8, types, wasm.custom(y.bytes, "raisin.values") orelse return false);
+        }
+
+        pub fn add(x: *Values, v: Ref) !i32 {
+            try x.list.append(gpa, v8.v8__Global__New(x.engine.isolate, v));
+            return @intCast(x.list.items.len - 1);
+        }
+
+        pub fn clear(x: *Values) void {
+            for (x.list.items) |v| v8.v8__Global__Reset(v);
+            x.list.clearRetainingCapacity();
+        }
+
+        // null: it threw
+        pub fn text(x: *const Values, by: *Program, v: Ref) ?Ref {
+            const e = by.engine;
+            const f = e.get(x.program.?.exports.?, "reactive_text").?;
+            return v8.v8__Function__Call(f, e.context, e.undef, 1, &.{v});
+        }
+    };
 
     /// Run an export of a module: the exit status. 0: ok; 1: a Starlark
     /// error, or exit(1); 3: an internal error (a Wasm trap); 2: there is no
@@ -162,9 +195,17 @@ pub const Program = struct {
     /// A program that is kept, for again (client.keeps); status: what its top
     /// level ended with. null: it can't be called.
     pub fn open(m: *Module, client: *host.Client, args: []const []const u8, status: *i32) !?*Program {
+        return openWith(m, client, args, .{}, status);
+    }
+
+    /// values: what it gives, or is given by another.
+    pub fn openWith(m: *Module, client: *host.Client, args: []const []const u8, values: struct { gives: ?*Values = null, reads: ?*Values = null }, status: *i32) !?*Program {
         const scope = Scope.enter(m.engine.isolate);
         defer scope.leave();
         const p = try m.program(client, args);
+        p.gives = values.gives;
+        p.reads = values.reads;
+        if (p.gives) |x| x.program = p;
         p.host.outer = try p.depth();
         status.* = try p.begin(m, "main", &.{});
         if (status.* == 0 and p.host.kept_call != null) return p;
@@ -375,7 +416,7 @@ fn wrapped(comptime name: []const u8) v8.Callback {
                 i32 => v8.v8__ReturnValue__Value__Set__Int32(&out, result),
                 f64 => v8.v8__ReturnValue__Value__Set__Double(&out, result),
                 void => {},
-                Program.Ref => unreachable, // (none of those gives one yet)
+                Program.Ref => v8.v8__ReturnValue__Value__Set(&out, result),
                 else => @compileError("a host function gives " ++ @typeName(@TypeOf(result))),
             }
         }

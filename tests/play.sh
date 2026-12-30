@@ -3,6 +3,7 @@
 # the journal's last one, or PROGRAM.release beside the program
 # (release/file.ray). With host/run.mjs, then with bin/raisinserve.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 d=out/play
 rm -rf $d; mkdir -p $d
 fail=0
@@ -167,13 +168,13 @@ grep -q '"at":{' $d/at/at.release || bad "a field \`at\` isn't in at.release"
 node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.txt 2>&1 || bad "an unchanged program with a field \`at\`"
 
 # ---- a server
-if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
+if [ -x "${serve%% *}" ] && command -v curl > /dev/null; then
   port=${PLAY_PORT:-18530} # (ports of their own: tests/parts.txt runs the scripts side by side)
   u=http://localhost:$port
   mkdir $d/site; sed "s/^an order from/give &/" $d/shop1 > $d/site/shop.ray  # (a page reads it)
   echo '<p $for="order">$order.qty;</p><form method="post" action="/order_in"><input name="qty" type="number" required></form>' > $d/site/index.html
   serve() {
-    bin/raisinserve --addr=localhost:$port --journal=$d/s "$@" $d/site/shop.ray > $d/out.txt 2>&1 &
+    $serve --addr=localhost:$port --journal=$d/s "$@" $d/site/shop.ray > $d/out.txt 2>&1 &
     pid=$!
     for _ in $(seq 600); do curl -s -o /dev/null $u/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
     return 1
@@ -196,7 +197,7 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   serve || bad "the server after playing"
   [ "$(rows)" = "4 7 " ] || bad "the server after playing shows \"$(rows)\""
   stop
-  bin/raisinserve --journal=$d/s --mode=what $d/site/shop.ray > $d/out.txt 2>&1 && bad "--mode=what"
+  $serve --journal=$d/s --mode=what $d/site/shop.ray > $d/out.txt 2>&1 && bad "--mode=what"
   # a start with a changed program goes on from the state
   sed -i 's/^    qty: .*/&\n    half: order.qty \/ 2/' $d/site/shop.ray
   sed -i 's/^\(<p[^>]*>\)$order.qty/\1$order.half/' $d/site/index.html

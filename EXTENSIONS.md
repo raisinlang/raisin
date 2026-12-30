@@ -4671,6 +4671,10 @@ How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIO
     (cd host && go build -o ../bin/raisinserve ./serve)
     bin/raisinserve examples/order/order.ray      # http://localhost:8080/
 
+`bin/raisin serve`, once that is built (`host/zig/build.sh`), can take the place of `bin/raisinserve` in what
+follows: one process without Go or Node, on the same files. It has no gRPC, `--readers`,
+groups, clusters or `--load` yet, and refuses them ([design/native.md](design/native.md)).
+
 `bin/raisinserve prog.ray` runs a reactive program and serves pages made
 from HTML templates (the language of `template/`, see
 template/README.md) next to the program. Every page sees every reactive
@@ -4875,7 +4879,8 @@ reads no other becomes a line of the program's standard input.
   functions a host calls by name, with `--test --recursion`:
   host/wasmcache.mjs's compileServe), and run by Node
   (host/serve_node.mjs, a child process of raisinserve's), which main.go
-  calls through two pipes, a JSON value a line (host/serve/ray.go). What
+  calls through two pipes, a JSON value a line (host/serve/ray.go); or, by
+  `bin/raisin serve`, in its own process (host/zig/serve.zig; its HTTP: web.zig, tested by tests/http.mjs). What
   serve.ray has of its host is system/host.ray's and serve/host.ray's: JSON in raisin, files
   from Node, the program's input and output, and the questions Node passes
   on to raisinserve (the time, the keys that hash passwords and sign
@@ -5932,7 +5937,7 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
   again until there is room. If the others couldn't go on without it, it stays, and refuses
   events as a server alone does.
 
-So no event fails halfway, and nothing that was answered is lost. Before it comes to that, a cluster moves something away ("Moving work by itself"). Code: host/serve/room.go. Test:
+So no event fails halfway, and nothing that was answered is lost. Before it comes to that, a cluster moves something away ("Moving work by itself"). Code: host/serve/room.go, host/zig/room.zig (a server alone). Test:
 tests/room.mjs, which tells the servers what is free (`RAISINSERVE_ROOM=FILE`).
 
 ### How busy a server is
