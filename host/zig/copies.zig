@@ -137,6 +137,7 @@ pub const Copies = struct {
     seen: i64 = 0, // when somebody led last
     plan: []const u8 = "", // the last one of the log
     replanned: bool = true, // does raft.ray's thread not know that yet?
+    least: u64 = std.math.maxInt(u64), // the leader's: all that it hears from have the entries up to there
     away: []const []const u8 = &.{}, // the leader's: copies that it doesn't hear from
     away_in: std.heap.ArenaAllocator = .init(gpa),
 
@@ -217,13 +218,13 @@ pub const Copies = struct {
         return out;
     }
 
-    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, last_term: u64, base: u64 };
+    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, last_term: u64, base: u64, least: u64 };
 
     /// leader: in memory that stays.
     pub fn now(x: *Copies) Now {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .last_term = if (x.log.entries.getLastOrNull()) |e| e.term else x.log.base.term, .base = x.log.base.n };
+        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .last_term = if (x.log.entries.getLastOrNull()) |e| e.term else x.log.base.term, .base = x.log.base.n, .least = x.least };
     }
 
     /// Returns once one of the copies leads, or after ms; whether one does.
@@ -322,6 +323,7 @@ pub const Copies = struct {
         out: []const struct { What, []const u8, u64, u64, ?Msg },
         plan: ?Plan,
         away: []const []const u8,
+        least: u64,
         due: i64,
         role: Role,
         leader: []const u8,
@@ -560,6 +562,7 @@ pub const Copies = struct {
                 const away = try x.away_in.allocator().alloc([]const u8, said.away.len);
                 for (away, said.away) |*to, w| to.* = try x.away_in.allocator().dupe(u8, w);
                 x.away = away;
+                x.least = if (said.role == .leader) said.least else std.math.maxInt(u64);
                 x.role = said.role;
                 if (said.role != .leader) {
                     // (raft.ray has forgotten those)

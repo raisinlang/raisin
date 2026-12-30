@@ -38,6 +38,16 @@ def _away(r):
     """Which copies haven't said anything to the one that leads for long."""
     return [name for name, at in r["said"].items() if r["now"] - at > 5 * r["silence"]]
 
+def _least(r):
+    """Up to which entry all have the log that this copy hears from, if it leads: the
+    log is to keep what is after that."""
+    away = _away(r)
+    least = r["last"]
+    for name, n in r["match"].items():
+        if 0 < n and n < least and name not in away:
+            least = n
+    return least
+
 LEAVES = 3000  # ms
 
 def _arrange(state, r, now):
@@ -113,6 +123,7 @@ def _said(r, new):
         "plan": new,
         # (of the one that leads: who hasn't said anything for long)
         "away": _away(r) if leads else [],
+        "least": _least(r) if leads else r["last"],
         "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
     }
 

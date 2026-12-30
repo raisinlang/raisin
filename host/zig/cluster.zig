@@ -1531,8 +1531,11 @@ pub const Cluster = struct {
     pub fn mayDrop(k: *Cluster) ?u64 {
         const now = k.copies.?.now();
         const n = k.given.load(.acquire);
-        if (n -| now.base < 2 * @as(u64, k.o.log)) return null;
-        return n - k.o.log;
+        const log: u64 = k.o.log;
+        if (n -| now.base < 2 * log) return null;
+        // (one that is slow for a moment gets more, but not without end)
+        const to = @min(n - log, @max(now.least, n -| 10 * log));
+        return if (to -| now.base >= log) to else null; // (the file is written anew)
     }
 
     /// While the program doesn't run: this copy, which was away for too long, gets the journal of another.
