@@ -1,0 +1,74 @@
+# main.ray — how a host asks raft.ray (design/clusters.md): several things that
+# happened in one call, and what it is to do then.
+
+load("../system/host.ray", "entry")
+load("raft.ray", "drop_through", "hand_over", "installed", "may_change", "new_raft", "propose", "read", "receive", "start", "tick", "written")
+
+def _random(seed):
+    """A function: a number below n. (It only has to differ between the copies.)"""
+    state = {"x": seed % 2147483646 + 1}
+
+    def random(n):
+        state["x"] = state["x"] * 48271 % 2147483647
+        return state["x"] % n
+
+    return random
+
+def _names(members):
+    """raft.ray's, of JSON: [first entry that says so, {name: has it a vote}] each."""
+    return [(x[0], x[1]) for x in members]
+
+def _start(state, me, silence, seed, now, *disk):
+    term, vote, runs, base, base_term, last, members = disk
+    r = new_raft(me, silence, _random(seed))
+    start(r, now, term, vote, runs, base, base_term, last, _names(members))
+    state["raft"] = r
+    return _said(r), ""
+
+def _proposes(r, members):
+    """An entry's number is told before anything about it is."""
+    before = r["out"]
+    r["out"] = []
+    n = propose(r, members) if members is None or may_change(r) else 0
+    r["out"] = before + [("proposed", "", n, r["term"], None)] + r["out"]
+
+def _happened(r, now, what, *args):
+    if what == "receive":
+        m = args[0]
+        m["members"] = _names(m["members"])
+        receive(r, now, m)
+    elif what == "propose":
+        _proposes(r, args[0])
+    elif what == "written":
+        written(r, args[0])
+    elif what == "read":
+        if not read(r, args[0]):
+            r["out"].append(("no_read", "", args[0], 0, None))
+    elif what == "hand_over":
+        hand_over(r, args[0])
+    elif what == "drop_through":
+        drop_through(r, args[0])
+    elif what == "installed":
+        installed(r, *args)
+
+def _go(state, now, events):
+    """events: each [what, arguments...], in the order that they happened."""
+    r = state["raft"]
+    for i, x in enumerate(events):
+        if x[0] == "receive":
+            r["out"].append(("message", "", i, 0, None))  # (what is appended next is of that one)
+        _happened(r, now, *x)
+    tick(r, now)
+    return _said(r), ""
+
+def _said(r):
+    out = r["out"]
+    r["out"] = []
+    return {
+        # (a message only where there is one)
+        "out": [[what, who, n, more, m if what == "send" else None] for what, who, n, more, m in out],
+        "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
+    }
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry({"start": _start, "go": _go}))
