@@ -29,6 +29,10 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  * A REPL session.
  *   session       session/main.ray compiled (a WebAssembly.Module)
  *   compiler      the compiler (a WebAssembly.Module)
+ *   base          (optional) the base that the compiler made for these
+ *                 options (compiler/link.ray, wasmcache.mjs's compileBase, a
+ *                 WebAssembly.Module): with it an input takes a fraction of
+ *                 the time
  *   dialectFlags  compiler options (--globalreassign, --recursion, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
@@ -52,11 +56,11 @@ const CHECKING = { true: "on", false: "off", defs: "defs" };
  * error), diagnose and journal.
  */
 export class Session {
-  constructor({ session, compiler, checker, dialectFlags = [], descriptorSet, sessionPath, wasmPath, readFile, writeFile, out, err, web = false, checking = false, onHeld, onChange }) {
+  constructor({ session, compiler, base = null, checker, dialectFlags = [], descriptorSet, sessionPath, wasmPath, readFile, writeFile, out, err, web = false, checking = false, onHeld, onChange }) {
     let checkerModule = null;
     const programs = new Programs({
       named: (name) => name === "compiler" ? compiler : name === "checker" ? (checkerModule ??= checker?.() ?? null) : null,
-      readFile, writeFile,
+      readFile, writeFile, base,
     });
     const told = {
       out, err,

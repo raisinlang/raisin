@@ -74,6 +74,10 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           "A reflective API")
     compiler/descriptors.ray the schema in a descriptor set, decoded, for the
                           compiler and the type checker
+    compiler/link.ray    compiling a program against a base: a module with the
+                          runtime and all of the prelude ("A base for many
+                          programs")
+    lib/base.ray         what the base is compiled from (nothing)
     compiler/pieces.ray  the prelude's text cut into definitions, so that only
                           those that a program reaches are parsed
     compiler/resolve.ray scope analysis: which variables closures capture (cells)
@@ -381,8 +385,9 @@ Replay design: the session is the list of accepted inputs; each new input
 is appended, the whole session recompiled by the self-compiled compiler (in
 the same Node process, module cached) and run, and only output past what
 was already printed is shown. Sound because Starlark is deterministic and
-hermetic (read_file/write_file are replayed too). ~50 ms per input once V8
-has warmed up the compiler.
+hermetic (read_file/write_file are replayed too). About 30 ms per input once
+V8 has warmed up the compiler, and as much again for its type check: the
+session is compiled against a base ("A base for many programs").
 
 - An expression that isn't a call of print, write_file or fail is taken
   as `print(expr)` (its value also saved in `_`), and the session holds it
@@ -424,8 +429,10 @@ has warmed up the compiler.
 - load() paths are relative to the current directory (the session file is
   `.raisin-repl-<pid>.ray` there, removed on exit).
 - Cost of replay: slow computations entered earlier rerun on every input.
-  The incremental alternative (one small module per input, importing the
-  runtime and earlier globals) would need separate compilation support.
+  The alternative, one module per input that imports the globals of the
+  earlier ones, would now be a small step from the base; but what an input
+  that fails has changed would have to be undone, and new definitions of
+  reactive variables given to a program that runs.
 - Commands: .help .history .snapshot .reset .quit (.edit N in the
   browser). .snapshot replaces the updates of reactive variables at the
   end of the session with the state they leave (EXTENSIONS.md, "Reactive
@@ -2318,6 +2325,44 @@ ends. With --optimize, 3 runs of 1,000 orders each, rests / trades: orders
 3.17 ms (20% and 14% less); one right after another the same as before,
 2.71 / 3.68 -> 2.77 / 3.81 (the next order waits for that rest of the
 call again: 0.7 to 0.85 ms).
+
+## A base for many programs (December 2026)
+
+A small program is mostly runtime and prelude, compiled again each time. With
+a base (compiler/link.ray) they are compiled once, as a module of their own:
+
+- `--as_base` compiles lib/base.ray, an empty program, with the runtime, all
+  of the prelude, proto, time, math and the reactive run time (1.7 MB, 1.7
+  s). It exports its functions, globals and tags, and lists them, with their
+  types and the parameters of the prelude's defs, in its section raisin.names.
+- `--base=FILE`, FILE having that list, compiles a program with none of it:
+  its module imports from the base what its code names (link, once all code
+  is generated). What the program needs otherwise than another (its case
+  values, its descriptor set) its main gives the base first. A definition of
+  the program hides one of the same name in the base.
+- wasmhost.mjs's `opts.base` runs both: a new instance of the base for each
+  run, so programs share no state, only V8's code for it. A trace has frames
+  of both; the base's are known by its module name, raisin.base.
+- The types of values were a group of their own already ("raisin.values");
+  now each other type is one by itself, since a function's type is the same in
+  two modules only if its group is.
+
+All 1,105 programs of tests/compile/, errors/ and extensions/ print the same,
+errors and tracebacks too (tests/base.mjs --all; the test suite runs some of
+them). One after another in one process, the 330 of extensions/, many with
+reactive variables, take 96.5 -> 7.4 s to compile and 1.5 -> 1.1 s to run.
+
+An input of the REPL, all told, on a busy 4-core machine: 110 -> 56 ms
+without reactive variables, 593 -> 57 ms with; in a browser (Chromium) the
+latter 400 -> 55. (Before that, parsing only
+what is reached of the prelude had made it 58 and 474.) So the plan of an
+interpreter for the REPL, for which one was tried that reads the code
+generator's instructions (PR 334: 550 lines, a loop 150 times as slow as
+compiled), was dropped.
+
+Only the REPLs use a base so far. What a program would lose otherwise: V8
+doesn't inline across modules (not measured), and Safari and the Zig host
+would need `opts.base` too.
 
 ## Known deviations / not yet done
 

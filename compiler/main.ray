@@ -1,7 +1,7 @@
 # Compiler driver.
 #
 #   bin/raisinhost compiler/main.ray [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
-#                                   [--descriptor_set=FILE] [--form=FILE...] input.ray output.wasm
+#                                   [--descriptor_set=FILE] [--form=FILE...] [--as_base] [--base=NAMES] input.ray output.wasm
 #   node host/run.mjs output.wasm        # runs the module's top level
 #   node host/run.mjs [options] input.ray   # both: compiles only when needed (host/wasmcache.mjs)
 #
@@ -36,6 +36,10 @@
 # served with (bin/raisinserve's): a variable with `give` that no page reads
 # (and that is no gRPC method's message) is a file that the program writes
 # (EXTENSIONS.md, "Files").
+#
+# --as_base: compile lib/base.ray to a base, which programs can share.
+# --base=NAMES: compile the program against a base whose section raisin.names
+# is in file NAMES (compiler/link.ray).
 
 
 load("../lib/wasm.ray", "encode")

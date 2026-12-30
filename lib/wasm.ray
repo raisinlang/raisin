@@ -340,6 +340,9 @@ def new_module():
         "functype_index": {},  # (params, results) -> index
         "fields": {},  # struct type name -> {field name: index}
         "imports": [],
+        "global_imports": [],  # (name, type, mutable)
+        "tag_imports": [],  # (name, function type index)
+        "base": False,  # its functions, globals and tags are for others to import (export_all)
         "funcs": [],
         "func_index": {},  # name -> function index
         "globals": [],
@@ -351,13 +354,14 @@ def new_module():
         "customs": [],  # extra custom sections: (name, bytes)
         "tags": [],  # exception tags: function type indices
         "tag_index": {},  # tag name -> index
+        "tag_params": {},  # tag name -> value types
         "frames": {},  # {name: True} of the functions that tracebacks show or name (for lib/zig.ray)
     }
 
 def add_type(m, tname, comp, supers = [], final = True):
-    """Declare a named struct/array/func type. All types (but those before
-    group_types) share one rec group, so types may refer to each other (and
-    themselves) in any order."""
+    """Declare a named struct/array/func type. All types share one rec group,
+    so types may refer to each other (and themselves) in any order; but once
+    there was group_types, only to themselves and to those before."""
     if tname in ABSTRACT_HEAP or tname in m["type_index"]:
         fail("add_type: bad or duplicate type name %r" % tname)
     m["type_index"][tname] = len(m["types"])
@@ -420,6 +424,7 @@ def add_func(m, fname, params, results, body, locals = [], export = "", typ = No
         "locals": locals,
         "body": instructions(body),  # (now: its fragments needn't be kept)
         "type": tidx,
+        "typ": "" if type(typ) == "NoneType" else typ,
     })
     if export != "":
         m["exports"].append((export, 0, m["func_index"][fname]))
@@ -448,6 +453,44 @@ def add_tag(m, tname, params):
         fail("tag %r declared twice" % tname)
     m["tag_index"][tname] = len(m["tags"])
     m["tags"].append(func_type(m, params, []))
+    m["tag_params"][tname] = params
+
+def export_all(m, private):
+    """Export m's functions, globals and tags, but those whose names start
+    with one of private, for import_base, under their names after "f ", "g "
+    and "t ". The module's own name is "raisin.base", by which a host tells
+    its frames in a stack trace."""
+    m["base"] = True
+    for f in m["funcs"]:
+        if not f["name"].startswith(private):
+            m["exports"].append(("f " + f["name"], 0, m["func_index"][f["name"]]))
+    for g in m["globals"]:
+        if not g["name"].startswith(private):
+            m["exports"].append(("g " + g["name"], 3, m["global_index"][g["name"]]))
+    for t in m["tag_index"]:
+        m["exports"].append(("t " + t, 4, m["tag_index"][t]))
+
+def import_base(m, funcs, globals_, tags):
+    """Import what another module exports with export_all: funcs, (name, type
+    name or "", params, results), globals_, (name, type, mutable), tags,
+    (name, params). For a module that is otherwise complete: the indices of
+    what it defines move up."""
+    if m["imports"]:
+        fail("import_base: the module has imports")
+    for index, n in [(m["func_index"], len(funcs)), (m["global_index"], len(globals_)), (m["tag_index"], len(tags))]:
+        for name in list(index):
+            index[name] += n
+    m["exports"] = [(e, k, i + (len(funcs) if k == 0 else 0)) for e, k, i in m["exports"]]
+    for i, (fname, typ, params, results) in enumerate(funcs):
+        m["func_index"][fname] = i
+        m["imports"].append({"name": fname, "module": "base", "field": "f " + fname,
+                             "type": func_type(m, params, results) if typ == "" else _type_ref(m, typ, fname)})
+    for i, (gname, t, mutable) in enumerate(globals_):
+        m["global_index"][gname] = i
+        m["global_imports"].append((gname, t, mutable))
+    for i, (tname, params) in enumerate(tags):
+        m["tag_index"][tname] = i
+        m["tag_imports"].append((tname, func_type(m, params, [])))
 
 def add_memory(m, min_pages, export = ""):
     m["memory"] = (min_pages,)
@@ -491,7 +534,9 @@ def _type_section(m):
         # MVP-compatible encoding when there are no GC types.
         return vec([_comptype(m, t) for t in m["types"]])
     n = m["own_group"]
-    groups = [g for g in (m["types"][:n], m["types"][n:]) if g]
+    # (then each is a group by itself, which makes function types the same in
+    # modules that have the first group in common: import_base)
+    groups = [m["types"][:n]] + [[t] for t in m["types"][n:]] if n else [m["types"]]
     out = uleb(len(groups))
     for g in groups:
         out += _rec_group(m, g)
@@ -676,9 +721,12 @@ def _name_section(m):
     for i, t in enumerate(m["types"]):
         if t["comp"]["kind"] == "struct" and t["comp"]["fields"]:
             field_maps.append(uleb(i) + _namemap([(j, fl[0]) for j, fl in enumerate(t["comp"]["fields"])]))
-    globals_ = [(i, g["name"]) for i, g in enumerate(m["globals"])]
+    globals_ = [(i, g[0]) for i, g in enumerate(m["global_imports"])]
+    globals_ += [(len(globals_) + i, g["name"]) for i, g in enumerate(m["globals"])]
 
     payload = name("name")
+    if m["base"]:
+        payload += _subsection(0, name("raisin.base"))
     payload += _subsection(1, _namemap(funcs))
     if local_maps:
         payload += _subsection(2, vec(local_maps))
@@ -714,11 +762,11 @@ def encode(m, names = True):
     out = _MAGIC + _VERSION
     if m["types"]:
         out += section(_SEC_TYPE, _type_section(m))
-    if m["imports"]:
-        out += section(_SEC_IMPORT, vec([
-            name(i["module"]) + name(i["field"]) + [0x00] + uleb(i["type"])
-            for i in m["imports"]
-        ]))
+    imports = [name(i["module"]) + name(i["field"]) + [0x00] + uleb(i["type"]) for i in m["imports"]]
+    imports += [name("base") + name("g " + g) + [0x03] + _valtype(m, t, g) + [1 if mutable else 0] for g, t, mutable in m["global_imports"]]
+    imports += [name("base") + name("t " + t) + [0x04, 0x00] + uleb(i) for t, i in m["tag_imports"]]
+    if imports:
+        out += section(_SEC_IMPORT, vec(imports))
     if m["funcs"]:
         out += section(_SEC_FUNCTION, vec([uleb(f["type"]) for f in m["funcs"]]))
     memory = m["memory"]

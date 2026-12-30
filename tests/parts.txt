@@ -31,6 +31,7 @@ runtime              together  tests/parts.sh runtime
 # Compiler: differential tests of compiled programs vs starlark-go
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
+base                 together  node tests/base.mjs
 compile_errors       together  tests/compile_errors.sh
 # Extensions starlark-go lacks: compared against expected output files,
 # with GlobalReassign off (the default) and on.

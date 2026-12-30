@@ -87,11 +87,14 @@ async function init(flags, journal, schema, file, tools) {
   let checker = null, checkerError = null;
   const checkerThere = (tools ? Promise.resolve(tools.checker) : compiled("typecheck.wasm", fetch("typecheck.wasm")))
     .then((m) => (checker = m), (e) => (checkerError = e));
-  let compiler, sessionModule;
+  // (the site's base is its compiler's, for the default options)
+  const based = !tools && !flags.includes("--starlarkcompat");
+  let compiler, sessionModule, base;
   try {
-    [compiler, sessionModule] = await Promise.all([
+    [compiler, sessionModule, base] = await Promise.all([
       tools ? tools.compiler : compiled("compiler.wasm", fetch("compiler.wasm")),
       compiled("session.wasm", fetch("session.wasm")),
+      based ? compiled("base.wasm", fetch("base.wasm")) : null,
     ]);
   } catch (e) {
     post({
@@ -104,6 +107,7 @@ async function init(flags, journal, schema, file, tools) {
   session = new Session({
     session: sessionModule,
     compiler,
+    base,
     dialectFlags: flags,
     // every input is type checked before it runs (.check on), as in the
     // terminal REPL; .check defs checks only those that define a function,
