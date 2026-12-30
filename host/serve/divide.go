@@ -162,26 +162,6 @@ func epochOf(k int, divs []division) int {
 	return 0
 }
 
-// keysFor is which keys group k gives new members after these divisions: at, at + n, at + 2n...
-func keysFor(k, base int, divs []division) (at, n int) {
-	at, n = k, base
-	from := 0
-	if k > base {
-		i := slices.IndexFunc(divs, func(d division) bool { return d.New == k })
-		if i < 0 {
-			return at, n
-		}
-		at, n = keysFor(divs[i].Of, base, divs[:i])
-		at, n, from = at+n, 2*n, i+1
-	}
-	for _, d := range divs[from:] {
-		if d.Of == k {
-			n *= 2
-		}
-	}
-	return at, n
-}
-
 // rootOf is the group that k came of, by divisions: one of the first ones.
 func rootOf(k, base int, divs []division) int {
 	for k > base {
@@ -470,22 +450,8 @@ func (c *copies) shadows() bool {
 // leadsNow says whether this copy's group gets its events from here.
 func (c *copies) leadsNow() bool { return c.leading.Load() && !c.shadows() }
 
-// numbers is which keys the program gives new members ("K/N"; "": all), and whether the group was divided.
-func (c *copies) numbers() (string, bool) {
-	to := c.moves.now()
-	c.halves.mu.Lock()
-	defer c.halves.mu.Unlock()
-	s := c.halves.last
-	if to.Keys == "" || s == nil || s.New <= to.Epoch {
-		return to.Keys, to.Epoch > 0
-	}
-	at, n := 0, 1
-	fmt.Sscanf(to.Keys, "%d/%d", &at, &n)
-	if s.Mine == 1 {
-		at += n
-	}
-	return fmt.Sprintf("%d/%d", at, 2*n), true
-}
+// divided says whether the group is a half of another, or gave one away.
+func (c *copies) divided() bool { return c.epoch() > 0 }
 
 // halving is before the program is given these lines, and halved after it was: one may be
 // that it is divided. Under mu.
@@ -1065,11 +1031,7 @@ func (s *clusterState) placeOf(k int) place {
 		return at
 	}
 	divs := s.done()
-	n, of := keysFor(k, s.base(), divs)
 	if d := s.pending(); d != nil && (d.Of == k || d.New == k) {
-		if d.New == k { // (until it is done, it is as the other)
-			n, of = keysFor(d.Of, s.base(), divs)
-		}
 		at.Half = &halfOf{division: *d}
 		for _, c := range s.Groups[d.Of-1].Copies {
 			if !c.Keeps {
@@ -1080,7 +1042,7 @@ func (s *clusterState) placeOf(k int) place {
 			at.Half.Servers = append(at.Half.Servers, c.Server)
 		}
 	}
-	at.Keys, at.Epoch, at.Owns = fmt.Sprintf("%d/%d", n, of), epochOf(k, divs), ownsText(s.Split)
+	at.Epoch, at.Owns = epochOf(k, divs), ownsText(s.Split)
 	return at
 }
 

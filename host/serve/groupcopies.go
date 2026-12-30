@@ -48,10 +48,9 @@ type place struct {
 	Forced string `json:"forced,omitempty"`
 
 	// Only as a copy is told it (placeOf), of a program that is split: which keys the groups go by
-	// (ownsLine), which it gives new members ("K/N"), the last division that the group is a half of and that is done
+	// (ownsLine), the last division that the group is a half of and that is done
 	// (or 0), and the one that isn't
 	Owns  string  `json:"owns,omitempty"`
-	Keys  string  `json:"keys,omitempty"`
 	Epoch int     `json:"epoch,omitempty"`
 	Half  *halfOf `json:"half,omitempty"`
 }

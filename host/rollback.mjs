@@ -149,8 +149,9 @@ class Rehearsal {
     const sent = this.sent(all, to);
     ask.tell("records", "", sent.map((r) => r.join(" ")).join("\n"));
     const known = ended < 0 ? fresh.length : ended;
+    // (a row can't hold the NUL that a line of the group's own begins with: host/run.mjs's isOfGroup)
     const steps = ask.tell("took", `${ended} ${oneLine(now.why)}`,
-      fresh.map(({ line }, k) => [(k < known && now.errors[k] ? "!" : " ") + line, ...(k < known ? now.said[k] : [])].join("\n")).join("\0"));
+      fresh.map(({ line }, k) => [(k < known && now.errors[k] ? "!" : " ") + String(line).replace("\0", "\\0"), ...(k < known ? now.said[k] : [])].join("\n")).join("\0"));
     if (!steps) return false;
 
     const given = steps.map(([event, line, what, keys, repeated, by]) => ({

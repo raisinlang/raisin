@@ -634,9 +634,7 @@ func main() {
 			if err := several.scan(); err != nil {
 				return err
 			}
-			if keys, divided := several.numbers(); keys != "" {
-				config["keys"], config["divided"] = keys, divided
-			}
+			config["divided"] = several.divided()
 		}
 		if _, _, err := sv.call("start", config); err != nil {
 			return err
