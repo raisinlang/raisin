@@ -66,7 +66,7 @@ current_file from(released):
 - After a restart, the program is told what is there, and goes on from that.
 
 Such a program reads no files and no clock, and asks nothing of its host. So
-it can be tried by typing events at it with `run.mjs --changes`, which shows
+it can be tried by typing events at it with `raisin --changes`, which shows
 the files it wants.
 
 Lines aren't rows. An event's line goes straight to a log (below), and the
@@ -161,8 +161,7 @@ copies read and write the same files.
 
 ### Processes
 
-`lock` is for a backup's directory: one process at a time writes to it. Node has
-no call for the system's own file locks, so it is a file that is made only if it
+`lock` is for a backup's directory: one process at a time writes to it. It is a file that is made only if it
 isn't there, with the number of the process and when that started. One whose
 process is gone is taken over.
 
@@ -188,12 +187,11 @@ state is the one from before the operation or the one after it, never a
 mixture; and the next operation works. The same test makes single questions
 fail (no space, a sync that fails) in place of cutting the power.
 
-The host's own answers are tested with one list of questions and results that
-every host has to pass, on a real disk.
+The host's own answers, on a real disk, are compared with the pretend one's (tests/files.mjs).
 
 ## What stays outside Raisin
 
-- **Running programs.** `host/run.mjs` hands a program its lines, and
+- **Running programs.** `bin/raisin` hands a program its lines, and
   decides when a snapshot or a saved state is due.
 - **Running a program apart** is one question (`run_apart` in
   `system/apart.ray`): from a given state, on given lines, with recorded reads.
@@ -201,10 +199,8 @@ every host has to pass, on a real disk.
   and the check of a backup (`release/`) are made of it.
 - **Contents.** States and files can have many megabytes. The host keeps
   them by their hash, and Raisin only names them.
-- **The answers to the questions**, about 450 lines in each host. In Node
-  that is JavaScript, but it holds no order of steps, and nothing about
-  journals. If servers run in Go alone (NOTES.md, "Wasmtime's speed"), Go
-  answers the same questions, and nothing above changes.
+- **The answers to the questions** (host/zig/disk.zig), which hold no order of steps, and nothing about
+  journals.
 - **Reading requests and calling the program**, as now.
 
 ## What it costs
@@ -244,8 +240,5 @@ reactive program adds to it doesn't matter.
   only.
 - **One `change` for all, rather than each operation's own order of steps.**
   It costs a few syncs more, and gives one thing to get right.
-- **Node answers first, in JavaScript.** A separate process in Go could answer
-  instead, but the calls to the system would be the same ones, with a second
-  process that can fail.
 - **The files stay as they are**, so that journals and backups that exist go
   on working.

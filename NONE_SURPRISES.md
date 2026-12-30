@@ -23,7 +23,7 @@ run along the way.
 
 Every case was seen in a run: the types are the checker's output
 (`bin/raisin --recursion typecheck/main.ray -- --print`), and the None is
-what `node host/run.mjs` printed, with an update on stdin where the case
+what `bin/raisin` printed, with an update on stdin where the case
 says "update".
 
 ---

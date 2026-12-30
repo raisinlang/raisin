@@ -1,15 +1,15 @@
 // files.mjs — system/files.ray: that a change of several files is made whole
 // or not at all, and that what a log says is on disk is there, wherever the
 // power is cut, or a step fails (on tests/disk.mjs's pretend disk); and that
-// the real disk (host/diskfiles.mjs) answers as the pretend one does.
+// the real disk (host/zig/disk.zig) answers as the pretend one does.
 // node tests/files.mjs
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DiskFiles } from "../host/diskfiles.mjs";
 import { Programs, Raisin } from "../host/system.mjs";
-import { SYSTEM_FLAGS, compileStar } from "../host/wasmcache.mjs";
+import { SYSTEM_FLAGS, compileStar } from "../tools/wasmcache.mjs";
 import { loadModule } from "../host/wasmhost.mjs";
 import { Disk } from "./disk.mjs";
 
@@ -167,33 +167,47 @@ for (let round = 0; round < 600; round++) {
 }
 console.log(`files: no line lost after ${cuts} power cuts and failures`);
 
-// ---- the real disk does as the pretend one does
+// ---- the real disk does as the pretend one does (raisin --%call)
 const dir = mkdtempSync(join(tmpdir(), "raisin-files-"));
 try {
-  const at = join(dir, "d");
-  const results = [new DiskFiles(), new Disk({ [`${dir}/none`]: "" })].map((files) => {
-    const p = on(files);
-    const out = [];
-    const j = join(dir, "j");
-    const look = (name) => out.push([name, p.call("look", join(dir, name))]);
-    p.call("open", j);
-    p.call("add", ["one", "two \u00e9"], "begin");
-    out.push(p.call("add", ["three"], "sync"));
-    look("j");
-    p.call("close");
-    p.call("change", j, [["copy", ".copy", j], ["move", "", ".sub/dir/1"], ["put", "", "x\ny"]]);
-    for (const n of ["j", "j.copy", "j.sub", "j.sub/dir", "j.sub/dir/1", "j.change", "nothing"]) look(n);
-    out.push(p.call("open", j), p.call("part", j, 1, 5), p.call("part", j, 0, 1), p.call("part", at, 0, 1), p.call("hash", j, 2), p.call("hash", j, 9), p.call("hash", at, 0));
-    p.call("change", j, [["drop", ".sub"], ["drop", ".copy"]]);
-    for (const n of ["j", "j.copy", "j.sub"]) look(n);
-    for (const f of [() => p.call("change", j, [["move", ".gone", ".x"]]), () => p.call("open", join(dir, "no", "j"))]) {
-      assert.throws(f);
-      out.push(p.call("changing", j));
-      p.call("finish", j);
+  const calls = [];
+  const said = [];
+  const files = on(new Disk({ [`${dir}/none`]: "" }));
+  const call = (fn, ...args) => {
+    calls.push(JSON.stringify({ fn, args }));
+    try {
+      said.push(files.call(fn, ...args) ?? null);
+    } catch {
+      said.push("failed");
     }
-    return out;
-  });
-  assert.deepEqual(results[0], results[1]);
+  };
+  const at = join(dir, "d");
+  const j = join(dir, "j");
+  const look = (...names) => names.forEach((name) => call("look", join(dir, name)));
+  call("open", j);
+  call("add", ["one", "two \u00e9"], "begin");
+  call("add", ["three"], "sync");
+  look("j");
+  call("close");
+  call("change", j, [["copy", ".copy", j], ["move", "", ".sub/dir/1"], ["put", "", "x\ny"]]);
+  look("j", "j.copy", "j.sub", "j.sub/dir", "j.sub/dir/1", "j.change", "nothing");
+  call("open", j);
+  call("part", j, 1, 5);
+  call("part", j, 0, 1);
+  call("part", at, 0, 1);
+  call("hash", j, 2);
+  call("hash", j, 9);
+  call("hash", at, 0);
+  call("change", j, [["drop", ".sub"], ["drop", ".copy"]]);
+  look("j", "j.copy", "j.sub");
+  for (const fails of [["change", j, [["move", ".gone", ".x"]]], ["open", join(dir, "no", "j")]]) {
+    call(...fails);
+    assert.equal(said.at(-1), "failed");
+    call("changing", j);
+    call("finish", j);
+  }
+  const real = execFileSync("bin/raisin", ["--%call", "tests/files"], { input: calls.join("\n") + "\n", encoding: "utf8" });
+  assert.deepEqual(real.trimEnd().split("\n").map((x) => (x === "failed" ? x : JSON.parse(x))), said);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }

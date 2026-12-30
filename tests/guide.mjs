@@ -1,6 +1,6 @@
 // Runs the examples of ON.md: each ```raisin block is a program, which must
 // type check and run; a ```text block after it has events for it ("> name :
-// value") and, after each, lines of what `run.mjs --changes` says it changed
+// value") and, after each, lines of what `raisin --changes` says it changed
 // (some of them, in order; an event with none changes no relation shown in
 // the block). web/pages/tests.js's checkGuide does it, as it does on the web
 // page of ON.md.

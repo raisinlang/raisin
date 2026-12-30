@@ -4,7 +4,7 @@
 #     bin/raisin serve examples/payment/payment.ray    # then open http://localhost:8080/
 #
 # card.html posts to /card, bank.html to /bank: two implicit relations
-# (nothing here defines them), typed by their forms (node host/typecheck.mjs
+# (nothing here defines them), typed by their forms (bin/raisin check
 # --forms=examples/payment examples/payment/payment.ray):
 #
 #     card: list[struct[id: int, amount: float, number: str, time: str]]

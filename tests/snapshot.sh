@@ -1,5 +1,5 @@
 #!/bin/bash
-# Snapshots of host/run.mjs's journal (`.snapshot` on standard input): a
+# Snapshots of bin/raisin's journal (`.snapshot` on standard input): a
 # reactive program's state must be the same however it got there:
 #   1. one run on all of the input, never restarted;
 #   2. a run on part of it, then a restart on the rest: the journal
@@ -13,8 +13,8 @@
 # yet is replayed, one it holds is ignored (and removed). And without a
 # journal, `.snapshot` is refused.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out/snapshot
 d=out/snapshot
 fail=0
@@ -103,8 +103,8 @@ echo "snapshot: crash: ok"
 # No journal: .snapshot is refused (and isn't an input line); nor is a line
 # starting with a NUL byte (the host's commands to the program).
 printf 'width : 7\n.snapshot\n\000dump\nheight : 1\n' | $RAISIN --changes $RUNFLAGS $src > $d/nojournal.out 2> $d/nojournal.err
-grep -q '^\(run.mjs\|raisin\): .snapshot needs a journal' $d/nojournal.err || bad "no journal: .snapshot not refused"
-grep -q '^\(run.mjs\|raisin\): a line of standard input starting with a NUL byte: ignored' $d/nojournal.err || bad "no journal: NUL line not refused"
+grep -q '^\(raisin\|raisin\): .snapshot needs a journal' $d/nojournal.err || bad "no journal: .snapshot not refused"
+grep -q '^\(raisin\|raisin\): a line of standard input starting with a NUL byte: ignored' $d/nojournal.err || bad "no journal: NUL line not refused"
 grep -qa 'snapshot' $d/nojournal.out && bad "no journal: the program got a command"
 grep -q '^%shown1 = "size: 7"$' $d/nojournal.out || bad "no journal: the lines around .snapshot not applied"
 echo "snapshot: no journal: ok"

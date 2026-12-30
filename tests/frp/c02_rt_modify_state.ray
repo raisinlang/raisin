@@ -6,7 +6,7 @@
 # error, which (with contagious None) becomes a None. A definition that
 # gets it fails its update, which is undone and reported, and the program
 # goes on; and the type checker rejects definitions that mutate what they
-# didn't make (host/typecheck.mjs). And the compiler allows only
+# didn't make (raisin check). And the compiler allows only
 # definitions and calls of print, write_file and fail at the top level,
 # so an observer can't keep a log the "listener" way (`log.append(total)`
 # is a compile error); one that calls a function that does gets a None

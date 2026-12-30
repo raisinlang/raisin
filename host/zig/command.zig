@@ -1,5 +1,164 @@
-//! The command line: host/run.mjs's, which says what each option does. That of a
-//! native program (native_main.zig) is this too, without what compiles.
+//! The command line. That of a native program (native_main.zig) is this too,
+//! without what compiles.
+//!
+//!   raisin <file.wasm> [export [int args...]] [-- program args...]
+//!   raisin [options] <file.ray> [export [int args...]] [-- program args...]
+//!
+//! A .ray program is compiled first, but only if needed, the way Python
+//! reuses __pycache__/*.pyc: see tools.zig (the Wasm is cached in
+//! __wasmcache__/ next to the source). A compile error is printed as
+//! "file:line:col: msg", with exit status 1. Options, before the file:
+//!   --globalreassign, --recursion, --test, --descriptor_set=FILE,
+//!   --starlarkcompat
+//!                   the compiler's (compiler/main.ray)
+//!   --compiler=FILE.wasm
+//!                   compile with this compiler (e.g. out/stage2.wasm);
+//!                   default: compiler/main.ray, itself compiled when needed
+//!   --whole         compile it as one module, as what runs with a journal, is
+//!                   served or tests (--test) always is. Otherwise it is
+//!                   compiled against raisin's runtime and prelude, which are
+//!                   compiled once for all programs (compiler/link.ray): in a
+//!                   fraction of the time, but what computes much can run
+//!                   up to a quarter slower
+//!   --compile       only compile (if needed), don't run: as python -m py_compile
+//!   --forms=DIR     type-check it with the forms of DIR's templates (as
+//!                   `raisin serve` serves it: typecheck.zig's --forms)
+//!
+//! A .ray program with reactive variables is type checked first
+//! (typecheck/, as `raisin check` does), and not run if it has type
+//! errors (exit status 1); a check that passed is cached.
+//! There is no way around it (as there is none around contagious None):
+//! the run time relies on what the checker proves (a reactive variable's
+//! value is data, no function in it; definitions don't mutate reactive
+//! values) and doesn't check it again. (A .wasm file is run as it is: one
+//! compiled from a program with type errors, by `--compile` or the
+//! compiler itself, is unchecked, and what it does then is the run time's
+//! backstops: freezing, the snapshot's own check.)
+//!   --journal=FILE  (also for .wasm files) a program with reactive variables
+//!                   appends each line of standard input to FILE before
+//!                   applying it, and on start replays FILE's lines first,
+//!                   so a restarted program gets back its state
+//!                   (journal.zig). A line `.snapshot` of standard
+//!                   input (not passed on to the program) records the
+//!                   program's state in FILE.snapshot, in the background,
+//!                   and the journal goes on from there: a restart restores
+//!                   the snapshot, then replays the lines after it
+//!
+//!   --savestate[=SECONDS]
+//!                   with --journal, saves the program's state in
+//!                   FILE.state now and then, in the background, so that a
+//!                   restart needn't replay the whole journal; the journal
+//!                   keeps every line (journal/states.ray).
+//!                   `raisin serve` gives it
+//!
+//!   --releases      with --journal, keeps in FILE.releases what going back to
+//!                   the program's last release needs
+//!                   (release/). `raisin serve` gives it
+//!   --release_with=FILE
+//!                   (any number of times) with --releases, FILE is part of
+//!                   the release, as the program is: a server's template
+//!
+//!   --copy          with --journal, this is one of several copies of the
+//!                   program that are given the same lines
+//!                   (copies.zig): a file that can't be written
+//!                   here isn't told to the program, which would have a line
+//!                   that the others' haven't. Without it, the journal of
+//!                   such a copy (it has FILE.copies) isn't touched
+//!
+//!   --publishes=NAME[:FIELD]
+//!                   (any number of times) with --releases, the members of the
+//!                   variable NAME are sent to other systems (`.sent`); FIELD
+//!                   tells them apart, if not id
+//!   --release_site=JSON
+//!                   with --releases, what `raisin serve` serves the release
+//!                   from: {program, templates, descriptor}
+//!   --rollback[=check|=accept:LIST]
+//!                   with --journal alone (no program): go back to the release
+//!                   before the current one (release/back.ray). check: only say
+//!                   what it would do; accept:LIST: though the check fails with
+//!                   that list of problems. Exit status 1 if the check fails
+//!   --backup=DIR    with --journal alone: back up the journal, and what is
+//!                   beside it, to DIR, while the program runs or not
+//!                   (journal/backup.ray). --backup=check:DIR (no journal): is the
+//!                   backup there whole, and does the program come to its saved
+//!                   state again?
+//!   --restore=DIR   with --journal alone: make the journal, which isn't there,
+//!                   from the backup in DIR; with --until=TIME or
+//!                   --until=NUMBER, only its events before that time, or its
+//!                   first so many
+//!   --live          with --rollback, though the program runs: what runs it
+//!                   (`raisin serve`) pauses and stops it when asked to, by
+//!                   a line on file descriptor 3 (`pause`, `stop`), and says
+//!                   when that is done by a line on standard input
+//!   --into=FILE     with --live, for one of several copies: FILE, which `stop`
+//!                   makes a copy of the journal, is rolled back instead, and
+//!                   the program isn't stopped (copies.zig)
+//!   --upgrade --live  with --journal --releases and a program: don't run it, but
+//!                   have what runs the journal's program (asked as with
+//!                   --rollback) go on with this one, once it has caught up
+//!                   (release/upgrade.ray)
+//!   --upgrade=check --live  ... or only say whether it could, and how
+//!   --mode=play|releasable|safe
+//!                   what a program that isn't the one that was released last
+//!                   has to meet (EXTENSIONS.md, "Checking a release";
+//!                   release/). releasable, the default: it can go on from the
+//!                   state of the last release (of the journal, with
+//!                   --releases, else of PROGRAM.release beside it:
+//!                   release/file.ray). safe: also, it does the same as that with
+//!                   all events that it could have been given. play: nothing; it
+//!                   is given all events again, on a copy of the journal if that
+//!                   is a real one (journal/copy.ray), which --fresh makes anew
+//!   --replay        with --releases: have the program given work out all events
+//!                   again, instead of going on from the state
+//!   --play_on       with --journal and --mode=play: don't run, but print where
+//!                   it would play, {path, copy}, a JSON object
+//!   --release       after a rollback, run the program given, though it is the
+//!                   release that was rolled back
+//!   --resume        with --journal --releases and no program: run the current
+//!                   release as it is recorded
+//!   --which         with --journal --releases: don't run, but print, if the
+//!                   current release, after a rollback, would be run in place
+//!                   of the program given, what it is served from (a JSON
+//!                   object: journal/recording.ray's site_files)
+//!
+//! A line `.echo TEXT` of standard input isn't passed on to the program
+//! either (nor journaled): TEXT is printed on standard output when the
+//! program asks for its next line, after the output of the lines before
+//! it.
+//!
+//! A line `.ask orders_of(who = "ann", least = 5)` asks the program's
+//! component orders_of (EXTENSIONS.md, "Asking a component"): its answer is printed on standard
+//! output, `%orders_of = [...]`, or `%orders_of !` if it fails (why: on
+//! standard error). It changes nothing, and isn't journaled. With ` as
+//! "ann"` (or ` as None`) after it, the component sees only the members that a
+//! page shows that user: those with a field owner, or user, only if it is
+//! theirs.
+//!
+//! A line `.changes a,b` has --changes, below, go on with those variables only,
+//! or `.changes` with all, after their values. It isn't journaled either.
+//!
+//!   --changes       (also for .wasm files) a program with reactive variables
+//!                   says on standard output what each update changed, a
+//!                   line each (`%x = 5`, `%order + struct(...)`, `%order -
+//!                   3`; first, every variable's value);
+//!                   the program's own lines that start with "%" get
+//!                   another "%" in front, so a reader can tell them apart
+//!   --changes=live  the same, but nothing of the journal's replay: every
+//!                   variable's value after it, then each update's changes
+//!   --changes_of=a,b   ... of those variables only (*_error: every relation
+//!                   of errors)
+//!
+//! The export defaults to "main". Int args are passed to the export. Arguments after "--" are what the
+//! program sees as `argv`. Exit status: 0 ok, 1 Starlark error, 3 internal
+//! error (Wasm trap).
+//!
+//! The module runs in a thread with a stack of 512 MB: starlark-go
+//! allows 100,000 nested calls (then "Starlark stack overflow", which the
+//! compiled code checks itself), far more than the main thread's stack holds.
+//!
+//! Programs with reactive variables read standard input line by line. The other
+//! commands (repl, check, build, serve) are repl.zig, typecheck.zig, native.zig and
+//! serve.zig.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
@@ -172,6 +331,7 @@ pub fn run(args: []const [:0]const u8) !i32 {
     if (args.len > 0 and eql(u8, args[0], "check")) return @import("typecheck.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], "serve")) return @import("serve.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], @import("question.zig").ASK)) return @import("question.zig").run(a);
+    if (!native and args.len == 2 and eql(u8, args[0], @import("called.zig").CALL)) return @import("called.zig").run(a, args[1]);
     var shared = Shared{ .tools = .{ .a = a, .root = "", .engine = engine.Engine.init() } };
     return runIn(a, &shared, args);
 }

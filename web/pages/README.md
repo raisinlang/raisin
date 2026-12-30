@@ -103,7 +103,7 @@ GitHub Pages answers a path that it has no file for with `404.html`, which
 `web/build.mjs` makes from `page.html`. The page takes the file's path from
 the URL. (So the HTTP status is 404, which a browser doesn't mind, but search
 engines skip the pages.) Where the site has a file of its own at a path of
-the repository (`host/*.mjs`), links use `404.html?path=host/run.mjs`. So can
+the repository (`host/*.mjs`), links use `404.html?path=host/changes.mjs`. So can
 any path, with a server that has no such 404 page:
 
     node web/build.mjs && python3 -m http.server -d out/site

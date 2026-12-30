@@ -15,10 +15,9 @@ it was decided; what the language does now is in
 | [failover.md](failover.md) | Copies of a server, or of each group, so that a machine can fail: what each does and costs, pages from every copy, and what happens when one is lost | Built for one group ([clusters.md](clusters.md)) |
 | [load.md](load.md) | More than one core and one server: several requests at once, pages on every core, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | To be built again without Go ([clusters.md](clusters.md)) |
 | [balance.md](balance.md) | For every cluster: how it did over the last week, bursts included, and a job that replaces lost backups, keeps servers from running out of disk or memory, and each night moves work or divides a busy group. `--backups=N` and manual failover, one journal for a related key's events, groups as threads, and dividing programs that act on time | To be built again without Go ([clusters.md](clusters.md)) |
-| [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and what running it in Go would cost | Built, but for running it in Go |
-| [calls_copies.md](calls_copies.md) | The same with several cores and copies, so that there is one way to run a program | Proposed |
+| [calls.md](calls.md) | How a server calls its program, in place of sending text to a process, also with several copies and several requests at once | Built |
 | [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Built |
-| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Being built; the REPL and groups are left |
+| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Built, but for groups |
 | [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Being built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and

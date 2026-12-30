@@ -1,4 +1,4 @@
-//! raisin: runs Raisin programs. The command line is host/run.mjs's.
+//! raisin: runs Raisin programs. The command line is command.zig's.
 const std = @import("std");
 const files = @import("files.zig");
 const v8 = @import("v8.zig");

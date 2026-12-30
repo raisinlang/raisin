@@ -5,7 +5,7 @@
 // node tests/divide_state.mjs [program] [how many runs] [seed]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { compileStar } from "../host/wasmcache.mjs";
+import { compileStar } from "../tools/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 
 const dir = fileURLToPath(new URL("../out/divide_state/", import.meta.url));

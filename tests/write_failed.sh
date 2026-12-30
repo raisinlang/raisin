@@ -4,8 +4,8 @@
 # also with a journal, whose replay gives the same state.
 # On startup, the program ends (exit status 1).
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 src=tests/write_failed.ray
 d=out/write_failed
 rm -rf $d; mkdir -p $d
@@ -61,6 +61,5 @@ st=0; $RAISIN $d/plain.ray -- $d/none/x 2> $d/plain.err || st=$?
 check "plain status" 1 $st
 check "plain" "Error in write_file: write_file: cannot write $d/none/x: ENOENT: no such file or directory" "$(tail -1 $d/plain.err)"
 
-node tests/write_files.mjs || fail=1
 [ $fail = 0 ] && echo "write_failed: ok"
 exit $fail

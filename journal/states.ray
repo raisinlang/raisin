@@ -1,5 +1,5 @@
 # states.ray — a running journal's segments, snapshots and saved states
-# (host/run.mjs says what they are).
+# (host/zig/command.zig says what they are).
 #
 # They are made at the same time as each other, by several threads: so the
 # change that each makes has its own name (system/files.ray's change). They are

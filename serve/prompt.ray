@@ -1,5 +1,5 @@
 # prompt.ray — the admin's prompt, /admin/ask (EXTENSIONS.md, "Asking a
-# question"): what a question typed there is, as a program for host/ask.mjs
+# question"): what a question typed there is, as a program for host/zig/question.zig
 # to run, and the page. serve.ray's _prompt answers its requests.
 #
 # A question is an expression, that may read the program's variables. The
@@ -55,7 +55,7 @@ def compose(src, kept, asked, taken):
     kept from the questions before it; taken: the names of the program's
     variables and components. As a struct: wrong (if not "", why it is no
     question), src, name (the component's), answer (its field that is the answer),
-    lines (host/ask.mjs's), kept (the definitions to keep after it) and
+    lines (host/zig/question.zig's), kept (the definitions to keep after it) and
     order (the fields of the answer's rows, if the question names them)."""
     none = struct(wrong = "", src = "", name = "", answer = "", lines = [], kept = kept, order = [])
     was, wrong = _pieces(kept, "kept")

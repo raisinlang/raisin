@@ -43,8 +43,8 @@
 #   - sync points: every top-level statement after the first reactive
 #     definition is preceded by _reactive_input(..., L), L being its line,
 #     which applies the input lines the host says are due before line L.
-#     host/run.mjs has none (standard input applies after the top level);
-#     the REPL (host/repl.mjs) replays a session's updates this way, each
+#     bin/raisin has none (standard input applies after the top level);
+#     the REPL (host/zig/repl.zig) replays a session's updates this way, each
 #     right after the input it followed.
 # A reactive variable may only be read after its definition (or in it, as
 # its previous value: see "self-reference" below; `previous(x)`, x's value
@@ -3239,7 +3239,7 @@ def _r_lines(values, nodes, state, before):
 
 # ---- snapshots
 #
-# A host (host/run.mjs --journal, the REPL's .snapshot) keeps a program's
+# A host (bin/raisin --journal, the REPL's .snapshot) keeps a program's
 # state as a snapshot plus the lines of standard input after it, instead
 # of all of them. It sends commands as lines that start with a NUL byte
 # (it never passes on such a line of standard input), between updates:
@@ -4432,7 +4432,7 @@ def _r_unwritten(values, nodes, state, text):
 
 # ---- the change feed
 #
-# A host that asks ("\x00changes": host/run.mjs --changes, bin/raisin serve,
+# A host that asks ("\x00changes": bin/raisin --changes, bin/raisin serve,
 # the REPL) is told, on its channel (_hprint), what each update that stood
 # changed, a line each:
 #   %x = <repr>      lone variable x's new value

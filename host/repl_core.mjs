@@ -1,12 +1,11 @@
 // repl_core.mjs — the REPL's session (session/session.ray, a raisin program;
-// see host/repl.mjs for how it works), for the hosts that it runs in:
-// host/repl.mjs drives it from a terminal in Node, web/repl_worker.js from a
-// web page. It uses no Node-only API.
+// see host/zig/repl.zig for how it works), in a web page: web/repl_worker.js
+// drives it. It uses no Node-only API.
 import { Programs, Raisin } from "./system.mjs";
 
 /**
  * The functions of session/text.ray and marks.ray that need no session.
- * module: session/main.ray compiled (host/wasmcache.mjs's compileSession,
+ * module: session/main.ray compiled (tools/wasmcache.mjs's compileSession,
  * the site's session.wasm), a WebAssembly.Module.
  */
 export function sessionText(module) {

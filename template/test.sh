@@ -1,10 +1,10 @@
 #!/bin/sh
 # Tests template.ray: the unit tests, then each testdata/errors/*.ray,
 # which must fail with the message on its first line.
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+# What runs the programs: bin/raisin, or another that is to be tested.
 set -u
 cd "$(dirname "$0")"
-run=${RAISIN:-node host/run.mjs}
+run=${RAISIN:-bin/raisin}
 case "$run" in node*) run="node ../${run#node }" ;; *) run="../$run" ;; esac
 run="$run --recursion --starlarkcompat"
 fail=0

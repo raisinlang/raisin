@@ -1,5 +1,5 @@
 // warnings.mjs — the type checker's warnings, for what runs a program that
-// passes with some (host/check.mjs; EXTENSIONS.md, "Warnings").
+// passes with some (EXTENSIONS.md, "Warnings").
 // (No Node here: web/pages/tests.js runs it in a browser too.)
 /**
  * The warnings in out, what the checker printed with --print: the comments

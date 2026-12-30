@@ -64,7 +64,7 @@ call
 ask apple 2
 has '<h1>new</h1>' "the new release"
 has 'Quote 2: apple 0.5 (note: new none)' "the new release"
-node host/run.mjs --journal=$d/client.j --rollback > $d/out.txt 2>&1 && bad "a server that runs is rolled back behind its back"
+bin/raisin --journal=$d/client.j --rollback > $d/out.txt 2>&1 && bad "a server that runs is rolled back behind its back"
 has "stop it first" "a server that runs"
 back client --rollback && bad "another call is no problem to a server that runs"
 has "the program goes on" "a server that runs"

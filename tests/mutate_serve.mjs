@@ -134,7 +134,7 @@ async function check(dir, src) {
   writeFileSync(join(dir, FILE), src);
   const file = join(dir, "serve", "serve.ray");
   const r = {};
-  const d = await run("node", ["host/typecheck.mjs", "--host=serve", file]);
+  const d = await run("bin/raisin", ["check", "--host=serve", file]);
   r.default = errors(d.out);
   // (a syntax error, or one the compiler finds: the checker says so, not "N type errors")
   r.rejected = (d.status !== 0 && r.default === 0) ? d.out.trim().split("\n").slice(-1)[0] : "";

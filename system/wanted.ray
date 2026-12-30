@@ -36,7 +36,7 @@ def kept(dir, keys, size):
 
 def given(key, head = ""):
     """... is head, and then what the host was given by the name key
-    (host/diskfiles.mjs's given)."""
+    (host/zig/disk.zig's given)."""
     return .given(key, head)
 
 def there():

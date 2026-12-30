@@ -235,7 +235,7 @@ error, "this expression has no effect: use its value, or print it
   The compiler sees print, write_file and fail by name, unless the module
   defines or binds the name itself.
 - A docstring is allowed: a string literal first in a module or a def.
-- `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
+- `--starlarkcompat` (compiler/main.ray, bin/raisin and its REPL,
   bin/raisin serve; the "Starlark compatibility" checkbox in the browser
   REPL) allows them, as Starlark does; it also turns
   contagious None off (below). tests/upstream/ runs starlark-go's tests
@@ -271,7 +271,7 @@ standard input, where each line assigns new values to the reactive
 variables that it takes ("Names that something outside gives values"), in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
 to change several at once), and then recomputes every reactive variable that depends on them,
 transitively. It stops at the end of standard input. What each line
-changes, a host gets from the change feed (`node host/run.mjs --changes`
+changes, a host gets from the change feed (`bin/raisin --changes`
 prints it: `%size = 40`; "The change feed" below); `print` is for
 diagnostics.
 
@@ -1386,7 +1386,7 @@ diagnostics.
   it to `rt_freeze` of each of the main module's globals and function
   values, except the runtime's `%` variables. Test:
   tests/extensions/reactive_frozen.ray.
-- Mutation: the type checker (`node host/typecheck.mjs`) requires that a
+- Mutation: the type checker (`bin/raisin check`) requires that a
   reactive definition (its value), or a component that is asked, never mutate
   a collection that existed before it was computed. That covers:
   - a global, or a loaded module's value;
@@ -1661,7 +1661,7 @@ diagnostics.
       `_r_prev`, `_r_was`, `_r_matching`), typecheck/infer.ray
       (`_infer_previous`). Tests: tests/extensions/previous*.ray,
       reactive_on_forward.ray, tests/types/previous.ray, err_previous.ray.
-  - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
+  - Its type is `T | None`; in its definition, with
     several triggers, each is `T | None` too (a lone trigger has always
     fired), and x itself, read as its previous value, is `T`.
   - Rules: what E reads is defined before x (its from(y)s are of other
@@ -1899,7 +1899,7 @@ diagnostics.
   from before the line, and the program carries on with the next line;
   output already printed during that update (`print` in a definition)
   stays printed.
-- Journal: `node host/run.mjs --journal=FILE prog.ray` (or `prog.wasm`)
+- Journal: `bin/raisin --journal=FILE prog.ray` (or `prog.wasm`)
   appends every line of standard input to FILE (each with `\n`, synced
   to disk before the line is applied, so nothing applied is missing from
   it), and at the start replays FILE's lines before reading standard
@@ -1910,14 +1910,14 @@ diagnostics.
   anything is appended. If a line can't be journaled, it's cut back off
   and the program stops (an internal error, exit status 3) without
   applying it. Programs without reactive variables never open FILE. Code:
-  `journaled` in host/run.mjs; test: tests/journal.sh.
-- `.echo TEXT`: a line of standard input that host/run.mjs doesn't pass on
+  host/zig/journal.zig; test: tests/journal.sh.
+- `.echo TEXT`: a line of standard input that bin/raisin doesn't pass on
   to the program (nor journal, nor count in `<stdin>` line numbers): it
   prints TEXT on standard output when the program asks for its next
   line, i.e. after the output of the lines before it. So whoever feeds
   the program can tell where a line's output ends without an update
   (which would be an event: "Transactions"); bin/raisin serve does. Code:
-  `echoing` in host/run.mjs.
+  host/zig/plain.zig.
 - Asking a component: a page, `/api` or the REPL gives a component
   ("Components", above) its arguments, and gets the struct of what its
   fields are for them now. Nothing keeps that answer up to date.
@@ -1973,7 +1973,7 @@ diagnostics.
     written (`?? None`), and one that a member holds is one of its values.
   - Who asks: a page and `/api` ("Serving reactive programs"); an
     expression typed in the REPL, `orders_of("3", least = 5).rows`; and a
-    line of standard input of host/run.mjs, with every argument by its name:
+    line of standard input of bin/raisin, with every argument by its name:
 
         .ask orders_of(who = "3", least = 5)
 
@@ -1993,7 +1993,7 @@ diagnostics.
   host on a channel of its own (Wasm fd 4: `_hprint` in
   compiler/ext/reactive.ray, the `host` option of host/wasmhost.mjs's
   runModule), once the host asks for it (the command `\0changes`).
-  `node host/run.mjs --changes` prints it on standard output, among the
+  `bin/raisin --changes` prints it on standard output, among the
   program's own lines (host/changes.mjs):
 
       %size = 40                       a lone variable's new value (repr)
@@ -2038,7 +2038,7 @@ diagnostics.
     goes on reading and applying lines; snapshots asked for meanwhile are
     taken in turn. When standard input ends, the program waits for the
     snapshots asked for. A snapshot that fails is reported on stderr
-    ("run.mjs: snapshot of FILE failed: ..."), and its segments stay.
+    ("raisin: snapshot of FILE failed: ..."), and its segments stay.
   - On start: FILE.snapshot's state, then the segments it doesn't hold
     (left by a crash before a snapshot was written), in order, then
     FILE. FILE.snapshot's first line, `raisin snapshot 1 <n>`, says
@@ -2069,7 +2069,7 @@ diagnostics.
     10,000 customers take 11 MB, 0.5 s to write and 0.3 s to read. A state
     from before that, `repr` of a dict, is still restored. The rest of the runtime's state is the top level's,
     run again on a restart, or set afresh by each update. A function
-    can't get into the state: the type checker, which run.mjs runs first
+    can't get into the state: the type checker, which runs first
     (there is no way around it), rejects a program that could put one in
     a reactive variable's value ("Static types": a reactive variable's
     value is data), and standard input gives only literals. The run time
@@ -2086,7 +2086,7 @@ diagnostics.
     it first came, so that a changed program can take the rows in that order
     (`~came[]` in compiler/ext/reactive.ray).
   - Without `--journal`, `.snapshot` is refused (a message on stderr).
-  Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
+  Code: host/zig/journal.zig, journal/states.ray;
   test: tests/snapshot.sh.
 - Saved states: with `--journal=FILE --savestate` (bin/raisin serve gives
   it), the program's state is written to FILE.state now and then, in the
@@ -2114,8 +2114,7 @@ diagnostics.
   - A worker makes it, which runs the program apart, as for a snapshot,
     from the last one. One that fails is reported on stderr, and that run
     makes no more.
-  Code: "Saved states" in host/run.mjs, host/savestate.mjs, `readState`
-  in host/journal.mjs; tests: tests/savestate.sh, tests/prompt.mjs.
+  Code: host/zig/journal.zig, journal/states.ray; tests: tests/savestate.sh, tests/prompt.mjs.
 - Releases: with `--journal=FILE --releases` (bin/raisin serve gives it),
   running a changed program on a journal is a new release, and
   FILE.releases keeps what going back to the one before it takes ("Rolling
@@ -2146,7 +2145,7 @@ diagnostics.
     keep its source can't be compared, and is replayed.
   - A native program (`bin/raisin build`) has the same options, and keeps itself in its releases. A journal goes over to one from a
     program that V8 runs with `bin/raisin --journal=FILE --releases PROGRAM`
-    (a server's: `bin/raisin serve --journal=FILE SERVER`; design/native.md, "Native programs"). Node can't run a native release, nor roll back to one.
+    (a server's: `bin/raisin serve --journal=FILE SERVER`; design/native.md, "Native programs"). V8 can't run a native release, nor roll back to one.
   - A `.snapshot` keeps the segments with the current release's events,
     so the journal's files grow until the next release.
   - The events aren't marked as accepted or refused, nor with the keys
@@ -2162,15 +2161,15 @@ diagnostics.
   - What each file held before the release first wrote it is recorded too.
   - The current release and the one before it are kept. If FILE is replaced
     by another journal, or removed, they are forgotten, with a message.
-  Code: "Releases" in host/run.mjs, journal/recording.ray (whose header has
+  Code: host/zig/command.zig, journal/recording.ray (whose header has
   the layout of FILE.releases), release/record.ray,
   `sending` in serve/serve.ray; tests: tests/releases.sh,
   tests/grpc_refire.sh.
-- Rolling back: `bin/raisin serve --rollback shop.ray` (or node
-  host/run.mjs --journal=FILE --rollback) goes back to the release before the current one,
+- Rolling back: `bin/raisin serve --rollback shop.ray` (or
+  `bin/raisin --journal=FILE --rollback`) goes back to the release before the current one,
   and keeps the events received since. A server that runs goes on
   meanwhile, and then serves the old release, without a restart; a program
-  run by host/run.mjs has to be stopped first, and started again
+  run by bin/raisin has to be stopped first, and started again
   afterwards.
   - The old release's program goes on from its own state, as saved when the
     current one began, and is given the events since then that the current
@@ -2225,7 +2224,7 @@ diagnostics.
     without them would be set aside), and which it reads and the one before
     doesn't:
 
-        run.mjs: release 2 takes events that release 1 wouldn't take whole, if it were rolled back:
+        raisin: release 2 takes events that release 1 wouldn't take whole, if it were rolled back:
           ask.qty: release 1 needs it, so events without it would be set aside
           ask.note: release 1 doesn't read it, so it would be ignored
           gift: release 1 takes no events of it, so they would be set aside
@@ -2253,7 +2252,7 @@ diagnostics.
   tests/copies.mjs.
 - Backup and restore: `bin/raisin serve --backup=DIR shop.ray` copies
   the journal, and what is beside it, to DIR, while the program runs or
-  not; `--restore=DIR` makes a journal from it again (or node host/run.mjs
+  not; `--restore=DIR` makes a journal from it again (or `bin/raisin`
   with `--journal=FILE` in place of the program).
 
       bin/raisin serve --backup=/backups/shop shop.ray
@@ -2320,7 +2319,7 @@ diagnostics.
 
   - The new version goes on from the state of the old one, i.e. from its
     rows and variables. The events aren't worked out again. A start of the
-    server (or of host/run.mjs with `--releases`) with a changed program does
+    server (or of bin/raisin with `--releases`) with a changed program does
     the same.
   - **The rule:** fields are recalculated if all their direct references, in
     the new release, are to derived values. In contrast, fields are
@@ -2475,9 +2474,9 @@ diagnostics.
   - The last release is in a small file beside the program, `shop.release`
     for shop.ray: its definitions, their types, its inputs and what it sends.
     It is written when a release begins. Commit it with the program: then
-    each start, and `node host/typecheck.mjs --mode=releasable shop.ray`, on
+    each start, and `bin/raisin check --mode=releasable shop.ray`, on
     a laptop or in CI, says at once what the next upgrade would refuse, with its place.
-    `--write_release` of typecheck.mjs writes it for the program as it is.
+    `raisin check --write_release` writes it for the program as it is.
     A program without one passes. The journal's own last release counts for more
     than the file, which may be from another server. If a changed example or
     trial isn't meant to follow on what was released, remove the file.
@@ -2529,7 +2528,7 @@ diagnostics.
     play mode: begin the first release with a new journal.
   - It writes no `shop.release`, and isn't for several copies.
   Code: journal/copy.ray, and `uncalled` in host/zig/grpc.zig; test: tests/play.sh.
-- In the REPL (host/repl.mjs), an input giving reactive variables new
+- In the REPL, an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
   as a line of standard input. (`x = 5` is an error, "cannot assign to
@@ -2544,8 +2543,8 @@ diagnostics.
   contagious None, the default here, an update doesn't fail on an error:
   the REPL shows the traceback, and the variables that couldn't be
   computed are echoed as None). Updates don't recompile
-  anything: a session with reactive variables runs in a worker
-  (host/repl_worker.mjs) that stays alive at the end of its top level,
+  anything: the program of a session with reactive variables
+  (host/zig/repl.zig) stays alive at the end of its top level,
   waiting for input, and the REPL just sends it the line. (After a failed
   update that program is dropped, and the next input replays the session
   to get a new one.) Whenever a reactive variable
@@ -2588,7 +2587,7 @@ diagnostics.
   - Sync points: each top-level statement after the first reactive
     definition is preceded by `_reactive_input(..., L)` (L: its line),
     which applies the input lines the host says are due before line L.
-    host/run.mjs has none due (all input comes after the top level); the
+    bin/raisin has none due (all input comes after the top level); the
     REPL uses them to deliver each update after the code entered before
     it.
   - At run time: `_reactive_input` (Starlark, in the extension's RUNTIME
@@ -2599,8 +2598,7 @@ diagnostics.
     `%nodes`.
   - Wasm and host: primitives that only the prelude sees, among them:
     `_read_line(before)` (host import read_line, from the host's
-    `readLine(before)`: host/run.mjs reads stdin synchronously in its
-    worker, the REPL serves the session's updates), `_eprint(s)` (stderr),
+    `readLine(before)`: bin/raisin reads stdin, the REPL serves the session's updates), `_eprint(s)` (stderr),
     and `_try(f)` (host import try_call, which calls f through the
     `reactive_call0` export inside a JS try/catch and prints the Starlark
     error's traceback, cut to the frames inside f).
@@ -2731,7 +2729,7 @@ relation that reads an empty relation).
     item : nth(items, n)         # line 6
     safe : nth(items, n) ?? 0
 
-Sending `n : 9` on standard input (to `node host/run.mjs --changes`)
+Sending `n : 9` on standard input (to `bin/raisin --changes`)
 prints, on stderr,
 
     Traceback (most recent call last):
@@ -2964,9 +2962,8 @@ are undone. What that doesn't cover:
 - in a browser, and with a host's own `writeFile`, files are written one by
   one: those before one that fails stay written, and the message says so.
 
-Code: `writeFiles` and `txn` in host/wasmhost.mjs, `_r_unwritten` in
-ext/reactive.ray, `told` in host/run.mjs. Tests: tests/write_failed.sh,
-write_failed.ray, write_files.mjs.
+Code: `writeAll` in host/zig/files.zig (and its test), `_r_unwritten` in
+ext/reactive.ray. Tests: tests/write_failed.sh, write_failed.ray.
 
 ### Transactions
 
@@ -3050,8 +3047,8 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
 ### The rest
 
 - Activation: on in every program, but one compiled with
-  `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
-  bin/raisin serve, host/typecheck.mjs; the "Starlark compatibility"
+  `--starlarkcompat` (compiler/main.ray, bin/raisin and its REPL,
+  `raisin serve`, `raisin check`; the "Starlark compatibility"
   checkbox in the browser REPL), which also allows expression statements
   with no effect (above) and can't have reactive variables. There is no
   other switch (`--contagiousnone`, which turned it on in a program
@@ -3563,8 +3560,8 @@ gRPC gives and takes ("gRPC", below).
 
 ## Static types
 
-    node host/typecheck.mjs prog.ray          # check; writes prog.ray_it
-    node host/typecheck.mjs --print prog.ray  # ... or prints the types
+    bin/raisin check prog.ray          # check; writes prog.ray_it
+    bin/raisin check --print prog.ray  # ... or prints the types
 
 A type checker for Starlark programs: it infers the type of every
 variable and function of `prog.ray` without any annotation, reports the
@@ -3578,13 +3575,13 @@ mandatory, as contagious None is: the run time relies on what the
 checker proves, that a reactive variable's value is data (below: "A
 reactive variable's value is data") and that nothing that updates run
 mutates a reactive variable's value in place ("Mutation", under
-"Reactive variables"), and doesn't check it again. `node host/run.mjs`
+"Reactive variables"), and doesn't check it again. `bin/raisin`
 checks such a program before running it, and doesn't run it if it has
-type errors (it prints them, then "run.mjs: not run: it has type
+type errors (it prints them, then "raisin: not run: it has type
 errors", exit status 1); a check that passed is cached next to the
-program's compiled Wasm (host/check.mjs). raisin serve checks the program
+program's compiled Wasm (host/zig/tools.zig). raisin serve checks the program
 it serves the same way, with its templates' forms and its descriptor
-set ("Serving reactive programs"; run.mjs's `--forms=DIR`), and the REPL
+set ("Serving reactive programs"; `--forms=DIR`), and the REPL
 checks every input of a session with reactive variables (whatever
 `.check` says). A `.wasm` file is run as it is: tests of what the run
 time does with a program that has type errors (its backstops: freezing,
@@ -4300,8 +4297,8 @@ types (but see None below) and no classes; types are structural.
   (tests/types/records_any.ray). Code: `_mark_noreturn` in
   typecheck/infer.ray.
 - **Protocol buffers**: given the descriptor set the program runs with
-  (`node host/typecheck.mjs --descriptor_set=set.binpb prog.ray`, as for
-  `host/run.mjs`), the values of the `proto` module have types from the
+  (`bin/raisin check --descriptor_set=set.binpb prog.ray`, as for
+  `bin/raisin`), the values of the `proto` module have types from the
   schema (without one, `proto` is `Any`, as before):
 
       p3 = proto.file("p3.proto")       # proto.FileDescriptor["p3.proto"]
@@ -4429,7 +4426,7 @@ errors they are listed among them; without, they are printed (on standard
 output) and kept as comments after the header of `prog.ray_it` (and of the
 types `--print` prints). The browser REPL marks them in what is typed as
 it marks type errors, in a softer color (amber, a dotted line).
-`host/run.mjs` prints them on standard error each time it runs the program
+`bin/raisin` prints them on standard error each time it runs the program
 (`warningsIn` in host/warnings.mjs), and so does bin/raisin serve, at the start,
 naming the program that it derives.
 
@@ -4468,7 +4465,7 @@ precedence is not a shared convention (`a & b == c`, `not x == y`,
 
 ### In the REPL
 
-The REPL (`node host/repl.mjs`, and the one in the browser) has the
+The REPL (`bin/raisin repl`, and the one in the browser) has the
 checker too. It checks the session as typed, in which `_` may hold values
 of different types from one input to the next.
 
@@ -4504,14 +4501,14 @@ of different types from one input to the next.
   call; editing an input in the browser (`.edit N`) checks it the same
   way. `.check off` runs everything, but in a session with reactive
   variables, or for an input that defines one: those are always
-  checked, as host/run.mjs checks a program with reactive variables
+  checked, as bin/raisin checks a program with reactive variables
   ("Static types"). Checking is on from the start, in the terminal REPL
   (`--checkdefs`: defs, `--nocheck`: off) and in the browser.
   Updates of reactive variables (`x : 5`) are not checked: they are
   literals, which the program checks.
 - Modules that the session `load()`s are checked with their `.ray_t`
   files, if they have any; the session itself has none.
-- Protocol buffers: `node host/repl.mjs --descriptor_set=set.binpb` gives
+- Protocol buffers: `bin/raisin repl --descriptor_set=set.binpb` gives
   the session the descriptor set, for the compiler (proto.file() opens
   its files) and for the checker, which then types the proto module's
   values from the schema ("Protocol buffers" above), in `.type`, `.types`
@@ -4562,8 +4559,8 @@ of different types from one input to the next.
 
 ### How it is made
 
-All of it is Starlark, in `typecheck/`, run by starlark-go or compiled by
-raisin (`node host/typecheck.mjs` runs it compiled and cached, like any
+All of it is Starlark, in `typecheck/`, compiled by
+raisin (`bin/raisin check` runs it cached, like any
 program; it adds only what Starlark can't do: a missing `.ray_t` file
 reads as empty, and the exit status).
 
@@ -4760,7 +4757,7 @@ reads no other becomes a line of the program's standard input.
   literal, to the forms'; one left empty keeps the block's value. A form
   posting to a name the program neither defines nor reads fields of is
   a warning, at the start.
-- Checking the types: `node host/typecheck.mjs --forms=DIR prog.ray`
+- Checking the types: `bin/raisin check --forms=DIR prog.ray`
   (DIR: the templates; raisin serve's default is the program's directory;
   raisin serve does this before it starts, and doesn't serve a program with
   type errors; there is no way around it)
@@ -4860,8 +4857,8 @@ reads no other becomes a line of the program's standard input.
   browser"). serve.ray reads the program through compiler/reflect.ray,
   which parses it with the compiler's parser (NOTES.md, "A reflective
   API"; to find the reactive variables, which read others, and the fields'
-  types; and the templates, for their forms), and runs it as `node
-  host/run.mjs --changes=live` would (on a copy, `<name>.serve.ray` next to it, with
+  types; and the templates, for their forms), and runs it as
+  `bin/raisin --changes=live` would (on a copy, `<name>.serve.ray` next to it, with
   the fields of field templates listed, and a definition that reads
   `transaction`, so that the program has it), which prints the change
   feed ("The change feed") among the program's lines:
@@ -4874,9 +4871,9 @@ reads no other becomes a line of the program's standard input.
   templates show.)
 
   The program runs in serve.ray's own process and thread, which calls it
-  with each request's line (host/called.mjs: host/run.mjs, journal,
+  with each request's line (host/zig/serve.zig: journal,
   releases and all, but called when there is a line in place of waiting for
-  one), so that a request goes between two processes, not three. Killing
+  one). Killing
   that process, a program that never ends an update, or one that uses up
   the memory, stops the pages too.
 
@@ -4899,7 +4896,7 @@ reads no other becomes a line of the program's standard input.
   types are others, writes text (host/wasmhost.mjs's Values).
 
   After each request's line serve.ray sends `.echo %serve sync <n>`, which
-  host/run.mjs doesn't pass on to the program (nor journal) but prints
+  bin/raisin doesn't pass on to the program (nor journal) but prints
   once the program asks for its next line: the end of that update's
   output, without an update of the program's own (which would be an
   event, and change `transaction`). (Servers before it set a variable,
@@ -4907,7 +4904,7 @@ reads no other becomes a line of the program's standard input.
   journals.)
 
   (The program's own lines can't pass for the feed's, nor for the end
-  of an update: run.mjs puts another `%` before one that starts with
+  of an update: raisin puts another `%` before one that starts with
   `%`, which serve.ray takes off for its log.) The feed's values are
   read back with the compiler's parser (one that
   isn't made of literals and structs is kept as its text), and kept as
@@ -4926,7 +4923,7 @@ reads no other becomes a line of the program's standard input.
   `--rollback`, `--backup` and `--restore`, which take the program for that; `none`:
   nothing is kept; one server at a time can use it, by a lock on FILE.lock:
   host/zig/serve.zig; test: tests/journal_serve.sh)
-  (host/run.mjs's: the data is back after a restart; what a rollback
+  (the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
   back"), `--join` ("Backups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
@@ -5462,7 +5459,7 @@ reading these relations:
   whose message has an `id`, those that are `take a M_request on unique id`, and all in a program with a source `time`. With 16 clients asking at once, a simple journaled
   request is taken 1,410 times a second (840 one at a time); with three copies on the same 4 cores, 880 (280).
   Code: host/zig/grpc.zig (`give`), serve/grpc.ray (`many`). Test: tests/many.mjs.
-- The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
+- The type checker (`bin/raisin check --descriptor_set=FILE`) types
   these relations from the messages: `M_request` is `struct[id:
   int, <the request's fields>]`, `M_reply` `struct[id: int, M_call_id: int,
   <the reply's fields>, <M_call's fields>]` and `M_failure` likewise with
@@ -5729,7 +5726,7 @@ holds its value:
   and the services, every `give` is one, but for a name that ends with
   `_response` or `_call`, which needs the services. The compiler is given
   the same templates as the type checker (compiler/main.ray's `--form=FILE`,
-  run.mjs's `--forms=DIR`), so the program knows its files itself. The type
+  `--forms=DIR`), so the program knows its files itself. The type
   checker says in the `.ray_it` file's header which names it writes as files
   (`# writes the file @"report.txt": nothing outside reads it`), so that a
   page that was meant to read one, and doesn't, is seen.
@@ -5793,7 +5790,7 @@ holds its value:
   error, and it isn't read.
 - Not yet (#287): files are read when the program starts, not followed while
   it runs; a relation of files, a file for each member; and in a REPL session
-  nothing is a file. Only host/run.mjs reads them (bin/raisin serve runs a
+  nothing is a file. Only bin/raisin reads them (bin/raisin serve runs a
   program with it), and not one of several copies (`--copy`), whose
   journals have to have the same lines.
 - Code: compiler/ext/files.ray (`files_written`, `file_errors`, shared by
@@ -5802,7 +5799,7 @@ holds its value:
   sizes: `values[name + "~size"]`), `fileEdit` in host/wasmhost.mjs (what is
   added or cut, in `writeFiles`'s all or none), `_check_file` in
   typecheck/gives.ray; reading: `_r_read_files` and `_r_line`'s `~file` in
-  compiler/ext/reactive.ray, `_read` (rt_r_read), and host/run.mjs's
+  compiler/ext/reactive.ray, `_read` (rt_r_read), and host/zig/plain.zig's
   `"\0files"`. Tests:
   tests/file_vars.mjs, tests/file_vars/, tests/types/file*.ray.
 
@@ -5936,7 +5933,7 @@ from then on the first too:
   beside any server that has a copy. Restore it for one, and start that one first, with `--join` and without a
   `raisin-cluster` of the servers that were there before; the others join it without files.
 - `.snapshot` ("Snapshots") is a command on the standard input of
-  host/run.mjs: raisin serve gives none, with one copy or several. So the
+  bin/raisin: raisin serve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.
 - Servers on one machine may share the program's directory: each replaces
   `<name>.serve.ray`, the program as it is run, as a whole.

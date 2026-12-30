@@ -20,7 +20,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebServer } from "../host/serve_web.mjs";
-import { compileServe, compileStar, defaultCompiler, SYSTEM_FLAGS, TOOL_FLAGS } from "../host/wasmcache.mjs";
+import { compileServe, compileStar, defaultCompiler, SYSTEM_FLAGS, TOOL_FLAGS } from "../tools/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const verbose = process.argv.includes("-v");

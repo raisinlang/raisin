@@ -1,14 +1,14 @@
 // The REPL session as the browser runs it (web/repl_worker.js): files in
 // memory (reading falls back to the disk, for load()). Feeds standard input to
 // it and prints the transcript (stdout and stderr together), which must
-// equal host/repl.mjs's (tests/repl/session.out). Then the session, saved
+// equal bin/raisin repl's (tests/repl/session.out). Then the session, saved
 // (journal()) and restored into a new one, as the page does on a reload,
 // must be the same: if not, that is printed too.
 //   node tests/repl/browser_mode.mjs [compiler.wasm] < tests/repl/session.in
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
 import { fileURLToPath } from "node:url";
-import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
+import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../tools/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();

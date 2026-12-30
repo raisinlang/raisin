@@ -2,12 +2,12 @@
 // (tests/parts.txt): the compiler, the base that programs are compiled
 // against, the type checker, and the programs of
 // raisin's own that the hosts run (serve/, session/, release/, journal/).
-// Each is cached in __wasmcache__/ beside it (host/wasmcache.mjs), so the
+// Each is cached in __wasmcache__/ beside it (tools/wasmcache.mjs), so the
 // parts that run side by side find them compiled. Without this, on the
 // first run after the compiler changed, each part compiles them itself, at
 // the same time, and a machine with 16 GB runs out of memory.
-import { CHECKER } from "../host/check.mjs";
-import { TOOL_FLAGS, compileBase, compileJournal, compileRelease, compileServe, compileSession, compileStar, defaultCompiler } from "../host/wasmcache.mjs";
+import { CHECKER } from "./check.mjs";
+import { TOOL_FLAGS, compileBase, compileJournal, compileRelease, compileServe, compileSession, compileStar, defaultCompiler } from "../tools/wasmcache.mjs";
 
 const steps = [
   ["the compiler", defaultCompiler],

@@ -5,8 +5,8 @@
 # a line "# option:globalreassign" or "# option:recursion" is compiled
 # with that option on.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 # Compiled by $RAISIN --compile, with the options RUNFLAGS (as
 # in tests/compile.sh); it prints a compile error as "file:line:col: msg".
 mkdir -p out

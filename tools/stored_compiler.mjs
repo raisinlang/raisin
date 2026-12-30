@@ -1,5 +1,5 @@
 // stored_compiler.mjs — compiler/stored.wasm, the compiler compiled: a fresh
-// checkout compiles the compiler's sources with it (host/wasmcache.mjs,
+// checkout compiles the compiler's sources with it (tools/wasmcache.mjs,
 // host/zig/tools.zig), so nothing else is needed.
 //
 //   node tools/stored_compiler.mjs
@@ -17,7 +17,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { STORED, TOOL_FLAGS, compileWith, defaultCompiler, withoutHeader } from "../host/wasmcache.mjs";
+import { STORED, TOOL_FLAGS, compileWith, defaultCompiler, withoutHeader } from "./wasmcache.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 process.chdir(ROOT);

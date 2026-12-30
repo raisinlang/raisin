@@ -1,6 +1,6 @@
 # apart.ray — running a program again apart from all that it does, for
 # raisin's own programs (as separate from the language as host.ray, whose
-# channel it uses: host/apart.mjs and host/diskfiles.mjs answer).
+# channel it uses: host/zig/apart.zig and host/zig/disk.zig answer).
 #
 # Its state, and what it writes, may be many MB: they stay with the host, which
 # names them by their SHA-256. A ref says where contents are, as a dict: in a

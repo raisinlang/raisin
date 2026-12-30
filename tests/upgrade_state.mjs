@@ -5,9 +5,8 @@
 // events. node tests/upgrade_state.mjs [pair] [how many runs] [seed]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { definitionsOf } from "../host/check.mjs";
-import { compare } from "../host/compare.mjs";
-import { compileStar } from "../host/wasmcache.mjs";
+import { definitionsOf, compare } from "./check.mjs";
+import { compileStar } from "../tools/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 
 const dir = fileURLToPath(new URL("../out/upgrade_state/", import.meta.url));

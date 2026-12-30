@@ -17,7 +17,7 @@
 #                   (one question for it all: the server's readers ask it of
 #                   another process, and each costs the time of two switches)
 #
-# The program is run as node host/run.mjs --changes=live would (on a copy,
+# The program is run as bin/raisin --changes=live would (on a copy,
 # <name>.serve.ray next to it, with what _list_template_fields lists), which
 # prints the change feed (EXTENSIONS.md, "The change feed") among the
 # program's own lines: what each update changes, a line each,
@@ -33,7 +33,7 @@
 #
 # A POST to /<x> becomes a line of the program's standard input, `x :
 # struct(...)` (or `x : value`), followed by `.echo %serve sync <n>`,
-# which run.mjs prints once the program has done with the line before
+# which raisin prints once the program has done with the line before
 # (and isn't an update: it doesn't change `transaction`); what the program
 # prints up to `%serve sync <n>` is that update's output. (<n> names this
 # run of the server too: a journal replays the lines of earlier runs.)
@@ -210,7 +210,7 @@ def _list_template_fields(src, path, reactives):
 
 def _release_files(program, templates):
     """The files that are part of a release of the program, as its code is
-    (host/run.mjs's --release_with): its source (pages show it), the
+    (bin/raisin's --release_with): its source (pages show it), the
     templates, and the files served as they are. (Those beside the
     templates that hold data are left out: the program may write them
     itself, and each restart would be a new release.)"""
@@ -264,7 +264,7 @@ def _written(config, src):
     return recording + _feed_args(config) + [copy]
 
 def _feed_args(config):
-    """The arguments of host/run.mjs for the change feed: once the journal
+    """The arguments of bin/raisin for the change feed: once the journal
     is replayed (each value is given then); and, if only grpc.ray reads it
     (config["feed"]: what it reads; or config["lazy"]: until there is a
     page), of those variables, and of what makes an update fail."""
@@ -272,7 +272,7 @@ def _feed_args(config):
     return ["--changes=live"] + (["--changes_of=" + ",".join(names)] if names else [])
 
 def release_args(config):
-    """The arguments of host/run.mjs that run the program as start() would:
+    """The arguments of bin/raisin that run the program as start() would:
     for bin/raisin serve to ask it (--which) if it would run a release that
     was rolled back to instead, or to upgrade to it (--upgrade). Fails where
     start() would."""
@@ -291,7 +291,7 @@ def start(config):
     config["run"]; config["id"] names this run) and returns the server's state, for handle().
     config["releases"] (optional): the files that are part of a release
     besides the program's and the templates; the run records releases then
-    (host/run.mjs's --releases), and what grpc.ray sends (sending()).
+    (bin/raisin's --releases), and what grpc.ray sends (sending()).
     config["resume"] (optional): after a rollback, the program and the
     templates are the ones recorded, and the release is run as recorded
     (--resume); config["data"] is the directory of the program's own
@@ -1172,7 +1172,7 @@ def source(v):
 def sending(server, sent):
     """Notes that values of the program's variables are about to be sent to
     another system: [(variable, value)], in the journal's record of the
-    release (host/run.mjs's `.sent`). They are on disk when this returns;
+    release (bin/raisin's `.sent`). They are on disk when this returns;
     if they can't be written, the program has stopped, and it fails."""
     if not server["records"] or not sent:
         return
@@ -2015,7 +2015,7 @@ def _names(server):
 
 def _nav(server, current):
     data, computed, lone = _names(server)
-    # (a question needs a journal: host/ask.mjs)
+    # (a question needs a journal: host/zig/question.zig)
     ask = [("", [("Ask a question", "/admin/ask", None)])] if server["journal"] != "" and "ask" not in server["reactives"] else []
     return sidebar(ask + [
         ("Data", [(n, "/admin/" + n, ("/admin/%s/new" % n) if _admin_fields(server, n) is not None else None) for n in data]),
@@ -2739,7 +2739,7 @@ def _prompt(server, req, me):
     """POST /admin/ask: a question about the program's values, typed by an
     admin (prompt.ray). The answer isn't worked out here, which would hold
     up the program: the status is ASKING, and the header "ask" what
-    the host gives host/ask.mjs (JSON), then calls answered() with what
+    the host gives host/zig/question.zig (JSON), then calls answered() with what
     that said."""
     asked = req["form"].get("question", "").replace("\r\n", "\n")
     kept = req["form"].get("kept", "").replace("\r\n", "\n")
@@ -2771,7 +2771,7 @@ def _prompt(server, req, me):
 
 def answered(server, raw, said):
     """The answer to the POST that asked raw (_prompt's header), given what
-    host/ask.mjs said (JSON)."""
+    host/zig/question.zig said (JSON)."""
     _follow(server)
     page = _texts(raw.get("page")) if type(raw) == "dict" else {}
     name = page.get("who", "")

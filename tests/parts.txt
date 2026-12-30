@@ -37,6 +37,9 @@ compile_errors       together  tests/compile_errors.sh
 # with GlobalReassign off (the default) and on.
 extensions           together  tests/extensions.sh
 extensions_reassign  together  tests/parts.sh extensions_reassign
+# ... and compiled as one module, as programs that are served are (the others
+# are compiled against a base, compiler/link.ray).
+extensions_whole     together  tests/parts.sh extensions_whole
 journal              together  tests/journal.sh
 write_failed         together  tests/write_failed.sh
 snapshot             together  tests/snapshot.sh
@@ -54,8 +57,10 @@ divide_state         together  node tests/divide_state.mjs
 safe                 together  node tests/safe.mjs
 files                together  node tests/files.mjs
 journal_files        together  node tests/journal_files.mjs
+# bin/raisin's own tests.
+zig                  together  tests/zig.sh
 # How copies agree (cluster/raft.ray), in a hundred made-up worlds where all goes wrong.
-raft                 together  node host/run.mjs --recursion tests/raft.ray
+raft                 together  bin/raisin --recursion tests/raft.ray
 # Files as reactive variables (#287): what programs write, also after a restart.
 file_vars            together  node tests/file_vars.mjs
 # Backups, made beside a program and a server, and what is restored.
@@ -65,7 +70,6 @@ backup               together  tests/backup.sh
 frp                  together  tests/frp.sh
 # ... and the same when their host calls them for each line.
 called               together  node tests/called.mjs
-settle               together  node tests/settle.mjs
 guide                together  node tests/guide.mjs
 # Relations after random corrections, moves and deletions of rows equal
 # those made from the last rows alone.
@@ -116,9 +120,6 @@ repl                 after:stages  tests/parts.sh repl
 github               after:stages  tests/parts.sh github
 site                 together  tests/parts.sh site
 
-# The tests of programs again, by the host in Zig (host/zig), and those of its own parts.
-# (alone, since it writes the files of the parts that it repeats)
-zig                  alone     tests/zig.sh
 # Programs built to native code, which print the same.
 native               alone     tests/native.sh
 

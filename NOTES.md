@@ -1941,7 +1941,7 @@ after the other, took 0.8: a file system writes its own log for each file.
 
 ## Calls with several cores and copies (December 2026)
 
-How servers with `--split`, `--copies`, `--join` and `--readers` call their programs is in design/calls_copies.md. Before, with
+How servers with `--split`, `--copies`, `--join` and `--readers` call their programs is in design/calls.md. Before, with
 any of these the program was a process of its own, which Go sent lines and whose printed text it read, and passed on to readers
 and copies. Each step on its own, on one 4-core machine that the clients share, before and after:
 

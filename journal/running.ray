@@ -1,5 +1,5 @@
 # running.ray — a journal while its program runs: what the program goes on from,
-# its events, when they came, and what was sent for them (host/run.mjs says
+# its events, when they came, and what was sent for them (host/zig/command.zig says
 # what these are for).
 #
 # An event waits for this, so its line goes straight to a log

@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { loadModule, runModule } from "../host/wasmhost.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SECTION = "raisin.cache";
@@ -318,10 +318,10 @@ export function compileBase(flags = [], compilerBytes = null) {
 /** The REPL's session (host/repl_core.mjs). */
 export const compileSession = () => compileSystem("session");
 
-/** What compares the releases of a program (host/compare.mjs). */
+/** What compares the releases of a program (tests/check.mjs). */
 export const compileRelease = () => compileSystem("release");
 
-/** What keeps the files of a journal (host/askjournal.mjs). */
+/** What keeps the files of a journal (host/zig/system.zig). */
 export const compileJournal = () => compileSystem("journal");
 
 /** A program that it runs: journal/NAME.ray. */

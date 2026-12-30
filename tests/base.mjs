@@ -4,7 +4,7 @@
 //   node tests/base.mjs [--all[=I/N]]  (I/N: only every Nth, from the Ith on)
 import { readdirSync, readFileSync } from "node:fs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
-import { compileBase, defaultCompiler } from "../host/wasmcache.mjs";
+import { compileBase, defaultCompiler } from "../tools/wasmcache.mjs";
 
 const all = process.argv.find((a) => a.startsWith("--all"));
 const [from, step] = (all?.slice("--all=".length) || "1/1").split("/").map(Number);

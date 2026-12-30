@@ -10,7 +10,7 @@
 # every definition and runs every observer top to bottom, whatever their
 # order, before any input is read. So the talker, written after the
 # connection came up, sees it: there is no event to miss. (And no update
-# can arrive before the top level ends: host/run.mjs applies standard
+# can arrive before the top level ends: bin/raisin applies standard
 # input only after it.)
 
 take requested : True              # Demander: persisted, true at start

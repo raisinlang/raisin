@@ -1,5 +1,5 @@
 // changes.mjs — what a reactive program's host prints of its change feed
-// (host/run.mjs --changes; EXTENSIONS.md, "The change feed").
+// (bin/raisin --changes; EXTENSIONS.md, "The change feed").
 //
 // --changes: the program's standard output, and its host channel's lines
 // of changes (`%x = ...`), written in order with it by write; a line of

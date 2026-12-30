@@ -1,6 +1,5 @@
 //! The answers to the questions of system/files.ray, clock.ray and apart.ray:
-//! each does one thing to the system, and decides nothing. As
-//! host/diskfiles.mjs.
+//! each does one thing to the system, and decides nothing.
 const std = @import("std");
 const files = @import("files.zig");
 const apart = @import("apart.zig");

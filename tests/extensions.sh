@@ -13,14 +13,14 @@
 # that it is served with: a give that no page reads is a file) is compiled with that option. One with a line
 # "# option:changes" is run with --changes (it prints the change feed:
 # EXTENSIONS.md, "The change feed"). One with a line "# option:unchecked" has
-# type errors (host/run.mjs checks a program with reactive variables
+# type errors (bin/raisin checks a program with reactive variables
 # first, and doesn't run one with errors): it tests what the run time
 # does with such a program, and its compiled Wasm is run (tests/wasm_of.mjs). A test with a line "# skip:globalreassign" is
 # skipped when RUNFLAGS has --globalreassign (it tests what that allows). Each is compiled (if needed) and run by
-# node host/run.mjs, with the options RUNFLAGS as in tests/compile.sh.
+# bin/raisin, with the options RUNFLAGS as in tests/compile.sh.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out
 # its files: out/ext_NAME.*, and out/ext_globalreassign_NAME.* with RUNFLAGS=--globalreassign
 # (the two run side by side: tests/parts.txt)

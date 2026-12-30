@@ -31,7 +31,7 @@ const MISTAKES = [
 ];
 
 const run = (dir, first, count) => new Promise((ok) => {
-  const p = spawn(process.execPath, [join(ROOT, "host/run.mjs"), "--recursion", join(dir, world), "--", String(first), String(count)], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn(join(ROOT, "bin/raisin"), ["--recursion", join(dir, world), "--", String(first), String(count)], { stdio: ["ignore", "ignore", "pipe"] });
   let err = "";
   p.stderr.on("data", (x) => (err += x));
   p.on("close", (code) => ok(code === 0 ? null : err.trim().split("\n").pop()));

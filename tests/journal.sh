@@ -1,13 +1,13 @@
 #!/bin/sh
-# The --journal option of host/run.mjs: a reactive program interrupted
+# The --journal option of bin/raisin: a reactive program interrupted
 # after part of its input, with a line cut short at the end of the journal
 # (as by a crash mid-write), then restarted on the rest of the input, must
 # print exactly what one run on all of it prints (the replay re-runs the
 # journaled updates), and leave the journal equal to the whole input, the
 # cut line dropped. A restart with no input then reproduces it again.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out
 src=tests/extensions/reactive_basic.ray
 in=tests/extensions/reactive_basic.in

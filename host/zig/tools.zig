@@ -2,8 +2,8 @@
 //! the type checker (typecheck/main.ray), each compiled itself when needed.
 //! What they give is kept beside the program, in __wasmcache__/, as Python
 //! keeps bytecode, with what it was made from (path, time and size of each
-//! file read), and made again when any of that changed. host/wasmcache.mjs and
-//! host/check.mjs use the same files, and say more.
+//! file read), and made again when any of that changed. tools/wasmcache.mjs
+//! uses the same files, and says more.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
@@ -148,7 +148,7 @@ pub const Tools = struct {
         return error.Failed;
     }
 
-    /// The compiler to use, if it isn't raisin's own (run.mjs's --compiler).
+    /// The compiler to use, if it isn't raisin's own (--compiler).
     pub fn useCompiler(t: *Tools, bytes: []const u8) !void {
         t.other = true;
         return t.setCompiler(bytes);
@@ -193,7 +193,7 @@ pub const Tools = struct {
     }
 
     /// As compile, but against a base (compiler/link.ray), which takes a
-    /// fraction of the time: host/wasmcache.mjs's compileBased.
+    /// fraction of the time: tools/wasmcache.mjs's compileBased.
     pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
         const a = t.a;
         const base = try t.baseFor(flags);

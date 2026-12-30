@@ -1,14 +1,14 @@
 #!/bin/bash
 # Playing (--mode=play: journal/copy.ray), and what a release is checked against:
 # the journal's last one, or PROGRAM.release beside the program
-# (release/file.ray). With host/run.mjs, then with bin/raisin serve.
+# (release/file.ray). By themselves, then with bin/raisin serve.
 cd "$(dirname "$0")/.."
 serve=${RAISIN_SERVE:-bin/raisin serve}
 d=out/play
 rm -rf $d; mkdir -p $d
 fail=0
 bad() { echo "play: $*"; sed 's/^/    /' $d/out.txt; fail=1; }
-run() { ${RAISIN:-node host/run.mjs} "$@" > $d/out.txt 2>&1; }
+run() { ${RAISIN:-bin/raisin} "$@" > $d/out.txt 2>&1; }
 real() { run --journal=$d/j --releases --changes "$@" $d/shop.ray; }
 play() { real --mode=play "$@"; }
 has() { grep -qF -- "$2" $d/out.txt || bad "$1: no \"$2\""; }
@@ -43,9 +43,9 @@ real --mode=safe < /dev/null && bad "released as safe"
 run $d/shop.ray < /dev/null && bad "run without a journal, though shop.release says otherwise"
 has "without a journal" "shop.ray:6:5: order.note is new"
 run --mode=play $d/shop.ray < /dev/null || bad "not run in play mode"
-node host/typecheck.mjs $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, without a mode"
-node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 && bad "typecheck.mjs --mode=releasable"
-has "typecheck.mjs" "shop.ray:6:5: order.note is new"
+bin/raisin check $d/shop.ray > $d/out.txt 2>&1 || bad "raisin check, without a mode"
+bin/raisin check --mode=releasable $d/shop.ray > $d/out.txt 2>&1 && bad "raisin check --mode=releasable"
+has "raisin check" "shop.ray:6:5: order.note is new"
 cmp -s $d/first $d/shop.release || bad "shop.release changed without a release (2)"
 
 # ---- it can be played with, on a copy
@@ -78,7 +78,7 @@ real < /dev/null || bad "the second release"
 has "the second release" "%total = 5"
 has "the second release" "dear = True, id = 2"
 cmp -s $d/first $d/shop.release && bad "shop.release is still the first one"
-node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "typecheck.mjs after the release"
+bin/raisin check --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "raisin check after the release"
 # ---- no release is made with --recursion: not the first, nor one after it
 cp $d/shop1 $d/rec.ray
 rec() { run --journal=$d/r --releases "$@" $d/rec.ray < /dev/null; }
@@ -97,7 +97,7 @@ rec || bad "the second release without --recursion"
 # ... and a definition that is gone, with what it held, is a warning
 grep -v '^total:' $d/shop.ray > $d/gone.ray
 cp $d/shop.release $d/gone.release
-node host/typecheck.mjs --mode=releasable $d/gone.ray > $d/out.txt 2>&1 || bad "typecheck.mjs, with a definition gone"
+bin/raisin check --mode=releasable $d/gone.ray > $d/out.txt 2>&1 || bad "raisin check, with a definition gone"
 has "a definition gone" "gone.ray: warning: total is gone, with what it held, which the next upgrade drops"
 # ... and playing on it has all that ever came, before that release too
 play --fresh < /dev/null || bad "play after an upgrade"
@@ -136,21 +136,21 @@ has "the same program after --shards" "%total = 5"
 
 # ---- what is safe
 sed -i 's/^    dear: .*/&\n    tip: order_in.tip ?? 0/; s/^total: .*/total: sum([o.qty + o.tip for o in order])/' $d/shop.ray
-node host/typecheck.mjs --mode=safe $d/shop.ray > $d/out.txt 2>&1 || bad "a new field that adds nothing is safe"
+bin/raisin check --mode=safe $d/shop.ray > $d/out.txt 2>&1 || bad "a new field that adds nothing is safe"
 { echo; in_ 5 5 "tip=2"; } | real --mode=safe || bad "not released as safe"
 has "a safe release" "%total = 12"
 sed -i 's/^    dear: .*/    dear: order.qty > 3/' $d/shop.ray
 real --mode=safe < /dev/null && bad "a changed limit is safe"
 has "a changed limit" "order.dear is worked out in another way"
-node host/typecheck.mjs --mode=safe $d/shop.ray > $d/out.txt 2>&1 && bad "a changed limit is safe, says typecheck.mjs"
+bin/raisin check --mode=safe $d/shop.ray > $d/out.txt 2>&1 && bad "a changed limit is safe, says raisin check"
 real < /dev/null || bad "a changed limit can be released"
 
 # ---- written by hand, to be committed with the program
 rm $d/shop.release
-node host/typecheck.mjs --mode=safe --write_release $d/shop.ray > $d/out.txt 2>&1 || bad "--write_release"
+bin/raisin check --mode=safe --write_release $d/shop.ray > $d/out.txt 2>&1 || bad "--write_release"
 [ -s $d/shop.release ] || bad "--write_release wrote nothing"
 echo "{" > $d/shop.release
-node host/typecheck.mjs --mode=safe $d/shop.ray > $d/out.txt 2>&1 && bad "a broken shop.release"
+bin/raisin check --mode=safe $d/shop.ray > $d/out.txt 2>&1 && bad "a broken shop.release"
 has "a broken shop.release" "shop.release"
 rm $d/shop.release
 # (a field called as what the checker calls a place in the program)
@@ -163,9 +163,9 @@ a booked from(request):
     what: request
     when: request.at + ":00"
 P
-node host/typecheck.mjs --forms=$d/at --write_release $d/at/at.ray > $d/out.txt 2>&1 || bad "--write_release, of a field \`at\`"
+bin/raisin check --forms=$d/at --write_release $d/at/at.ray > $d/out.txt 2>&1 || bad "--write_release, of a field \`at\`"
 grep -q '"at":{' $d/at/at.release || bad "a field \`at\` isn't in at.release"
-node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.txt 2>&1 || bad "an unchanged program with a field \`at\`"
+bin/raisin check --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.txt 2>&1 || bad "an unchanged program with a field \`at\`"
 
 # ---- a server
 if [ -x "${serve%% *}" ] && command -v curl > /dev/null; then
@@ -212,9 +212,9 @@ if [ -x "${serve%% *}" ] && command -v curl > /dev/null; then
   serve && { bad "served, with a field that old rows can't have"; stop; }
   has "a server that can't start its program says why" "order.note is new"
   sed 's/^take an order_in$/take an order_in on held id/' $d/shop1 > $d/kept.ray
-  node host/typecheck.mjs --write_release $d/kept.ray > $d/out.txt 2>&1
+  bin/raisin check --write_release $d/kept.ray > $d/out.txt 2>&1
   sed -i 's/^    qty: order_in.qty/& + (order_in.tip ?? 0)/' $d/kept.ray
-  node host/typecheck.mjs --mode=safe $d/kept.ray > $d/out.txt 2>&1 && bad "a new field of events that were kept is safe"
+  bin/raisin check --mode=safe $d/kept.ray > $d/out.txt 2>&1 && bad "a new field of events that were kept is safe"
   has "a field of events that were kept" "order_in.tip isn't new: the last release keeps all of what it gets as order_in"
 fi
 [ $fail = 0 ] && echo "play: ok"

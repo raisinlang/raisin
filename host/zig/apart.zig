@@ -1,6 +1,6 @@
 //! Runs a program apart from all that it does: nothing it prints or writes gets
 //! anywhere, but what that was is told. For its state (journal.zig), and for
-//! raisin's own programs (system/apart.ray's question; as host/apart.mjs).
+//! raisin's own programs (system/apart.ray's question).
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");

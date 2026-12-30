@@ -1,5 +1,5 @@
 // Files as reactive variables (EXTENSIONS.md, "Files"; #287): what the
-// programs of tests/file_vars/ write, run by host/run.mjs (or what RAISIN says) in a directory of
+// programs of tests/file_vars/ write, run by bin/raisin (or what RAISIN says) in a directory of
 // their own, also with a journal, after a restart and from a snapshot.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

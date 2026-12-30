@@ -1,5 +1,5 @@
 # main.ray — the program a host of serve/serve.ray runs (compiled with
-# --test --recursion: host/wasmcache.mjs's compileServe): serve.ray's
+# --test --recursion: tools/wasmcache.mjs's compileServe): serve.ray's
 # functions, and serve/grpc.ray's, called by name through host.ray's
 # entry() (bin/raisin serve's host/zig/serve.zig and grpc.zig; a
 # browser: host/serve_web.mjs). Each takes the state

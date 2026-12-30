@@ -1,5 +1,5 @@
 # main.ray — the program that host/repl_core.mjs runs (compiled with --test
-# --recursion: host/wasmcache.mjs's compileSystem): the REPL's session, and
+# --recursion: tools/wasmcache.mjs's compileSystem): the REPL's session, and
 # the functions of the text typed that a page or a terminal needs, called by
 # name through system/host.ray's entry(). Each takes the state kept from call
 # to call (state["session"]) and the call's arguments, and returns (its

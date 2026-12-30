@@ -1,6 +1,6 @@
 // wasmhost.mjs — runs compiled Starlark modules: host imports, argv,
-// files, and starlark-go-style tracebacks. Used by run.mjs (command line)
-// and repl.mjs.
+// files, and starlark-go-style tracebacks. For browsers, and
+// tests (bin/raisin has its own: host/zig/host.zig).
 //
 // Host imports provided under "host" (see lib/runtime.ray):
 //   write(fd, ptr, len)        fd 1/2: stdout/stderr; fd 3: file being written;

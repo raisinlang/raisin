@@ -5,9 +5,8 @@
 // new one, but for its new fields. node tests/safe.mjs [orders|slots|exchange]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { definitionsOf, formOptions } from "../host/check.mjs";
-import { unsafe } from "../host/compare.mjs";
-import { compileStar } from "../host/wasmcache.mjs";
+import { definitionsOf, formOptions, unsafe } from "./check.mjs";
+import { compileStar } from "../tools/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));

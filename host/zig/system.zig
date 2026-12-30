@@ -1,7 +1,7 @@
 //! The host of the parts of raisin that are raisin programs (NOTES.md,
 //! "Host code in raisin"): it calls their functions by name (system/host.ray's
 //! entry), and answers what they ask: about files (disk.zig), and to run
-//! compiled programs (system/programs.ray). As host/system.mjs.
+//! compiled programs (system/programs.ray).
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
