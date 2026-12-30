@@ -49,6 +49,7 @@ type serveRay struct {
 	// early (optional) is given what a call says may go out before it ends
 	// (Early), with node's times until then
 	early    func(v any, times []float64)
+	meter    *meter // (optional) counts the calls (load.go)
 	stopping atomic.Bool
 	ended    chan struct{} // closed when node has
 	came     chan *message // what it says, but for that; closed when it ends
@@ -226,10 +227,13 @@ func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
 	if args == nil {
 		args = []any{}
 	}
+	began := time.Now()
 	if err := s.write(map[string]any{"fn": fn, "args": args}); err != nil {
 		return nil, nil, err
 	}
-	return s.result()
+	v, body, err := s.result()
+	s.meter.did(fn, args, v, time.Since(began))
+	return v, body, err
 }
 
 // result is what the function called gives, after what it asks. Under s.mu.
@@ -298,10 +302,13 @@ func (s *serveRay) result() (any, []byte, error) {
 func (s *serveRay) callText(fn, a, b string) (any, []byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	began := time.Now()
 	if _, err := io.WriteString(s.in, "!"+fn+"\t"+a+"\t"+b+"\n"); err != nil {
 		return nil, nil, err
 	}
-	return s.result()
+	v, body, err := s.result()
+	s.meter.did(fn, nil, v, time.Since(began))
+	return v, body, err
 }
 
 // decode is JSON's value, its numbers as json.Number (an int's text has

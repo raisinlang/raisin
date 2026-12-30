@@ -94,6 +94,8 @@
 //	                   --join=none: it runs alone all the same
 //	--address=HOST:PORT  where the others reach this server (default: found out)
 //	--servers          with that file: say which servers there are, and end
+//	--load             say how busy the server is, or the servers of that file, minute by
+//	                   minute for a week, and end (load.go; EXTENSIONS.md, "How busy a server is")
 //	--remove=HOST:PORT  with that file: have the others take over what that
 //	                   server has, and end
 //	--backups=N        how many of the servers back up each group: 0 to 4 (default 2;
@@ -183,7 +185,7 @@ func main() {
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
 			alone = true
-		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups"}, name) {
+		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--load"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
@@ -387,7 +389,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=DIR <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
-		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--remove=HOST:PORT [<program.ray>]")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--load|--failover[=HOST:PORT] [--accept-loss]|--remove=HOST:PORT [<program.ray>]")
+		fmt.Fprintln(os.Stderr, "       raisinserve --load <program.ray>|--journal=FILE")
 		os.Exit(2)
 	}
 	quiet := false // are calls to other systems off
@@ -512,6 +515,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(1)
 	}
+	sv.meter = &meter{}
 	var pages *readers // (--readers), or nil
 	// (the disk where the journal is: events are refused when it is nearly
 	// full; the server that has the groups says so for them: room.go)
@@ -522,6 +526,14 @@ func main() {
 			said = sayRoom
 		}
 		space = newRoom(journal, said)
+	}
+	var load *ledger // what a server that is alone notes of how it does (load.go), or nil
+	if group != "" {
+		go sv.meter.tells()
+	} else if journal != "" && mode != "play" {
+		load = newLedger(journal, space, sv.meter, func() map[int]groupHere {
+			return map[int]groupHere{1: {leads: true, pid: os.Getpid(), journal: journal}}
+		})
 	}
 	back := &rollbacks{runMjs: runMjs, journal: journal}
 	die := func(err error) {
@@ -539,7 +551,7 @@ func main() {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		g = &grpcHost{sv: sv, mu: &mu, room: space, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout, grouped: group != "",
+		g = &grpcHost{sv: sv, mu: &mu, room: space, load: load, waiting: map[string][]chan answer{}, turn: make(chan struct{}, 1), conns: map[string]*grpc.ClientConn{}, targets: targets, uncalled: quiet, timeout: timeout, grouped: group != "",
 			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{}), calling: context.Background(), stopCalling: func() {}}
 		if journal != "" {
 			if g.calls, err = readCalls(journal); err != nil {
@@ -819,7 +831,13 @@ func main() {
 		writePage(w, rd, body)
 		return true
 	}
-	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r, false) }
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if load != nil && !readable(r) {
+			began := time.Now()
+			defer func() { load.waited(1, time.Since(began)) }()
+		}
+		answer(w, r, false)
+	}
 	if several != nil {
 		handler = several.webHandler(false, answer)
 	}
@@ -929,6 +947,7 @@ func main() {
 			several.stop()
 		}
 		mu.lockAsIs()
+		load.close()
 		back.close()
 		sv.stopProgram()
 		pages.stop()

@@ -163,6 +163,7 @@ type groups struct {
 	shown    shown         // which release the pages are of (groupupgrade.go)
 	asked    sync.Mutex    // held while the groups are upgraded
 	room     *room         // the disk and memory here (room.go), or nil
+	load     *ledger       // what this server notes of how it does (load.go), or nil
 	relating sync.Mutex    // held while groups are to take a request that all do (related.go)
 }
 
@@ -232,7 +233,7 @@ func runGroups(args []string) {
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root, related, spread := 0, 1, "", "", ""
 	var backups *int // (nil: not said)
-	failsOver, failsAt, accept := false, "", false
+	failsOver, failsAt, accept, load := false, "", false, false
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
@@ -285,6 +286,8 @@ func runGroups(args []string) {
 			remove = v
 		case "--failover":
 			failsOver, failsAt = true, v
+		case "--load":
+			load = true
 		case "--accept-loss":
 			accept = true
 		case "--backups":
@@ -355,8 +358,14 @@ func runGroups(args []string) {
 	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil) {
 		die(fmt.Errorf("--address, --servers, --remove, --backups and --failover need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
 	}
-	if list || remove != "" || failsOver {
-		os.Exit(aboutServers(seeds, file, remove, failsOver, failsAt, accept))
+	if load && file == nil {
+		if len(args) > 0 {
+			journal = journalOf(journal, args[0], false)
+		}
+		os.Exit(aboutLoad(nil, nil, journal))
+	}
+	if list || remove != "" || failsOver || load {
+		os.Exit(aboutServers(seeds, file, remove, failsOver, failsAt, accept, load))
 	}
 	if split == "" && file == nil {
 		if plays {
@@ -487,6 +496,7 @@ func runGroups(args []string) {
 			fail(fmt.Errorf("%v (--address=HOST:PORT is where the other servers reach this one)", err))
 		}
 		g.cluster.die, g.cluster.net.socket = fail, g.socket
+		g.cluster.noted = func() []loadLine { return g.load.all() } // (none yet, at first)
 		g.cluster.group = func(k int) *group { return g.all[k-1] }
 		go g.cluster.net.accept()
 		if err := g.cluster.enter(journal, seeds, split, n, backups); err != nil {
@@ -517,6 +527,9 @@ func runGroups(args []string) {
 		gr := &group{g: g, number: k, proxied: g.proxy, conns: map[string]*grpc.ClientConn{}}
 		gr.reach()
 		g.all = append(g.all, gr)
+	}
+	if journal != "" && !plays {
+		g.load = newLedger(journal, g.room, nil, g.here)
 	}
 	var stopping atomic.Bool
 	signals := make(chan os.Signal, 2)
@@ -724,6 +737,7 @@ func runGroups(args []string) {
 	case <-signals:
 		g.stop(os.Interrupt)
 	}
+	g.load.close()
 	if journal != "" && !plays {
 		os.Remove(serverFile(journal))
 	}
@@ -941,6 +955,7 @@ func (gr *group) start(argv []string, gone func()) (p *process, up chan struct{}
 				}
 			case strings.HasPrefix(line, runsRelease):
 				gr.g.runs(gr, strings.TrimSpace(strings.TrimPrefix(line, runsRelease)))
+			case gr.g.load.heard(gr.number, line):
 			case line != "" && (gr.g.cluster == nil || gr.g.cluster.heard(gr.number, line)):
 				if !gr.g.one() {
 					line = fmt.Sprintf("group %d: %s", gr.number, line)
@@ -987,9 +1002,39 @@ func (g *groups) stop(s os.Signal) {
 
 // ---- gRPC
 
+// here is what runs here, for the ledger.
+func (g *groups) here() map[int]groupHere {
+	out := map[int]groupHere{}
+	for _, gr := range g.all {
+		gr.mu.Lock()
+		if p := gr.here; p != nil && p.cmd.Process != nil {
+			out[gr.number] = groupHere{leads: g.cluster == nil, pid: p.cmd.Process.Pid, journal: g.journalOf(gr.number)}
+		}
+		gr.mu.Unlock()
+	}
+	if c := g.cluster; c != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for k := range out {
+			h := out[k]
+			h.leads = c.leads[k]
+			out[k] = h
+		}
+	}
+	return out
+}
+
+// waited notes how long a client waited for the answer of the groups `to`.
+func (g *groups) waited(to []*group, began time.Time) {
+	for _, gr := range to {
+		g.load.waited(gr.number, time.Since(began))
+	}
+}
+
 // handle passes a client's request on to its group; or to each, if it is for a stream
 // and doesn't say which: then the answer is all of their messages.
 func (g *groups) handle(_ any, stream grpc.ServerStream) error {
+	began := time.Now()
 	path, _ := grpc.MethodFromServerStream(stream)
 	rt := g.routes.Load()
 	m := rt.methods[path]
@@ -1015,15 +1060,29 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 				return status.Errorf(codes.InvalidArgument, "%s: its request names no %s, which this server, with --spread, needs as well as %s to tell which group it is for", path, rt.related, fd.Name())
 			}
 		}
-		to = []*group{g.ofKey(rt, i, req.Get(fd).String(), a)}
+		v := req.Get(fd).String()
+		to = []*group{g.ofKey(rt, i, v, a)}
+		g.named(rt, to[0], i, v)
+		if by := rt.relatedOf(m); by != nil {
+			g.load.named(to[0].number, true, req.Get(by).String())
+		}
 	} else if by := rt.relatedField(m); !m.streaming && !g.one() && by != nil {
 		req := dynamicpb.NewMessage(m.input)
 		if err := proto.Unmarshal(in, req); err != nil {
 			return status.Error(codes.InvalidArgument, err.Error())
 		}
-		return g.everyGroup(stream, m, in, g.withData(rt, req.Get(by).String()))
+		a := req.Get(by).String()
+		to := g.withData(rt, a)
+		for _, gr := range to {
+			g.load.named(gr.number, true, a)
+		}
+		defer g.waited(to, began)
+		return g.everyGroup(stream, m, in, to)
 	} else if !m.streaming && !g.one() {
 		return status.Errorf(codes.Unimplemented, "%s: its request has no field %s, so this server, which is split by it, can't tell which group it is for", path, rt.names())
+	}
+	if !m.streaming {
+		defer g.waited(to, began)
 	}
 	return g.pass(stream, m, in, to)
 }
@@ -1277,6 +1336,7 @@ const inGroups = "/%group/"
 // page answers a request for a page, or passes on a form to the group that it,
 // or its address, names.
 func (g *groups) page(w http.ResponseWriter, r *http.Request) {
+	began := time.Now()
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 	if strings.HasPrefix(r.URL.Path, inGroups) {
 		http.NotFound(w, r)
@@ -1287,6 +1347,7 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 			g.all[0].pages.ServeHTTP(w, r)
 		} else {
 			g.all[0].web.ServeHTTP(w, r)
+			g.waited(g.all, began)
 		}
 		return
 	}
@@ -1311,7 +1372,12 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 		a, hasA = requestValue(r, body, rt.related)
 	}
 	if !has && hasA {
-		g.everyGroupHTTP(w, r, body, g.withData(rt, a))
+		to := g.withData(rt, a)
+		for _, gr := range to {
+			g.load.named(gr.number, true, a)
+		}
+		g.everyGroupHTTP(w, r, body, to)
+		g.waited(to, began)
 		return
 	}
 	field := rt.keys[0].field
@@ -1326,7 +1392,24 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("This server is split by %s, with --spread: say %s as well, as in %s?%s=...&%s=...", rt.names(), rt.related, r.URL.Path, field, rt.related), http.StatusBadRequest)
 		return
 	}
-	g.ofKey(rt, i, key, a).web.ServeHTTP(w, r)
+	to := g.ofKey(rt, i, key, a)
+	if !reads {
+		g.named(rt, to, i, key)
+		if hasA {
+			g.load.named(to.number, true, a)
+		}
+		defer g.waited([]*group{to}, began)
+	}
+	to.web.ServeHTTP(w, r)
+}
+
+// named notes the value v of key i in a request for the group to. (With several keys, by
+// the field's name too: an account's may be an order's.)
+func (g *groups) named(rt *routes, to *group, i int, v string) {
+	if len(rt.keys) > 1 {
+		v = rt.keys[i].field + "=" + v
+	}
+	g.load.named(to.number, false, v)
 }
 
 // requestValue is the value of field in r: in its address, or else in what it

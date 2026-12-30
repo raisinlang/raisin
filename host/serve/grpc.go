@@ -500,6 +500,7 @@ type grpcHost struct {
 	targets   map[string]string // service ("" for any) -> address
 	uncalled  bool              // calls aren't made, but fail (--mode=play)
 	timeout   time.Duration
+	load      *ledger         // what this server notes of how it does, if it is alone; or nil
 	grouped   bool            // it is a group's: it takes relatedPath too
 	calls     *callLog        // the calls made, for the next start (nil: no journal)
 	tells     map[string]bool // the inputs that the program reads
@@ -588,7 +589,8 @@ type arrived struct {
 	counted   bool // it is one of busy
 	// early: it was answered during the call that gave it to the program
 	// (answerEarly), which closed done
-	early bool
+	early   bool
+	related bool // it names only the related key
 	// with RAISINSERVE_TIMES (times.go): when it came, when the call that
 	// gives it the program began and ended, and node's times of that call
 	came, decoded, given, called, answered time.Time
@@ -649,7 +651,7 @@ func (g *grpcHost) giveNext() {
 		}
 		return
 	}
-	began := time.Now()
+	began, busy := time.Now(), g.sv.meter.took()
 	var plain []*arrived
 	var texts [][2]string
 	giveMany := func() {
@@ -687,6 +689,15 @@ func (g *grpcHost) giveNext() {
 	}
 	giveMany()
 	g.each = (3*g.each + time.Since(began)/time.Duration(max(1, n))) / 4
+	k := 0
+	for _, r := range next {
+		if r.related {
+			k++
+		}
+	}
+	if k > 0 && g.sv.meter != nil {
+		g.sv.meter.related.Add((g.sv.meter.took() - busy) * int64(k) / int64(n))
+	}
 }
 
 // cameAlone is came, for r given the program in a call of its own, which
@@ -1209,6 +1220,8 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	size := 1
 	if m.streaming {
 		size = maxBehind
+	} else if g.load != nil {
+		defer func() { g.load.waited(1, time.Since(came)) }()
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
