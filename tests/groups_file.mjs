@@ -19,7 +19,7 @@ rmSync(dir, { recursive: true, force: true });
 const base = Number(process.env.GROUPS_FILE_PORT ?? 18840);
 let failed = false;
 const bad = (text) => {
-  if (!failed) console.log(`groups' file: FAIL: ${text}`);
+  console.log(`groups' file: FAIL: ${text}`);
   failed = true;
 };
 const same = (what, got, want) => {
@@ -56,15 +56,16 @@ const file = `${a.dir}/raisin-cluster`;
 const text = readFileSync(file, "utf8");
 if (!new RegExp(`^#[^\n]*\njoin = ${addresses[0]}\n\n#[^\n]*\nsecret = [0-9a-f]{64}\n$`).test(text)) bad(`the file: ${text}`);
 same("who can read the file", statSync(file).mode & 0o777, 0o600);
-same("the journal", existsSync(`${a.dir}/shop.journal.groups`), true);
+same("the journal", existsSync(`${a.dir}/shop.journal.servers.copies`), true);
 for (const path of ["/raisin-cluster", "/shop.journal.group1", "/shop.ray"]) same(`GET ${path}`, (await a.get(path))[0], 404);
 
 // a second, without the file, and with a copy of it (on another machine it would find out its address)
 const b = new Shop("b", base + 1, `--address=${addresses[1]}`);
-same("a server without the file", run(...b.args).status, 2);
+const lone = run(...b.args);
+if (lone.status !== 1 || !lone.text.includes("--address is for several servers")) bad(`a server without the file: ${lone.status} ${lone.text}`);
 writeFileSync(`${b.dir}/raisin-cluster`, `join = ${addresses[0]}\n`);
 const without = run(...b.args);
-if (without.status !== 2 || !without.text.includes("has no secret")) bad(`a server without the secret: ${without.status} ${without.text}`);
+if (without.status !== 1 || !without.text.includes("has no secret")) bad(`a server without the secret: ${without.status} ${without.text}`);
 copyFileSync(file, `${b.dir}/raisin-cluster`);
 if (!(await b.start())) bad(`the second doesn't start: ${log(b)}`);
 let servers;
@@ -108,7 +109,7 @@ for (const s of alone) {
 }
 writeFileSync(`${alone[0].dir}/raisin-cluster`, "jion = a:1\n");
 const typo = run(...alone[0].args.slice(0, 1), alone[0].args.at(-1));
-if (typo.status !== 2 || !typo.text.includes("raisin-cluster:1: ")) bad(`a wrong file: ${typo.text}`);
+if (typo.status !== 1 || !typo.text.includes("raisin-cluster:1: ")) bad(`a wrong file: ${typo.text}`);
 await Promise.all([a, b, ...alone].map((s) => s.stop("SIGTERM")));
 
 // a server alone: a group for each core (with less memory, fewer)

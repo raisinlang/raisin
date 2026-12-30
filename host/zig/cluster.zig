@@ -508,6 +508,19 @@ pub fn fileOf(a: Allocator, o: Options, program: []const u8) ![]const u8 {
     return std.fs.path.join(a, &.{ std.fs.path.dirname(program) orelse ".", FILE });
 }
 
+/// Is there --join, or raisin-cluster? error.Failed: what is wrong with that.
+pub fn several(a: Allocator, o: Options, program: []const u8, why: *[]const u8) !bool {
+    const path = try fileOf(a, o, program);
+    if (files.exists(path)) {
+        _ = try File.read(a, path, why);
+        return true;
+    }
+    if (o.join.len > 0) return true;
+    if (o.group > 0 or (o.address.len == 0 and o.cluster.len == 0 and o.backups == null)) return false;
+    why.* = try std.fmt.allocPrint(a, "{s} is for several servers: give --join, or copy {s} from one that is there", .{ if (o.address.len > 0) "--address" else if (o.cluster.len > 0) "--cluster" else "--backups", path });
+    return error.Failed;
+}
+
 // ---- the journal of one that joins
 
 const Sent = struct { ext: []const u8, size: u64 };

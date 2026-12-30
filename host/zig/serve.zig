@@ -773,7 +773,7 @@ pub const Serve = struct {
         const o = &s.o;
         if (o.templates.len == 0) o.templates = std.fs.path.dirname(o.program) orelse ".";
         if (!native) if (try s.nativeOne()) |x| return s.over(x);
-        const several = !native and !o.alone and !o.play and (o.among.join.len > 0 or files.exists(try clusters.fileOf(a, o.among, o.program)));
+        const several = !native and !o.alone and !o.play and try clusters.several(a, o.among, o.program, &s.why);
         if (o.now.len > 0) s.fixed = seconds(o.now);
         s.shared = try .init(a);
         const given = o.journal.len > 0;
