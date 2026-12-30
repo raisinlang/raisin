@@ -28,7 +28,7 @@ const USAGE = if (native)
 else
     \\usage: raisin <file.wasm, or a native program> [export [args...]] [-- program args...]
     \\       raisin [--globalreassign] [--recursion] [--test] [--descriptor_set=FILE] [--starlarkcompat]
-    \\              [--compiler=FILE.wasm] [--compile] [--optimize] [--forms=DIR] [--mode=play|releasable|safe]
+    \\              [--compiler=FILE.wasm] [--compile] [--forms=DIR] [--mode=play|releasable|safe]
     \\              [--journal=FILE [--savestate[=SECONDS]] [--fresh] [--releases [--release_with=FILE]... [--replay]]]
     \\              [--changes[=live] [--changes_of=NAMES]] <file.ray> [export [args...]] [-- program args...]
     \\       raisin --journal=FILE --rollback[=check|accept:LIST]
@@ -52,7 +52,6 @@ const Options = struct {
     flags: std.ArrayList([]const u8) = .empty, // the compiler's options
     compiler: ?[]const u8 = null,
     compile_only: bool = false,
-    optimize: bool = false,
     native: bool = false, // raisin build
     output: []const u8 = "",
     forms: ?[]const u8 = null,
@@ -90,8 +89,6 @@ const Options = struct {
             o.compiler = v;
         } else if (eql(u8, x, "--compile")) {
             o.compile_only = true;
-        } else if (eql(u8, x, "--optimize")) {
-            o.optimize = true;
         } else if (after(x, "--forms=")) |v| {
             o.forms = v;
         } else if (after(x, "--mode=")) |v| {
@@ -141,7 +138,7 @@ const Options = struct {
 
     // Does it say how a program is compiled?
     fn compiles(x: []const u8) bool {
-        for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat", "--compile", "--optimize" }) |f| if (eql(u8, x, f)) return true;
+        for ([_][]const u8{ "--globalreassign", "--recursion", "--test", "--starlarkcompat", "--compile" }) |f| if (eql(u8, x, f)) return true;
         for ([_][]const u8{ "--descriptor_set=", "--compiler=", "--forms=" }) |f| if (starts(u8, x, f)) return true;
         return false;
     }
@@ -320,7 +317,7 @@ pub const Command = struct {
             files.put(2, USAGE);
             return 2;
         }
-        if (file != null and !star and (o.flags.items.len > 0 or o.compiler != null or o.compile_only or o.optimize or o.forms != null))
+        if (file != null and !star and (o.flags.items.len > 0 or o.compiler != null or o.compile_only or o.forms != null))
             return c.wrong("options are for .ray (or .star) files", .{});
         const name: []const u8 = if (rest.len > 1) rest[1] else "main";
         var ints: std.ArrayList(i64) = .empty;
@@ -360,9 +357,7 @@ pub const Command = struct {
             };
             const options = try c.shared.tools.checkOptions(o.flags.items, o.forms);
             if (recording) {
-                var from: std.ArrayList([]const u8) = .empty;
-                for (try sourcesOf(a, bytes)) |p| if (!ends(u8, p, ".hints")) try from.append(a, p);
-                sources = try c.ask(Value, "read_sources", .{ file.?, options, from.items });
+                sources = try c.ask(Value, "read_sources", .{ file.?, options, try sourcesOf(a, bytes) });
             }
             // (a journal's last release says more than the file; and without one
             // there is no state to drop, so what the check warns of isn't said)
@@ -598,10 +593,9 @@ fn mayBeReleased(a: Allocator, file: []const u8) !bool {
     return ends(u8, base, ".serve") and files.exists(try std.fmt.allocPrint(a, "{s}.release", .{base[0 .. base.len - ".serve".len]}));
 }
 
-/// raisin build: a program of native code, checked as when it is run, and
-/// with the checker's hints, as --optimize.
+/// raisin build: a program of native code, checked as when it is run.
 fn build(a: Allocator, args: []const [:0]const u8) !i32 {
-    var o = Options{ .optimize = true, .native = true };
+    var o = Options{ .native = true };
     var file: ?[]const u8 = null;
     var output: ?[]const u8 = null;
     var i: usize = 0;
@@ -658,26 +652,18 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
         try say(a, "raisin: ENOENT: no such file or directory, stat '{s}'\n", .{file});
         return .{ .status = 1 };
     }
-    // checked before it is compiled, so that it is compiled once: with
-    // --optimize, with the checker's hints, into code as fast as its types
-    // allow (NOTES.md, "Hints")
+    // checked before it is compiled
     var warnings: []const u8 = "";
-    var hinted: ?[]const u8 = null;
-    if (!o.compile_only or o.optimize) {
-        const c = try t.check(file, o.flags.items, forms, o.optimize);
-        if (c.status != .fine and !o.compile_only) {
+    if (!o.compile_only) {
+        const c = try t.check(file, o.flags.items, forms);
+        if (c.status != .fine) {
             _ = try t.compile(file, flags); // (a compile error is told first)
             files.put(2, c.text);
             files.put(2, if (c.status == .errors) "raisin: not run: it has type errors\n" else "raisin: the type checker failed\n");
             return .{ .status = if (c.status == .errors) 1 else 3 };
         }
-        if (c.status == .fine) {
-            warnings = c.text;
-            const h = try t.hintsPath(file, o.flags.items);
-            if (o.optimize and files.exists(h)) hinted = try std.fmt.allocPrint(a, "--hints={s}", .{h});
-        }
+        warnings = c.text;
     }
-    const all = if (hinted) |h| try std.mem.concat(a, []const u8, &.{ flags, &.{h} }) else flags;
     if (o.native) {
         if (!eql(u8, o.mode, "play") and try mayBeReleased(a, file)) {
             const k = try Keepers.start(t);
@@ -691,10 +677,10 @@ fn compile(a: Allocator, t: *Tools, file: []const u8, o: *Options) !Compiled {
             }
         }
         files.put(2, warnings);
-        try @import("native.zig").build(t, file, all, try t.checkOptions(o.flags.items, o.forms), o.output);
+        try @import("native.zig").build(t, file, flags, try t.checkOptions(o.flags.items, o.forms), o.output);
         return .{ .status = 0 };
     }
-    const bytes = try t.compile(file, all);
+    const bytes = try t.compile(file, flags);
     files.put(2, warnings);
     if (o.compile_only) return .{ .status = 0 };
     return .{ .bytes = bytes };

@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
 import { fileURLToPath } from "node:url";
-import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
+import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
@@ -16,6 +16,7 @@ const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : de
 const options = {
   session: loadModule(compileSession()),
   compiler,
+  base: loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null)),
   checking: true, // (as web/repl_worker.js starts it)
   sessionPath: "session.ray",
   wasmPath: "session.wasm",

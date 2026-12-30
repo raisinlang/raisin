@@ -295,6 +295,11 @@ const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_F
  *  (host/serve_node.mjs), and a browser (host/serve_web.mjs). */
 export const compileServe = () => compileSystem("serve");
 
+/** The base for programs compiled with flags (compiler/link.ray): runModule's
+ *  opts.base, in loadModule's hands. compilerBytes: as compileStar's. */
+export const compileBase = (flags = [], compilerBytes = null) =>
+  compileStar(join(ROOT, "lib/base.ray"), ["--as_base", ...flags.filter((f) => f === "--starlarkcompat")], compilerBytes);
+
 /** The REPL's session (host/repl_core.mjs). */
 export const compileSession = () => compileSystem("session");
 

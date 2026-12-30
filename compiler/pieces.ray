@@ -1,0 +1,43 @@
+# The prelude's source (lib/prelude.ray and what else add_prelude adds to a
+# program), cut into its top-level definitions without parsing it, so that a
+# compile parses only the few that its program reaches (codegen.ray,
+# add_prelude): parsing them all took most of a small program's compile.
+#
+# That needs a source of a simple form: each line that starts with anything
+# but a space, "#" or a closing bracket begins a definition, `def name(` or
+# `name = `. (No statement of another kind, and no line of a docstring that
+# starts at the margin.) tests/pieces_test.ray checks that.
+
+load("parser.ray", "parse_file")
+
+def pieces(src, file):
+    """The definitions in src, in order, for parsed()."""
+    out = []
+    at = 0  # where the line starts in src
+    start = -1  # where the last definition does, and its line
+    line = 0
+    n = 0
+    for text in src.split("\n"):
+        n += 1
+        if text != "" and text[0] not in " #)]}":
+            if start >= 0:
+                out.append(_piece(src[start:at], file, line))
+            start = at
+            line = n
+        at += len(text) + 1
+    if start >= 0:
+        out.append(_piece(src[start:] + "\n", file, line))
+    return out
+
+def _piece(src, file, line):
+    is_def = src.startswith("def ")
+    name = src[4:src.index("(")] if is_def else src[:src.index(" ")]
+    return {"name": name, "def": is_def, "src": src, "file": file, "line": line, "stmts": None}
+
+def parsed(piece):
+    """Its statement, in a list; parsed the first time only."""
+    stmts = piece["stmts"]
+    if type(stmts) == "NoneType":
+        stmts = parse_file(piece["src"], piece["file"], piece["line"])
+        piece["stmts"] = stmts
+    return stmts

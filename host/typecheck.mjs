@@ -2,7 +2,7 @@
 // "Static types").
 //
 //   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR]
-//                           [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...
+//                           [--mode=releasable|safe] [--write_release] <file.ray>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.ray_t if that file exists, and writes the
@@ -14,8 +14,6 @@
 // errors, 1 type errors (or a syntax error), 2 usage, 3 internal error.
 // --types-too: with type errors, the types inferred are written too,
 // after the errors (to standard error).
-// --hints=FILE: also write to FILE what the compiler is to know of the types
-// of the program's expressions (typecheck/hints.ray), whatever the errors.
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
 // --host=serve: the programs are serve/main.ray's (bin/raisinserve's,
@@ -60,7 +58,7 @@ function write(fd, data) {
   }
 }
 
-const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--hints=FILE] [--mode=releasable|safe] [--write_release] <file.ray>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] [--mode=releasable|safe] [--write_release] <file.ray>...\n";
 
 function main() {
   const args = process.argv.slice(2);
@@ -68,7 +66,7 @@ function main() {
   const releasing = args.includes("--write_release");
   let options = args.filter((a) => a.startsWith("--") && a !== "--write_release" && a !== `--mode=${mode}`);
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && !a.startsWith("--hints=") && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

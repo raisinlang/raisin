@@ -1,4 +1,4 @@
-// node tools/exchange_times.mjs [--book=N] [--orders=N] [--gap=MS] [--optimize] [--journal=none]
+// node tools/exchange_times.mjs [--book=N] [--orders=N] [--gap=MS] [--journal=none]
 //
 // Where the time of an order of examples/exchange goes, served by
 // bin/raisinserve over gRPC as a client sees it: for orders that rest in the
@@ -13,8 +13,7 @@
 // parts (RAISINSERVE_TIMES: host/serve/times.go), and the client its own.
 // --gap=MS: so many ms between a timed order's answer and the next one, so
 // that each comes to a server that is done with the one before (default 0:
-// one right after another). --optimize: the program is compiled with the
-// type checker's hints, as raisinserve's --optimize has it.
+// one right after another).
 //
 // The parts, of each request:
 //   gRPC              the client's time less raisinserve's handler: the
@@ -45,13 +44,12 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const USAGE = "usage: node tools/exchange_times.mjs [--book=N] [--orders=N] [--gap=MS] [--optimize] [--journal=none]";
-let book = 500, orders = 2000, gap = 0, optimize = false, journal = true;
+const USAGE = "usage: node tools/exchange_times.mjs [--book=N] [--orders=N] [--gap=MS] [--journal=none]";
+let book = 500, orders = 2000, gap = 0, journal = true;
 for (const a of process.argv.slice(2)) {
   if (/^--book=\d+$/.test(a)) book = Number(a.slice("--book=".length));
   else if (/^--orders=[1-9]\d*$/.test(a)) orders = Number(a.slice("--orders=".length));
   else if (/^--gap=\d+(\.\d+)?$/.test(a)) gap = Number(a.slice("--gap=".length));
-  else if (a === "--optimize") optimize = true;
   else if (a === "--journal=none") journal = false;
   else {
     console.error(USAGE);
@@ -82,7 +80,7 @@ const times = join(dir, "times.txt");
 let log = "";
 const server = spawn(join(ROOT, "bin/raisinserve"), [
   `--journal=${journal ? join(dir, "exchange.journal") : "none"}`, `--addr=localhost:${http}`, `--grpc=localhost:${grpc}`,
-  "--descriptor_set=examples/exchange/fix.binpb", ...(optimize ? ["--optimize"] : []), "examples/exchange/exchange.ray",
+  "--descriptor_set=examples/exchange/fix.binpb", "examples/exchange/exchange.ray",
 ], { cwd: ROOT, env: { ...process.env, RAISINSERVE_TIMES: times }, stdio: ["ignore", "pipe", "pipe"] });
 server.stdout.on("data", (d) => (log += d));
 server.stderr.on("data", (d) => (log += d));
@@ -96,7 +94,7 @@ process.on("exit", cleanUp);
 const fail = (msg) => die(`${msg}\n${log.replace(/^/gm, "    ")}`);
 
 // (the first start compiles the program: it may take a while)
-console.error(`exchange_times: starting raisinserve${optimize ? " --optimize" : ""}${journal ? "" : " --journal=none"}`);
+console.error(`exchange_times: starting raisinserve${journal ? "" : " --journal=none"}`);
 for (let waited = 0; !log.includes(`grpc://`); waited += 100) {
   if (exited !== null) fail(`raisinserve ended (${exited})`);
   if (waited > 600_000) fail("raisinserve did not start in 10 minutes");
@@ -134,7 +132,7 @@ const at = (xs, q) => {
 };
 const rows = Object.keys(parts.rest[0]);
 const cell = (x) => x.toFixed(3).padStart(8);
-console.log(`examples/exchange over gRPC${optimize ? ", --optimize" : ""}${journal ? ", with a journal" : ", no journal"}: ${book} in the book, medians of ${orders} orders each${gap ? `, ${gap} ms apart` : ""}, in ms`);
+console.log(`examples/exchange over gRPC${journal ? ", with a journal" : ", no journal"}: ${book} in the book, medians of ${orders} orders each${gap ? `, ${gap} ms apart` : ""}, in ms`);
 console.log(`${"".padEnd(16)}${"rest".padStart(8)}${"trade".padStart(8)}`);
 for (const r of rows) {
   if (r === "the journal" && !journal) continue;

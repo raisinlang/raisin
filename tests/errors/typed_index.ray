@@ -1,0 +1,7 @@
+# A list index out of range.
+def at(l, i):
+    return l[i]
+
+print(at([1, 2, 3], 2))
+print(at([1, 2, 3], -3))
+print(at([1, 2, 3], 3))

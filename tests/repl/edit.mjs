@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileSession, defaultCompiler } from "../../host/wasmcache.mjs";
+import { compileBase, compileSession, defaultCompiler } from "../../host/wasmcache.mjs";
 import { checker } from "../../host/check.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
@@ -16,6 +16,7 @@ let shown = "";
 const options = {
   session: loadModule(compileSession()),
   compiler: loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler()),
+  base: loadModule(compileBase([], process.argv[2] ? readFileSync(process.argv[2]) : null)),
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
   checker, // (a session with reactive variables is always type checked)

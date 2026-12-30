@@ -86,7 +86,7 @@ import { createInterface } from "node:readline";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "./wasmhost.mjs";
-import { compileSession, defaultCompiler, TOOL_FLAGS } from "./wasmcache.mjs";
+import { compileBase, compileSession, defaultCompiler, TOOL_FLAGS } from "./wasmcache.mjs";
 import { sessionText } from "./repl_core.mjs";
 
 const args = process.argv.slice(2);
@@ -116,9 +116,11 @@ if (otherArgs[0] !== undefined && !existsSync(compilerPath)) {
   console.error(`repl: ${compilerPath} not found`);
   process.exit(2);
 }
-let compiler, sessionModule;
+let compiler, sessionModule, base;
 try {
-  compiler = loadModule(otherArgs[0] !== undefined ? readFileSync(compilerPath) : defaultCompiler());
+  const bytes = otherArgs[0] !== undefined ? readFileSync(compilerPath) : null;
+  compiler = loadModule(bytes ?? defaultCompiler());
+  base = loadModule(compileBase(dialectFlags, bytes));
   sessionModule = loadModule(compileSession());
 } catch (e) {
   console.error(`repl: ${e.message}`);
@@ -142,6 +144,7 @@ const worker = new Worker(new URL("./repl_worker.mjs", import.meta.url), {
   workerData: {
     session: sessionModule,
     compiler,
+    base,
     dialectFlags,
     descriptorSet,
     sessionPath,

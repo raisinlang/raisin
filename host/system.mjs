@@ -8,6 +8,7 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HOST = "/%host/";
 const FILES = HOST + "file/";
+const NAMES = HOST + "names";
 
 const concat = (chunks) => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -82,11 +83,14 @@ export class Raisin {
  * The compiled programs that a raisin program runs (system/programs.ray).
  * named(name): the WebAssembly.Module that it calls so, or null if there is
  * none (then the name is the path of its Wasm). readFile, writeFile: the
- * programs' file access, as runModule's (default: Node's).
+ * programs' file access, as runModule's (default: Node's). base: the module
+ * that "compiler" is to compile programs against, and that those are then
+ * run with (compiler/link.ray), or null.
  */
 export class Programs {
-  constructor({ named = () => null, readFile, writeFile } = {}) {
-    Object.assign(this, { named, readFile, writeFile });
+  constructor({ named = () => null, readFile, writeFile, base = null } = {}) {
+    Object.assign(this, { named, readFile, writeFile, base });
+    this.names = base && new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
     this.read = readFile ?? globalThis.process?.getBuiltinModule?.("node:fs").readFileSync;
     this.live = new Map(); // id -> program
     this.lastId = 0;
@@ -118,10 +122,11 @@ export class Programs {
     const out = [];
     let err = "";
     const status = runModule(module, {
-      progArgs: args,
+      progArgs: this.base && program === "compiler" ? [`--base=${NAMES}`, ...args] : args,
       stdout: (b) => out.push(b),
       stderr: (t) => (err += t),
       readFile: (p) => {
+        if (p === NAMES) return this.names;
         if (Object.hasOwn(files, p)) return encoder.encode(files[p]);
         try {
           return this.read(p);
@@ -142,8 +147,9 @@ export class Programs {
       if (last?.[0] === kind && data) last[1].push(data);
       else p.events.push([kind, data ? [data] : []]);
     };
-    const module = this.named(program) ?? loadModule(this.read(program));
-    const status = runModule(module, {
+    const own = this.named(program);
+    const status = runModule(own ?? loadModule(this.read(program)), {
+      base: own ? null : this.base,
       stdout: (b) => note("out", b),
       host: (t) => note("host", encoder.encode(t)),
       stderr: (t) => (p.err += t),

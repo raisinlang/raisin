@@ -1,6 +1,4 @@
-# A dict's key that isn't there, and a field that isn't
-# (tests/hints/typed.ray).
-# option:starlarkcompat (as it is compiled there)
+# A dict's key that isn't there, after ones that are.
 def at(d, k):
     return d[k]
 

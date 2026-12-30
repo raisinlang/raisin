@@ -1,0 +1,6 @@
+# A field that isn't there.
+def field(s):
+    return s.a
+
+print(field(struct(a = 1)))
+print(field(struct(b = 2)))
