@@ -8,6 +8,7 @@
 # serve/grpc.ray has called already. Both servers have a journal: what each
 # sent must be in the record of its release (tests/releases.sh), as it was.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "grpc refire: skipped (no curl)"; exit 0
 fi
@@ -18,10 +19,10 @@ p1=$((base + 1)); http=$((base + 2)); shttp=$((base + 3))
 u=http://localhost:$http
 s=http://localhost:$shttp   # the server's page: the requests it got
 ds=--descriptor_set=examples/grpc/shop.binpb
-bin/raisinserve --addr=localhost:$shttp --templates=tests/grpc_refire/server $ds --grpc=localhost:$p1 \
+$serve --addr=localhost:$shttp --templates=tests/grpc_refire/server $ds --grpc=localhost:$p1 \
   --journal=out/grpc_refire_prices.journal examples/grpc/prices.ray > out/grpc_refire_prices.log 2>&1 &
 prices=$!
-bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
+$serve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
   --journal=out/grpc_refire_client.journal tests/grpc_refire/refire.ray > out/grpc_refire_client.log 2>&1 &
 client=$!
 trap 'kill $prices $client 2> /dev/null; wait $prices $client 2> /dev/null' EXIT

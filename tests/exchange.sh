@@ -5,6 +5,7 @@
 # Compares the clients' page, which shows the reports and answers, and the
 # exchange's, which shows the book, with tests/exchange/exchange.out.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "exchange: skipped (no curl)"; exit 0
 fi
@@ -12,9 +13,9 @@ mkdir -p out
 base=${EXCHANGE_PORT:-18600}
 grpc=$((base + 1)); book=http://localhost:$((base + 2)); u=http://localhost:$((base + 3))
 ds=--descriptor_set=examples/exchange/fix.binpb
-bin/raisinserve --journal=none --addr=${book#http://} $ds --grpc=localhost:$grpc examples/exchange/exchange.ray > out/exchange_server.log 2>&1 &
+$serve --journal=none --addr=${book#http://} $ds --grpc=localhost:$grpc examples/exchange/exchange.ray > out/exchange_server.log 2>&1 &
 server=$!
-bin/raisinserve --journal=none --addr=${u#http://} $ds --grpc_target=localhost:$grpc tests/exchange/caller.ray > out/exchange_caller.log 2>&1 &
+$serve --journal=none --addr=${u#http://} $ds --grpc_target=localhost:$grpc tests/exchange/caller.ray > out/exchange_caller.log 2>&1 &
 caller=$!
 trap 'kill $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT
 up=0
@@ -58,7 +59,7 @@ post 1 enter 'client=ANN&cl_ord_id=X3&side=SIDE_BUY&qty=1&price=1&ord_type=ORD_T
 curl -s $book/ | grep '<td>' > out/exchange.book
 kill $server; wait $server 2> /dev/null
 post 3 logon 'client=DI'     # Ann's and Bob's streams fail, as does Di's
-bin/raisinserve --journal=none --addr=none $ds --grpc=localhost:$grpc tests/exchange/bad.ray 2>&1 | grep '^raisinserve' > out/exchange.bad
+$serve --journal=none --addr=none $ds --grpc=localhost:$grpc tests/exchange/bad.ray 2>&1 | sed -n 's/^raisin: /raisinserve: /; /^raisinserve/p' > out/exchange.bad
 { curl -s $u/ | grep '^<p>'; cat out/exchange.book; cat out/exchange.bad; } | sed -e 's/&quot;/"/g' -e 's/ at examples[^ <]*//' > out/exchange.got
 if cmp -s tests/exchange/exchange.out out/exchange.got; then
   echo "exchange: ok ($n reports and answers)"

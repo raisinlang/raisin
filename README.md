@@ -51,7 +51,7 @@ the tests), at the top of the checkout:
 
     pip install ziglang==0.17.1 && host/zig/build.sh     # optional: the same without Node (design/native.md)
     bin/raisin examples/hello.ray
-    bin/raisin serve examples/order/order.ray            # ... a web site, as with raisinserve below
+    bin/raisin serve examples/order/order.ray            # ... a web site, or gRPC, as with raisinserve below
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
 
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform

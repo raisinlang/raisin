@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line and a server of web pages work in Zig, with a journal and releases (steps 1 to 3 below). So do native programs, with a journal but no releases or pages yet. gRPC and clusters are to come.** Today a server is a Go program
+**Status: being built. The command line and a server of web pages and gRPC work in Zig, with a journal and releases (steps 1 to 4 below). So do native programs, with a journal but no releases or pages yet. Clusters are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -60,7 +60,7 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
      by starting it, in place of its WebAssembly.
 3. **Pages** (done): `bin/raisin serve [options] prog.ray` is `bin/raisinserve` in one process, without Go or Node: pages,
    forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. It has the same options, files and answers, so either
-   can take over from the other. What it doesn't have, it refuses: gRPC, `--readers`, groups and clusters. It doesn't note how busy it is
+   can take over from the other. What it doesn't have, it refuses: `--readers`, groups and clusters. It doesn't note how busy it is
    (`--load`) either.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
@@ -70,9 +70,14 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
      answer, a page, a file (`settle` in host/zig/journal.zig).
    - *A program is replaced while it serves* by another process of `raisin` that prepares the switch (host/zig/live.zig), as with raisinserve. The server and
      the one that asks it talk as raisinserve's do.
-4. **gRPC**: HTTP/2, through nghttp2, a C library, since Zig's own library has HTTP/1 only. The messages
-   themselves could be read and written by lib/proto.ray, which does both already, in place of
-   Go's protobuf library; how fast that is isn't measured.
+4. **gRPC** (done): `bin/raisin serve` is a gRPC server and client like `bin/raisinserve`, with its options, answers, health service and
+   record of the calls that were made (`FILE.calls`).
+   - *HTTP/2* is nghttp2, a C library (host/zig/h2.zig), since Zig's own library has HTTP/1 only. Its source is downloaded once, and checked
+     against a hash (host/zig/build.sh). Each connection has a thread that reads. An answer is sent by the thread that runs the program, at
+     once, unless the other side is slow to take it.
+   - *Messages* are read and written in Zig (host/zig/proto.zig), straight from and to the text that the program reads and prints. lib/proto.ray does
+     the same in Raisin, for programs that call it.
+   - *Requests and calls* belong to the thread that runs the program (host/zig/grpc.zig). The other threads only leave it word of what came.
 5. **Clusters**: agreeing on events (Raft), groups, moving work. This is most of the Go code, 14,000
    lines, and the hardest to test, so it comes last. Go's Raft library has no equal in Zig: the
    choice then is a C library, or our own in Raisin, which would fit how the journal is written and tested.
@@ -120,6 +125,7 @@ they print.
 
 - V8 from Deno's builds, not built by us, which takes long and much disk space.
 - nghttp2 for gRPC, not HTTP/2 of our own.
+- gRPC's messages read and written in Zig, not by lib/proto.ray.
 - A cluster's Raft last, and Go kept for clusters until then.
 - Whippet, though its pauses are longer than V8's for programs that keep much.
 - Native programs for Linux on x86-64 first. Others need their own 30 lines of assembly code, and a computer to test them on.

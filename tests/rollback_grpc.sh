@@ -5,6 +5,7 @@
 # they were sent, and none is made again; the old release's pages are
 # served, though the new one's program and templates are given.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "rollback grpc: skipped (no curl)"; exit 0
 fi
@@ -33,13 +34,13 @@ up() { # until $1 answers
   echo "rollback grpc: $1 did not start"; sed 's/^/    /' $d/*.log; exit 1
 }
 serve() {
-  bin/raisinserve --addr=localhost:$shttp --templates=$d/server $ds --grpc=localhost:$p1 \
+  $serve --addr=localhost:$shttp --templates=$d/server $ds --grpc=localhost:$p1 \
     --journal=$d/server.j "$@" $d/server/p.ray >> $d/server.log 2>&1 &
   server=$!
   up $s
 }
 call() {
-  bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=10s \
+  $serve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=10s \
     --journal=$d/client.j "$@" $d/client/p.ray >> $d/client.log 2>&1 &
   client=$!
   up $u
@@ -51,7 +52,7 @@ ask() { # sku, and how many quotes there are to be then
   for _ in $(seq 40); do curl -s $u/ > $d/out.txt; [ "$(grep -o '<p>' $d/out.txt | wc -l)" -ge "$2" ] && return; sleep 0.1; done
   bad "no quote for $1"
 }
-back() { j=$1; shift; bin/raisinserve --journal=$d/$j.j "$@" > $d/out.txt 2>&1; }
+back() { j=$1; shift; $serve --journal=$d/$j.j "$@" > $d/out.txt 2>&1; }
 
 serve; call
 ask plum 1

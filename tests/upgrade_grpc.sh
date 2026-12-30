@@ -5,6 +5,7 @@
 # sent, and none is made again; a request that waits is answered by the new
 # version, which may have another descriptor set.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 command -v curl > /dev/null || { echo "upgrade grpc: skipped (no curl)"; exit 0; }
 d=out/upgrade_grpc
 rm -rf $d; mkdir -p $d/client $d/server
@@ -43,18 +44,18 @@ up() { # until $1 answers
   echo "$name: $1 did not start"; sed 's/^/    /' $d/*.log; exit 1
 }
 serve() {
-  bin/raisinserve --addr=localhost:$shttp --templates=$d/server "${1:-$ds}" --grpc=localhost:$p1 \
+  $serve --addr=localhost:$shttp --templates=$d/server "${1:-$ds}" --grpc=localhost:$p1 \
     --journal=$d/server.j $d/server/p.ray >> $d/server.log 2>&1 &
   server=$!
   up $s
 }
 call() {
-  bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=60s \
+  $serve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=60s \
     --journal=$d/client.j $d/client/p.ray >> $d/client.log 2>&1 &
   client=$!
   up $u
 }
-upgrade() { j=$1; shift; bin/raisinserve --journal=$d/$j.j --upgrade "$@" > $d/out.txt 2>&1; }
+upgrade() { j=$1; shift; $serve --journal=$d/$j.j --upgrade "$@" > $d/out.txt 2>&1; }
 calls() { curl -s $s/ | grep -c '^<p>'; }
 until_calls() { for _ in $(seq 100); do [ "$(calls)" = $1 ] && return; sleep 0.1; done; bad "$2: $(calls) calls, not $1"; }
 go() { curl -s -o /dev/null -d "request=$1" $s/go; }

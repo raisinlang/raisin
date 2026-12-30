@@ -5,7 +5,7 @@
 //! same V8. This answers what serve/host.ray asks. Connections have threads of
 //! their own (web.zig), whose requests wait for that one.
 //!
-//! What host/serve/main.go does, for one server: no groups, copies, readers or gRPC.
+//! What host/serve/main.go does, for one server: no groups, copies or readers.
 const std = @import("std");
 const files = @import("files.zig");
 const command = @import("command.zig");
@@ -17,6 +17,8 @@ const Signer = @import("auth.zig").Signer;
 const auth = @import("auth.zig");
 const live = @import("live.zig");
 const Room = @import("room.zig").Room;
+const Grpc = @import("grpc.zig").Grpc;
+const h2 = @import("h2.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -28,7 +30,7 @@ const after = @import("plain.zig").after;
 
 const USAGE =
     \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
-    \\              [--descriptor_set=FILE] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
+    \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] [--optimize] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
@@ -54,6 +56,10 @@ const Options = struct {
     play: bool = false,
     mode: []const u8 = "",
     replay: bool = false,
+    calls: bool = false, // though it plays
+    grpc: []const u8 = "",
+    targets: std.ArrayList([]const u8) = .empty,
+    timeout: []const u8 = "30s", // of requests and calls
     rollback: []const u8 = "", // the option
     backup: std.ArrayList([]const u8) = .empty, // the options
     upgrade: enum { no, ask, check, make, make_check } = .no, // (make: what the server that is asked has another process do)
@@ -80,6 +86,15 @@ const Options = struct {
             o.replay = o.replay or eql(u8, x, "--replay");
             if (after(x, "--mode=")) |v| o.mode = v;
             try o.run.append(a, x);
+        } else if (after(x, "--grpc=")) |v| {
+            o.grpc = v;
+        } else if (after(x, "--grpc_target=")) |v| {
+            try o.targets.append(a, v);
+        } else if (after(x, "--grpc_timeout=")) |v| {
+            o.timeout = v;
+            if (milliseconds(v) == null) return false;
+        } else if (eql(u8, x, "--calls")) {
+            o.calls = true;
         } else if (eql(u8, x, "--rollback") or after(x, "--rollback=") != null) {
             o.rollback = x;
         } else if (after(x, "--backup=") != null or after(x, "--restore=") != null or after(x, "--until=") != null) {
@@ -96,7 +111,7 @@ const Options = struct {
     }
 };
 
-const LACKS = [_][]const u8{ "--grpc", "--grpc_target", "--grpc_timeout", "--readers", "--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--backups_timeout", "--replace-after", "--balance", "--load" };
+const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--failover", "--accept-loss", "--backups", "--backups_timeout", "--replace-after", "--balance", "--load" };
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -139,7 +154,7 @@ fn say(comptime f: []const u8, args: anytype) void {
 
 /// What the thread of the program is to do; it is of the one who asks, who waits.
 const Job = struct {
-    kind: enum { page, answered, tick, stop, held },
+    kind: enum { page, answered, tick, stop, held, grpc },
     held: *live.Switch = undefined,
     a: Allocator = gpa,
     request: Page = undefined,
@@ -150,7 +165,7 @@ const Job = struct {
     done: std.Io.Event = .unset,
 };
 
-const Serve = struct {
+pub const Serve = struct {
     handler: web.Handler = .{ .answer = answerPage },
     asked: Raisin.Asked = .{ .answer = answerQuestion, .leaves = leaves, .print = print },
     a: Allocator, // for as long as it runs
@@ -169,9 +184,12 @@ const Serve = struct {
     more: std.Io.Condition = .init,
     jobs: std.ArrayList(*Job) = .empty, // (with mutex)
     ticks: bool = false, // is there one among them?
+    looks: Job = .{ .kind = .grpc },
     server: ?*web.Server = null,
     switcher: live.Server = .{ .begin = beginSwitch, .pause = pause_, .stop = stopProgram, .again = again },
     switches: ?*live.Listener = null,
+    grpc: ?*Grpc = null,
+    plan: ?Value = null, // serve/grpc.ray's, of the program that is to start
     room: ?*Room = null, // on the journal's disk
 
     fn failed(s: *Serve, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
@@ -250,6 +268,7 @@ const Serve = struct {
         try s.check("not upgraded");
         s.signer = try .init(a, "", &s.why);
         try s.startRay();
+        try s.startGrpc(false, true);
         const config = try s.prepare(.given);
         const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{config}), .{ .allocate = .alloc_always });
         return s.raisinTo(try std.mem.concat(a, []const u8, &.{ &.{ if (o.upgrade == .make_check) "--upgrade=check" else "--upgrade", "--live" }, config.run[2..], more }), null, null);
@@ -267,6 +286,7 @@ const Serve = struct {
         if (o.now.len > 0) s.fixed = seconds(o.now);
         s.shared = try .init(a);
         const given = o.journal.len > 0;
+        var uncalled = false; // are calls to other systems off?
         o.journal = try s.journalOf();
         if (o.play and o.journal.len > 0) {
             // (the journal of a real server isn't touched: journal/copy.ray)
@@ -274,8 +294,9 @@ const Serve = struct {
             try argv.appendSlice(a, &.{ try with(a, "--journal=", o.journal), "--mode=play", "--play_on" });
             if (o.fresh) try argv.append(a, "--fresh");
             const out = try s.raisin(argv.items) orelse return 1;
-            const on = std.json.parseFromSliceLeaky(struct { path: []const u8 }, a, out, .{ .ignore_unknown_fields = true }) catch return 1;
+            const on = std.json.parseFromSliceLeaky(struct { path: []const u8, copy: bool = false }, a, out, .{ .ignore_unknown_fields = true }) catch return 1;
             o.journal = on.path;
+            uncalled = on.copy and !o.calls;
         } else if (o.fresh) return s.failed("--fresh is for --mode=play with a --journal", .{});
         if (o.journal.len > 0) {
             if (files.exists(try with(a, o.journal, ".groups")))
@@ -293,12 +314,25 @@ const Serve = struct {
         if (o.secret.len == 0 and o.journal.len > 0) o.secret = try with(a, o.journal, ".secret");
         s.signer = try .init(a, o.secret, &s.why);
         try s.startRay();
+        try s.startGrpc(uncalled, false);
         const config = try s.prepare(.either);
         // (an address in use is found before the program starts)
+        var grpc_name: []const u8 = "";
         var server: ?web.Server = if (eql(u8, o.addr, "none")) null else try .listen(a, o.addr, &s.handler, &s.why);
+        if (o.grpc.len > 0) {
+            var called: web.Server = try .listen(a, o.grpc, &s.handler, &s.why);
+            s.grpc.?.server = .{ .fd = called.fd, .handler = &s.grpc.?.handler };
+            grpc_name = if (starts(u8, called.name, "unix:")) called.name else std.mem.trimEnd(u8, called.name["http://".len..], "/");
+            called = undefined;
+        }
         _ = try s.call("start", .{config});
+        if (s.grpc) |g| try g.setup(s.plan.?, true);
         try s.watch();
         _ = try std.Thread.spawn(.{}, tick, .{s});
+        if (s.grpc) |g| if (g.server) |*x| {
+            say("grpc://{s}", .{grpc_name});
+            _ = try std.Thread.spawn(.{}, h2.Server.work, .{x});
+        };
         if (server) |*w| {
             s.server = w;
             say("{s}", .{w.name});
@@ -395,7 +429,9 @@ const Serve = struct {
         run: []const []const u8,
         options: []const []const u8,
         releases: ?[]const []const u8,
-        extra: []const []const u8 = &.{},
+        extra: []const Value = &.{},
+        feed: []const Value = &.{}, // the variables to follow
+        lazy: []const Value = &.{}, // ... while no page is asked for
         @"resume": bool = false,
     };
 
@@ -420,7 +456,10 @@ const Serve = struct {
             .options = o.run.items,
             .releases = if (!recording) null else if (site.descriptor.len > 0) try a.dupe([]const u8, &.{site.descriptor}) else &.{},
         };
-        if (!recording) return x;
+        if (!recording) {
+            _ = try s.planned(&x, which == .recorded);
+            return x;
+        }
         if (which == .recorded or which == .either and !o.release and try s.rolledBack()) {
             const args = if (which == .recorded) try a.dupe([]const u8, &.{ "--which", try with(a, "--journal=", o.journal), "--releases", "--resume" }) else blk: {
                 const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{x}), .{ .allocate = .alloc_always });
@@ -435,14 +474,73 @@ const Serve = struct {
                 if (found.descriptor) |d| x.descriptor = d;
                 x.@"resume" = true;
                 x.run = try std.mem.concat(a, []const u8, &.{ &own, &.{ try with(a, "--journal=", o.journal), "--savestate" } });
+                _ = try s.planned(&x, true);
                 return x;
             }
             if (which == .recorded) return s.failed("the current release was recorded without what it is served from", .{});
         }
         // (what it is served from is recorded with a release)
         const text = try std.fmt.allocPrint(a, "--release_site={f}", .{std.json.fmt(site, .{})});
-        x.run = try std.mem.concat(a, []const u8, &.{ x.run, &.{text} });
+        x.run = try std.mem.concat(a, []const u8, &.{ x.run, &.{text}, try s.planned(&x, false) });
         return x;
+    }
+
+    // What the program serves and calls over gRPC (serve/grpc.ray's plan), which is noted in x. The options
+    // that say what is sent to other systems, which are recorded with a release.
+    fn planned(s: *Serve, x: *Config, recorded: bool) ![]const []const u8 {
+        const g = s.grpc orelse return &.{};
+        const a = s.a;
+        const methods = g.read(a, x.descriptor) catch |e| return s.failed("{s}: {s}", .{ x.descriptor, if (e == error.Failed) "not a descriptor set" else files.why(e) });
+        var targets: std.json.ArrayHashMap([]const u8) = .{};
+        for (g.targets) |t| try targets.map.put(a, t.service, t.to.address);
+        const plan = try std.json.parseFromSliceLeaky(Value, a, try s.call("grpc.plan", .{ x.program, methods, targets, x.templates }), .{ .parse_numbers = false, .allocate = .alloc_always });
+        const get = struct {
+            fn get(p: Value, name: []const u8) []const Value {
+                return p.object.get(name).?.array.items;
+            }
+        }.get;
+        if (get(plan, "errors").len > 0) {
+            var text: std.ArrayList(u8) = .empty;
+            for (get(plan, "errors"), 0..) |e, i| try text.print(a, "{s}grpc: {s}", .{ if (i > 0) "\nraisin: " else "", e.string });
+            return s.failed("{s}", .{text.items});
+        }
+        if (s.o.grpc.len > 0 and get(plan, "served").len == 0 and !recorded)
+            return s.failed("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)", .{});
+        try g.follow(plan);
+        s.plan = plan;
+        x.extra = get(plan, "extra");
+        // (no pages: only what gRPC needs is followed; else that, while no page is asked for)
+        if (eql(u8, s.o.addr, "none")) x.feed = get(plan, "feed") else if (get(plan, "served").len > 0) x.lazy = get(plan, "feed");
+        var out: std.ArrayList([]const u8) = .empty;
+        for (get(plan, "served")) |m| {
+            const name = m.object.get("name").?.string;
+            try out.append(a, try std.fmt.allocPrint(a, "--publishes={s}_response:{s}", .{ name, plan.object.get("sent_by").?.object.get(name).?.string }));
+        }
+        for (get(plan, "called")) |m| try out.append(a, try std.fmt.allocPrint(a, "--publishes={s}_call", .{m.object.get("name").?.string}));
+        return out.items;
+    }
+
+    // apart: only what is to be known to prepare.
+    fn startGrpc(s: *Serve, uncalled: bool, apart: bool) !void {
+        const a = s.a;
+        const o = &s.o;
+        if (o.grpc.len == 0 and o.targets.items.len == 0) return;
+        if (s.descriptor().len == 0) return s.failed("--grpc and --grpc_target need --descriptor_set=FILE, for the services", .{});
+        try h2.init();
+        const g = try gpa.create(Grpc);
+        const targets = try a.alloc(@import("grpc.zig").Target, o.targets.items.len);
+        for (targets, o.targets.items) |*t, x| {
+            const eq = std.mem.indexOfScalar(u8, x, '=');
+            t.* = .{ .service = if (eq) |i| x[0..i] else "", .to = .{ .address = if (eq) |i| x[i + 1 ..] else x, .handler = &g.caller } };
+        }
+        g.* = .{
+            .s = s,
+            .targets = targets,
+            .timeout = milliseconds(o.timeout).?,
+            .uncalled = uncalled,
+            .calls = if (apart or o.journal.len == 0) null else try @import("calls.zig").CallLog.read(o.journal, &s.why),
+        };
+        s.grpc = g;
     }
 
     const Site = struct { program: []const u8 = "", templates: []const u8 = "", descriptor: []const u8 = "" };
@@ -458,8 +556,24 @@ const Serve = struct {
     // ---- the thread of the program
 
     // Calls serve/main.ray: its value, as JSON; ray.body is there until the next call.
-    fn call(s: *Serve, name: []const u8, args: anytype) ![]const u8 {
-        const got = s.ray.call(name, args) catch |e| return if (e == error.Failed) s.failed("{s}", .{s.ray.why}) else e;
+    pub fn call(s: *Serve, name: []const u8, args: anytype) ![]const u8 {
+        s.afterwards();
+        return s.called_(s.ray.call(name, args));
+    }
+
+    /// The same of two texts, of which the first has no tab.
+    pub fn tell(s: *Serve, name: []const u8, one: []const u8, two: []const u8) ![]const u8 {
+        s.afterwards();
+        return s.called_(s.ray.tell(name, one, two));
+    }
+
+    // What the last call left to do, now that its answer is out.
+    fn afterwards(s: *Serve) void {
+        s.ray.rest() catch |e| say("{s}", .{if (e == error.Failed) s.ray.why else files.why(e)});
+    }
+
+    fn called_(s: *Serve, answer_: anyerror![]const u8) ![]const u8 {
+        const got = answer_ catch |e| return if (e == error.Failed) s.failed("{s}", .{s.ray.why}) else e;
         const body = s.ray.body;
         if (!s.settled()) return s.failed("the program has ended: its journal can't be written", .{});
         s.ray.body = body;
@@ -480,27 +594,37 @@ const Serve = struct {
                     continue;
                 },
                 // (an alarm that is due waits for room)
-                .tick => if (s.full()) {} else if (s.call("tick", .{})) |_| {
+                .tick => if (s.full()) {} else if (s.call("tick", .{})) |due| {
                     complained = false;
+                    // (an alarm's update may make calls, and answer requests)
+                    if (s.grpc) |g| if (eql(u8, due, "true")) g.after();
                 } else |e| {
                     if (!complained) say("{s}", .{s.reason(e)});
                     complained = true;
                 },
+                .grpc => {
+                    s.grpc.?.work();
+                    s.afterwards();
+                    continue;
+                },
                 .page, .answered => if (j.kind == .page and s.full() and !reads(j.request)) {
                     j.answer = web.Answer.text(j.a, 503, "the disk is nearly full") catch .{ .status = 503 };
                     j.answer.headers = &.{ .{ .name = "Content-Type", .value = "text/plain; charset=utf-8" }, .{ .name = "Retry-After", .value = "10" } };
-                } else s.page(j) catch |e| {
+                } else if (s.page(j)) |_| {
+                    if (s.grpc) |g| if (j.kind == .page and !reads(j.request)) g.after(); // (a post may do the same)
+                } else |e| {
                     const why = s.reason(e);
                     files.put(2, why);
                     files.put(2, "\n");
                     j.answer = web.Answer.text(j.a, 500, why) catch .{ .status = 500 };
                 },
             }
+            if (j.kind == .tick) if (s.grpc) |g| g.look();
             j.done.set(files.io);
         }
     }
 
-    fn full(s: *const Serve) bool {
+    pub fn full(s: *const Serve) bool {
         return if (s.room) |r| r.full() else false;
     }
 
@@ -509,7 +633,7 @@ const Serve = struct {
         return (eql(u8, r.method, "GET") or eql(u8, r.method, "HEAD")) and !eql(u8, r.path, "/admin") and !starts(u8, r.path, "/admin/");
     }
 
-    fn reason(s: *Serve, e: anyerror) []const u8 {
+    pub fn reason(s: *Serve, e: anyerror) []const u8 {
         return if (e == error.Failed) std.mem.trim(u8, s.why, " \n") else files.why(e);
     }
 
@@ -554,6 +678,11 @@ const Serve = struct {
         s.more.signal(files.io);
     }
 
+    /// There is something for gRPC to do.
+    pub fn look(s: *Serve) void {
+        s.give(&s.looks) catch @panic("no memory");
+    }
+
     // Has that thread do it, and waits.
     fn do(s: *Serve, j: *Job) !void {
         try s.give(j);
@@ -574,7 +703,7 @@ const Serve = struct {
         };
     }
 
-    const Question = enum { now, is_file, list_dir, append_file, spawn, converse, hash_password, check_password, sign, unsign };
+    const Question = enum { now, is_file, list_dir, append_file, spawn, converse, hash_password, check_password, sign, unsign, early };
 
     fn answer(s: *Serve, a: Allocator, q: []const u8, arg: []const u8) !?[]const u8 {
         const nl = std.mem.indexOfScalar(u8, arg, '\n') orelse arg.len;
@@ -609,6 +738,11 @@ const Serve = struct {
             .check_password => return if (auth.check(a, rest, first)) "1" else "0",
             .sign => return try s.signer.sign(a, arg),
             .unsign => return s.signer.unsign(a, arg),
+            .early => {
+                if (!s.settled()) return s.failed("the program has ended", .{});
+                try s.grpc.?.early(arg);
+                return "";
+            },
         }
     }
 
@@ -654,6 +788,7 @@ const Serve = struct {
     // The program has ended by itself: its journal is closed.
     fn ended(s: *Serve, status: i32) void {
         s.how = std.fmt.allocPrint(s.a, "exit status {d}", .{status}) catch "";
+        if (s.grpc) |g| g.health.shutdown();
         if (s.called.?.journal) |j| j.close() catch {};
     }
 
@@ -714,6 +849,9 @@ const Serve = struct {
                 if (n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
                 const mode = if (u.mode.len > 0) u.mode else o.mode;
                 if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
+                if (o.grpc.len > 0) try argv.append(a, try with(a, "--grpc=", o.grpc));
+                for (o.targets.items) |t| try argv.append(a, try with(a, "--grpc_target=", t));
+                if (eql(u8, o.addr, "none")) try argv.append(a, "--addr=none");
                 if (u.release) try argv.append(a, "--release");
                 if (u.replay) try argv.append(a, "--replay");
                 try argv.append(a, n.program);
@@ -770,6 +908,7 @@ const Serve = struct {
             say("{s}", .{s.why});
         }
         _ = try s.call("start", .{try s.prepare(.recorded)});
+        if (s.grpc) |g| try g.setup(s.plan.?, false);
     }
 
     // ---- the other threads
@@ -818,7 +957,11 @@ const Serve = struct {
     }
 
     fn drain(s: *Serve) void {
+        // (the pages go on while gRPC's requests are answered: what a form sends may answer one)
+        const until = h2.clock() + @as(i64, @intCast(milliseconds(s.o.timeout).?));
+        if (s.grpc) |g| g.drain(until);
         if (s.server) |w| w.close(5000);
+        if (s.grpc) |g| g.idle(until); // (calls that the last requests made)
         s.stop();
     }
 
@@ -1014,4 +1157,13 @@ fn seconds(text: []const u8) ?f64 {
     const m = std.fmt.parseInt(u8, rest[4..6], 10) catch return null;
     const off = @as(f64, @floatFromInt(@as(i64, h) * 3600 + @as(i64, m) * 60));
     return if (rest[0] == '+') base - off else base + off;
+}
+
+// As Go has a duration: 300ms, 1.5s, 2m, 1h.
+fn milliseconds(x: []const u8) ?u64 {
+    for ([_]struct { []const u8, f64 }{ .{ "ms", 1 }, .{ "s", 1000 }, .{ "m", 60_000 }, .{ "h", 3_600_000 } }) |u| if (std.mem.endsWith(u8, x, u[0])) {
+        const n = std.fmt.parseFloat(f64, x[0 .. x.len - u[0].len]) catch return null;
+        return if (n > 0 and n < 1e9) @trunc(n * u[1]) else null;
+    };
+    return null;
 }

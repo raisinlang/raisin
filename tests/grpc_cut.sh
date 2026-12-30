@@ -5,6 +5,7 @@
 # for a form, and tests/grpc/caller.ray, with a journal, calls it and is
 # killed.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "grpc cut: skipped (no curl)"; exit 0
 fi
@@ -27,7 +28,7 @@ up() { # up <url> <log>
   bad "a server did not start"; sed 's/^/    /' $2; exit 1
 }
 call() {
-  bin/raisinserve --addr=${u#http://} $ds --journal=$j --grpc_target=$grpc --grpc_timeout=20s \
+  $serve --addr=${u#http://} $ds --journal=$j --grpc_target=$grpc --grpc_timeout=20s \
     tests/grpc/caller.ray > out/grpc_cut_caller.log 2>&1 &
   caller=$!
   up $u out/grpc_cut_caller.log
@@ -50,7 +51,7 @@ release() { curl -s -o /dev/null -d "Place_request_id=$1" $s/release; }
 # what the caller shows: "1 bob" for a reply, "1 UNAVAILABLE" for a failure
 shown() { curl -s $u/ | grep '^<p>' | sed 's/.*Place \([0-9]*\)[^:]*: \([^:,]*\).*/\1 \2/' | sort -n | tr '\n' ' '; }
 
-bin/raisinserve --journal=none --addr=${s#http://} $ds --grpc=$grpc tests/grpc_once/once.ray > out/grpc_cut_server.log 2>&1 &
+$serve --journal=none --addr=${s#http://} $ds --grpc=$grpc tests/grpc_once/once.ray > out/grpc_cut_server.log 2>&1 &
 server=$!
 trap 'kill -9 $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT
 up $s out/grpc_cut_server.log
@@ -84,10 +85,10 @@ is "the next call" "$(shown)" "1 ann 2 UNAVAILABLE 3 UNAVAILABLE 4 UNAVAILABLE 5
 again true
 restored() {
   rm -rf $j.backup
-  { bin/raisinserve --journal=$j --backup=$j.backup
+  { $serve --journal=$j --backup=$j.backup
     n=$(grep -n '"ed"' $j | tail -1 | cut -d: -f1)
     rm -rf $j $j.[!b]*
-    bin/raisinserve --journal=$j --restore=$j.backup --until=$((n - 1)); } > out/grpc_cut_backup.log 2>&1 || cat out/grpc_cut_backup.log
+    $serve --journal=$j --restore=$j.backup --until=$((n - 1)); } > out/grpc_cut_backup.log 2>&1 || cat out/grpc_cut_backup.log
 }
 again restored
 is "a reply left out by --until" "$(shown)" "1 ann 2 UNAVAILABLE 3 UNAVAILABLE 4 UNAVAILABLE 5 UNAVAILABLE "

@@ -7,6 +7,7 @@
 # gets the reply, which is there after a restart. And a server whose program
 # is killed says NOT_SERVING.
 cd "$(dirname "$0")/.."
+serve=${RAISINSERVE:-bin/raisinserve} # or "bin/raisin serve"
 if ! command -v curl > /dev/null; then
   echo "grpc stop: skipped (no curl)"; exit 0
 fi
@@ -29,12 +30,12 @@ up() { # up <url> <log>
   bad "a server did not start"; sed 's/^/    /' $2; exit 1
 }
 serve() {
-  bin/raisinserve --journal=none --addr=${s#http://} $ds --grpc=$grpc --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_stop_server.log 2>&1 &
+  $serve --journal=none --addr=${s#http://} $ds --grpc=$grpc --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_stop_server.log 2>&1 &
   server=$!
   up $s out/grpc_stop_server.log
 }
 call() {
-  bin/raisinserve --addr=${u#http://} $ds --journal=out/grpc_stop.journal --grpc_target=$grpc --grpc_timeout=20s \
+  $serve --addr=${u#http://} $ds --journal=out/grpc_stop.journal --grpc_target=$grpc --grpc_timeout=20s \
     tests/grpc/caller.ray > out/grpc_stop_caller.log 2>&1 &
   caller=$!
   up $u out/grpc_stop_caller.log
@@ -91,10 +92,12 @@ order ed; lines $s 2
 kill $server; sleep 0.5; kill $server
 ended $server; is "the exit status after two" $? 0
 
-# the program ends by itself (with the process that it runs in)
-serve
-kill -9 $(pgrep -P $server -f serve_node.mjs)
-for _ in $(seq 50); do [ "$(health)" = NOT_SERVING ] && break; sleep 0.1; done
-is "without its program" "$(health)" NOT_SERVING
+if [ "$serve" = bin/raisinserve ]; then # (else that is the server)
+  # the program ends by itself (with the process that it runs in)
+  serve
+  kill -9 $(pgrep -P $server -f serve_node.mjs)
+  for _ in $(seq 50); do [ "$(health)" = NOT_SERVING ] && break; sleep 0.1; done
+  is "without its program" "$(health)" NOT_SERVING
+fi
 [ $fail = 0 ] && echo "grpc stop: ok"
 exit $fail

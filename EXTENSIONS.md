@@ -4672,7 +4672,7 @@ How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIO
     bin/raisinserve examples/order/order.ray      # http://localhost:8080/
 
 `bin/raisin serve`, once that is built (`host/zig/build.sh`), can take the place of `bin/raisinserve` in what
-follows: one process without Go or Node, on the same files. It has no gRPC, `--readers`,
+follows: one process without Go or Node, on the same files. It has no `--readers`,
 groups, clusters or `--load` yet, and refuses them ([design/native.md](design/native.md)).
 
 `bin/raisinserve prog.ray` runs a reactive program and serves pages made
@@ -5558,7 +5558,8 @@ reading these relations:
   update, then finds the answer in its own state.
 - Code: serve/grpc.ray (which methods, the requests, the answers, the
   calls), host/serve/grpc.go (grpc-go, with dynamic messages from the
-  descriptor set; the conversion of messages), typecheck/infer.ray
+  descriptor set; the conversion of messages) or, in `bin/raisin serve`,
+  host/zig/grpc.zig (HTTP/2: h2.zig, messages: proto.zig, the record of calls: calls.zig), typecheck/infer.ray
   (`_grpc_inputs`, `_grpc_outputs`) and proto.ray (`grpc_struct`).
   Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
   -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
@@ -5568,7 +5569,7 @@ reading these relations:
   tests/grpc.sh (three servers: prices, shop and
   tests/grpc/caller.ray, driven by forms; then tests/grpc/quotes.ray and
   tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
-  stopping: host/serve/stop.go), tests/types/grpc.ray,
+  stopping: host/serve/stop.go), tests/h2.mjs (what is malformed), tests/types/grpc.ray,
   err_grpc.ray.
 
 ### Several cores
