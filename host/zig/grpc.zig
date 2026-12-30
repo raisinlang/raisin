@@ -246,6 +246,8 @@ pub const Grpc = struct {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         const m = found orelse {
             defer arena.deinit();
+            // (it may not have started yet)
+            if (g.passer) |p| if (!p.k.takes()) return p.pass(s, data, true);
             return s.end(null, try notServed(arena.allocator(), path));
         };
         if (s.timeout == 0) {
