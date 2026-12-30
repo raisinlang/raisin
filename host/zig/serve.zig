@@ -851,7 +851,7 @@ pub const Serve = struct {
         _ = try std.Thread.spawn(.{}, tick, .{s});
         if (o.group.len > 0) {
             if (s.grpc) |g| {
-                g.server.?.ordered = true;
+                if (g.server) |*x| x.ordered = true;
                 var all: std.ArrayList(u8) = .empty;
                 for (try g.services(a)) |x| try all.print(a, " {s}", .{x});
                 std.debug.print("{s}{s}\n", .{ std.mem.trimEnd(u8, groups.SERVES, " "), all.items });

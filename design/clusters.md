@@ -94,6 +94,23 @@ to win that has an older log.)
 
 A copy that comes to that entry without the files gets another's whole journal.
 
+## Groups on several servers
+
+(Not built yet.) **Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
+as for the groups of a server alone. So all that is said above, from the lead given by hand to a copy that lacks too much, is there for each group already. What is new is in the process in front:
+
+- **The list.** The fronts agree on one more log, without a program: which servers there are, `--backups`, the keys, how many groups, and for each group which servers are to have a copy, the one that
+  should lead first. The front that leads that log works it out, in Raisin, from who is there: as Go's placing.go did.
+- **Each front does what the list says for its own server:** it starts a process for a group that it is to have, which joins the group's others. It tells a group's leader which servers its copies
+  are to be on. That changes one copy at a time (servers.ray), so nothing is refused meanwhile. A process whose server isn't among them any more ends, and its files are put aside.
+- **One port.** A connection says first which group it is for. The front hands the connection itself to that group's process (a file descriptor, over a unix socket), so it reads and copies nothing of it, and is not
+  in the way of what the copies say to each other.
+- **A request** goes to the process of its group, if there is one here, which passes it on to the one that leads if it doesn't. If there is none here, the front asks a server that has a copy.
+- **A related request** goes to all groups, and all have to take it in one order. The server that keeps the list gives that order: others send it theirs.
+- **Pages** ask each group here, or on a server that has it, for its part of the state, as in front of a server's own groups.
+- **Upgrades and rollbacks** go to each group in turn. The new program is checked against all of them first.
+- **A backup that only keeps the journal** comes after that: a copy whose Raft takes part, and whose program doesn't run.
+
 ## In which order
 
 Each step is a pull request, and ends with the tests that Go's server passes for the same thing.
