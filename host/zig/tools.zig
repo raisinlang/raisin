@@ -138,6 +138,7 @@ pub const Tools = struct {
     other: bool = false, // is it another than raisin's own?
     compiler_bytes: []const u8 = "",
     compiler_id: []const u8 = "",
+    base_bytes: []const u8 = "", // what programs are compiled against
     checker: ?*engine.Module = null,
     checker_bytes: []const u8 = "",
     checker_id: []const u8 = "",
@@ -181,36 +182,29 @@ pub const Tools = struct {
             }
         }.less);
         const full = try files.resolve(a, src);
-        const base = std.fs.path.basename(full);
-        const stem = if (std.mem.endsWith(u8, base, ".ray")) base[0 .. base.len - 4] else base;
+        const file = std.fs.path.basename(full);
+        const stem = if (std.mem.endsWith(u8, file, ".ray")) file[0 .. file.len - 4] else file;
         const tag = try std.mem.join(a, "-", names.items);
         return std.fmt.allocPrint(a, "{s}/" ++ CACHE_DIR ++ "/{s}{s}{s}.wasm", .{ std.fs.path.dirname(full).?, stem, if (tag.len > 0) "." else "", tag });
     }
 
-    /// The Wasm of src, compiled if needed. error.Failed: t.why says why not.
+    /// The program src, compiled if needed, with its base (wasm.zig's joined). error.Failed: t.why
+    /// says why not.
     pub fn compile(t: *Tools, src: []const u8, flags: Flags) ![]const u8 {
-        return t.compileAt(src, flags, try t.cachePath(src, flags), "");
+        const names = wasm.custom(try t.base(), "raisin.names").?;
+        const bytes = try t.compileAt(src, flags, try t.cachePath(src, flags), names);
+        const own = wasm.without(bytes, SECTION);
+        return wasm.joined(t.a, own, try t.base(), bytes[own.len..]);
     }
 
-    /// As compile, but against a base (compiler/link.ray), which takes a
-    /// fraction of the time.
-    pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
-        const a = t.a;
-        const base = try t.baseFor(flags);
-        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
-        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
-        return .{ .bytes = bytes, .base = try t.load(base) };
-    }
-
-    /// The base (compiler/link.ray) for programs compiled with flags.
-    pub fn baseFor(t: *Tools, flags: Flags) ![]const u8 {
-        const a = t.a;
-        var own: std.ArrayList([]const u8) = .empty;
-        try own.append(a, "--as_base");
-        for (flags) |f| if (std.mem.eql(u8, f, "--starlarkcompat")) try own.append(a, f);
-        const lib = try std.fmt.allocPrint(a, "{s}/lib/base.ray", .{t.root});
-        const place = try t.cachePath(lib, if (t.other) try std.mem.concat(a, []const u8, &.{ own.items, &.{"--other"} }) else own.items);
-        return t.compileAt(lib, own.items, place, "");
+    /// The base (compiler/link.ray) of the programs that this compiles.
+    pub fn base(t: *Tools) ![]const u8 {
+        if (t.base_bytes.len == 0) {
+            const lib = try std.fmt.allocPrint(t.a, "{s}/lib/base.ray", .{t.root});
+            const bytes = try t.compileAt(lib, &.{}, try t.cachePath(lib, if (t.other) &.{"--whole-other"} else &.{"--whole"}), "");
+            t.base_bytes = wasm.without(bytes, SECTION);
+        }
+        return t.base_bytes;
     }
 
     /// The compiler, to run as any program.
@@ -220,7 +214,8 @@ pub const Tools = struct {
         return t.compiler.?;
     }
 
-    // names: what the base has that flags name, if they do.
+    // What the compiler made of src, which is kept at path without its base. names: what that has;
+    // none: it is to have all itself.
     fn compileAt(t: *Tools, src: []const u8, flags: Flags, path: []const u8, names: []const u8) ![]const u8 {
         const a = t.a;
         if (!files.exists(src)) return t.failed("raisin: ENOENT: no such file or directory, stat '{s}'", .{src});
@@ -232,19 +227,23 @@ pub const Tools = struct {
         }
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
         var r = Run{ .a = a, .names = names };
-        try t.compileWith(t.compiler.?, &r, src, flags);
+        try t.compileWith(t.compiler.?, &r, src, try against(t.a, flags, names));
         const bytes = try withHeader(a, r.result.?, .{ .version = VERSION, .compiler = t.compiler_id, .name = src, .flags = flags, .deps = r.deps.values() });
         _ = files.replace(a, path, bytes); // (if it can't be kept, it is compiled again next time)
         return bytes;
     }
 
-    /// The Wasm of a program made of files from there, which isn't kept.
+    fn against(a: Allocator, flags: Flags, names: []const u8) !Flags {
+        return if (names.len == 0) flags else std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
+    }
+
+    /// As compile, a program made of files from there, which isn't kept.
     pub fn compileFrom(t: *Tools, from: *const Files, src: []const u8, flags: Flags) ![]const u8 {
         if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
-        var r = Run{ .a = t.a, .from = from };
-        try t.compileWith(t.compiler.?, &r, src, flags);
-        return r.result.?;
+        var r = Run{ .a = t.a, .from = from, .names = wasm.custom(try t.base(), "raisin.names").? };
+        try t.compileWith(t.compiler.?, &r, src, try against(t.a, flags, r.names));
+        return wasm.joined(t.a, r.result.?, try t.base(), "");
     }
 
     /// A check of such a program, with the checker's options.
@@ -291,12 +290,12 @@ pub const Tools = struct {
         }
     }
 
-    /// src as Zig, for native.zig, as the unit of that name.
+    /// src as Zig, for native.zig, as the unit of that name: the base, or a program compiled against it.
     pub fn translate(t: *Tools, src: []const u8, flags: Flags, unit: []const u8) ![]const u8 {
         const own = try std.fmt.allocPrint(t.a, "{s}/compiler/native.ray", .{t.root});
         const translator = try t.load(try t.compile(own, &TOOL_FLAGS));
-        var r = Run{ .a = t.a };
-        try t.compileTo(translator, &r, src, flags, try std.fmt.allocPrint(t.a, "{s}.zig", .{unit}));
+        var r = Run{ .a = t.a, .names = if (std.mem.eql(u8, unit, "base")) "" else wasm.custom(try t.base(), "raisin.names").? };
+        try t.compileTo(translator, &r, src, try against(t.a, flags, r.names), try std.fmt.allocPrint(t.a, "{s}.zig", .{unit}));
         return r.result.?;
     }
 
@@ -530,14 +529,8 @@ fn header(a: Allocator, bytes: []const u8) ?std.json.ObjectMap {
 }
 
 fn withHeader(a: Allocator, bytes: []const u8, h: anytype) ![]const u8 {
-    var body: std.Io.Writer.Allocating = .init(a);
-    try body.writer.writeUleb128(SECTION.len);
-    try body.writer.writeAll(SECTION);
-    try std.json.Stringify.value(h, .{}, &body.writer);
     var out: std.Io.Writer.Allocating = .init(a);
     try out.writer.writeAll(bytes);
-    try out.writer.writeByte(0);
-    try out.writer.writeUleb128(body.written().len);
-    try out.writer.writeAll(body.written());
+    try wasm.section(&out.writer, SECTION, try std.json.Stringify.valueAlloc(a, h, .{}));
     return out.written();
 }

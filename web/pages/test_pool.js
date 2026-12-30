@@ -10,7 +10,7 @@ const newWorker = () => new Worker(new URL("test_worker.js", import.meta.url), {
 
 export class Tools {
   constructor() {
-    this.stock = null; // a promise of the site's: {compiler, checker, name}
+    this.stock = null; // a promise of the site's: {compiler, checker, base, own: base, name}
     this.built = null; // {key, promise}: made from the changes
   }
 
@@ -21,20 +21,20 @@ export class Tools {
       if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
       return { module: await WebAssembly.compile(await r.arrayBuffer()), url: r.url };
     };
-    return (this.stock ??= Promise.all([get("compiler.wasm"), get("typecheck.wasm")]).then(
-      ([compiler, checker]) => ({ compiler: compiler.module, checker: checker.module, name: new URL(compiler.url).search.slice(1) })));
+    return (this.stock ??= Promise.all([get("compiler.wasm"), get("typecheck.wasm"), get("base.wasm")]).then(
+      ([compiler, checker, base]) => ({ compiler: compiler.module, checker: checker.module, base: base.module, own: base.module, name: new URL(compiler.url).search.slice(1) })));
   }
 
   /**
    * What a worker needs to run programs with the files as they are now:
-   * {from (repo_reader.js), modules: {compiler, checker}, or null: the
+   * {from (repo_reader.js), modules: {compiler, checker, base}, or null: the
    * site's do, changed: the sources of theirs that were changed}.
    * say(text): what is going on.
    */
   async ready(say = () => {}) {
     const [from, { changed, key }] = await Promise.all([source(), changes(SOURCES)]);
     if (!changed.length) return { from, modules: null, changed };
-    const { compiler, name } = await this.published();
+    const { compiler, own, name } = await this.published();
     if (this.built?.key !== key) {
       this.built?.worker.terminate();
       const worker = newWorker();
@@ -43,7 +43,7 @@ export class Tools {
         worker.onerror = (e) => reject(new Error(e.message || "the worker failed"));
       }).finally(() => worker.terminate());
       this.built = { key, promise, worker };
-      worker.postMessage({ type: "build", from, compiler, name: `${name}&${key}` });
+      worker.postMessage({ type: "build", from, compiler, own, name: `${name}&${key}` });
     }
     say("compiling raisin itself with the changes…");
     return { from, modules: await this.built.promise, changed };
@@ -74,7 +74,7 @@ export class TestPool {
     this.stop();
     const run = (this.run_ = { end: () => {} });
     const { from, modules, changed } = await this.tools.ready(say);
-    const { compiler, checker } = modules ?? (await this.tools.published());
+    const { compiler, checker, base, own } = modules ?? (await this.tools.published());
     if (this.run_ !== run) return null;
     say("");
     const queue = [...tests];
@@ -85,7 +85,7 @@ export class TestPool {
         const startOne = () => {
           const w = newWorker();
           this.workers.add(w);
-          w.postMessage({ type: "start", from, compiler, checker });
+          w.postMessage({ type: "start", from, compiler, checker, base, own });
           let test = null, timer = null;
           const next = () => {
             test = queue.shift() ?? null;

@@ -14,7 +14,7 @@ const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
   session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
-  base: loadModule(compileBase([], compilerBytes)),
+  base: loadModule(compileBase(compilerBytes)),
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),

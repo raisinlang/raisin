@@ -1,7 +1,7 @@
 # Compiler driver.
 #
 #   bin/raisin --recursion --starlarkcompat compiler/main.ray -- [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
-#                                   [--descriptor_set=FILE] [--form=FILE...] [--as_base] [--base=NAMES] input.ray output.wasm
+#                                   [--descriptor_set=FILE] [--form=FILE...] [--base=NAMES] input.ray output.wasm
 #   bin/raisin output.wasm        # runs the module's top level
 #   bin/raisin [options] input.ray   # both: compiles only when needed (tools/wasmcache.mjs)
 #
@@ -37,9 +37,11 @@
 # (and that is no gRPC method's message) is a file that the program writes
 # (EXTENSIONS.md, "Files").
 #
-# --as_base: compile lib/base.ray to a base, which programs can share.
-# --base=NAMES: compile the program against a base whose section raisin.names
-# is in file NAMES (compiler/link.ray).
+# --base=NAMES: compile the program against a base, a module that has the
+# runtime and the prelude, whose section raisin.names is in file NAMES
+# (compiler/link.ray): how bin/raisin compiles every program. Without it, the module
+# has them itself, and is a base: lib/base.ray, an empty program, is what
+# programs share, and compiler/stored.wasm the compiler in one piece.
 
 
 load("../lib/wasm.ray", "encode")
@@ -47,7 +49,7 @@ load("host.ray", "write_out")
 load("options.ray", "compile_args")
 
 def main():
-    m, output = compile_args("compiler/main.ray")
+    m, output = compile_args("compiler/main.ray", True)
     wasm = encode(m)
     if type(wasm) == "NoneType":
         fail("encoding failed")  # (as in options.ray: with contagious None)

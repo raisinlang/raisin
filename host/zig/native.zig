@@ -1,11 +1,10 @@
 //! "raisin build": a program as one file of native code (design/native.md).
 //! compiler/native.ray translates it to Zig, native/build.sh compiles that, and
-//! puts it together with the host, the collector and the journal's own programs,
-//! which are only compiled when they changed.
+//! puts it together with the base that it is compiled against, the host, the
+//! collector and the journal's own programs, which are only compiled when they changed.
 const std = @import("std");
 const files = @import("files.zig");
 const Tools = @import("tools.zig").Tools;
-const common = @import("native/common.zig");
 const About = @import("about.zig").About;
 const Site = @import("site.zig").Site;
 
@@ -17,14 +16,16 @@ const Unit = struct { name: []const u8, source: []const u8 }; // (native/common.
 pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, options: []const []const u8, site: ?Site, output: []const u8) !void {
     const a = t.a;
     const source = try t.translate(file, flags, "main");
+    const base = try keptBase(t);
     const dir = try std.fmt.allocPrint(a, "{s}.build{d}", .{ output, std.c.getpid() });
     defer if (files.env("RAISIN_KEEP") == null) std.Io.Dir.cwd().deleteTree(files.io, dir) catch {};
     // (only a program with reactive variables can have a journal)
     var more: std.ArrayList([]const u8) = .empty;
-    const reactive = std.mem.indexOf(u8, source, "\"raisin_h_keep\"") != null;
-    if (reactive) try more.append(a, try kept(t, "journal", &JOURNAL));
-    if (site != null) try more.append(a, try kept(t, "serve", &SERVE));
-    try compile(t, dir, &.{.{ .name = "main", .source = source }});
+    const reactive = std.mem.indexOf(u8, source, "\"f f_prelude._r_start\"") != null;
+    if (reactive) try more.append(a, try kept(t, "journal", &JOURNAL, base));
+    if (site != null) try more.append(a, try kept(t, "serve", &SERVE, base));
+    try more.append(a, base);
+    try compile(t, dir, base, &.{.{ .name = "main", .source = source }});
     try script(t, try std.mem.concat(a, []const u8, &.{ &.{ "program", dir, if (site != null) "serve" else "main" }, more.items }));
     const made = try std.fmt.allocPrint(a, "{s}/program", .{dir});
     if (reactive or site != null) {
@@ -36,8 +37,9 @@ pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, options: []
     try files.rename(made, output);
 }
 
-// Compiles units to objects in dir, which it makes.
-fn compile(t: *Tools, dir: []const u8, units: []const Unit) !void {
+// Compiles units to objects in dir, which it makes. base: where the base is that they were
+// compiled against (keptBase), or null.
+fn compile(t: *Tools, dir: []const u8, base: ?[]const u8, units: []const Unit) !void {
     try std.Io.Dir.cwd().createDirPath(files.io, dir);
     const cpus = std.Thread.getCpuCount() catch 1;
     for (units) |u| {
@@ -46,16 +48,20 @@ fn compile(t: *Tools, dir: []const u8, units: []const Unit) !void {
             const part = try std.fmt.allocPrint(t.a, "{s}/{s}-{d}", .{ dir, u.name, i });
             try std.Io.Dir.cwd().createDirPath(files.io, part);
             try files.write(try std.fmt.allocPrint(t.a, "{s}/prog.zig", .{part}), try partOf(t.a, u.source, i, count));
-            try files.write(try std.fmt.allocPrint(t.a, "{s}/opt.zig", .{part}), try std.fmt.allocPrint(t.a, "pub const part = {d}; pub const count = {d}; pub const unit = \"{s}\"; pub const base = {d};\n", .{ i, count, u.name, common.baseOf(u.name) }));
+            try writeOwn(t, part, u.name, i, count);
         }
     }
-    try script(t, &.{ "units", dir });
+    try script(t, if (base) |b| &.{ "units", dir, b } else &.{ "units", dir });
+}
+
+fn writeOwn(t: *Tools, dir: []const u8, name: []const u8, part: usize, count: usize) !void {
+    try files.write(try std.fmt.allocPrint(t.a, "{s}/own.zig", .{dir}), try std.fmt.allocPrint(t.a, "pub const part = {d};\npub const count = {d};\npub const name = \"{s}\";\n{s}", .{ part, count, name, try files.read(t.a, try std.fmt.allocPrint(t.a, "{s}/host/zig/native/own.zig", .{t.root})) }));
 }
 
 // Zig needs about 35 times a part's size in memory.
 const PART = 12 << 20;
 
-// The functions of a unit that part i of count has, as rt.zig's mine says, and only the types of
+// The functions of a unit that part i of count has, as own.zig's mine says, and only the types of
 // the others (lib/zig.ray's zig_source marks them).
 fn partOf(a: std.mem.Allocator, source: []const u8, i: usize, count: usize) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
@@ -95,24 +101,56 @@ const SERVE = [_]System{
     .{ .name = "serve", .file = "serve/main.ray", .flags = &.{ "--test", "--recursion" } },
 };
 
-// Where those programs are, compiled. This takes most of a minute, so they are
-// kept in $RAISIN_CACHE, by the hash of all that they are made of.
-fn kept(t: *Tools, what: []const u8, comptime all: []const System) ![]const u8 {
+// Where the base is, compiled, with its source as the units see it that are compiled against
+// it: its large functions have no code there. Making it takes a minute or more, so it is
+// kept, as those programs are.
+fn keptBase(t: *Tools) ![]const u8 {
+    const a = t.a;
+    const dir = try keptAt(t, "base", try t.base());
+    if (files.exists(dir)) return dir;
+    files.put(2, "raisin: compiling the runtime, once\n");
+    const temp = try std.fmt.allocPrint(a, "{s}.{d}", .{ dir, std.c.getpid() });
+    defer std.Io.Dir.cwd().deleteTree(files.io, temp) catch {};
+    const source = try t.translate(try std.fmt.allocPrint(a, "{s}/lib/base.ray", .{t.root}), &.{}, "base");
+    try compile(t, temp, null, &.{.{ .name = "base", .source = source }});
+    try files.write(try std.fmt.allocPrint(a, "{s}/base.zig", .{temp}), try partOf(a, source, 1, 1));
+    try writeOwn(t, temp, "base", 1, 1);
+    return keep(t, temp, dir);
+}
+
+// Where what this translator makes of `of` is kept: in $RAISIN_CACHE, by the hash of both.
+fn keptAt(t: *Tools, what: []const u8, of: []const u8) ![]const u8 {
+    const a = t.a;
+    var all: std.ArrayList(u8) = .empty;
+    try all.appendSlice(a, of);
+    for ([_][]const u8{ "lib/zig.ray", "compiler/native.ray", "host/zig/native/build.sh", "host/zig/native/rt.zig", "host/zig/native/own.zig", "host/zig/native/common.zig", "host/zig/native/part.zig" }) |f|
+        try all.appendSlice(a, try files.read(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, f })));
+    // (Zig compiles for the processor that it runs on, and a home may move to another machine)
+    const cpu = files.read(a, "/proc/cpuinfo") catch "";
+    const flags = cpu[std.mem.indexOf(u8, cpu, "\nflags") orelse cpu.len ..];
+    try all.appendSlice(a, flags[0..@min(std.mem.indexOfScalarPos(u8, flags, @min(1, flags.len), '\n') orelse flags.len, flags.len)]);
+    const cache = files.env("RAISIN_CACHE") orelse try std.fmt.allocPrint(a, "{s}/.cache/raisin", .{files.env("HOME") orelse "."});
+    return std.fmt.allocPrint(a, "{s}/{s}-{s}", .{ cache, what, try Tools.hash(a, all.items) });
+}
+
+fn keep(t: *Tools, temp: []const u8, dir: []const u8) ![]const u8 {
+    try script(t, &.{ "clean", temp });
+    files.rename(temp, dir) catch |e| if (!files.exists(dir)) return e; // (another build may have been first)
+    return dir;
+}
+
+// Where those programs are, compiled.
+fn kept(t: *Tools, what: []const u8, comptime all: []const System, base: []const u8) ![]const u8 {
     const a = t.a;
     var of: std.ArrayList(u8) = .empty;
     for (all) |s| try of.appendSlice(a, try t.compile(try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, s.file }), s.flags));
-    for ([_][]const u8{ "lib/zig.ray", "compiler/native.ray", "host/zig/native/build.sh", "host/zig/native/rt.zig", "host/zig/native/common.zig", "host/zig/native/part.zig" }) |f|
-        try of.appendSlice(a, try files.read(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, f })));
-    const cache = files.env("RAISIN_CACHE") orelse try std.fmt.allocPrint(a, "{s}/.cache/raisin", .{files.env("HOME") orelse "."});
-    const dir = try std.fmt.allocPrint(a, "{s}/{s}-{s}", .{ cache, what, try Tools.hash(a, of.items) });
+    const dir = try keptAt(t, what, of.items);
     if (files.exists(dir)) return dir;
     files.put(2, try std.fmt.allocPrint(a, "raisin: compiling the {s}'s own programs, once\n", .{if (all.len == 1) "server" else "journal"}));
     const temp = try std.fmt.allocPrint(a, "{s}.{d}", .{ dir, std.c.getpid() });
     defer std.Io.Dir.cwd().deleteTree(files.io, temp) catch {};
     var units: [all.len]Unit = undefined;
     for (all, &units) |s, *u| u.* = .{ .name = s.name, .source = try t.translate(try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, s.file }), s.flags, s.name) };
-    try compile(t, temp, &units);
-    try script(t, &.{ "clean", temp });
-    files.rename(temp, dir) catch |e| if (!files.exists(dir)) return e; // (another build may have been first)
-    return dir;
+    try compile(t, temp, base, &units);
+    return keep(t, temp, dir);
 }

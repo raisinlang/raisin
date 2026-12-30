@@ -14,8 +14,8 @@ import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "n
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebServer } from "../host/serve_web.mjs";
-import { runModule } from "../host/wasmhost.mjs";
-import { compileServe, compileStar, defaultCompiler, TOOL_FLAGS } from "../tools/wasmcache.mjs";
+import { loadModule, runModule } from "../host/wasmhost.mjs";
+import { compileBase, compileServe, compileStar, defaultCompiler, TOOL_FLAGS } from "../tools/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const U = "http://localhost:18473";
@@ -32,14 +32,15 @@ function add(dir, at) {
 add(join(ROOT, "examples/spa"), "/app/spa");
 for (const f of ["admin.css", "admin.js"]) files.set(`/raisin/serve/${f}`, readFileSync(join(ROOT, "serve", f)));
 
-const serve = new WebAssembly.Module(compileServe());
-const compiler = new WebAssembly.Module(defaultCompiler());
-const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
+const serve = loadModule(compileServe());
+const compiler = loadModule(defaultCompiler());
+const base = loadModule(compileBase());
+const checker = loadModule(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 const store = new Map();
 const now = () => Date.parse("2026-12-10T20:00:00Z");
 let log = "";
 const server = () => {
-  const s = new WebServer({ serve, compiler, checker, files, store, now, log: (t) => (log += t) });
+  const s = new WebServer({ serve, compiler, base, checker, files, store, now, log: (t) => (log += t) });
   s.start({ program: "/app/spa/spa.ray", journal: "/data/spa.journal" });
   return s;
 };
@@ -126,7 +127,7 @@ $for least(query.v)
 of $least.of
 $endfor
 `));
-const q = new WebServer({ serve, compiler, checker, files, store: new Map(), now, log: (t) => (log += t) });
+const q = new WebServer({ serve, compiler, base, checker, files, store: new Map(), now, log: (t) => (log += t) });
 q.start({ program: "/app/q/q.ray", journal: "/data/q.journal" });
 const ask = (path, query = {}, form = null) => {
   const res = q.handle({ method: form ? "POST" : "GET", path, query, referer: `${U}/`, origin: "", host: "localhost:18473", form: form ?? {} }, { jar: null });
@@ -143,7 +144,7 @@ if (JSON.stringify(asked) !== JSON.stringify(wanted)) {
 
 // serve/host.ray's json, as starlark-go's
 let json = "";
-const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/host_json.ray"), ["--recursion"])), {
+const jstatus = runModule(loadModule(compileStar(join(ROOT, "tests/serve/host_json.ray"), ["--recursion"])), {
   stdout: (b) => (json += new TextDecoder().decode(b)),
   stderr: (t) => (json += t),
 });
