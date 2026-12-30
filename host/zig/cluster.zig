@@ -23,6 +23,7 @@ const pause = copies.pause;
 
 pub const FILE = "raisin-cluster"; // beside the program
 const HOLDING = 2000; // ms: how long a request waits for one that leads
+const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
 const READING = 250; // ms: ... a page, for what counts
 
 fn say(comptime f: []const u8, args: anytype) void {
@@ -40,7 +41,8 @@ pub const Options = struct {
     cluster: []const u8 = "", // the file, if not beside the program
     backups: ?u32 = null,
     timeout: u32 = 300, // ms: how long one that leads may be silent
-    log: u32 = 100_000, // about how many entries are kept for a copy that is away
+    check: u32 = 1000, // after how many lines the copies compare what they came to
+    log: u32 = 10_000, // about how many entries are kept for a copy that is away
     servers: bool = false, // only says which there are
     remove: []const u8 = "",
 };
@@ -550,6 +552,8 @@ pub const Cluster = struct {
     handing: std.atomic.Value(bool) = .init(false),
     /// Up to which entry the program was given all.
     given: std.atomic.Value(u64) = .init(0),
+    listens: std.atomic.Value(bool) = .init(false), // does it wait for any other server?
+    speaks: std.atomic.Value(bool) = .init(false), // ... which one did: from
     lacks: std.atomic.Value(bool) = .init(false), // is it to get another's journal?
     from: []const u8 = "", // whose
     other_secret: bool = false,
@@ -607,11 +611,15 @@ pub const Cluster = struct {
             const mine = for (seeds) |x| {
                 if (eql(u8, x, k.address)) break true;
             } else false;
-            if (mine and seeds.len == 1 or k.file.key == null) {
+            if (k.file.key) |key| k.key = key;
+            if (k.file.key == null) {
                 if (!mine) return k.failed("{s} has no secret: copy the file from a server that is there", .{k.file.path});
-                if (k.file.key == null) try k.file.found(a);
+                try k.file.found(a);
                 k.key = k.file.key.?;
                 try k.first(path);
+            } else if (mine and seeds.len == 1) {
+                // (it may have lost its files, and the others go on)
+                if (k.waitFor(ALONE)) |x| try k.join(&.{x}) else try k.first(path);
             } else {
                 k.key = k.file.key.?;
                 try k.join(seeds);
@@ -714,8 +722,29 @@ pub const Cluster = struct {
             _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
             const on: c_int = 1;
             _ = c.setsockopt(fd, c.IPPROTO.TCP, c.TCP.NODELAY, &on, @sizeOf(c_int));
-            if (k.copies) |x| x.accepted(fd) else _ = c.close(fd); // (it only joins yet)
+            if (k.copies) |x| x.accepted(fd) else if (k.listens.load(.acquire)) k.heard(fd) else _ = c.close(fd); // (it only joins yet)
         }
+    }
+
+    // Another server that knows the secret and says something to this one, within that many ms.
+    fn waitFor(k: *Cluster, ms: i64) ?[]const u8 {
+        const until = clock() + ms;
+        k.listens.store(true, .release);
+        while (clock() < until) : (pause(20)) if (k.speaks.load(.acquire)) return k.from;
+        k.listens.store(false, .release);
+        return if (k.speaks.load(.acquire)) k.from else null;
+    }
+
+    fn heard(k: *Cluster, fd: c.fd_t) void {
+        defer _ = c.close(fd);
+        const l = gpa.create(Link) catch return;
+        defer gpa.destroy(l);
+        @import("copies.zig").within(fd, 1);
+        const from = @import("copies.zig").speaker(gpa, l, fd, k.key) catch return orelse return;
+        if (eql(u8, addressOf(from), k.address)) return;
+        k.from = addressOf(from);
+        k.listens.store(false, .release);
+        k.speaks.store(true, .release);
     }
 
     fn of(t: *Copies.Tells) *Cluster {

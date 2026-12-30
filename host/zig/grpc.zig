@@ -382,11 +382,15 @@ pub const Grpc = struct {
         return out.items;
     }
 
+    fn wrong(g: *Grpc, e: anyerror) Status {
+        return .{ .code = if (g.s.mends) .UNAVAILABLE else .INTERNAL, .message = g.s.reason(e) };
+    }
+
     fn givePlain(g: *Grpc, rs: []*Request) void {
         if (rs.len == 0) return;
         if (rs.len == 1) return g.alone(rs[0]);
         g.together(rs) catch |e| {
-            const why = Status{ .code = .INTERNAL, .message = g.s.reason(e) };
+            const why = g.wrong(e);
             for (rs) |r| g.finish(r, null, why);
         };
     }
@@ -416,7 +420,7 @@ pub const Grpc = struct {
             break :blk if (g.s.tell("grpc.now", r.method.name, t)) |x| parse(a, x) else |e| e;
         } else g.ask(a, "request", .{ r.method.name, r.fields })) catch |e| {
             if (g.current == null) return g.complain(e); // (answered: what else it did may be lost)
-            return g.finish(r, null, .{ .code = .INTERNAL, .message = g.s.reason(e) });
+            return g.finish(r, null, g.wrong(e));
         };
         if (g.current != null) g.wait(r, at(both, 0)) catch @panic("no memory");
         g.deliver(a, at(both, 1));

@@ -693,6 +693,7 @@ pub const Copies = struct {
         while (true) x.hear(l) catch return;
     }
 
+    // (see speaker)
     fn hear(x: *Copies, l: *Link) !void {
         var head: [4]u8 = undefined;
         try l.readExactly(&head);
@@ -729,6 +730,21 @@ pub const Copies = struct {
         try x.give(.{ .message = .{ .arena = arena, .m = m, .texts = texts.items } });
     }
 };
+
+/// Who speaks at fd, if it is another copy's raft.ray.
+pub fn speaker(a: Allocator, l: *Link, fd: c.fd_t, key: links.Key) !?[]const u8 {
+    try l.init(fd, key, false);
+    var head: [5]u8 = undefined;
+    try l.readExactly(head[0..1]);
+    if (head[0] != @backingInt(For.raft)) return null;
+    try l.readExactly(head[1..]);
+    const body = try a.alloc(u8, std.mem.readInt(u32, head[1..], .big));
+    defer a.free(body);
+    try l.readExactly(body);
+    const m = try std.json.parseFromSlice(Msg, a, body[0 .. std.mem.indexOfScalar(u8, body, '\n') orelse return null], .{});
+    defer m.deinit();
+    return try a.dupe(u8, m.value.from);
+}
 
 fn number(out: *std.ArrayList(u8), n: usize) !void {
     var b: [4]u8 = undefined;

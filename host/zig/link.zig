@@ -169,7 +169,15 @@ pub const Link = struct {
         try readAll(fd, &n);
         if (std.mem.readInt(u16, &n, .big) != said.len) return error.OtherSecret;
         try readAll(fd, &said);
-        other = try x.hear(&.{}, &said, !begins);
+        other = x.hear(&.{}, &said, !begins) catch |e| {
+            // (it is told so by an answer that it can't read either)
+            if (!begins) {
+                files.io.random(to[2..]);
+                std.mem.writeInt(u16, to[0..2], 32 + TAG, .big);
+                writeAll(fd, &to) catch {};
+            }
+            return e;
+        };
         if (!begins) {
             _ = try x.say(to[2..], "", false, other);
             try writeAll(fd, &to);

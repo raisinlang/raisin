@@ -21,7 +21,7 @@
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
 // program that is rolled back while clients place orders; and one that is upgraded, also while a copy is away or killed.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import tls from "node:tls";
@@ -49,6 +49,9 @@ for (const cmd of ["copiesclient", "healthclient"]) {
   execFileSync("go", ["build", "-o", join(root, "out", cmd), `./serve/${cmd}`], { cwd: "host", stdio: "inherit" });
 }
 
+// raisinserve, or "bin/raisin serve", which has no copies that only keep the journal, and no list of servers but the log's
+const [command, ...first_] = (process.env.RAISINSERVE ?? "bin/raisinserve").split(" ");
+const zig = first_.length > 0;
 const only = process.argv[2]; // (a part's name)
 const options = process.argv.slice(3); // (raisinserve's, for ledger)
 const running = new Set();
@@ -67,7 +70,7 @@ class Copies {
   }
   start(i, extra = [], env = {}) {
     const log = openSync(`${dir}/${this.name}${i}.log`, "a");
-    const p = spawn("bin/raisinserve", [
+    const p = spawn(command, [...first_,
       `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
       `--join=localhost:${this.peers[0]}`, `--address=localhost:${this.peers[i]}`, `--cluster=${this.cluster}`,
       ...this.args(this, i), ...extra,
@@ -92,6 +95,13 @@ class Copies {
   // where the servers' list says that the copies are: the one that is to lead, the
   // one that backs it up, and the one that only keeps the journal
   places() {
+    if (zig) {
+      const { stdout } = spawnSync(command, [...first_, "--servers", `--cluster=${this.cluster}`, "x.ray"], { encoding: "utf8" });
+      const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
+      if (at.length !== 3 || !at.some((x) => x[1] === "leads")) return null;
+      const [backup, keeper] = at.filter((x) => x[1] !== "leads").map((x) => x[0]);
+      return { settled: true, first: at.find((x) => x[1] === "leads")[0], backup, keeper };
+    }
     const all = [0, 1, 2].map((i) => {
       try {
         return JSON.parse(readFileSync(`${this.journal(i)}.cluster/state.json`, "utf8"));
@@ -166,7 +176,7 @@ class Copies {
   // runs raisinserve beside copy i, for a rollback or an upgrade
   ask(i, ...options) {
     return new Promise((done) => {
-      const p = spawn("bin/raisinserve", [`--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
+      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
       let text = "";
       p.stdout.on("data", (d) => (text += d));
       p.stderr.on("data", (d) => (text += d));
@@ -218,6 +228,7 @@ const until = async (what, name) => {
 const lines = (c, i) => readFileSync(c.journal(i), "utf8").split("\n").length - 1;
 // how many of the lines are in what copy i's log begins after
 const snapshot = (c, i) => {
+  if (zig) return Number(readFileSync(`${c.journal(i)}.copies/log`, "utf8").split(" ")[2]);
   const at = `${c.journal(i)}.copies/snapshots`;
   return Math.max(0, ...readdirSync(at).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(`${at}/${f}`, "utf8")).lines));
 };
@@ -363,7 +374,7 @@ async function caller() {
   // (its answers wait for a form)
   const [http, grpc] = [base + 20, base + 21];
   const log = openSync(`${dir}/server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("caller", base + 10, () => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=20s", "tests/grpc/caller.ray"]);
   // the first has a journal from when it was alone
@@ -408,7 +419,7 @@ async function caller() {
 async function keeper() {
   const [http, grpc] = [base + 80, base + 81];
   const log = openSync(`${dir}/keeper-server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("keeper", base + 70, (c) => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=60s", "--backups_log=5", "tests/grpc/caller.ray"]);
   const post = (port, path, form) => fetch(`http://localhost:${port}/${path}`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
@@ -498,7 +509,7 @@ async function keeper() {
     const ext = f.startsWith("keeper2.journal") && f.slice("keeper2.journal".length);
     if (typeof ext === "string" && ![".copies", ".cluster", ".lock"].some((e) => ext.startsWith(e))) cpSync(join(dir, f), join(dir, `keeper3.journal${ext}`), { recursive: true });
   }
-  const alone = spawn("bin/raisinserve", [`--addr=localhost:${c.http[2]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${dir}/keeper3.journal`, `--grpc_target=localhost:${grpc}`, "tests/grpc/caller.ray"], { stdio: ["ignore", log, log] });
+  const alone = spawn(command, [...first_, `--addr=localhost:${c.http[2]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${dir}/keeper3.journal`, `--grpc_target=localhost:${grpc}`, "tests/grpc/caller.ray"], { stdio: ["ignore", log, log] });
   running.add(alone);
   await says("a server with its files", 2);
   same("keeper: requests made by that one", await requests(), made + 4);
@@ -529,7 +540,7 @@ async function checks() {
 // place orders: it may have worked on some that the others then never heard of
 // (host/serve/copies.go, mend), or that the next leader has too.
 async function cut() {
-  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", "--readers=1", "tests/copies/ledger.ray"]);
+  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", ...(zig ? [] : ["--readers=1"]), "tests/copies/ledger.ray"]);
   const file = (i) => `${dir}/cut${i}`;
   await c.begin([], (i) => ({ RAISINSERVE_CUT: file(i) }));
   const load = client(c, "a", 6, 20);
@@ -605,7 +616,7 @@ async function pages() {
     const i = [backup, keeper][k % 2];
     if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
     const from = performance.now();
-    same("pages: right after a post", await read(i), { by: i === keeper ? lead : i, says: "first", note });
+    same("pages: right after a post", await read(i), { by: i === keeper && !zig ? lead : i, says: "first", note });
     slow.push(performance.now() - from);
     await sleep(k % 5 * 30);
   }
@@ -893,7 +904,7 @@ give a Place_response:
   return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
 }
 
-const parts = { ledger, caller, keeper, checks, cut, pages, upgrade, rollback };
+const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig && !process.env.COPIES_ALL ? {} : { upgrade, rollback }) };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);
