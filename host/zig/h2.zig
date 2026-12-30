@@ -640,20 +640,25 @@ pub const Server = struct {
                 continue;
             }
             _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
-            const conn = Conn.create(fd, true, s.handler) catch {
-                _ = c.close(fd);
-                continue;
-            };
-            s.mutex.lockUncancelable(files.io);
-            s.conns.put(gpa, conn, {}) catch {};
-            s.mutex.unlock(files.io);
-            const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, one, .{ s, conn }) catch {
-                s.forget(conn);
-                conn.drop();
-                continue;
-            };
-            t.detach();
+            s.take(fd);
         }
+    }
+
+    /// Serves that connection.
+    pub fn take(s: *Server, fd: c.fd_t) void {
+        const conn = Conn.create(fd, true, s.handler) catch {
+            _ = c.close(fd);
+            return;
+        };
+        s.mutex.lockUncancelable(files.io);
+        s.conns.put(gpa, conn, {}) catch {};
+        s.mutex.unlock(files.io);
+        const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, one, .{ s, conn }) catch {
+            s.forget(conn);
+            conn.drop();
+            return;
+        };
+        t.detach();
     }
 
     fn one(s: *Server, conn: *Conn) void {
@@ -704,6 +709,8 @@ pub const Server = struct {
 pub const Target = struct {
     address: []const u8, // HOST:PORT
     handler: *Handler,
+    /// How it is connected to, if not over TCP: the connection, or null.
+    dials: ?*const fn (*Target) ?c.fd_t = null,
     mutex: std.Io.Mutex = .init,
     conn: ?*Conn = null, // with a hold
     connecting: bool = false,
@@ -764,7 +771,7 @@ pub const Target = struct {
     fn connect(t: *Target) void {
         var buf: [512]u8 = undefined;
         var why: []const u8 = "";
-        const conn: ?*Conn = if (dial(t.address, &buf, &why)) |fd| Conn.create(fd, false, t.handler) catch null else null;
+        const conn: ?*Conn = if (if (t.dials) |d| d(t) else dial(t.address, &buf, &why)) |fd| Conn.create(fd, false, t.handler) catch null else null;
         t.mutex.lockUncancelable(files.io);
         t.connecting = false;
         var waiting = t.waiting;

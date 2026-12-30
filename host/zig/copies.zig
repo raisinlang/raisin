@@ -32,6 +32,13 @@ pub const For = enum(u8) {
 /// Whether each copy has a vote.
 pub const Members = std.json.ArrayHashMap(bool);
 
+/// cluster/servers.ray's: the text of an entry of kind members.
+pub const Plan = struct {
+    servers: []const []const u8,
+    backups: u32,
+    copies: Members,
+};
+
 const Msg = struct {
     kind: []const u8,
     from: []const u8,
@@ -69,13 +76,15 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
+pub const Ask = enum { join, remove, backups };
+
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
     propose: *Proposal,
     read: *Read,
     hand_over: []const u8,
     drop: u64,
-    nothing,
+    ask: struct { what: Ask, name: []const u8, n: u32 },
 };
 
 const Role = enum { follower, candidate, leader };
@@ -103,7 +112,11 @@ pub const Copies = struct {
     first: u64 = 0, // this leader's first entry
     term: u64 = 0,
     stops: bool = false,
+    over: bool = false, // did the thread end?
     seen: i64 = 0, // when somebody led last
+    plan: []const u8 = "", // the last one of the log
+    away: []const []const u8 = &.{}, // the leader's: copies that it doesn't hear from
+    away_in: std.heap.ArenaAllocator = .init(gpa),
 
     /// Who is told of what it does, by its thread.
     pub const Tells = struct {
@@ -122,6 +135,7 @@ pub const Copies = struct {
         const x = try gpa.create(Copies);
         x.* = .{ .name = name, .key = key, .silence = silence, .log = log, .tells = tells, .agreed = log.base.n, .term = log.term };
         x.seen = clock();
+        x.planned();
         const t = try std.Thread.spawn(.{ .stack_size = engine.STACK + (2 << 20) }, work, .{ x, root });
         t.detach();
         return x;
@@ -132,6 +146,7 @@ pub const Copies = struct {
     fn give(x: *Copies, e: Event) !void {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
+        if (x.over) return error.Closed;
         try x.inbox.append(gpa, e);
         x.more.signal(files.io);
     }
@@ -180,13 +195,13 @@ pub const Copies = struct {
         return out;
     }
 
-    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64 };
+    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, base: u64 };
 
     /// leader: in memory that stays.
     pub fn now(x: *Copies) Now {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last() };
+        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .base = x.log.base.n };
     }
 
     /// Returns once one of the copies leads, or after ms; whether one does.
@@ -198,6 +213,41 @@ pub const Copies = struct {
             if (clock() >= until) return null;
             pause(5);
         }
+    }
+
+    // What the log's last plan is, after a change of the log (with mutex).
+    fn planned(x: *Copies) void {
+        var i = x.log.entries.items.len;
+        x.plan = while (i > 0) : (i -= 1) {
+            if (x.log.entries.items[i - 1].kind == .members) break x.log.entries.items[i - 1].text;
+        } else x.log.base.members;
+    }
+
+    /// The plan by now, in memory of a's, and which copies don't answer the one that leads, if that is this one.
+    pub fn servers(x: *Copies, a: Allocator) !struct { plan: Plan, away: []const []const u8 } {
+        x.mutex.lockUncancelable(files.io);
+        defer x.mutex.unlock(files.io);
+        const plan = try std.json.parseFromSliceLeaky(Plan, a, x.plan, .{ .allocate = .alloc_always });
+        const away = try a.alloc([]const u8, x.away.len);
+        for (away, x.away) |*to, w| to.* = try a.dupe(u8, w);
+        return .{ .plan = plan, .away = away };
+    }
+
+    /// Asks for another plan (servers.ray's asked), if this copy leads.
+    pub fn ask(x: *Copies, what: Ask, name: []const u8, n: u32) !void {
+        try x.give(.{ .ask = .{ .what = what, .name = try gpa.dupe(u8, name), .n = n } });
+    }
+
+    /// The term of entry n, and the plan that counted then, in memory of a's.
+    pub fn entry(x: *Copies, a: Allocator, n: u64) !struct { term: u64, plan: []const u8 } {
+        x.mutex.lockUncancelable(files.io);
+        defer x.mutex.unlock(files.io);
+        if (n < x.log.base.n or n > x.log.last()) return error.InvalidArgument;
+        var plan = x.log.base.members;
+        for (x.log.entries.items[0..@intCast(n - x.log.base.n)]) |e| if (e.kind == .members) {
+            plan = e.text;
+        };
+        return .{ .term = if (n == x.log.base.n) x.log.base.term else x.log.get(n).term, .plan = try a.dupe(u8, plan) };
     }
 
     pub fn handOver(x: *Copies, to: []const u8) !void {
@@ -215,7 +265,7 @@ pub const Copies = struct {
         defer x.mutex.unlock(files.io);
         x.stops = true;
         x.more.signal(files.io);
-        while (x.stops) x.came.waitUncancelable(files.io, &x.mutex);
+        while (!x.over) x.came.waitUncancelable(files.io, &x.mutex);
     }
 
     // ---- the thread
@@ -224,16 +274,25 @@ pub const Copies = struct {
         x.run(root) catch |e| x.tells.dies(x.tells, if (e == error.Failed) x.raisin.why else files.why(e));
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        x.stops = false;
+        x.over = true;
         x.role = .follower;
+        x.leader = "";
+        for (x.inbox.items) |e| switch (e) {
+            .propose => |p| p.state = .lost,
+            .read => |r| r.state = .no,
+            else => {},
+        };
+        var it = x.reads.valueIterator();
+        while (it.next()) |r| r.*.state = .no;
         for (x.pending.items) |p| p.state = .lost;
         x.came.broadcast(files.io);
     }
 
-    const Out = struct { what: What, who: []const u8, n: u64, more: u64, m: ?Msg };
-    const What = enum { save, append, cut, send, snapshot, commit, role, first, read, message, proposed, no_read };
+    const What = enum { save, append, cut, send, snapshot, commit, role, first, read, message, proposed, plan, no_read };
     const Said = struct {
         out: []const struct { What, []const u8, u64, u64, ?Msg },
+        plan: ?Plan,
+        away: []const []const u8,
         due: i64,
         role: Role,
         leader: []const u8,
@@ -293,10 +352,14 @@ pub const Copies = struct {
     // [[entry, members], ...]
     fn membersIn(x: *Copies, a: Allocator) ![]const u8 {
         var out: std.ArrayList(u8) = .empty;
-        try out.print(a, "[[{d},{s}]", .{ x.log.base.n, x.log.base.members });
-        for (x.log.entries.items, x.log.base.n + 1..) |e, n| if (e.kind == .members) try out.print(a, ",[{d},{s}]", .{ n, e.text });
+        try out.print(a, "[[{d},{f}]", .{ x.log.base.n, std.json.fmt(try copiesOf(a, x.log.base.members), .{}) });
+        for (x.log.entries.items, x.log.base.n + 1..) |e, n| if (e.kind == .members) try out.print(a, ",[{d},{f}]", .{ n, std.json.fmt(try copiesOf(a, e.text), .{}) });
         try out.append(a, ']');
         return out.items;
+    }
+
+    fn copiesOf(a: Allocator, plan: []const u8) !Members {
+        return (try std.json.parseFromSliceLeaky(Plan, a, plan, .{})).copies;
     }
 
     // Tells raft.ray of events, and does what it says. When it is to be called next.
@@ -306,22 +369,23 @@ pub const Copies = struct {
         for (events, 0..) |e, i| {
             if (i > 0) try text.append(a, ',');
             switch (e) {
-                .message => |y| try text.print(a, "[\"receive\",{f}]", .{std.json.fmt(y.m, .{})}),
-                .propose => |p| try text.print(a, "[\"propose\",{s}]", .{if (p.kind == .members) p.text else "null"}),
+                .message => |y| try text.print(a, "[\"receive\",0,\"\",{f}]", .{std.json.fmt(y.m, .{})}),
+                .propose => try text.appendSlice(a, "[\"propose\",0,\"\",null]"),
                 .read => |r| {
                     x.read_id += 1;
                     try x.reads.put(gpa, x.read_id, r);
-                    try text.print(a, "[\"read\",{d}]", .{x.read_id});
+                    try text.print(a, "[\"read\",{d},\"\",null]", .{x.read_id});
                 },
-                .hand_over => |to| try text.print(a, "[\"hand_over\",{f}]", .{std.json.fmt(to, .{})}),
-                .drop => |n| {
-                    try text.print(a, "[\"drop_through\",{d}]", .{n});
+                .hand_over => |to| try text.print(a, "[\"hand_over\",0,{f},null]", .{std.json.fmt(to, .{})}),
+                .drop => |n| try text.print(a, "[\"drop_through\",{d},\"\",null]", .{n}),
+                .ask => |y| {
+                    try text.print(a, "[\"{s}\",{d},{f},null]", .{ @tagName(y.what), y.n, std.json.fmt(y.name, .{}) });
+                    gpa.free(y.name);
                 },
-                .nothing => try text.appendSlice(a, "[\"nothing\"]"),
             }
         }
         try text.append(a, ']');
-        const said = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = text.items } });
+        const said = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = text.items }, Raw{ .text = x.plan } });
         var y = Doing{ .x = x, .a = a, .events = events };
         try y.do(said);
         for (events) |e| if (e == .drop) try x.dropped(a, e.drop);
@@ -329,7 +393,7 @@ pub const Copies = struct {
         try x.log.sync();
         const last = x.log.last();
         try y.sendHeld();
-        const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d}]]", .{last}) } });
+        const then = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = try std.fmt.allocPrint(a, "[[\"written\",{d},\"\",null]]", .{last}) }, Raw{ .text = x.plan } });
         var z = Doing{ .x = x, .a = a, .events = &.{} };
         try z.do(then);
         if (z.unsynced) { // (it took the lead just then, say)
@@ -352,6 +416,7 @@ pub const Copies = struct {
             else => {},
         };
         try x.log.drop(n, at, members);
+        x.planned();
     }
 
     // What raft.ray said to do, in its order. What isn't to be said before the log is on
@@ -369,6 +434,7 @@ pub const Copies = struct {
         fn do(y: *Doing, said: Said) !void {
             const x = y.x;
             var tells = false;
+            var members = false;
             {
                 x.mutex.lockUncancelable(files.io);
                 defer x.mutex.unlock(files.io);
@@ -384,6 +450,7 @@ pub const Copies = struct {
                         },
                         .cut => {
                             try x.log.cut(n);
+                            members = true;
                             y.unsynced = true;
                             y.first = true;
                         },
@@ -393,12 +460,23 @@ pub const Copies = struct {
                                 const e = from.texts[@intCast(k - from.m.first)];
                                 try x.log.add(.{ .term = from.m.termOf(k), .kind = e.kind, .text = e.text });
                             }
+                            members = true;
                             y.unsynced = true;
                             y.first = true;
                         },
                         .first => {
                             x.first = n;
                             try x.log.add(.{ .term = said.term, .kind = .nothing, .text = "" });
+                            y.unsynced = true;
+                        },
+                        .plan => {
+                            if (std.json.parseFromSliceLeaky(Plan, y.a, x.plan, .{})) |was| {
+                                for (said.plan.?.copies.map.keys(), said.plan.?.copies.map.values()) |name, votes| {
+                                    if (votes and !(was.copies.map.get(name) orelse true)) std.debug.print("raisin: copies: {s} has caught up\n", .{addressOf(name)});
+                                }
+                            } else |_| {}
+                            try x.log.add(.{ .term = more, .kind = .members, .text = try std.fmt.allocPrint(y.a, "{f}", .{std.json.fmt(said.plan.?, .{})}) });
+                            members = true;
                             y.unsynced = true;
                         },
                         .proposed => {
@@ -440,6 +518,11 @@ pub const Copies = struct {
                         },
                     }
                 }
+                if (members) x.planned();
+                _ = x.away_in.reset(.retain_capacity);
+                const away = try x.away_in.allocator().alloc([]const u8, said.away.len);
+                for (away, said.away) |*to, w| to.* = try x.away_in.allocator().dupe(u8, w);
+                x.away = away;
                 x.role = said.role;
                 if (said.role != .leader) {
                     // (raft.ray has forgotten those)
@@ -542,8 +625,8 @@ pub const Copies = struct {
 
         fn talk(p: *Peer) void {
             const l = gpa.create(Link) catch return;
-            while (true) {
-                connect(l, p.name, p.x.key, .raft) catch {
+            while (!p.x.over) {
+                connect(l, addressOf(p.name), p.x.key, .raft) catch {
                     p.forget();
                     pause(@min(p.x.silence / 3, 100));
                     continue;
@@ -564,7 +647,10 @@ pub const Copies = struct {
                 {
                     p.mutex.lockUncancelable(files.io);
                     defer p.mutex.unlock(files.io);
-                    while (p.frames.items.len == 0) p.more.waitUncancelable(files.io, &p.mutex);
+                    while (p.frames.items.len == 0) {
+                        if (p.x.over) return error.Closed;
+                        p.more.waitTimeout(files.io, &p.mutex, .{ .duration = .{ .raw = .fromSeconds(1), .clock = .awake } }) catch {};
+                    }
                     std.mem.swap(std.ArrayList([]const u8), &all, &p.frames);
                     p.bytes = 0;
                 }
@@ -647,6 +733,11 @@ const Raw = struct {
         try w.print("{s}", .{x.text});
     }
 };
+
+/// The address of a server, of its name in a plan (cluster/servers.ray).
+pub fn addressOf(name: []const u8) []const u8 {
+    return name[0 .. std.mem.indexOfScalar(u8, name, '#') orelse name.len];
+}
 
 /// Connects to the server at name (HOST:PORT), and says what for.
 pub fn connect(l: *Link, name: []const u8, key: links.Key, what: For) !void {

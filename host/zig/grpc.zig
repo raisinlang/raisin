@@ -12,6 +12,7 @@ const proto = @import("proto.zig");
 const Serve = @import("serve.zig").Serve;
 const CallLog = @import("calls.zig").CallLog;
 const Made = @import("calls.zig").Made;
+const Passer = @import("pass.zig").Passer;
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -38,6 +39,7 @@ const Request = struct {
     key: []const u8 = "", // among waiting, once the program has it
     id: Value = .null,
     left: bool = false, // the client did
+    data: []const u8 = "", // as it came, if another copy may have to answer it
 };
 
 /// A call to another server, until it is over.
@@ -78,6 +80,9 @@ pub const Grpc = struct {
     server: ?h2.Server = null,
     handler: h2.Handler = .{ .event = requestEvent },
     caller: h2.Handler = .{ .event = callEvent },
+    /// If there are several copies of the server: has the one that leads answer.
+    passer: ?*Passer = null,
+    told_over: std.ArrayList([]const u8) = .empty, // calls (their keys) that the next line is the reply of, as another leads
 
     // the methods by path; with `naming`, as a rollback may change them
     naming: std.Io.Mutex = .init,
@@ -139,13 +144,14 @@ pub const Grpc = struct {
         const a = arena.allocator();
         const res = try g.ask(a, "setup", .{plan});
         if (g.calls) |*log| {
+            g.told_over.clearRetainingCapacity();
             var calls: std.ArrayList(Made) = .empty;
             for (list(res)) |c| try calls.append(a, .{ .name = text(at(c, 0)), .id = at(c, 1), .value = at(c, 2) });
             const cut = try log.begin(a, calls.items);
-            // (those that ended with the server that made them)
-            if (first) for (cut) |c| {
+            // (those that ended with the server that made them. Of several, the one that leads sees to that: lead)
+            if (first and (g.passer == null or g.s.leading)) for (cut) |c| {
                 if (!g.named.contains(c.name)) { // (the program calls it no more)
-                    log.over(a, try c.key(a), false);
+                    g.isOver(a, try c.key(a), false);
                     continue;
                 }
                 const why = Status{ .code = .UNAVAILABLE, .message = "the server stopped before the reply came: the call may have been made or not" };
@@ -156,7 +162,44 @@ pub const Grpc = struct {
         var it = g.served.valueIterator();
         while (it.next()) |m| try services.append(a, m.*.service);
         g.health.serve(services.items);
-        g.after(); // (calls startup makes)
+        if (g.passer == null or g.s.leading) g.after(); // (calls startup makes)
+    }
+
+    // ---- of several copies of a server (cluster.zig)
+
+    // A call is over. told: the program is given that next.
+    fn isOver(g: *Grpc, a: Allocator, key: []const u8, told: bool) void {
+        const log = &(g.calls orelse return);
+        log.over(a, key, told);
+        if (g.passer) |p| {
+            const note = std.mem.concat(a, u8, &.{ if (told) "+" else "-", key }) catch return;
+            _ = p.k.copies.?.propose(.over, note, false) catch {};
+        }
+    }
+
+    /// The copy that leads noted that. One that is told of with the next line counts with that.
+    pub fn follows(g: *Grpc, a: Allocator, note: ?[]const u8) void {
+        const log = &(g.calls orelse return);
+        const text_ = note orelse {
+            for (g.told_over.items) |k| {
+                log.over(a, k, false);
+                gpa.free(k);
+            }
+            g.told_over.clearRetainingCapacity();
+            return;
+        };
+        if (text_[0] == '+') g.told_over.append(gpa, gpa.dupe(u8, text_[1..]) catch return) catch {} else log.over(a, text_[1..], false);
+    }
+
+    /// This copy leads no more: whoever waits is told so, and the calls are the next one's.
+    pub fn yield(g: *Grpc) void {
+        while (true) {
+            var it = g.of.valueIterator();
+            const r = (it.next() orelse break).*;
+            g.finish(r, null, .{ .code = .UNAVAILABLE, .message = "the copy of the server that led leads no more: it may have taken this, or not" });
+        }
+        while (g.open.count() > 0) g.leave(g.open.keys()[0]);
+        _ = g.s.call("grpc.forget_all", .{}) catch {};
     }
 
     // ---- what it asks of serve/grpc.ray
@@ -187,12 +230,12 @@ pub const Grpc = struct {
     fn requestEvent(h: *h2.Handler, s: *h2.Stream, e: h2.Event) void {
         const g: *Grpc = @alignCast(@fieldParentPtr("handler", h));
         switch (e) {
-            .closed => if (std.mem.startsWith(u8, s.path.items, HEALTH)) g.health.left(s) else if (s.ended == null) g.tell(.{ .left = s.keep() }),
+            .closed => if (std.mem.startsWith(u8, s.path.items, HEALTH)) g.health.left(s) else if (s.owner != null) g.passer.?.left(s) else if (s.ended == null) g.tell(.{ .left = s.keep() }),
             .message => |data| g.came(s, data) catch |why| s.end(null, .{ .code = .INTERNAL, .message = files.why(why) }) catch {},
         }
     }
 
-    fn came(g: *Grpc, s: *h2.Stream, data: []const u8) !void {
+    pub fn came(g: *Grpc, s: *h2.Stream, data: []const u8) !void {
         const path = s.path.items;
         if (std.mem.startsWith(u8, path, HEALTH)) return g.health.answer(s, path[HEALTH.len..], data);
         g.lockNames();
@@ -214,8 +257,12 @@ pub const Grpc = struct {
                 else => "proto: cannot parse invalid wire-format data",
             } });
         };
+        if (g.passer) |p| if (!p.k.takes()) {
+            arena.deinit();
+            return p.pass(s, data, m.streaming);
+        };
         const r = try gpa.create(Request);
-        r.* = .{ .stream = s.keep(), .arena = arena, .method = m, .fields = fields, .until = if (m.streaming) std.math.maxInt(i64) else h2.clock() + @as(i64, @intCast(@min(s.timeout orelse g.timeout, 1 << 40))) };
+        r.* = .{ .data = if (g.passer != null) try arena.allocator().dupe(u8, data) else "", .stream = s.keep(), .arena = arena, .method = m, .fields = fields, .until = if (m.streaming) std.math.maxInt(i64) else h2.clock() + @as(i64, @intCast(@min(s.timeout orelse g.timeout, 1 << 40))) };
         if (!m.streaming) _ = g.busy.fetchAdd(1, .acq_rel);
         g.tell(.{ .came = r });
     }
@@ -300,6 +347,12 @@ pub const Grpc = struct {
         defer plain.deinit(gpa);
         const full = g.s.full();
         for (some.items) |r| {
+            if (g.passer) |p| if (!g.s.leading) {
+                // (it did when that came)
+                p.pass(r.stream, r.data, r.method.streaming) catch {};
+                g.forget(r);
+                continue;
+            };
             g.of.put(gpa, r.stream, r) catch @panic("no memory");
             if (g.served.get(r.method.path) == null) { // (a rollback)
                 g.finish(r, null, notServed(r.arena.allocator(), r.method.path) catch .{ .code = .UNIMPLEMENTED });
@@ -592,8 +645,14 @@ pub const Grpc = struct {
     fn ended(g: *Grpc, a: Allocator, x: *Call, how: Status) void {
         _ = g.open.swapRemove(x);
         if (how.code == .OK and x.method.streaming) {
-            if (g.calls) |*log| log.over(a, x.made.key(a) catch return, false);
+            g.isOver(a, x.made.key(a) catch return, false);
         } else g.replied(a, x, if (how.code == .OK) x.reply.? else &.{}, if (how.code == .OK) null else how);
+        g.leave(x);
+    }
+
+    // It isn't waited for any more.
+    fn leave(g: *Grpc, x: *Call) void {
+        _ = g.open.swapRemove(x);
         if (!x.method.streaming) _ = g.busy.fetchSub(1, .acq_rel);
         g.mutex.lockUncancelable(files.io);
         const s = if (x.stream) |s| s.keep() else null;
@@ -621,10 +680,10 @@ pub const Grpc = struct {
 
     // Gives the program the reply, a message of its stream, or the failure. over: is that the end of it?
     fn reply(g: *Grpc, a: Allocator, c: Made, fields: []const proto.Pair, failure: ?Status, over: bool) !void {
-        if (over) if (g.calls) |*log| {
+        if (over and g.calls != null) {
             const input = try std.fmt.allocPrint(a, "{s}{s}", .{ c.name, if (failure != null) "_failure" else "_reply" });
-            log.over(a, try c.key(a), g.tells.contains(input));
-        };
+            g.isOver(a, try c.key(a), g.tells.contains(input));
+        }
         const why: ?[2][]const u8 = if (failure) |f| .{ @tagName(f.code), f.message } else null;
         _ = try g.s.call("grpc.reply", .{ c.name, c.id, fields, why, c.value });
     }
@@ -637,6 +696,7 @@ pub const Grpc = struct {
         g.health.shutdown();
         if (g.server) |*x| x.close();
         g.idle(until);
+        if (g.passer) |p| p.stop(until);
         g.tell(.stopping);
         g.health.end();
         const last = @max(until, h2.clock() + 1000);
@@ -706,6 +766,16 @@ const Health = struct {
     services: std.StringArrayHashMapUnmanaged(bool) = .empty, // those there were: is it served?
     watches: std.ArrayList(struct { stream: *h2.Stream, service: []const u8, told: u8 }) = .empty,
     down: bool = false,
+    /// Of several copies of a server: does this one lead, and does any?
+    among: ?struct { leads: bool, led: bool } = null,
+
+    pub fn tells(h: *Health, leads: bool, led: bool) void {
+        h.lock();
+        defer h.mutex.unlock(files.io);
+        if (h.among) |x| if (x.leads == leads and x.led == led) return;
+        h.among = .{ .leads = leads, .led = led };
+        h.tell();
+    }
 
     fn lock(h: *Health) void {
         h.mutex.lockUncancelable(files.io);
@@ -736,6 +806,10 @@ const Health = struct {
     }
 
     fn of(h: *Health, service: []const u8) u8 { // SERVING, NOT_SERVING or SERVICE_UNKNOWN
+        if (h.among) |x| {
+            if (eql(u8, service, "raisin.leader")) return if (x.leads and !h.down) 1 else 2;
+            if (!x.led and h.services.contains(service)) return 2;
+        }
         const s = h.services.get(service) orelse return 3;
         return if (s and !h.down) 1 else 2;
     }

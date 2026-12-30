@@ -1,0 +1,47 @@
+# servers.ray — which servers there are, and which of them have a copy
+# (design/clusters.md). The one that leads decides, and the others hear of it as of
+# any entry. A plan is a dict:
+#
+#   servers   their names, HOST:PORT#ID, in the order that they came. One that lost its files
+#             comes back with another ID, as it doesn't know any more whom it voted for
+#   backups   how many of them are to have a copy besides the one that leads (--backups)
+#   copies    {name: whether it has a vote}
+
+NEAR = 200  # how many entries a copy may lack that is to have a vote
+
+def _address(name):
+    return name.partition("#")[0]
+
+def asked(plan, what, value, n):
+    """The plan, once somebody asked for that."""
+    servers = plan["servers"]
+    if what == "join" and value not in servers:
+        was = [s for s in servers if _address(s) == _address(value)]
+        return dict(plan, servers = [value if s in was else s for s in servers] if was else servers + [value])
+    if what == "remove" and [s for s in servers if _address(s) != value]:
+        return dict(plan, servers = [s for s in servers if _address(s) != value])
+    if what == "backups":
+        return dict(plan, backups = n)
+    return plan
+
+def next_plan(plan, me, lacks):
+    """The plan that is to follow, one change of the copies at a time, or the same. me leads;
+    lacks: {name: how many entries that copy hasn't said yet that it has}."""
+    servers, copies = plan["servers"], plan["copies"]
+    # (whoever leads goes last, so that it can hand over)
+    for name in [n for n in copies if n != me] + [me]:
+        if name in copies and name not in servers:
+            return dict(plan, copies = {n: v for n, v in copies.items() if n != name})
+    # One that has nearly all gets its vote
+    for name, votes in copies.items():
+        if not votes and lacks.get(name, NEAR + 1) <= NEAR:
+            return dict(plan, copies = {n: v or n == name for n, v in copies.items()})
+    want = min(len(servers), plan["backups"] + 1)
+    if len(copies) < want:
+        for name in servers:
+            if name not in copies:
+                return dict(plan, copies = copies | {name: False})
+    if len(copies) > want:
+        out = [n for n in servers if n in copies and n != me][-1]
+        return dict(plan, copies = {n: v for n, v in copies.items() if n != out})
+    return plan

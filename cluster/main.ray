@@ -1,15 +1,16 @@
 # main.ray — how a host asks raft.ray (design/clusters.md): several things that
 # happened in one call, and what it is to do then.
 
-load("../system/host.ray", "entry")
-load("raft.ray", "drop_through", "hand_over", "installed", "may_change", "new_raft", "propose", "read", "receive", "start", "tick", "written")
+load("../system/host.ray", "entry", "json_encode")
+load("raft.ray", "LEADER", "NO_MESSAGE", "drop_through", "hand_over", "may_change", "new_raft", "propose", "read", "receive", "start", "tick", "written")
+load("servers.ray", "asked", "next_plan")
 
 def _random(seed):
     """A function: a number below n. (It only has to differ between the copies.)"""
     state = {"x": seed % 2147483646 + 1}
 
     def random(n):
-        state["x"] = state["x"] * 48271 % 2147483647
+        state["x"] = (state["x"] * 48271) % 2147483647
         return state["x"] % n
 
     return random
@@ -18,55 +19,70 @@ def _names(members):
     """raft.ray's, of JSON: [first entry that says so, {name: has it a vote}] each."""
     return [(x[0], x[1]) for x in members]
 
-def _start(state, me, silence, seed, now, *disk):
-    term, vote, runs, base, base_term, last, members = disk
+def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, last, members):
     r = new_raft(me, silence, _random(seed))
     start(r, now, term, vote, runs, base, base_term, last, _names(members))
-    state["raft"] = r
-    return _said(r), ""
+    state.update({"raft": r, "asks": []})
+    return _said(r, None), ""
 
-def _proposes(r, members):
+def _proposes(r, what, members = None):
     """An entry's number is told before anything about it is."""
     before = r["out"]
     r["out"] = []
-    n = propose(r, members) if members is None or may_change(r) else 0
-    r["out"] = before + [("proposed", "", n, r["term"], None)] + r["out"]
+    n = propose(r, members)
+    r["out"] = before + [(what, "", n, r["term"], NO_MESSAGE)] + r["out"]
 
-def _happened(r, now, what, *args):
-    if what == "receive":
-        m = args[0]
-        m["members"] = _names(m["members"])
-        receive(r, now, m)
-    elif what == "propose":
-        _proposes(r, args[0])
-    elif what == "written":
-        written(r, args[0])
-    elif what == "read":
-        if not read(r, args[0]):
-            r["out"].append(("no_read", "", args[0], 0, None))
-    elif what == "hand_over":
-        hand_over(r, args[0])
-    elif what == "drop_through":
-        drop_through(r, args[0])
-    elif what == "installed":
-        installed(r, *args)
+def _arrange(r, plan, asks):
+    """The plan that the copies are to agree on now in place of plan, or None: it stays."""
+    new = plan
+    for x in asks:
+        new = asked(new, *x)
+    new = next_plan(new, r["me"], {name: r["last"] - n for name, n in r["match"].items()})
+    if json_encode(new) == json_encode(plan):
+        return None
+    _proposes(r, "plan", new["copies"])
+    return new
 
-def _go(state, now, events):
-    """events: each [what, arguments...], in the order that they happened."""
+def _go(state, now, events, plan):
+    """events: each [what, a number, a text, a message, or another text], in the order that they
+    happened. plan: the log's last."""
     r = state["raft"]
-    for i, x in enumerate(events):
-        if x[0] == "receive":
-            r["out"].append(("message", "", i, 0, None))  # (what is appended next is of that one)
-        _happened(r, now, *x)
+    for i, (what, n, text, m) in enumerate(events):
+        if what == "receive":
+            r["out"].append(("message", "", i, 0, NO_MESSAGE))  # (what is appended next is of that one)
+            receive(r, now, m | {"members": _names(m["members"])})
+        elif what == "propose":
+            _proposes(r, "proposed")
+        elif what == "written":
+            written(r, n)
+        elif what == "read":
+            if not read(r, n):
+                r["out"].append(("no_read", "", n, 0, NO_MESSAGE))
+        elif what == "hand_over":
+            hand_over(r, text)
+        elif what == "drop_through":
+            drop_through(r, n)
+        else:
+            state["asks"].append((what, text, n))
     tick(r, now)
-    return _said(r), ""
+    new = None
+    if r["role"] != LEADER:
+        state["asks"] = []  # (whoever asked asks the one that leads)
+    elif may_change(r):
+        new = _arrange(r, plan, state["asks"])
+        state["asks"] = []
+    return _said(r, new), ""
 
-def _said(r):
+def _said(r, new):
     out = r["out"]
     r["out"] = []
+    leads = r["role"] == LEADER
     return {
         # (a message only where there is one)
         "out": [[what, who, n, more, m if what == "send" else None] for what, who, n, more, m in out],
+        "plan": new,
+        # (of the one that leads: who hasn't said anything for long)
+        "away": [name for name, at in r["said"].items() if r["now"] - at > 5 * r["silence"]] if leads else [],
         "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
     }
 

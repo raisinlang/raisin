@@ -302,6 +302,8 @@ def start(config):
     config["follows"] (optional): the server is one of several copies
     (host/serve/copies.go), and gives the program no line of its own until
     lead(), and then only those that they agree on.
+    config["proposes"] (optional): with "follows", the program's journal has them
+    agree on each line (host/zig/journal.zig), so that serve.ray needn't ask.
     config["tells"] (optional): others follow what the program prints, besides
     the server itself (_untold).
     config["keys"] (optional): "k/n" if the server is group k of n, which
@@ -390,7 +392,7 @@ def start(config):
         "untold": [],
         # whether the other copies are to agree on the program's next line: not
         # on one that they did (follow)
-        "agrees": called and config.get("follows", False),
+        "agrees": called and config.get("follows", False) and not config.get("proposes", False),
         "given": {},  # relation -> its members, of all groups, for the page being made
         # in front of groups with --related-by: the relations that each group
         # has a copy of, of which a page shows the first group's (_from_groups)
