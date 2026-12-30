@@ -19,7 +19,7 @@ it was decided; what the language does now is in
 | [calls_copies.md](calls_copies.md) | The same with several cores and copies, so that there is one way to run a program | Proposed |
 | [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Built |
 | [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Being built; clusters are left |
-| [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Proposed |
+| [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Being built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).

@@ -1,6 +1,6 @@
 # Clusters without Go
 
-**Status: proposed, nothing is built.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: step 1 is built (cluster/raft.ray): how copies agree, but nothing uses it yet.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for starlark-go.
 
@@ -35,9 +35,14 @@ one still leads before a page is answered.
 **The log is a plain file,** as each copy's journal is, not a database: a line for an entry, and a small file for the term and the vote, each synced before
 anything is said that depends on it. failover.md measured a third less time for an event with a plain file than with the library's storage.
 
-**The risk is speed.** An event passes through Raft about four times at the leader (proposed, written, and an answer of each other copy). At 25 µs each, as the
-journal's own calls cost, that is a tenth of a millisecond, where an exchange order takes 1.6 to 2. If a reactive program does it for that, it is one; if not, plain functions, as the journal's.
-So this is measured first, with only what an event needs, before the rest is written.
+**What an event costs** with it is about 16 µs of a processor, for a leader and two others together: 8 µs or so at the leader, where an exchange order takes 1.6 to 2 ms.
+What the host has to say to it and hear from it comes on top, as for the journal's calls (about 25 µs each). It is plain functions, not a reactive
+program: each thing that happens leads to several others in an order that matters (the vote is on the disk before it is sent).
+
+**How it is tested.** tests/raft.ray runs five copies in made-up worlds, a hundred of them in test.sh. In some, a copy stops twice a second, the disk takes 100 ms, a third of
+the messages is lost, or leaders are given up on faster than the network can answer. It checks at each entry, election and read what Raft promises, and that all goes on once the world is well.
+tests/mutate_raft.mjs puts 13 known mistakes in, one at a time: 12 are found within 1,500 worlds, most within 100. (The one that isn't needs a leader to stop in one certain moment, and another
+to win that has an older log.)
 
 ## Between servers
 
@@ -55,7 +60,7 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 
 | Step | What works then | Tests | Size |
 | --- | --- | --- | --- |
-| 1. Raft, and its simulation | Nothing to use yet. It says what an event will cost | new | medium |
+| 1. Raft, and its simulation (done) | Nothing to use yet | raft | medium |
 | 2. One group with backups: `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
 | 3. Its upgrades and rollbacks | The above, without a stop | upgrade and rollback with copies | medium |
 | 4. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
@@ -68,7 +73,7 @@ enough, with Go kept for the rest.
 
 ## Guesses that can be changed
 
-- Raft of our own, in Raisin, not a C library. If step 1 finds it too slow or can't make the simulation pass, cowsql/raft is the way back, with nothing else lost.
+- Raft of our own, in Raisin, not a C library.
 - Noise between servers, not TLS.
 - A cluster is stopped once to go over from Go.
 - Backups before groups.
