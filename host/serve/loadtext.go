@@ -38,9 +38,19 @@ type serverLoad struct {
 	own, other                 map[int64]int // thousandths of a core
 	free                       int64         // MB, the least; -1: unknown
 	memoryAll                  int64
-	diskFree, diskAll, diskWas int64           // MB, in the last hour
-	sizes                      map[int64]int64 // MB that its groups' files took, by hour
+	diskFree, diskAll, diskWas int64                   // MB, in the last hour
+	sizes                      map[int]map[int64]int64 // MB that each group's files took, by hour
 	last                       int64
+}
+
+// lastWeek is the lines that are of the last seven days.
+func lastWeek(from []loadOf, now time.Time) []loadOf {
+	var out []loadOf
+	for _, of := range from {
+		of.lines = slices.DeleteFunc(slices.Clone(of.lines), func(n loadLine) bool { return now.Unix()-n.T >= 7*24*3600 })
+		out = append(out, of)
+	}
+	return out
 }
 
 // loadSum adds the servers' lines up.
@@ -55,7 +65,7 @@ func loadSum(from []loadOf) (map[int]*groupLoad, []*serverLoad) {
 		}
 	}
 	for _, of := range from {
-		s := &serverLoad{name: cmp.Or(of.server, "this server"), own: map[int64]int{}, other: map[int64]int{}, free: -1, diskFree: -1, sizes: map[int64]int64{}}
+		s := &serverLoad{name: cmp.Or(of.server, "this server"), own: map[int64]int{}, other: map[int64]int{}, free: -1, diskFree: -1, sizes: map[int]map[int64]int64{}}
 		servers = append(servers, s)
 		for _, n := range of.lines {
 			if n.Group == 0 {
@@ -109,7 +119,10 @@ func loadSum(from []loadOf) (map[int]*groupLoad, []*serverLoad) {
 			}
 			if n.As != "asked" {
 				minutes(g.reads, n.T, n.Reads)
-				s.sizes[n.T] = max(s.sizes[n.T], 0) + n.Disk
+				if s.sizes[n.Group] == nil {
+					s.sizes[n.Group] = map[int64]int64{}
+				}
+				s.sizes[n.Group][n.T] = max(s.sizes[n.Group][n.T], n.Disk)
 			}
 		}
 	}
@@ -351,14 +364,29 @@ func loadText(from []loadOf, about string, away []string) string {
 // daysLeft is how many days the disk lasts, if the server's files grow as in the day of
 // the last week in which they grew fastest; -1: too little is known, or they don't.
 func daysLeft(s *serverLoad) int64 {
-	hours := slices.Sorted(maps.Keys(s.sizes))
+	// (what a group had when it came here isn't growth)
+	grown := map[int64]int64{}
+	for _, of := range s.sizes {
+		was := int64(-1)
+		for _, t := range slices.Sorted(maps.Keys(of)) {
+			if grown[t] += 0; was >= 0 {
+				grown[t] += of[t] - was
+			}
+			was = of[t]
+		}
+	}
+	hours := slices.Sorted(maps.Keys(grown))
 	if len(hours) < 2 {
 		return -1
 	}
-	most := int64(0)
+	most, total := int64(0), int64(0)
+	for _, t := range hours {
+		total += grown[t]
+		grown[t] = total
+	}
 	for i, t := range hours {
 		for j := i - 1; j >= 0 && t-hours[j] <= 24*3600; j-- {
-			most = max(most, s.sizes[t]-s.sizes[hours[j]])
+			most = max(most, grown[t]-grown[hours[j]])
 		}
 	}
 	if span := hours[len(hours)-1] - hours[0]; span < 24*3600 {
@@ -388,7 +416,7 @@ func aboutLoad(n *copyNet, seeds []string, journal string) int {
 		}
 		now := time.Now()
 		lines := append(readLoad(journal+".load", now), readLoad(journal+".load.now", now)...)
-		fmt.Print(loadText([]loadOf{{"", lines}}, about, nil))
+		fmt.Print(loadText(lastWeek([]loadOf{{"", lines}}, now), about, nil))
 		return 0
 	}
 	var state *clusterState
@@ -405,18 +433,22 @@ func aboutLoad(n *copyNet, seeds []string, journal string) int {
 		return bad(last)
 	}
 	var from []loadOf
+	rooms := map[string]*roomSaid{}
 	var away []string
 	for _, name := range addresses(state) {
 		if a, err := askOther(n, name, request{Op: "load"}); err != nil {
 			away = append(away, name)
 		} else {
-			from = append(from, loadOf{name, a.Load})
+			from, rooms[name] = append(from, loadOf{name, a.Load}), a.Room
 		}
 	}
 	about := fmt.Sprintf("%d servers", len(state.Servers))
 	if state.Split != "" {
 		about += fmt.Sprintf(", %s, %d groups", keysOptions(state.Split), len(state.Groups))
 	}
-	fmt.Print(loadText(from, fmt.Sprintf("%s, --backups=%d", about, state.copies()-1), away))
+	fmt.Print(loadText(lastWeek(from, time.Now()), fmt.Sprintf("%s, --backups=%d", about, state.copies()-1), away))
+	if len(away) == 0 {
+		fmt.Print(movesText(state, from, rooms, time.Now()))
+	}
 	return 0
 }

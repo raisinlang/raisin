@@ -55,12 +55,14 @@ type hello struct {
 	Term  uint64 `json:"term,omitempty"`
 	Keeps bool   `json:"keeps,omitempty"` // it only keeps the journal
 	// Of a cluster's server (cluster.go), asked or asking:
-	Cluster string `json:"cluster,omitempty"` // the cluster's id; "": it is in none yet
-	Server  string `json:"server,omitempty"`  // its address
-	Run     string `json:"run,omitempty"`     // unlike any other start's
-	Version int    `json:"version,omitempty"` // the cluster's: clusterState's
-	Leads   []int  `json:"leads,omitempty"`   // the groups whose leader it has
-	Runs    []int  `json:"runs,omitempty"`    // those whose program it runs
+	Cluster string    `json:"cluster,omitempty"` // the cluster's id; "": it is in none yet
+	Server  string    `json:"server,omitempty"`  // its address
+	Run     string    `json:"run,omitempty"`     // unlike any other start's
+	Version int       `json:"version,omitempty"` // the cluster's: clusterState's
+	Leads   []int     `json:"leads,omitempty"`   // the groups whose leader it has
+	Runs    []int     `json:"runs,omitempty"`    // those whose program it runs
+	Cores   int       `json:"cores,omitempty"`   // that it has
+	Room    *roomSaid `json:"room,omitempty"`    // on its disk, and in its memory
 }
 
 type copyNet struct {

@@ -129,6 +129,8 @@ backups              alone     node tests/backups.mjs
 backups_lost         alone     node tests/backups.mjs lost
 # A server alone that becomes the first of several, and back.
 join                 alone     node tests/join.mjs
+# Work that moves to the servers with room, by made-up measurements.
+balance              alone     node tests/balance.mjs
 # Many gRPC requests at once.
 many                 alone     node tests/many.mjs
 many_readers         alone     node tests/many.mjs --readers=2

@@ -5829,8 +5829,9 @@ it on to the group's. A client may use one, or all.
   about five seconds.
 - **Two servers** share the work, and each backs up the other's groups. If one
   fails, its groups wait until it is back, or until you have the other lead them ("Failing over by hand").
-- Each server leads as many groups as the others, give or take one, and as many
-  backups of each kind. As few as possible move for it.
+- **When servers come or go,** each gets as many groups to lead as the others, give or take one, and as many
+  backups of each kind, or, if they have more or fewer cores, as many for each core. As few as possible move for it.
+  From then on the servers move them by how busy they are ("Moving work by itself").
 
 **Which servers there are,** and which groups each has:
 
@@ -5858,7 +5859,7 @@ leads, and whose one backup `is away or behind`.
 - A server that was removed joins again as a new one when it is started again. Let
   whatever watches it start it again only if it fails: it ends with status 0.
 - The files of a group that has gone to other servers are put aside in
-  FILE.groupK.left, until it comes and goes again. Nothing reads them.
+  FILE.groupK.left, until it comes and goes again, or the disk is low. Nothing reads them.
 
 **A server that stays away** is replaced after five minutes, if there are more servers than each group needs: four or more
 with two backups, three or more with one. Then another gets the copy that it had of each group, two groups at a time, and any one server can fail again.
@@ -5931,7 +5932,7 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
   again until there is room. If the others couldn't go on without it, it stays, and refuses
   events as a server alone does.
 
-So no event fails halfway, and nothing that was answered is lost. Code: host/serve/room.go. Test:
+So no event fails halfway, and nothing that was answered is lost. Before it comes to that, a cluster moves something away ("Moving work by itself"). Code: host/serve/room.go. Test:
 tests/room.mjs, which tells the servers what is free (`RAISINSERVE_ROOM=FILE`).
 
 ### How busy a server is
@@ -5967,6 +5968,50 @@ It costs an event a few counters. The numbers are in `JOURNAL.load`, a line of J
 `JOURNAL.load.now`, written each minute (host/serve/load.go; `loadLine` says what the fields are). They are no part of the state: both can be deleted at any time, and
 each server has only its own. What a server noted is missing while it is away. Except on Linux, cores and memory
 aren't known. With `--mode=play`, or without a journal, nothing is noted. Test: tests/load.mjs.
+
+### Moving work by itself
+
+The servers of a cluster ("Groups on several servers") move the lead and the backups of their groups to where there is room. There is nothing to
+configure. `raisinserve --load oms.ray` also says what they did, and what they would do next:
+
+    changes of the last week:
+      Tue 2 Mar 03:04  group 1: b.example:7000 is its full backup, and c.example:7000 keeps only the journal, so that c.example:7000 is 48% busy in bursts, not 81%
+        99% of the clients waited 11 ms at most in the day after it, and 40 ms before
+
+    next change: group 4: b.example:7000 leads, and a.example:7000 is its full backup, so that a.example:7000 is 61% busy in bursts, not 70% (at about 03:00)
+
+**Once a night,** in the hour with the fewest events of the week, they change one thing for one group, if that makes the busiest server at least a tenth less busy
+in bursts, compared with the cores that it has. It is the cheapest of these that does:
+
+1. The leader and the full backup swap.
+2. A server that runs the program and one that keeps only the journal swap.
+3. What a server has of the group goes to a server that has nothing of it.
+
+- They need two days of measurements before the first change. What came on one day alone doesn't count, and nothing moves while no server is over
+  20% busy in bursts.
+- What other programs take of a machine's cores counts as gone. Cores are taken to be equally fast.
+- A server gets nothing that would make its disk or memory low.
+- A day later they compare how long 99% of the clients waited with the same day a week before, or, if nothing is known of that, the day before the change.
+  If it is over a fifth longer, with no more than a tenth more events, they take the change back, and don't try it again for four weeks.
+
+**When a server's disk or memory is low** for a minute, or critical, something moves away from there at once, one after the other until it isn't low:
+
+| | Low | Critical | What moves |
+| --- | --- | --- | --- |
+| Memory | Under 15% is free, or twice the most that it fell by in ten minutes this week | Under 5% | The program of a group: swapped with a journal backup elsewhere, or moved |
+| Disk | Under 10% is free, or what the server's files grew by in three days as fast as this week's fastest | Under 200 MB, or 20 minutes' growth: the server hands over and ends ("A disk that is nearly full") | The group with the biggest files, to a server that has nothing of it |
+
+- The files that a group leaves behind (`.left`) are deleted on a server whose disk is low, once every server that has the group is there and has all of it.
+  What `--failover` had a server give up (`.given-up`) stays.
+- If no other server can take enough, the log says so, once an hour. With three servers and two backups every server has every journal, so
+  only a server more, or a bigger disk, helps.
+
+**By hand:** `raisinserve --balance=now oms.ray` makes the night's change now, or says why there is none. `--balance=off` ends all this, moves for room
+included, and `--balance=on` begins it again: like `--backups`, it is given to any one server when it starts, and holds for all.
+
+Nothing moves while a server is away or groups are on their way. A move costs what a server that joins costs: the group goes on taking events, a little slower,
+until the copy has caught up. Code: host/serve/balance.go; the server that keeps the list of servers does it. Tests: host/serve/balance_test.go, with made-up
+clusters; tests/balance.mjs, with four servers on one machine and made-up measurements. It hasn't been run on several machines, or for a real week.
 
 ### Trying groups on several machines
 

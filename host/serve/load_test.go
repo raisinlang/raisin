@@ -47,11 +47,11 @@ func TestSketch(t *testing.T) {
 	t.Fatalf("no tenth: %v", got)
 }
 
-// What a server notes is there again after it is started again, and forgotten after a week.
+// What a server notes is there again after it is started again, and forgotten after nine days.
 func TestLedger(t *testing.T) {
 	journal := t.TempDir() + "/x.journal"
 	here := func() map[int]groupHere { return map[int]groupHere{2: {leads: true, journal: journal + ".group2"}} }
-	old := fmt.Sprintf(`{"t":%d,"group":2,"as":"leads","events":[7]}`+"\n", time.Now().Add(-8*24*time.Hour).Unix())
+	old := fmt.Sprintf(`{"t":%d,"group":2,"as":"leads","events":[7]}`+"\n", time.Now().Add(-10*24*time.Hour).Unix())
 	if err := os.WriteFile(journal+".load", []byte(old), 0o644); err != nil {
 		t.Fatal(err)
 	}
