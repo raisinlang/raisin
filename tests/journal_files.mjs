@@ -5,13 +5,13 @@
 // node tests/journal_files.mjs
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { finishChange } from "../host/askjournal.mjs";
 import { Programs, Raisin } from "../host/system.mjs";
-import { compileJournal, compileKeeper } from "../host/wasmcache.mjs";
+import { compileJournal, compileKeeper } from "../tools/wasmcache.mjs";
 import { loadModule } from "../host/wasmhost.mjs";
 import { Disk } from "./disk.mjs";
 
@@ -356,9 +356,14 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   try {
     mkdirSync(join(dir, "j.change"));
     writeFileSync(join(dir, "j.change/0"), "half");
-    assert.throws(() => finishChange(join(dir, "j")), /cut short, and nothing is there yet/);
+    writeFileSync(join(dir, "p.ray"), "take x: 1\ny: x + 1\n");
+    const start = () => spawnSync("bin/raisin", [`--journal=${join(dir, "j")}`, join(dir, "p.ray")], { input: "", encoding: "utf8" });
+    const first = start();
+    assert.equal(first.status, 1, first.stderr);
+    assert.match(first.stderr, /cut short, and nothing is there yet/);
     assert(!existsSync(join(dir, "j.change")));
-    finishChange(join(dir, "j"));
+    const second = start();
+    assert.equal(second.status, 0, second.stderr);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

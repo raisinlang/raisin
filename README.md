@@ -55,8 +55,8 @@ From a checkout, on Linux or macOS, with Zig 0.17.1 (`pip install ziglang==0.17.
 
 With Node 22.19+, 24.15+ or 25+ too:
 
-    node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
-    node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
+    bin/raisin repl                                      # the REPL in a terminal (.help, .quit)
+    bin/raisin check examples/hello.ray                  # check its types (writes examples/hello.ray_it)
 
     ./test.sh                                            # build and test everything, several parts at a time
     ./test.sh serve grpc                                 # ... or only some parts (./test.sh --list names them)

@@ -13,7 +13,7 @@ load("record.ray", "begin")
 load("safe.ray", "unsafe")
 load("upgrade.ray", "RECURSIVE", "at_start", "upgrade")
 
-# ---- comparing two (host/compare.mjs, for tests): programs, given as the lines that
+# ---- comparing two (tests/check.mjs, for tests): programs, given as the lines that
 # typecheck/main.ray --definitions prints of them, as JSON
 
 def _said(messages):

@@ -1207,7 +1207,7 @@ fails or undoes a transaction.
 
 A host can ask a reactive program for its *change feed*: what each
 update changes, on a channel of its own, apart from standard output.
-`node host/run.mjs --changes` prints it on standard output, among the
+`bin/raisin --changes` prints it on standard output, among the
 program's own lines:
 
     %x = 3                          x's new value (its repr)

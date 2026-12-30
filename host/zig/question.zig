@@ -1,7 +1,6 @@
 //! A question typed at a server's prompt (/admin/ask: serve/prompt.ray),
 //! answered by a process of its own, on a copy of the program's state: `raisin
-//! --%ask`, which serve.zig runs for each. As host/ask.mjs, which says what it
-//! is given and gives. Nothing that a question does reaches the program that
+//! --%ask`, which serve.zig runs for each. Nothing that a question does reaches the program that
 //! is served, its files or its journal, and one that takes too much is stopped.
 const std = @import("std");
 const files = @import("files.zig");
@@ -23,15 +22,21 @@ pub const ASK = "--%ask";
 const MAX_ANSWER = 16 << 20; // bytes: more is too long to send
 const MAX_PRINTED = 1 << 16;
 
+/// What it is given on standard input, as JSON. It gives {answer: its text,
+/// printed} or {error: text}, and seconds, how long the question itself took.
+/// The state is that of the journal's saved state, if it has one that holds,
+/// and of the journal's lines after it, given to the program with the question
+/// in it: a component keeps nothing, so its state is that of the program that
+/// is served. The hashes of users' passwords are taken out of both before.
 const Job = struct {
-    path: []const u8,
-    src: []const u8,
-    name: []const u8,
-    lines: []const struct { usize, usize, []const u8, usize },
-    program: []const u8,
-    flags: []const []const u8,
-    templates: []const u8,
-    journal: []const u8,
+    path: []const u8, // the name of the program with the question in it (it isn't on disk: load()s are relative to it)
+    src: []const u8, // that program: the one that is served, and in it a component that is the question
+    name: []const u8, // that component
+    lines: []const struct { usize, usize, []const u8, usize }, // first, last, label, line: src's lines first to last are label's, from its line on, for messages; the others are the program's
+    program: []const u8, // its name in messages
+    flags: []const []const u8, // the compiler's options
+    templates: []const u8, // the directory of the server's (what their forms post says the types of inputs)
+    journal: []const u8, // the server's
     seconds: f64 = 10,
     copy_seconds: f64 = 60,
     megabytes: usize = 1024,

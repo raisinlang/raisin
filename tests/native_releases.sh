@@ -59,8 +59,6 @@ says "a snapshot" "%total = 100"
 [ -s $d/j.snapshot ] || bad "no snapshot"
 order 8 1 | do_ bin/raisin --changes --journal=$d/j --releases $d/one || bad "after the rollback, by raisin"
 says "after the rollback, by raisin" "%total = 110"
-do_ node host/run.mjs --journal=$d/j --rollback=check && bad "Node ran a native program"
-says "Node" "is a native program"
 
 # ---- a copy to play with, a journal restored, and back to V8
 order 9 1 | do_ $d/bad --changes --mode=play --journal=$d/j || bad "play"

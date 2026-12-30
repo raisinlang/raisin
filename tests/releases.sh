@@ -1,12 +1,12 @@
 #!/bin/bash
-# Releases (host/run.mjs --journal --releases, bin/raisin serve's): another
+# Releases (bin/raisin --journal --releases, bin/raisin serve's): another
 # program run on a journal is a new release, and FILE.releases then has
 # the state the one before it ended with, as a snapshot of that program
 # would, and where the new one's events begin, which `.snapshot` keeps
 # until the next release. What was sent to other systems (`.sent`) is on
 # disk before it is sent (tests/grpc_refire.sh: that raisin serve says so).
 cd "$(dirname "$0")/.."
-export RAISIN="${RAISIN:-node host/run.mjs}"
+export RAISIN="${RAISIN:-bin/raisin}"
 d=out/releases
 rm -rf $d; mkdir -p $d
 fail=0

@@ -2,8 +2,8 @@
 #
 #   bin/raisin --recursion --starlarkcompat compiler/main.ray -- [--test] [--globalreassign] [--recursion] [--repl] [--starlarkcompat]
 #                                   [--descriptor_set=FILE] [--form=FILE...] [--as_base] [--base=NAMES] input.ray output.wasm
-#   node host/run.mjs output.wasm        # runs the module's top level
-#   node host/run.mjs [options] input.ray   # both: compiles only when needed (host/wasmcache.mjs)
+#   bin/raisin output.wasm        # runs the module's top level
+#   bin/raisin [options] input.ray   # both: compiles only when needed (tools/wasmcache.mjs)
 #
 # --test makes the test-only builtins visible (see TEST_BUILTINS in
 # codegen.ray); tests/upstream/ uses it to run starlark-go's test files.
@@ -19,7 +19,7 @@
 # it, a cycle of statically known calls is a compile error; see
 # compiler/recursion.ray). The compiler itself is recursive, so it is
 # built with --recursion.
-# --repl: compiling a REPL session (host/repl.mjs): `_`, the last value, may
+# --repl: compiling a REPL session (host/zig/repl.zig): `_`, the last value, may
 # be rebound at top level even without --globalreassign.
 # --starlarkcompat: accept the programs starlark-go does, as it does:
 # contagious None off (EXTENSIONS.md: operations on None give None, and a

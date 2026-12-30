@@ -7,8 +7,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileBase, compileSession, defaultCompiler } from "../../host/wasmcache.mjs";
-import { checker } from "../../host/check.mjs";
+import { compileBase, compileSession, defaultCompiler } from "../../tools/wasmcache.mjs";
+import { checker } from "../check.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();

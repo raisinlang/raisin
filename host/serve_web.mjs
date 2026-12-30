@@ -1,6 +1,6 @@
 // serve_web.mjs — bin/raisin serve's web platform, in a browser (NOTES.md,
 // "Serving in a browser"): serve/serve.ray, compiled to Wasm (serve/main.ray,
-// host/wasmcache.mjs's compileServe; web/build.mjs), answers requests that a
+// tools/wasmcache.mjs's compileServe; web/build.mjs), answers requests that a
 // service worker (web/serve_sw.js) hands it, and the reactive program runs
 // here too, compiled by the compiler's Wasm. Nothing in it needs a server,
 // nor Node: tests/serve_web.mjs runs it in Node all the same.
@@ -12,15 +12,15 @@
 //   serve/admin.css and admin.js), which the program's copy is written to.
 //   Files under the data directory (config.journal's: the admin's history)
 //   are kept in the store.
-// - The program: host/run.mjs reads its standard input from a pipe,
+// - The program: raisin reads its standard input from a pipe,
 //   waiting for each line; here a program can't wait (no thread to block
 //   in, without SharedArrayBuffer), so it is called when there are lines
 //   (wasmhost.mjs's opts.keep), and lives on in between. `.echo TEXT` and
-//   `.ask` lines are run.mjs's. After each time its state ("\0dump",
+//   `.ask` lines are raisin's. After each time its state ("\0dump",
 //   compiler/ext/reactive.ray) is kept in the store, so the data outlasts
 //   the page: it is the journal, as one snapshot, which a program that
 //   starts is given ("\0restore <state>").
-// - The program is compiled (and type checked, as run.mjs does, with the
+// - The program is compiled (and type checked, as raisin does, with the
 //   templates' forms) when it is started, and the Wasm kept in the store
 //   for as long as the files it was compiled from are the same.
 // - Cookies: a service worker's answers can't set any (browsers drop
@@ -209,9 +209,9 @@ export class WebServer {
   }
 
   /**
-   * Start the program, as host/zig/serve.zig does: config as main.go's
+   * Start the program, as host/zig/serve.zig does: config as serve.zig's
    * (program, templates, journal: the data directory's file, id), but run,
-   * which defaults to run.mjs's path under /raisin. Throws an Error with
+   * the command that would run the program (its path says where raisin is). Throws an Error with
    * what went wrong (a type error, the program's failure).
    */
   start({ program, templates = program.slice(0, program.lastIndexOf("/")), journal, flags = [] }) {
@@ -234,7 +234,7 @@ export class WebServer {
     if (status !== 0 || !this.call) throw new Error(out || `serve.ray's top level failed (exit status ${status})`);
     const config = {
       extra: [], id: Date.now().toString(16), program, templates, journal,
-      run: ["node", "/raisin/host/run.mjs", ...flags, `--journal=${journal}`, `--forms=${templates}`],
+      run: ["raisin", "/raisin/host/serve_web.mjs", ...flags, `--journal=${journal}`, `--forms=${templates}`],
     };
     this.enter("start", config);
   }
@@ -413,7 +413,7 @@ export class WebServer {
     const fresh = (deps) => deps.every(([p, h]) => this.files.has(p) && id(this.files.get(p)) === h);
     const compiled = [...flags, ...formFiles.map((f) => `--form=${f}`)];
     if (kept && kept.file === file && JSON.stringify(kept.flags) === JSON.stringify(compiled) && fresh(kept.deps)) return kept.bytes;
-    // compiled by the compiler's Wasm, as host/wasmcache.mjs does
+    // compiled by the compiler's Wasm, as tools/wasmcache.mjs does
     const deps = new Map();
     let out = null;
     let err = "";
@@ -432,7 +432,7 @@ export class WebServer {
       const m = /Error in fail: fail: (.*)/.exec(err);
       throw new Error(m ? m[1] : err.trim() || `the compiler failed (exit status ${status})`);
     }
-    // type checked, as host/run.mjs does (check.mjs's checkProgram)
+    // type checked, as bin/raisin does (host/zig/tools.zig)
     if (this.checker) {
       let printed = "";
       let cerr = "";
@@ -493,7 +493,7 @@ export class WebServer {
   begin() {
     const p = this.program;
     let lines = []; // to give the program
-    // (what it prints is kept as host/run.mjs --changes writes it)
+    // (what it prints is kept as bin/raisin --changes writes it)
     const printed = changes((b) => (p.out += text(b)));
     const told = hostLines((line) => printed.line(line.startsWith("answer ") ? `%${line.slice("answer ".length)}` : line));
     let status = runModule(p.module, {

@@ -13,8 +13,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileBase, compileSession, defaultCompiler } from "../../host/wasmcache.mjs";
-import { checker } from "../../host/check.mjs";
+import { compileBase, compileSession, defaultCompiler } from "../../tools/wasmcache.mjs";
+import { checker } from "../check.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());

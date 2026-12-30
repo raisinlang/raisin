@@ -153,6 +153,11 @@ pub const Module = struct {
         m.base = base;
     }
 
+    /// No more programs are made of it. (Those that there are go on.)
+    pub fn unload(m: *Module) void {
+        v8.v8__Global__Reset(m.compiled);
+    }
+
     fn program(m: *Module, client: *host.Client, args: []const []const u8) !*Program {
         const p = try gpa.create(Program);
         p.* = .{ .engine = m.engine, .debug = &m.debug, .host = .{ .engine = p, .client = client, .args = args } };

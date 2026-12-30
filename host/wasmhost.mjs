@@ -1,6 +1,6 @@
 // wasmhost.mjs — runs compiled Starlark modules: host imports, argv,
-// files, and starlark-go-style tracebacks. Used by run.mjs (command line)
-// and repl.mjs.
+// files, and starlark-go-style tracebacks. For browsers, and
+// tests (bin/raisin has its own: host/zig/host.zig).
 //
 // Host imports provided under "host" (see lib/runtime.ray):
 //   write(fd, ptr, len)        fd 1/2: stdout/stderr; fd 3: file being written;
@@ -666,157 +666,18 @@ function formatError(mod, message, stack, plain = false, callnames = []) {
 // call and its path (which may be a temporary file's).
 const cannotWrite = (path, e) => `cannot write ${path}: ${String(e?.message ?? e).replace(/, \w+( '.*')?$/s, "")}`;
 
-// Write files ([path, bytes], in order), all of them or, if one can't be
-// written, none: null, or why not. Each is first written beside its target,
-// under a temporary name, which finds nearly everything that can go wrong
-// (no such directory, no permission, a full disk) while nothing has
-// changed; then each is renamed to its target. If a rename fails even so,
-// those done are undone. What this can't do: a crash between two renames
-// leaves the first files new and the others old (each file is whole), and
-// so another process may see them; and a pipe or a device is written as it
-// is, last, and can't be undone.
 // A file to be added to or cut, rather than written: the path that the
 // program gives write_file for it is "\0a\0" + path (data is added at its
 // end) or "\0c" + size + "\0" + path (it is cut back to size bytes):
 // files that the program writes a line at a time (compiler/ext/reactive.ray,
 // _r_write_files). {path, op: "a" or "c", size}, or null for a plain one.
-export function fileEdit(p) {
+function fileEdit(p) {
   if (!p.startsWith("\0")) return null;
   const j = p.indexOf("\0", 1);
   const op = p.slice(1, j);
   return { path: p.slice(j + 1), op: op[0], size: op[0] === "c" ? Number(op.slice(1)) : 0 };
 }
 const plainPath = (p) => fileEdit(p)?.path ?? p;
-
-export function writeFiles(files) {
-  const fs = nodeFs;
-  const { basename, dirname, join } = globalThis.process.getBuiltinModule("node:path");
-  const tag = `.raisin-${process.pid}-${Math.random().toString(36).slice(2)}-`;
-  const temps = []; // to remove at the end
-  const tempFor = (target) => {
-    temps.push(join(dirname(target), `${tag}${temps.length}.tmp`));
-    return temps[temps.length - 1];
-  };
-  const stat = (path) => fs.statSync(path, { throwIfNoEntry: false });
-  const steps = new Map(); // target -> {path, data, st, inPlace}: the last write of a file is the one that counts
-  const streams = []; // {path, data}
-  const edits = []; // {path, op, size, data}: added to, or cut back (fileEdit), in order
-  const done = [];
-  let path;
-  try {
-    for (const [p, data] of files) {
-      const edit = fileEdit(p);
-      if (edit) {
-        path = edit.path;
-        const st = stat(edit.path);
-        if (st?.isDirectory()) throw new Error("EISDIR: illegal operation on a directory");
-        edits.push({ ...edit, data });
-        continue;
-      }
-      path = p;
-      const st = stat(p);
-      if (st?.isDirectory()) throw new Error("EISDIR: illegal operation on a directory");
-      if (st ? !st.isFile() : fs.lstatSync(p, { throwIfNoEntry: false })) {
-        streams.push({ path: p, data }); // (a pipe, a device, a link to nothing yet)
-        continue;
-      }
-      if (st) fs.accessSync(p, fs.constants.W_OK); // (a rename would replace a read-only file)
-      const target = st ? fs.realpathSync(p) : join(fs.realpathSync(dirname(p)), basename(p));
-      steps.delete(target);
-      steps.set(target, { path: p, target, data, st });
-    }
-    const backups = steps.size + streams.length > 1; // (one rename needs no undoing)
-    for (const s of steps.values()) {
-      path = s.path;
-      // (written in place, where a new file would lose something: its other
-      // names, its owner)
-      s.inPlace = s.st && (s.st.nlink > 1 || (process.getuid && s.st.uid !== process.getuid()));
-      if (!s.inPlace) {
-        const temp = tempFor(s.target);
-        try {
-          fs.writeFileSync(temp, s.data, { flag: "wx" });
-          if (s.st) fs.chmodSync(temp, s.st.mode & 0o7777);
-          s.temp = temp;
-        } catch (e) {
-          // (a file that may be written, in a directory that may not)
-          if (!s.st || !["EACCES", "EPERM"].includes(e.code)) throw e;
-          s.inPlace = true;
-        }
-      }
-      if (s.inPlace) {
-        try {
-          s.old = fs.readFileSync(s.target);
-        } catch {} // (may be written, not read: can't be undone)
-      } else if (s.st && backups) {
-        const backup = tempFor(s.target);
-        try {
-          fs.linkSync(s.target, backup);
-        } catch {
-          fs.copyFileSync(s.target, backup); // (a file system without links)
-        }
-        s.backup = backup;
-      }
-    }
-    // what is added to files, or cut off, first: it may still fail for want
-    // of space, and is undone by cutting back, or adding back
-    for (const e of edits) {
-      path = e.path;
-      const st = stat(e.path);
-      const size = st?.size ?? null;
-      if (e.op === "c") {
-        if ((size ?? 0) < e.size) throw new Error(`it has ${size ?? 0} bytes, fewer than the ${e.size} that it had (it was cut short, or replaced)`);
-        if (size === null || size === e.size) continue;
-        const fd = fs.openSync(e.path, "r");
-        const tail = Buffer.alloc(size - e.size);
-        try {
-          fs.readSync(fd, tail, 0, tail.length, e.size);
-        } finally {
-          fs.closeSync(fd);
-        }
-        done.push({ path: e.path, undo: () => fs.appendFileSync(e.path, tail) });
-        fs.truncateSync(e.path, e.size);
-      } else {
-        done.push({ path: e.path, undo: () => (size === null ? fs.unlinkSync(e.path) : fs.truncateSync(e.path, size)) });
-        fs.appendFileSync(e.path, e.data);
-      }
-    }
-    // those that may still fail for want of space first
-    for (const s of [...steps.values()].sort((a, b) => !!b.inPlace - !!a.inPlace)) {
-      path = s.path;
-      if (s.inPlace) done.push(s); // (a write that fails may have done a part)
-      if (s.inPlace) fs.writeFileSync(s.target, s.data);
-      else fs.renameSync(s.temp, s.target);
-      if (!s.inPlace) done.push(s);
-    }
-    for (const s of streams) {
-      path = s.path;
-      fs.writeFileSync(s.path, s.data);
-    }
-    return null;
-  } catch (e) {
-    let why = cannotWrite(path, e);
-    const kept = [];
-    for (const s of done.reverse()) {
-      try {
-        if (s.undo) s.undo();
-        else if (s.old) fs.writeFileSync(s.target, s.old);
-        else if (s.backup) fs.renameSync(s.backup, s.target);
-        else if (!s.st) fs.unlinkSync(s.target);
-        else throw e;
-      } catch {
-        kept.push(s.path);
-      }
-    }
-    if (kept.length) why += ` (and couldn't put back ${kept.join(", ")})`;
-    return why;
-  } finally {
-    for (const t of temps) {
-      try {
-        fs.unlinkSync(t);
-      } catch {} // (renamed, or never made)
-    }
-  }
-}
 
 // ---- Running
 
@@ -865,9 +726,7 @@ export function callable(module) {
 }
 
 /**
- * Run an export of a compiled module.
- *   opts.exportName  default "main"
- *   opts.rawArgs     values passed to the export (Number, or BigInt)
+ * Run a compiled module: its main().
  *   opts.progArgs    what the program sees as argv (strings)
  *   opts.stdout(bytes: Uint8Array), opts.stderr(text: string)
  *   opts.host(text: string)  what a reactive program tells its host: lines
@@ -901,22 +760,14 @@ export function callable(module) {
  *                    program's file access (read_file and the compiler's
  *                    output); default: node:fs, relative to the cwd (none
  *                    in a browser). The files a reactive program's update
- *                    writes are written all or none (writeFiles) by
- *                    default, and one by one, up to one that fails, with
- *                    opts.writeFile
- *   opts.beforeWrite(paths, update)  called before files are written;
- *                    update: are they those of a reactive program's update
- *                    (or startup)? Then false says not to write them
+ *                    writes are written one by one, up to one that fails
+ *                    (bin/raisin writes all or none)
  *   opts.base        the module that this one was compiled against, if it was
  *                    (compiler/link.ray): the runtime and the prelude
- *   opts.clock(t)    called whenever the program asks for the time (t: the
- *                    clock's answer); what it returns, if anything, is the
- *                    answer instead
  * Returns the exit status: 0 ok, 1 Starlark error or exit(1), 3 internal
- * error (a Wasm trap), 2 no such export.
+ * error (a Wasm trap).
  */
 export function runModule(module, opts = {}) {
-  const { exportName = "main", rawArgs = [] } = opts;
   // (an argument `%keys=K/N` isn't the program's: it is to give only the keys
   // K, K + N, K + 2N... to new members, as one of N servers that share them.
   // An argument, since a journal's program is run with those it had wherever
@@ -959,8 +810,6 @@ export function runModule(module, opts = {}) {
   const keptErrors = new Map(); // "file:line:col: message" -> its traceback, when called (caught, report_error)
   let held = null; // files written during a transaction (txn), [path, bytes]
   const commit = (files) => {
-    if (opts.beforeWrite?.([...new Set(files.map(([path]) => plainPath(path)))], true) === false) return null;
-    if (!opts.writeFile && nodeFs) return writeFiles(files);
     const written = [];
     for (const [p, data] of files) {
       const edit = fileEdit(p);
@@ -1086,7 +935,6 @@ export function runModule(module, opts = {}) {
       out_end() {
         if (held) held.push([outPath, concatBytes(outChunks)]);
         else {
-          opts.beforeWrite?.([outPath]);
           try {
             writeFile(outPath, concatBytes(outChunks));
           } catch (e) {
@@ -1124,8 +972,7 @@ export function runModule(module, opts = {}) {
       float_mod: (x, y) => x % y,
       time_query(ptr, len) {
         const q = utf8.decode(mem(ptr, len));
-        let answer = timeQuery(q);
-        if (q === "now") answer = opts.clock?.(answer) ?? answer;
+        const answer = timeQuery(q);
         if (answer === null) return -1;
         const b = encode(answer);
         mem(0, b.length).set(b);
@@ -1221,21 +1068,7 @@ export function runModule(module, opts = {}) {
   } else instance = new WebAssembly.Instance(module, wanted);
   if (opts.told) opts.told.text = instance.exports.reactive_text;
 
-  const fn = instance.exports[exportName];
-  if (typeof fn !== "function") {
-    stderr(`no exported function "${exportName}"\n`);
-    return 2;
-  }
-  return guarded(() => {
-    let result;
-    try {
-      result = fn(...rawArgs.map(Number));
-    } catch (e) {
-      if (!(e instanceof TypeError) || rawArgs.length === 0) throw e;
-      result = fn(...rawArgs.map(BigInt));
-    }
-    if (result !== undefined) stdout(encode(String(result) + "\n"));
-  });
+  return guarded(() => instance.exports.main());
 
   // call() as the program's entry: its exit status, errors reported
   function guarded(call) {

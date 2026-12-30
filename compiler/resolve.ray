@@ -394,7 +394,7 @@ def resolve_module(stmts, filename, reassign = False, repl = False):
     top-level name may be bound only once, a top-level use of it refers to
     the module's variable even before its binding (a run-time error if not
     yet assigned), and there are no while loops and no if/for at top level. repl (the compiler's --repl, which
-    host/repl.mjs passes): `_`, the REPL's last value, may be rebound even
+    host/zig/repl.zig passes): `_`, the REPL's last value, may be rebound even
     so."""
     sc = new_scope("module", None)
     sc["file"] = filename  # for errors (rerr)

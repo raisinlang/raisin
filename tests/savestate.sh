@@ -1,5 +1,5 @@
 #!/bin/bash
-# Saved states (host/run.mjs --journal --savestate, bin/raisin serve's): a
+# Saved states (bin/raisin --journal --savestate, bin/raisin serve's): a
 # restart from FILE.state must have the state, and print what comes after,
 # as one replaying the whole journal; the journal keeps every line; and
 # FILE.state isn't used where a replay would give another state: the
@@ -7,8 +7,8 @@
 # was made from, or a `.snapshot` was taken since. A program that reads
 # the clock has none.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 d=out/savestate
 rm -rf $d; mkdir -p $d
 fail=0

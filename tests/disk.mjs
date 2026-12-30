@@ -1,5 +1,5 @@
 // disk.mjs — a pretend disk that answers system/files.ray's questions in
-// place of host/diskfiles.mjs, and whose power can be cut: then what wasn't
+// place of host/zig/disk.zig, and whose power can be cut: then what wasn't
 // synced is there, or not, or in part. (What is on it: files by number, and
 // for each path the number of the file, or DIR.)
 import { createHash } from "node:crypto";

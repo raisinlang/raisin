@@ -1,4 +1,4 @@
-# clock.ray — the time, as the host's system has it (host/diskfiles.mjs
+# clock.ray — the time, as the host's system has it (host/zig/disk.zig
 # answers), for raisin's own programs.
 load("host.ray", "HOST", "json_encode")
 

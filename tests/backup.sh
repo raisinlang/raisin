@@ -1,10 +1,9 @@
 #!/bin/bash
-# Backups (journal/backup.ray; EXTENSIONS.md, "Backup and restore"): host/run.mjs
+# Backups (journal/backup.ray; EXTENSIONS.md, "Backup and restore"): bin/raisin
 # --backup, --restore and --backup=check, beside a program that runs
 # (tests/backup_serve.sh: beside a server).
 cd "$(dirname "$0")/.."
-run="node $PWD/host/run.mjs"
-[ -n "${RAISIN:-}" ] && run=$PWD/$RAISIN
+run=$PWD/${RAISIN:-bin/raisin}
 d=out/backup
 rm -rf $d; mkdir -p $d
 cd $d || exit 1

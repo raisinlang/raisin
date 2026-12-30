@@ -102,7 +102,7 @@ that is there, or says why it can't.
 
 - With `--mode=play`, what you enter goes to the copy, `order.journal.play`. For a new copy of the
   real data, add `--fresh`.
-- To check a change without starting anything: `node ~/raisin/host/typecheck.mjs --forms=. --mode=safe order.ray`,
+- To check a change without starting anything: `~/raisin/bin/raisin check --forms=. --mode=safe order.ray`,
   or `--mode=releasable`.
 - To keep nothing at all, use `--journal=none`. To begin again without data, stop the server and delete
   `order.journal*` and `order.release`.

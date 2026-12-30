@@ -1,7 +1,7 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line, a server of web pages and gRPC with a journal and releases, native programs, and several servers with backups are there, without Go. The REPL and the type checker's command (still Node's), and groups, are to come.** Everything
-is to be one program written in Zig, `raisin`, which runs Raisin programs in V8, or has
+**Status: built, but for groups ([clusters.md](clusters.md)).** Everything
+is one program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
 programs through Zig" and "V8 in a Zig program".
 
@@ -20,8 +20,8 @@ flowchart TB
   code is translated from it. There is one compiler, and one runtime (lib/runtime.ray).
 - **V8 stays, for programs that aren't built yet.** A native build takes most of
   a minute, and V8 runs a program at once. Neither replaces the other.
-- **Node goes** (step 6 below). JavaScript stays only where it runs in a browser (web/,
-  host/wasmhost.mjs, host/serve_web.mjs).
+- **Node is gone too.** JavaScript stays where it runs in a browser (web/, host/*.mjs), and scripts that
+  test and build the site are still run by Node (tests/, tools/, web/build.mjs).
 - **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
   what it loads from compiler/host.ray, so that the stock `starlark` command can check that file: `node tools/stored_compiler.mjs --check STARLARK`.
 
@@ -34,29 +34,20 @@ So the journal, pages and gRPC don't know if a program is native.
 
 - **V8** is linked as a C++ library. The one used is what Deno publishes for its Rust bindings: built,
   for Linux and macOS, with C functions in front of V8's own. It is downloaded once, and checked against a
-  hash kept in the repository (host/zig/build.sh). The program becomes 48 MB, and runs a small program that is compiled in 10 ms (`node host/run.mjs`: 100).
+  hash kept in the repository (host/zig/build.sh). The program becomes 48 MB, and runs a small program that is compiled in 10 ms (Node took 100).
 - **Programs run in a thread of their own** with a stack of 512 MB. A server's
   `serve.ray` and its program share a thread and call each other, as in [calls.md](calls.md).
 
-## In which order
+## The parts
 
-Each step is tested by the scripts that test Node, run with the
-Zig program instead. What it can't do yet, it says; Node stays until it can do all.
+They were built in this order.
 
-1. **The command line** (done): `bin/raisin [options] prog.ray` compiles, checks and runs a program, with
-   standard input and `--changes`, with node host/run.mjs's options, output and tracebacks. The REPL
-   and the type checker's own command stay with Node for now. tests/zig.sh runs the tests of programs with it.
-2. **The journal**. What is done to its files is decided
-   in Raisin already ([journal.md](journal.md)); what moves is what those programs ask of their host
-   (host/diskfiles.mjs, host/system.mjs), and what calls them.
-   - *Done*: all that node host/run.mjs does: `--journal`, `.snapshot`, `--savestate`, `--mode=play`, releases, upgrades,
-     rollback, backups. The files are the same as Node's, so
-     either can go on with the other's. host/zig/system.zig runs raisin's own programs (journal/, release/), host/zig/disk.zig
-     answers their questions, host/zig/apart.zig runs a program apart, host/zig/journal.zig keeps a program's journal.
-     A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
-   - *Done*: the journal in native programs: `--journal`, `.snapshot`, `--savestate`.
-   - *Done*: releases of native programs, below.
-3. **Pages** (done): `bin/raisin serve [options] prog.ray` is a server in one process: pages,
+1. **The command line**: `raisin [options] prog.ray` compiles, checks and runs a program (host/zig/command.zig says
+   what the options do).
+2. **The journal**. What is done to its files is decided in Raisin ([journal.md](journal.md)). host/zig/system.zig runs
+   raisin's own programs (journal/, release/), host/zig/disk.zig answers their questions, host/zig/apart.zig runs a program apart,
+   host/zig/journal.zig keeps a program's journal. A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
+3. **Pages**: `bin/raisin serve [options] prog.ray` is a server in one process: pages,
    forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. What it doesn't have, it refuses: `--readers`, groups and `--load`.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
@@ -65,7 +56,7 @@ Zig program instead. What it can't do yet, it says; Node stays until it can do a
    - *The disk syncs while the program works*: each line of the journal is written before the program gets it, and is on the disk before anything leaves: an
      answer, a page, a file (`settle` in host/zig/journal.zig).
    - *A program is replaced while it serves* by another process of `raisin` that prepares the switch (host/zig/live.zig).
-4. **gRPC** (done): `bin/raisin serve` is a gRPC server and client, with health service and
+4. **gRPC**: `bin/raisin serve` is a gRPC server and client, with health service and
    record of the calls that were made (`FILE.calls`).
    - *HTTP/2* is nghttp2, a C library (host/zig/h2.zig), since Zig's own library has HTTP/1 only. Its source is downloaded once, and checked
      against a hash (host/zig/build.sh). Each connection has a thread that reads. An answer is sent by the thread that runs the program, at
@@ -75,9 +66,9 @@ Zig program instead. What it can't do yet, it says; Node stays until it can do a
    - *Requests and calls* belong to the thread that runs the program (host/zig/grpc.zig). The other threads only leave it word of what came.
 5. **Clusters**: agreeing on events (Raft, our own in Raisin), groups, moving work. One group with backups is *done*; the rest is planned in
    [clusters.md](clusters.md).
-6. **Without Node**, before groups: the REPL (session/, which is Raisin already; what is missing is the terminal's part and compiling an input against what came before) and
-   the type checker's own command in `bin/raisin`. Then the parts of host/ that only Node ran go. The web REPL and the pages in a browser keep their JavaScript, and
-   tests and web/build.mjs stay scripts for Node for now.
+6. **Without Node**: `raisin repl` (host/zig/repl.zig) and `raisin check` (host/zig/typecheck.zig). The REPL's session is Raisin
+   (session/), as in the browser. The terminal's part, editing a line and the inputs before it, is ours (host/zig/terminal.zig):
+   Zig's library has none.
 
 ## Native programs
 

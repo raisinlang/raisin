@@ -32,8 +32,8 @@ The program takes one event at a time, on one core. Copies don't change that: ea
 ### Several requests in one call
 
 Requests that come while the program works wait, and are then given to it in one call. They share
-one sync, one agreement between the copies, and one trip between the server's processes. How it works is in
-[calls_copies.md](calls_copies.md#several-requests-in-one-call).
+one sync, and one agreement between the copies. How it works is in
+[calls.md](calls.md#several-requests-in-one-call).
 
 | Requests a second, on 4 cores that the clients share | One client | 16 | 64 |
 | --- | --- | --- | --- |

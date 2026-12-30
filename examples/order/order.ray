@@ -13,7 +13,7 @@
 # order_request is defined by the forms that post to it (new.html and
 # edit.html): it is an implicit relation, whose fields and their types
 # are the forms' (symbol: str, qty: int, price: float), and `time`, which
-# the server fills in. `node host/typecheck.mjs --forms=examples/order
+# the server fills in. `bin/raisin check --forms=examples/order
 # examples/order/order.ray` checks the program with those types.
 #
 # The forms check each field (required, min="1"), and so does the server,

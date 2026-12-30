@@ -11,9 +11,9 @@
 # the book's listeners would see), with
 # stderr exactly <name>.err (else empty). A test whose first line is
 # "# error: <text>" must instead fail to compile with that text. Each
-# that compiles must type check (host/typecheck.mjs), or, if it has a
+# that compiles must type check (raisin check), or, if it has a
 # line "# typecheck: <text>", fail to with that text (and then its
-# compiled Wasm is run, which host/run.mjs doesn't check: tests/wasm_of.mjs).
+# compiled Wasm is run, which bin/raisin doesn't check: tests/wasm_of.mjs).
 # Each has a line
 #   # frp: <book section> <verdict>
 # where the verdict is one of
@@ -25,8 +25,8 @@
 #               why)
 # and the summary counts them.
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out/frp
 fail=0
 direct=0; workaround=0; gap=0; na=0
@@ -52,7 +52,7 @@ for src in tests/frp/*.ray; do
     continue
   fi
   twant=$(sed -n 's/^# typecheck: //p' "$src" | head -1)
-  if node host/typecheck.mjs --print "$src" > /dev/null 2> "out/frp/$name.terr"; then
+  if bin/raisin check --print "$src" > /dev/null 2> "out/frp/$name.terr"; then
     if [ -n "$twant" ]; then
       echo "frp/$name: type checked, but expected type error: $twant"; fail=1; continue
     fi

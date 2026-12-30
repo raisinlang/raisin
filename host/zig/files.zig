@@ -331,3 +331,58 @@ pub fn list(a: Allocator, path: []const u8) ![]Entry {
     }.less);
     return out.items;
 }
+
+test "files that are written together" {
+    io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const T = struct {
+        a: Allocator,
+        dir: []const u8,
+        fn at(t: @This(), name: []const u8) []const u8 {
+            return std.fs.path.join(t.a, &.{ t.dir, name }) catch unreachable;
+        }
+        fn has(t: @This(), name: []const u8, want: []const u8) !void {
+            try std.testing.expectEqualStrings(want, try read(t.a, t.at(name)));
+        }
+        fn has_files(t: @This(), n: usize) !void {
+            try std.testing.expectEqual(n, (try list(t.a, t.dir)).len);
+        }
+    };
+    const t = T{ .a = a, .dir = try tmp.dir.realPathFileAlloc(io, ".", a) };
+    const ok = std.testing.expectEqual;
+    const cwd = Dir.cwd();
+
+    // new and old files; the last write of a file, under any name, counts
+    try write(t.at("a"), "0");
+    try cwd.setFilePermissions(io, t.at("a"), .fromMode(0o640), .{});
+    try cwd.symLink(io, "a", t.at("link"), .{});
+    try ok(null, try writeAll(a, &.{ .{ .path = t.at("a"), .data = "1" }, .{ .path = t.at("b"), .data = "1" }, .{ .path = t.at("link"), .data = "2" } }));
+    try t.has("a", "2");
+    try t.has("b", "1");
+    try ok(0o640, stat(t.at("a")).?.permissions.toMode() & 0o777);
+    try ok(.sym_link, (try cwd.statFile(io, t.at("link"), .{ .follow_symlinks = false })).kind);
+
+    // a directory in the way: nothing is changed, no temporary file left
+    try cwd.createDir(io, t.at("d"), .default_dir);
+    const why_not = (try writeAll(a, &.{ .{ .path = t.at("a"), .data = "3" }, .{ .path = t.at("new"), .data = "3" }, .{ .path = t.at("d"), .data = "3" } })).?;
+    try std.testing.expect(std.mem.indexOf(u8, why_not, "/d: EISDIR") != null);
+    try t.has("a", "2");
+    try t.has_files(4);
+
+    // a file with another name is written in place, and keeps it
+    try cwd.hardLink(t.at("b"), cwd, t.at("b2"), io, .{});
+    try ok(null, try writeAll(a, &.{.{ .path = t.at("b"), .data = "4" }}));
+    try t.has("b2", "4");
+
+    // a failure once some are written (the last is on a full disk): they are undone
+    const full = (try writeAll(a, &.{ .{ .path = t.at("b"), .data = "5" }, .{ .path = t.at("a"), .data = "5" }, .{ .path = t.at("new"), .data = "5" }, .{ .path = "/dev/full", .data = "5" } })).?;
+    try std.testing.expect(std.mem.startsWith(u8, full, "cannot write /dev/full: ENOSPC"));
+    try t.has("a", "2");
+    try t.has("b", "4");
+    try t.has("b2", "4");
+    try t.has_files(5);
+}

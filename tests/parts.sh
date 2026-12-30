@@ -4,8 +4,8 @@
 # and exits 1 if anything failed.
 set -u
 cd "$(dirname "$0")/.."
-# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
-export RAISIN="${RAISIN:-node host/run.mjs}"
+# What runs the programs: bin/raisin, or another that is to be tested.
+export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out
 fail=0
 
@@ -71,6 +71,10 @@ extensions_reassign() {
   RUNFLAGS=--globalreassign tests/extensions.sh > out/extensions_reassign.txt || { cat out/extensions_reassign.txt; fail=1; }
   echo "extensions with --globalreassign: $(grep -c ': ok' out/extensions_reassign.txt) ok"
 }
+extensions_whole() {
+  RUNFLAGS=--whole tests/extensions.sh > out/extensions_whole.txt || { cat out/extensions_whole.txt; fail=1; }
+  echo "extensions with --whole: $(grep -c ': ok' out/extensions_whole.txt) ok"
+}
 
 # starlark-go's own test files (tests/upstream/README.md): fails on any
 # failure not in tests/upstream/known_failures.txt.
@@ -119,25 +123,25 @@ passes() { # passes <label> <command...>
   fi
 }
 
-# REPL (host/repl.mjs, on the self-compiled compiler, out/stage2.wasm).
+# REPL (bin/raisin repl, on the self-compiled compiler, out/stage2.wasm).
 repl() {
   # A scripted session against its expected transcript. (Checking each
   # input, the default: as the browser REPL starts, whose transcripts are
   # the same.)
-  if node host/repl.mjs out/stage2.wasm < tests/repl/session.in > out/repl.out 2>&1 &&
+  if bin/raisin repl --compiler=out/stage2.wasm < tests/repl/session.in > out/repl.out 2>&1 &&
      diff -u tests/repl/session.out out/repl.out; then
     echo "repl: ok ($(grep -c . tests/repl/session.in | tr -d ' ') input lines)"
   else
     echo "repl: MISMATCH"; fail=1
   fi
   # Redefining reactive variables (--globalreassign), in a session of its own.
-  same "repl redefine" tests/repl/redefine.out out/repl_redefine.out node host/repl.mjs out/stage2.wasm --globalreassign < tests/repl/redefine.in
+  same "repl redefine" tests/repl/redefine.out out/repl_redefine.out bin/raisin repl --compiler=out/stage2.wasm --globalreassign < tests/repl/redefine.in
   # Case values (EXTENSIONS.md, "Case values and match"), and defs redefined.
-  same "repl cases" tests/repl/cases.out out/repl_cases.out node host/repl.mjs out/stage2.wasm --globalreassign < tests/repl/cases.in
+  same "repl cases" tests/repl/cases.out out/repl_cases.out bin/raisin repl --compiler=out/stage2.wasm --globalreassign < tests/repl/cases.in
   # The same session as the browser REPL (web/) runs it: files in memory.
   same "repl (browser mode)" tests/repl/session.out out/repl_browser.out node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/session.in
   # The type checker in the REPL (.type, .types, .check), both ways.
-  if node host/repl.mjs out/stage2.wasm < tests/repl/types.in > out/repl_types.out 2>&1 &&
+  if bin/raisin repl --compiler=out/stage2.wasm < tests/repl/types.in > out/repl_types.out 2>&1 &&
      diff -u tests/repl/types.out out/repl_types.out &&
      node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/types.in > out/repl_types_browser.out 2>&1 &&
      diff -u tests/repl/types.out out/repl_types_browser.out; then
@@ -149,7 +153,7 @@ repl() {
   same "repl completion" tests/repl/complete.out out/repl_complete.out node tests/repl/complete.mjs out/stage2.wasm
   # Protocol buffers in the REPL (--descriptor_set): run, and typed from the
   # schema by .type, .types, .check and Tab completion.
-  if node host/repl.mjs out/stage2.wasm --descriptor_set=tests/proto/test.binpb < tests/repl/proto.in > out/repl_proto.out 2>&1 &&
+  if bin/raisin repl --compiler=out/stage2.wasm --descriptor_set=tests/proto/test.binpb < tests/repl/proto.in > out/repl_proto.out 2>&1 &&
      diff -u tests/repl/proto.out out/repl_proto.out &&
      node tests/repl/proto_complete.mjs out/stage2.wasm > out/repl_proto_complete.out 2>&1 &&
      diff -u tests/repl/proto_complete.out out/repl_proto_complete.out; then
@@ -206,7 +210,7 @@ validate() {
 }
 
 case ${1:-} in
-  unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate) "$1" ;;
-  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|stages|repl|github|site|validate" >&2; exit 2 ;;
+  unit|demo|runtime|extensions_reassign|extensions_whole|upstream|stages|repl|github|site|validate) "$1" ;;
+  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|extensions_whole|upstream|stages|repl|github|site|validate" >&2; exit 2 ;;
 esac
 exit $fail

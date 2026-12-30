@@ -16,7 +16,7 @@
 # and system/host.ray's json decoding and how it
 # calls serve.ray (what makes data of unknown shape).
 #
-# The type checker (node host/typecheck.mjs --print) on every Starlark and
+# The type checker (bin/raisin check --print) on every Starlark and
 # raisin source file in the repository (git ls-files '*.ray' '*.star', but
 # for repl/, the web REPL's sessions: web/github/, and starlark-go's own tests: tests/upstream/), each
 # checked as it is run:
@@ -103,7 +103,7 @@ one() {
 # result <name> <key> <option>...: the line for $src checked with the options
 result() {
   name=$1; k=$2; shift 2
-  s=0; node host/typecheck.mjs --print "$@" "$src" > /dev/null 2> "out/typecheck_all/$k.err" || s=$?
+  s=0; bin/raisin check --print "$@" "$src" > /dev/null 2> "out/typecheck_all/$k.err" || s=$?
   last=$(tail -1 "out/typecheck_all/$k.err")
   case $s in
     0) line="$name: ok" ;;

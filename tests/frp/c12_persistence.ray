@@ -8,8 +8,8 @@
 # initial value (from a constant here, as if loaded), and the state
 # saved is a lift of the parts, snapshotted on save (`saved on save`,
 # computed only on a save) and written out by an observer. But the
-# raisin way is different: run.mjs and
-# bin/raisin serve have --journal=FILE, which records every input line and
+# raisin way is different: bin/raisin
+# and its servers have --journal=FILE, which records every input line and
 # replays them at start, so the state comes back without a State class
 # or save events (event sourcing; the journal grows, and a program
 # changed between runs replays old inputs into new logic).

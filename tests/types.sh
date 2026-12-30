@@ -40,7 +40,7 @@ for src in tests/types/*.ray; do
   fi
   sc=""
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
-  st=0; node host/typecheck.mjs --print $sc $ds $forms "$src" > "out/types_$name.got" 2>&1 || st=$?
+  st=0; bin/raisin check --print $sc $ds $forms "$src" > "out/types_$name.got" 2>&1 || st=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $st = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else
@@ -62,7 +62,7 @@ for src in tests/types/*.ray; do
   cp "$want" "out/types_rt/$name.ray_t"
   # (warnings, comments in the types, name the copy: named as the original)
   rm -f out/types_rt.raw out/types_rt.out
-  if ! node host/typecheck.mjs --print $sc $ds $forms "out/types_rt/$name.ray" > out/types_rt.raw 2> out/types.stderr ||
+  if ! bin/raisin check --print $sc $ds $forms "out/types_rt/$name.ray" > out/types_rt.raw 2> out/types.stderr ||
      ! sed "s#^\# out/types_rt/#\# tests/types/#" out/types_rt.raw > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
     echo "types/$name: ROUND TRIP MISMATCH ($name.ray_it.expected as $name.ray_t; expected vs got)"
     diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'

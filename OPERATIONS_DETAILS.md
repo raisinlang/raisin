@@ -212,7 +212,7 @@ refused too.
 
 **Without starting anything,** the type checker says what a mode would refuse, on your machine or in CI:
 
-    node ~/raisin/host/typecheck.mjs --forms=. --mode=releasable order.ray
+    ~/raisin/bin/raisin check --forms=. --mode=releasable order.ray
 
 It compares with `order.release`, the description of the last release, which a start leaves beside the
 program. Commit that file, so that it is there. A definition that is gone, with what it held, is a warning: it may be meant. The

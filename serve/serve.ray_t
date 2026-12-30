@@ -1,5 +1,5 @@
 # Type annotations for serve.ray, for the type checker (typecheck/; node
-# host/typecheck.mjs --host=serve serve/serve.ray). Where its inference
+# raisin check --host=serve serve/serve.ray). Where its inference
 # can't say what the code means:
 
 def _vars(server, query, me):

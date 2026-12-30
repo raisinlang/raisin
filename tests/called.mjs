@@ -4,16 +4,16 @@
 // The host is given a function to call (wasmhost.mjs's opts.keep) once the
 // top level has run. Each scenario of tests/frp/ is run so, with one call
 // for each line of its input, and must print its .out and .err, as
-// tests/frp.sh has it do with host/run.mjs.
+// tests/frp.sh has it do with bin/raisin.
 //
 // And once more, given values in place of their text (opts.told), each
 // written here as its text; tests/called_reader.ray, another module, reads
 // each too. tests/called_values.ray has values of every kind (its .out is
-// what host/run.mjs prints when each is compared, and written, by its text).
+// what bin/raisin prints when each is compared, and written, by its text).
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileStar } from "../host/wasmcache.mjs";
+import { compileStar } from "../tools/wasmcache.mjs";
 import { changes, hostLines } from "../host/changes.mjs";
 import { Values, callable, loadModule, runModule } from "../host/wasmhost.mjs";
 

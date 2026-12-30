@@ -69,7 +69,7 @@ its own, made by an event and ending itself by returning `del = True`.
 in list:`** makes each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
-bin/raisin serve) is a transaction; the change feed (`run.mjs
+bin/raisin serve) is a transaction; the change feed (`raisin
 --changes`, what the tests print) tells the host what it changed, after
 it.
 

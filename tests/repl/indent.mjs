@@ -3,7 +3,7 @@
 //   node tests/repl/indent.mjs
 import assert from "node:assert/strict";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileSession } from "../../host/wasmcache.mjs";
+import { compileSession } from "../../tools/wasmcache.mjs";
 import { sessionText } from "../../host/repl_core.mjs";
 
 const { needsMore, nextIndent } = sessionText(loadModule(compileSession()));

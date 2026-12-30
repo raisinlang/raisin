@@ -43,7 +43,7 @@ import { RAISIN } from "../raisin.mjs";
 
 const ROOT = resolve(new URL("../..", import.meta.url).pathname);
 const OUT = join(ROOT, "out/upstream");
-// host/run.mjs's options, e.g. --compiler=out/stage2.wasm (made absolute: chunks run in their own directory)
+// bin/raisin's options, e.g. --compiler=out/stage2.wasm (made absolute: chunks run in their own directory)
 const RUNFLAGS = (process.env.RUNFLAGS || "").split(/\s+/).filter(Boolean)
   .map((f) => (f.startsWith("--compiler=") ? `--compiler=${resolve(f.slice("--compiler=".length))}` : f));
 

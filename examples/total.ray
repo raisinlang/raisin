@@ -1,9 +1,9 @@
 # total.ray — reactive variables: each line of standard input such as
 # `qty : 3` gives a new value, and what depends on it is recomputed:
 #
-#     printf 'qty : 3\nprice : 2.5\n' | node host/run.mjs --changes examples/total.ray
+#     printf 'qty : 3\nprice : 2.5\n' | bin/raisin --changes examples/total.ray
 #
-# (--changes: run.mjs prints what each line changes, `%total = 7.5`.)
+# (--changes: raisin prints what each line changes, `%total = 7.5`.)
 
 take price : 10.0
 take qty : 1

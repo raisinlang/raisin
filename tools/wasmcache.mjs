@@ -27,7 +27,7 @@ import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { loadModule, runModule } from "../host/wasmhost.mjs";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const SECTION = "raisin.cache";
@@ -86,7 +86,7 @@ function findHeader(bytes) {
 }
 
 /** The header of cached Wasm bytes, or null. */
-export function readHeader(bytes) {
+function readHeader(bytes) {
   try {
     return JSON.parse(findHeader(bytes)?.[1] ?? "null");
   } catch {
@@ -232,22 +232,7 @@ export function compileStar(src, flags = [], compilerBytes = null) {
   return compileCached(src, flags, compilerBytes, cachePath(src, flags));
 }
 
-/**
- * As compileStar, but compiled against a base (compiler/link.ray), which takes
- * a fraction of the time. It does the same, but can run slower (V8 inlines
- * nothing across modules: NOTES.md, "A base for many programs").
- * {bytes, base}: base is runModule's opts.base.
- */
-export function compileBased(src, flags = [], compilerBytes = null) {
-  statSync(src);
-  const base = loadModule(compileBase(flags, compilerBytes));
-  const names = new Uint8Array(WebAssembly.Module.customSections(base, "raisin.names")[0]);
-  const all = [`--base=${NAMES}`, ...flags];
-  return { bytes: compileCached(src, all, compilerBytes ?? defaultCompiler(), cachePath(src, all), names), base };
-}
-const NAMES = "<names>"; // (the base's, as a file that the compiler reads)
-
-function compileCached(src, flags, compilerBytes, path, names = null) {
+function compileCached(src, flags, compilerBytes, path) {
   const id = createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16);
   const want = { compiler: id, name: src, flags };
   let bytes = cached(path, want);
@@ -255,7 +240,6 @@ function compileCached(src, flags, compilerBytes, path, names = null) {
 
   const deps = new Map(); // stamped before reading, as want's freshness check
   const out = compileWith(id, compilerBytes, src, flags, (p) => {
-    if (names && p === NAMES) return names; // (its base is of the same compiler)
     const s = stamp(resolve(p));
     const data = readFileSync(p); // throws for a missing file: the compiler reports it
     deps.set(s[0], s);
@@ -264,12 +248,6 @@ function compileCached(src, flags, compilerBytes, path, names = null) {
   bytes = withHeader(out, { version: VERSION, ...want, deps: [...deps.values()] });
   store(path, bytes);
   return bytes;
-}
-
-/** As compileStar, but not cached, and with the files that readFile gives. */
-export function compileFrom(src, flags, readFile) {
-  const compilerBytes = defaultCompiler();
-  return compileWith(createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16), compilerBytes, src, flags, readFile);
 }
 
 /** src compiled by a compiler's Wasm bytes, which id names. */
@@ -318,10 +296,10 @@ export function compileBase(flags = [], compilerBytes = null) {
 /** The REPL's session (host/repl_core.mjs). */
 export const compileSession = () => compileSystem("session");
 
-/** What compares the releases of a program (host/compare.mjs). */
+/** What compares the releases of a program (tests/check.mjs). */
 export const compileRelease = () => compileSystem("release");
 
-/** What keeps the files of a journal (host/askjournal.mjs). */
+/** What keeps the files of a journal (host/zig/system.zig). */
 export const compileJournal = () => compileSystem("journal");
 
 /** A program that it runs: journal/NAME.ray. */

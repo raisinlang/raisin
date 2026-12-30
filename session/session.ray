@@ -1,4 +1,4 @@
-# session.ray — the REPL's session (host/repl.mjs says how it works): what an
+# session.ray — the REPL's session (host/zig/repl.zig says how it works): what an
 # input typed does to it.
 #
 # s, the session, is a dict:
@@ -55,7 +55,7 @@ def _checks(s, history, src):
     defs, if it defines a function; and always in a session with reactive
     variables, or for an input that defines one: the run time relies on what
     the checker proves (a reactive variable's value is data; definitions don't
-    mutate reactive values), as host/run.mjs's does, and there is no way
+    mutate reactive values), as bin/raisin's does, and there is no way
     around it. (Updates, `x : value`, are literals: the program checks them.)"""
     return (s["checking"] == "on" or s["checking"] == "defs" and defines_function(src) or
             len(reactive_names(history)) > 0 or len(reactive_defs(src)) > 0)
@@ -241,7 +241,7 @@ def _replace(s, at, drop, num, src):
 
 def journal(s):
     """The session as data, for restore: the inputs accepted, as compiled.
-    Replaying them reproduces its state (and the files it wrote), as run.mjs
+    Replaying them reproduces its state (and the files it wrote), as raisin
     --journal replays a program's input."""
     return {"inputNum": s["input_num"], "history": [saved(e) for e in s["history"]]}
 

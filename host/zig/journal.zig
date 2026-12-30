@@ -1,6 +1,6 @@
 //! A program's journal (--journal=FILE): each line of input is in FILE, on
 //! disk, before the program is given it, and a start gives it all of FILE's
-//! lines first, so that it has its state again. host/run.mjs says what
+//! lines first, so that it has its state again. command.zig says what
 //! snapshots (`.snapshot`) and saved states (--savestate) are. What is done
 //! to the files is decided in Raisin (journal/, called through system.zig).
 const std = @import("std");

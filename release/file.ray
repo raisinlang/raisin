@@ -26,7 +26,7 @@ def definitions(file, options, reads = {}):
     ran = run_apart({"named": "checker"}, ["--print", "--definitions"] + options + ["--start=*", file], [], reads = reads, disk = True, optional = [".ray_t", ".star_t"])
     if ran.status == 0:
         return dict_of(json_decode(ran.out))
-    # (as host/check.mjs's runChecker)
+    # (as host/zig/tools.zig's runChecker)
     last = ran.why.rstrip().split("\n")[-1]
     said = last.partition(": ")[2].removeprefix("fail: ")
     if said.startswith("typecheck: "):
@@ -149,7 +149,7 @@ def read_release(file):
         return None
     lines = [cast(json_decode(l, default = None), dict) ?? {} for l in text.rstrip().split("\n")]
     if any([l == {} for l in lines]) or int_of(lines[0].get("release")) != 1:
-        fail("%s isn't what this version of raisin writes when a release begins: remove it, or write it again with host/typecheck.mjs --write_release" % path)
+        fail("%s isn't what this version of raisin writes when a release begins: remove it, or write it again with raisin check --write_release" % path)
     head = lines[0]
     return struct(data = dict_of(head | {"defs": lines[1:]}), sent = strings(head["sent"]))
 

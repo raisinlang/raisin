@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
-import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
+import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../tools/wasmcache.mjs";
 import { loadModule } from "../../../host/wasmhost.mjs";
 import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
@@ -173,7 +173,7 @@ assert.equal(nameOfUrl("https://h/p/"), null);
 assert.equal(nameOfUrl("https://h/p/?file=../x"), null);
 // ... and whose page
 const top = "https://h/raisin/";
-for (const [path, url] of [["README.md", "README.md"], ["tests/a b#.ray", "tests/a%20b%23.ray"], ["host/run.mjs", "404.html?path=host%2Frun.mjs"], ["", ""]]) {
+for (const [path, url] of [["README.md", "README.md"], ["tests/a b#.ray", "tests/a%20b%23.ray"], ["host/changes.mjs", "404.html?path=host%2Fchanges.mjs"], ["", ""]]) {
   if (path) assert.equal(urlOfPage(top, path), top + url);
   assert.equal(pathOfPage(top, urlOfPage(top, path, name, "L3")), path);
   assert.equal(nameOfUrl(urlOfPage(top, path, name, "L3")), name);
@@ -184,7 +184,7 @@ assert.equal(nameOfUrl("https://h/p/?pull=236"), "pull-236");
 assert.equal(nameOfUrl("https://h/p/?pull=0"), null);
 assert.equal(nameOfUrl("https://h/p/?pull=2x&file=abc"), null);
 assert.equal(urlOfPage(top, "NOTES.md", "pull-236", "x"), `${top}NOTES.md?pull=236#x`);
-assert.equal(urlOfPage(top, "host/run.mjs", "pull-7"), `${top}404.html?pull=7&path=host%2Frun.mjs`);
+assert.equal(urlOfPage(top, "host/changes.mjs", "pull-7"), `${top}404.html?pull=7&path=host%2Fchanges.mjs`);
 assert.equal(urlOfName("https://h/p/?pull=7", "pull-7"), "https://h/p/?pull=7");
 assert.equal(pathOfPage(top, `${top}tests/`), "tests");
 console.log("github files: ok");

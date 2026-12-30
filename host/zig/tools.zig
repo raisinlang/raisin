@@ -2,8 +2,8 @@
 //! the type checker (typecheck/main.ray), each compiled itself when needed.
 //! What they give is kept beside the program, in __wasmcache__/, as Python
 //! keeps bytecode, with what it was made from (path, time and size of each
-//! file read), and made again when any of that changed. host/wasmcache.mjs and
-//! host/check.mjs use the same files, and say more.
+//! file read), and made again when any of that changed. tools/wasmcache.mjs
+//! uses the same files, and says more.
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
@@ -148,7 +148,7 @@ pub const Tools = struct {
         return error.Failed;
     }
 
-    /// The compiler to use, if it isn't raisin's own (run.mjs's --compiler).
+    /// The compiler to use, if it isn't raisin's own (--compiler).
     pub fn useCompiler(t: *Tools, bytes: []const u8) !void {
         t.other = true;
         return t.setCompiler(bytes);
@@ -193,18 +193,31 @@ pub const Tools = struct {
     }
 
     /// As compile, but against a base (compiler/link.ray), which takes a
-    /// fraction of the time: host/wasmcache.mjs's compileBased.
+    /// fraction of the time.
     pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
+        const a = t.a;
+        const base = try t.baseFor(flags);
+        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
+        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
+        return .{ .bytes = bytes, .base = try t.load(base) };
+    }
+
+    /// The base (compiler/link.ray) for programs compiled with flags.
+    pub fn baseFor(t: *Tools, flags: Flags) ![]const u8 {
         const a = t.a;
         var own: std.ArrayList([]const u8) = .empty;
         try own.append(a, "--as_base");
         for (flags) |f| if (std.mem.eql(u8, f, "--starlarkcompat")) try own.append(a, f);
         const lib = try std.fmt.allocPrint(a, "{s}/lib/base.ray", .{t.root});
         const place = try t.cachePath(lib, if (t.other) try std.mem.concat(a, []const u8, &.{ own.items, &.{"--other"} }) else own.items);
-        const base = try t.compileAt(lib, own.items, place, "");
-        const all = try std.mem.concat(a, []const u8, &.{ &.{"--base=" ++ NAMES}, flags });
-        const bytes = try t.compileAt(src, all, try t.cachePath(src, all), wasm.custom(base, "raisin.names").?);
-        return .{ .bytes = bytes, .base = try t.load(base) };
+        return t.compileAt(lib, own.items, place, "");
+    }
+
+    /// The compiler, to run as any program.
+    pub fn ownCompilerModule(t: *Tools) !*engine.Module {
+        if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
+        if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
+        return t.compiler.?;
     }
 
     // names: what the base has that flags name, if they do.
@@ -239,6 +252,13 @@ pub const Tools = struct {
         try t.readChecker();
         var r = Run{ .a = t.a, .annotations = true, .from = from };
         return t.runChecker(src, options, &r);
+    }
+
+    /// A check of file, with the checker's options (typecheck.zig).
+    pub fn checkFile(t: *Tools, file: []const u8, options: Flags) !Checked {
+        try t.readChecker();
+        var r = Run{ .a = t.a, .annotations = true };
+        return t.runChecker(file, options, &r);
     }
 
     /// raisin's own program in dir, whose functions are called by name

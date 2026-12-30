@@ -1,6 +1,6 @@
 # files.ray — files that a crash can't leave half changed (design/journal.md),
 # for raisin's own programs: as separate from the language as host.ray, whose
-# channel it uses (host/diskfiles.mjs answers).
+# channel it uses (host/zig/disk.zig answers).
 #
 # A file is changed by adding to it (open_log), or as a whole together with
 # others (change). A file that isn't there is None; what else goes wrong ends

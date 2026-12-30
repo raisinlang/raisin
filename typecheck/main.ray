@@ -11,7 +11,7 @@
 #       --names the
 #       names in scope, --gives what `give` can name and --takes what
 #       `take` can (for completion)
-#   node host/typecheck.mjs [--print] prog.ray...        (the usual way)
+#   bin/raisin check [--print] prog.ray...        (the usual way)
 #
 # Infers the types of prog.ray (and of the modules it loads), checking
 # them against the annotations in prog.ray_t, if there is one. Type errors
@@ -22,7 +22,7 @@
 # language of the two files.
 #
 # --reactive_only: a program without reactive variables isn't checked
-# (host/run.mjs checks the ones with: their values must be data).
+# (bin/raisin checks the ones with: their values must be data).
 #
 # --starlarkcompat: check the program as the compiler's --starlarkcompat
 # compiles it, without contagious None (EXTENSIONS.md, "Fallible
@@ -46,9 +46,9 @@
 # there are is said on the command line: --start=FILE for each one (for
 # prog.ray and the modules it loads), or --start=* to read the .ray_t
 # file of every module, when the host gives an empty one for those that
-# don't exist (host/typecheck.mjs does).
+# don't exist (raisin check does).
 #
-# The checker is plain Starlark, as the compiler is (host/typecheck.mjs and
+# The checker is plain Starlark, as the compiler is (raisin check and
 # bin/raisin run it).
 
 load("builtins.ray", "load_builtins")

@@ -22,7 +22,7 @@ an order on new(newordersingle) or matching(executionreport):
     status: executionreport.status ?? "new"
 ```
 
-Here are two events (after `>`), and what `run.mjs --changes` says happened to
+Here are two events (after `>`), and what `raisin --changes` says happened to
 the order:
 
 ```text

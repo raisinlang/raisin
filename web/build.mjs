@@ -4,12 +4,12 @@
 //
 // outdir gets web/'s page, the host code it shares with the Node REPL
 // (host/wasmhost.mjs, host/system.mjs, host/repl_core.mjs), compiler.wasm, the compiler
-// compiled to Wasm (host/wasmcache.mjs's default compiler), and typecheck.wasm, the type checker
+// compiled to Wasm (tools/wasmcache.mjs's default compiler), and typecheck.wasm, the type checker
 // (typecheck/main.ray) compiled by it, session.wasm, the REPL's session
 // (session/main.ray), and base.wasm, what the compiler compiles its inputs
 // against (compiler/link.ray); and raisin serve's web platform,
 // run by the browser itself (NOTES.md, "Serving in a browser"): serve.wasm
-// (serve/main.ray, which loads serve/serve.ray: host/wasmcache.mjs's
+// (serve/main.ray, which loads serve/serve.ray: tools/wasmcache.mjs's
 // compileServe, as bin/raisin serve runs it), the service worker serve_sw.js over host/serve_web.mjs,
 // and for each example site of SITES, its files under apps/<name>/ (listed
 // in apps/<name>.json) and serve/<name>/index.html, the page that installs
@@ -25,7 +25,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileServe, compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../host/wasmcache.mjs";
+import { compileServe, compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../tools/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));

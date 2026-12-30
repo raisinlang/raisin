@@ -68,7 +68,7 @@ export function flagsOf(path, text) {
   return flags;
 }
 
-// ---- running programs, as host/run.mjs and host/typecheck.mjs do
+// ---- running programs, as bin/raisin does
 
 /** What this browser can't run, so that the test may pass or not. */
 class CantTell extends Error {}
@@ -82,7 +82,7 @@ function concat(parts) {
   return decoder.decode(all);
 }
 
-// runModule, with the output as text; feed: and the changes (run.mjs's
+// runModule, with the output as text; feed: and the changes (raisin's
 // --changes); lines: its input. The files it writes, it reads back. writes:
 // a list to put what cases.js's outputCases wants in.
 function run(env, module, { progArgs = [], feed = false, lines = [], writes = null } = {}) {
@@ -109,9 +109,9 @@ function run(env, module, { progArgs = [], feed = false, lines = [], writes = nu
     },
     writeFile: (path, data) => written.set(path, data.slice()),
     stderr: (t) => (stderr += t),
-    // (`.ask ...` asks a component, as in run.mjs)
+    // (`.ask ...` asks a component, as in raisin)
     readLine: (before) => (before === 0 && lines.length ? encoder.encode(lines.shift().replace(/^\.ask /, "\0ask ")) : null),
-    // (files that couldn't be written: a line of input, as in run.mjs)
+    // (files that couldn't be written: a line of input, as in raisin)
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) lines.unshift(line.replace(" ", " : "));
       else if (line.startsWith("answer ")) (print?.line ?? ((l) => write(encoder.encode(l + "\n"))))(`%${line.slice("answer ".length)}`);
@@ -129,7 +129,7 @@ export function compile(env, src, flags) {
   return { bytes: null, error: (/Error in fail: fail: (.*)/.exec(stderr)?.[1] ?? stderr.trim()) + "\n" };
 }
 
-// host/check.mjs's runChecker: {status, out, text}.
+// host/zig/tools.zig's runChecker: {status, out, text}.
 function check(env, src, options) {
   const { status, stdout, stderr } = run({ ...env, read: (p) => env.read(p) ?? (p.endsWith(".ray_t") ? new Uint8Array(0) : null) },
     env.checker, { progArgs: [...options, "--start=*", src] });
@@ -141,7 +141,7 @@ function check(env, src, options) {
 }
 
 /**
- * `run.mjs [flags] [--changes] src < input`: {status, stdout, stderr}.
+ * `raisin [flags] [--changes] src < input`: {status, stdout, stderr}.
  * unchecked: without the type check (as it runs a .wasm). bytes: src
  * compiled, if it is. writes: run()'s.
  */
@@ -152,7 +152,7 @@ export function runProgram(env, src, flags, { input = "", feed = false, unchecke
   if (error !== null) return { status: 1, stdout: "", stderr: error };
   if (!unchecked) {
     const r = check(env, src, ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f.startsWith("--form=") || f === "--starlarkcompat")]);
-    if (r.status !== 0) return { status: r.status, stdout: "", stderr: `${r.text}run.mjs: ${r.status === 1 ? "not run: it has type errors" : "the type checker failed"}\n` };
+    if (r.status !== 0) return { status: r.status, stdout: "", stderr: `${r.text}raisin: ${r.status === 1 ? "not run: it has type errors" : "the type checker failed"}\n` };
     warnings = warningsIn(r.out);
   }
   const lines = input === "" ? [] : input.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, ""));
@@ -216,7 +216,7 @@ function output(r, want, wantErr, beside) {
 }
 
 function extensions({ env, src, source, text, beside, detail }) {
-  // (# option:forms=DIR: the templates that it is served with, each a --form=FILE, as run.mjs compiles it)
+  // (# option:forms=DIR: the templates that it is served with, each a --form=FILE, as raisin compiles it)
   const forms = /^# option:forms=(.*)/m.exec(source)?.[1];
   const flags = [...optionsOf(source, [...DIALECT, "starlarkcompat"]), ...[...source.matchAll(/^# option:(descriptor_set=.*)/gm)].map((m) => `--${m[1]}`),
     ...(forms ? env.list(forms).filter((n) => n.endsWith(".html")).sort().map((n) => `--form=${forms}/${n}`) : [])];
@@ -312,7 +312,7 @@ function compileErrors({ env, src, source, text, beside }) {
 /**
  * Check the examples of a guide's text: each ```raisin block is a program,
  * which must type check and run; a ```text block after it has events for it
- * ("> name : value") and, after each, lines of what `run.mjs --changes` says
+ * ("> name : value") and, after each, lines of what `raisin --changes` says
  * it changed (some of them, in order; an event with none changes no relation
  * shown in the block). run(n, program, input): the output of the n-th
  * program (from 1), or an Error thrown saying what is wrong. Returns, for
