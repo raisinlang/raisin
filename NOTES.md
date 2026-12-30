@@ -9,33 +9,28 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
 
     host/zig/             bin/raisin: runs programs in V8, serves them, and builds native ones
                           (main.zig; design/native.md, EXTENSIONS.md)
-    host/wasmhost.mjs     runs compiled modules: host imports, files, argv,
-                          tracebacks (used by run.mjs and repl.mjs)
-    host/run.mjs          command line: run a .wasm export, or a .ray program
-                          (compiled only when needed, via wasmcache.mjs)
-    host/wasmcache.mjs    .ray -> __wasmcache__/*.wasm, recompiled when the
-                          source, a loaded module or the compiler changes (.pyc-style)
-    host/repl.mjs         interactive REPL on the self-compiled compiler
-                          (a terminal over the session, which
-                          host/repl_worker.mjs runs in a thread)
+    host/*.mjs            what a browser runs, and tests: wasmhost.mjs runs compiled
+                          modules (host imports, files, argv, tracebacks), system.mjs
+                          raisin's own programs, repl_core.mjs the REPL, serve_web.mjs a site
+    tools/wasmcache.mjs   .ray -> __wasmcache__/*.wasm, for scripts (tests, web/build.mjs);
+                          host/zig/tools.zig keeps the same files
     session/              the REPL's session, in raisin's own dialect: what an
                           input is, its code, runs, types, completions
-                          ("REPL"); host/repl_core.mjs runs it, in a terminal
-                          and a browser
+                          ("REPL"); host/zig/repl.zig runs it in a terminal
+                          (terminal.zig), host/repl_core.mjs in a browser
     system/               what raisin's own programs (session/, serve/,
                           release/) ask of their host, apart from the language
-                          ("Host code in raisin"); host/system.mjs answers,
-                          and host/diskfiles.mjs for its files
+                          ("Host code in raisin"); host/zig/system.zig answers,
+                          and disk.zig for its files
     cluster/              how copies of a journal agree: Raft, and what a server does
                           with it (design/clusters.md); host/zig/copies.zig runs it
     journal/              what keeps the files of a journal: backups,
                           restoring, copies to play on, the record of its releases
-                          (design/journal.md);
-                          host/askjournal.mjs calls it
+                          (design/journal.md); host/zig/journal.zig calls it
     release/              releases of a program: what changed between two, and
                           whether the new one can go on from the old one's
                           state, or is safe; upgrades, rollbacks, checking a
-                          backup; host/askjournal.mjs calls it
+                          backup; host/zig/command.zig calls it
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
                           and the sites of `raisin serve` run by the browser
@@ -107,11 +102,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           warning for fields that silently keep their value;
                           gives.ray, whether `give` definitions fit the pages
                           and the messages that name them
-    host/typecheck.mjs    runs it: node host/typecheck.mjs prog.ray
-    host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
-                          with reactive variables is checked before it runs;
-                          a check that passed is cached)
-    host/warnings.mjs     the warnings in what it prints (check.mjs, web/pages/)
+    host/zig/typecheck.zig  runs it: raisin check prog.ray. (A program with reactive
+                          variables is checked before it runs, too: tools.zig)
+    host/warnings.mjs     the warnings in what it prints (web/pages/)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
     host/serve_web.mjs    serve.ray and the program, run in a browser
@@ -251,7 +244,7 @@ only when they begin to use something that it can't. "Without Go" says more. Pro
 
     bin/raisin [--globalreassign] [--recursion] prog.ray [-- args...]
 
-host/wasmcache.mjs keeps prog.ray's module in __wasmcache__/prog[.<options>].wasm
+That (host/zig/tools.zig) keeps prog.ray's module in __wasmcache__/prog[.<options>].wasm
 next to it, with a header (a custom section, "raisin.cache") recording
 what it was compiled from: a hash of the compiler's Wasm (Python's magic
 number), the source path as given (it is in tracebacks), the options, and
@@ -265,10 +258,10 @@ compiles without running (python -m py_compile); `--compiler=FILE.wasm`
 uses another compiler; `--whole` makes one module that needs no other ("A base
 for many programs"). A single test, e.g.:
 
-    node host/run.mjs tests/extensions/reactive_basic.ray < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
+    bin/raisin tests/extensions/reactive_basic.ray < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
 
 The test scripts compile and run every program that way (RUNFLAGS: more
-options for run.mjs, e.g. --compiler=out/stage2.wasm). test.sh checks
+options for raisin, e.g. --compiler=out/stage2.wasm). test.sh checks
 the fixpoint.
 
 What it took beyond milestone 3.5:
@@ -289,7 +282,7 @@ What it took beyond milestone 3.5:
 
     bin/raisin --recursion --starlarkcompat compiler/main.ray -- [--globalreassign] [--recursion] prog.ray out/prog.wasm
     bin/raisin out/prog.wasm [-- args...]     # runs top level
-    node host/run.mjs [--globalreassign] [--recursion] prog.ray [-- args...]   # both, cached
+    bin/raisin [--globalreassign] [--recursion] prog.ray [-- args...]   # both, cached
 
 - Written in plain Starlark. It started out in a subset (no %, lambdas,
   closures or comprehensions) so the front end could compile itself early
@@ -360,11 +353,11 @@ What it took beyond milestone 3.5:
 
 ## REPL
 
-    node host/repl.mjs [compiler.wasm]       # default out/stage2.wasm
+    bin/raisin repl [--compiler=FILE.wasm]
 
 Replay design: the session is the list of accepted inputs; each new input
 is appended, the whole session recompiled by the self-compiled compiler (in
-the same Node process, module cached) and run, and only output past what
+the same process, module cached) and run, and only output past what
 was already printed is shown. Sound because Starlark is deterministic and
 hermetic (read_file/write_file are replayed too). About 30 ms per input once
 V8 has warmed up the compiler, and as much again for its type check: the
@@ -378,14 +371,14 @@ session is compiled against a base ("A base for many programs").
 - The session is one file in the default dialect, so rebinding a
   top-level name in a later input is an error, as within a file, and so
   are top-level for/if, while and recursion; `_` is exempt (compiler
-  --repl). `node host/repl.mjs --globalreassign --recursion` passes the
+  --repl). `bin/raisin repl --globalreassign --recursion` passes the
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
   (to the compiler and the type checker). Contagious None is on unless
   `--starlarkcompat`, as everywhere, and by default it type checks each
   input (`.check on`, as the browser REPL does; `--checkdefs` only those
   that define a function, `.check defs`; `--nocheck` none, but for a session with
   reactive variables, which is always checked); an unknown option
-  prints the comment at the top of host/repl.mjs.
+  prints the usage.
 - A failing input (compile or runtime error) is dropped, so state stays as
   before it; errors and tracebacks are mapped to `<input N>:line:col`,
   and the positions printed values hold (`provenance(x)`'s `"file",
@@ -395,16 +388,15 @@ session is compiled against a base ("A base for many programs").
   A "..." line starts indented (next_indent in session/text.ray):
   as the line before it, and one more tab after a line ending in ":"; not
   inside a triple-quoted string. The indentation is typed into the line
-  (readline's write() in the terminal, the input's value in the browser),
+  (terminal.zig's in the terminal, the input's value in the browser),
   so backspace removes it and the following lines follow suit; a line left
   with only the indentation ends the block. tests/repl/indent.mjs.
 - Pasting text copied from a REPL session (a line starts with ">>> ")
   enters the lines typed there, without their ">>> " and "... " prompts,
   and drops the lines the REPL printed (pasted_input in
   session/text.ray). The browser gets the text from the paste event; the
-  terminal turns on bracketed paste, holds back the lines entered between
-  readline's paste-start and paste-end keys, and enters the filtered ones
-  (the text pasted stays on the screen as it was). Piped input, and a
+  terminal turns on bracketed paste, and types the lines filtered from
+  what comes between its two marks. Piped input, and a
   terminal without bracketed paste, are taken as typed.
   tests/repl/paste.mjs.
 - load() paths are relative to the current directory (the session file is
@@ -433,7 +425,7 @@ session is compiled against a base ("A base for many programs").
 
 https://raisinlang.github.io/raisin/ (README.md links it): web/index.html is a
 terminal over web/repl_worker.js, a module worker running the same session
-as host/repl.mjs (host/repl_core.mjs, system.mjs and wasmhost.mjs use no
+as `raisin repl` (host/repl_core.mjs, system.mjs and wasmhost.mjs use no
 Node-only API, node:fs being only the default file access), as session.wasm,
 with the compiler as compiler.wasm. The page has a session.wasm of its own for
 what it needs at once: indentation, and pasted text (web/session_text.js). The same site shows each file of the repository at
@@ -532,7 +524,7 @@ needed), then `python3 -m http.server -d out/site`.
 ### Host code in raisin
 
 What a host does around programs is written in raisin where it can be, so
-that each host (Node, a browser) only does what a program can't. So far:
+that each host (bin/raisin, a browser) only does what a program can't. So far:
 serve/, session/, release/ and journal/.
 
 - Such a program has functions that its host calls by name
@@ -545,15 +537,15 @@ serve/, session/, release/ and journal/.
   low-level capability goes in system/ (or in serve/host.ray, if only the
   server's hosts have it), not in the builtins.
 - system/programs.ray: running a compiled program with given input, and
-  one that lives on to be given more. host/system.mjs answers it
-  (Programs), and runs a raisin program for its host (Raisin).
+  one that lives on to be given more. host/zig/system.zig and host/system.mjs answer it
+  (Programs), and run a raisin program for their host (Raisin).
 - Files that a crash can't leave half changed (design/journal.md):
   - A reactive program says which files should be there, in variables whose
     names end with _file (system/wanted.ray). system/make.ray runs it, and has
     what one event changed be made on disk all together, before it returns
     what else changed.
   - system/files.ray does that (change), and has the files that lines are
-    added to (open_log). host/diskfiles.mjs answers it: each question is one
+    added to (open_log). host/zig/disk.zig answers it: each question is one
     thing to the system.
   - tests/files.mjs runs them on a pretend disk (tests/disk.mjs), whose power
     it cuts at each question. What wasn't synced is then lost, kept or kept in
@@ -565,7 +557,7 @@ serve/, session/, release/ and journal/.
     that was stopped may also leave what was done but not synced, so what is
     found has to be synced before anything counts on it.
 - What keeps a journal's files is journal/ (design/journal.md), which
-  host/askjournal.mjs calls. It was about 1,900 lines of JavaScript that each
+  host/zig/journal.zig calls. It was about 1,900 lines of JavaScript that each
   made their own sequence of steps safe. What runs programs is still
   JavaScript. Loading journal/main.ray takes about 55 ms at each start with
   --journal. Adding an event takes about 25 µs more than from JavaScript. Reading
@@ -598,7 +590,7 @@ all, in a service worker, and keeps the site's data.
 
 - serve.wasm is the same Wasm bin/raisinserve runs (EXTENSIONS.md,
   "Serving reactive programs", "How it is made"): serve/main.ray, compiled
-  by raisin itself with `--test --recursion` (host/wasmcache.mjs's
+  by raisin itself with `--test --recursion` (tools/wasmcache.mjs's
   compileServe). system/host.ray and serve/host.ray have what serve.ray needs of its host:
   `json_encode` and `json_decode` in raisin (tests/serve/host_json.ray
   prints what they make of JSON as starlark-go's lib/json did; decode
@@ -620,13 +612,13 @@ all, in a service worker, and keeps the site's data.
   its answer writes /%host/later (only gRPC's does, not here).
 - The program (host/serve_web.mjs, the WebServer): compiled by
   compiler.wasm and type checked by typecheck.wasm with the templates'
-  forms, as run.mjs does, when the site starts (the Wasm is kept, with the
+  forms, as raisin does, when the site starts (the Wasm is kept, with the
   hashes of the files it came from). It can't wait for its next line
   of input (no thread to block in without SharedArrayBuffer), so it is
   called instead: once its top level has run it hands the host a function
   that applies the lines there are (`opts.keep` of wasmhost.mjs's runModule;
   EXTENSIONS.md, "The change feed"), and lives on in between. serve_web.mjs
-  calls it with the lines serve.ray sent (run.mjs's `.echo` is done here),
+  calls it with the lines serve.ray sent (`.echo` is done here),
   then with "\0dump", which gives the state after them, to keep. A site that
   starts gives the program that state ("\0restore"), then "\0changes": what
   it prints from then on, and what its top level did, serve.ray reads as
@@ -1643,11 +1635,10 @@ Parity fixes these tests led to (milestone 18):
 - Calls nest at most 100,000 deep (counting the top level), then fail with
   "Starlark stack overflow", as starlark-go. Every non-prelude function
   counts itself in the call_depth global on entry and uncounts on return;
-  test_catch restores the count. host/run.mjs runs the module in a worker
-  thread with a 256 MB stack so V8 has room for that depth, and the host
+  test_catch restores the count. bin/raisin runs the module in a
+  thread with a 512 MB stack so V8 has room for that depth, and the host
   keeps up to 200,000 traceback frames (tests/errors/stack_overflow.ray
-  matches starlark-go's 100,003-line traceback byte for byte). The REPL
-  still runs on the main thread's stack.
+  matches starlark-go's 100,003-line traceback byte for byte).
 
 ## Extensions (milestone 19)
 
@@ -2404,18 +2395,17 @@ interpreter for the REPL, for which one was tried that reads the code
 generator's instructions (PR 334: 550 lines, a loop 150 times as slow as
 compiled), was dropped.
 
-host/run.mjs uses one too for a program that runs without a journal, which is
+bin/raisin uses one too for a program that runs without a journal, which is
 how most tests and a program being written run (compileBased in
-wasmcache.mjs; the module is in __wasmcache__/prog.base.wasm). With nothing
+tools.zig; the module is in __wasmcache__/prog.base.wasm). With nothing
 compiled yet, tests/frp.sh takes 67 -> 31 s and tests/compile.sh 139 -> 96 (of
 which most is starting Node, twice a program). A start with all compiled is 10
 to 20 ms slower. V8 doesn't inline across modules, so what computes much is
 slower: seven small loops took 1% (integers) to 26% (lists, dicts, strings)
 longer. So what is served, has a journal or is a release is compiled whole,
-as ever, and so is any program with --whole. bin/raisin does the same, with the
-same files. tests/zig.sh runs tests/extensions/ on whole programs, and
+as ever, and so is any program with --whole. test.sh's extensions_whole runs tests/extensions/ on whole programs, and
 tests/base.mjs compares the two kinds.
-An edited examples/total.ray starts in 0.26 s with bin/raisin, not 0.64.
+An edited examples/total.ray starts in 0.26 s (with Node 0.64).
 
 V8 15, bin/raisin's, can say for optimized code that another call is being made
 than the one that is, one before it. If that one was inlined, its function is
@@ -2441,7 +2431,7 @@ so `node tools/stored_compiler.mjs --check STARLARK` has the stock `starlark` co
 replaced, and compares: byte for byte the same (24 s). It has no part in test.sh.
 
 - The other choice was a small interpreter of our own in Zig for the first time. With the stored file there is no second interpreter to keep.
-- `cast()`, which only the type checker needs, was in the way of the stock command: the compiler has plain checks in its place.
+- `cast()`, which only the type checker needs, was in the way of the stock command: it is in that module too.
 - `print` of the stock command goes to standard error, which has the module's bytes as text there.
 
 **What tests expected of starlark-go is written down.** tests/compile and tests/errors have their expected outputs beside them, as every other test has: 720 programs
@@ -2449,6 +2439,17 @@ that fail in the way they should. tests/upstream has starlark-go's own test file
 Outputs that depend on the time zone are for UTC. One traceback was 4.5 MB: a line that comes 1,000 times or more is kept as `LINE [N times]`.
 
 **The test clients** for gRPC (tools/grpc) are 280 lines for Node's HTTP/2, without a library: the messages are encoded by hand.
+
+## Without Node's host (December 2026)
+
+host/run.mjs, repl.mjs, typecheck.mjs and what only they used (the journal, its files, releases, saved states, a question's answer: 16
+files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that test and build are Node's still, and use host/*.mjs, a browser's.
+
+- `raisin repl` needed three things: a session's questions answered (host/zig/repl.zig, on system.zig's Programs), compiling against the base (there already),
+  and a line editor (host/zig/terminal.zig, 400 lines), in place of Node's readline.
+- `raisin check` of a small program takes CHECK_ZIG s, where Node took CHECK_NODE.
+- Until this, tests of programs ran twice, with Node and with Zig (tests/zig.sh). What they expect is the same, so nothing is lost by one run.
+- The real disk is compared with the pretend one (tests/files.mjs) through `raisin --%call DIR`, which calls one of raisin's own programs from outside.
 
 ## Known deviations / not yet done
 

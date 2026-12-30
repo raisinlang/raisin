@@ -193,7 +193,7 @@ pub const Tools = struct {
     }
 
     /// As compile, but against a base (compiler/link.ray), which takes a
-    /// fraction of the time: tools/wasmcache.mjs's compileBased.
+    /// fraction of the time.
     pub fn compileBased(t: *Tools, src: []const u8, flags: Flags) !struct { bytes: []const u8, base: *engine.Module } {
         const a = t.a;
         const base = try t.baseFor(flags);
