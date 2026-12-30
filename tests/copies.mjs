@@ -1030,7 +1030,7 @@ async function spare() {
   return `${had.length} orders; ${said}`;
 }
 
-const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare } : {}), ...(zig && !process.env.COPIES_ALL ? {} : { upgrade, rollback }) };
+const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare } : {}), upgrade, rollback };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);

@@ -26,6 +26,7 @@ pub const Entry = struct {
         sent = 's', // what was sent to other systems before the next line
         over = 'o', // a call to another system that is over
         check = 'k', // what the leader's state comes to
+        adopt = 'a', // from here on the journal is another (cluster.zig's adopt)
     };
     term: u64,
     kind: Kind,
@@ -136,7 +137,7 @@ pub const Log = struct {
     }
 
     fn entryLine(l: *Log, n: u64, e: Entry) !void {
-        try l.line("{c} {d} {d} {s}", .{ @intFromEnum(e.kind), n, e.term, e.text });
+        try l.line("{c} {d} {d} {s}", .{ @backingInt(e.kind), n, e.term, e.text });
     }
 
     /// The next entry, whose text has no newline; it stays the caller's.
@@ -185,7 +186,7 @@ pub const Log = struct {
     /// Entries up to n are in the journal, on disk, whose first at bytes they are.
     pub fn drop(l: *Log, n: u64, at: u64, members: []const u8) !void {
         const k: usize = @intCast(n - l.base.n);
-        const term = l.get(n).term;
+        const term = if (k == 0) l.base.term else l.get(n).term;
         for (l.entries.items[0..k]) |e| gpa.free(e.text);
         try l.entries.replaceRange(gpa, 0, k, &.{});
         l.base = .{ .n = n, .term = term, .at = at, .members = try gpa.dupe(u8, members) };

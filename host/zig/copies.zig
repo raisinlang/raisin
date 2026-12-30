@@ -24,6 +24,8 @@ pub const For = enum(u8) {
     raft = 'R', // raft.ray's messages
     ask = 'Q', // a question, and its answer (cluster.zig)
     files = 'J', // for a copy that has nothing, or was away for long: the journal
+    stage = 'S', // files that all are to go on from soon
+    back = 'B', // a request for a rollback, or an upgrade, passed on
     page = 'W', // a request for a page, passed on
     grpc = 'G', // ... for gRPC
     _,
@@ -102,7 +104,7 @@ const Event = union(enum) {
     propose: *Proposal,
     read: *Read,
     force, // this copy is to lead, whoever has a vote
-    drop: u64,
+    drop: struct { n: u64, at: ?u64 },
     ask: struct { what: Ask, name: []const u8, n: u32 },
 };
 
@@ -278,7 +280,12 @@ pub const Copies = struct {
 
     /// The journal has all entries up to n, on disk: the log needn't.
     pub fn drop(x: *Copies, n: u64) !void {
-        try x.give(.{ .drop = n });
+        try x.give(.{ .drop = .{ .n = n, .at = null } });
+    }
+
+    /// The journal is another now: what came up to entry n is its first at bytes.
+    pub fn rebase(x: *Copies, n: u64, at: u64) !void {
+        try x.give(.{ .drop = .{ .n = n, .at = at } });
     }
 
     /// No thread of it does anything after this, but for those of its connections.
@@ -399,7 +406,7 @@ pub const Copies = struct {
                     try text.print(a, "[\"read\",{d},\"\",null]", .{x.read_id});
                 },
                 .force => try text.appendSlice(a, "[\"force\",0,\"\",null]"),
-                .drop => |n| try text.print(a, "[\"drop_through\",{d},\"\",null]", .{n}),
+                .drop => |y| try text.print(a, "[\"drop_through\",{d},\"\",null]", .{y.n}),
                 .ask => |y| {
                     try text.print(a, "[\"{s}\",{d},{f},null]", .{ @tagName(y.what), y.n, std.json.fmt(y.name, .{}) });
                     gpa.free(y.name);
@@ -410,7 +417,7 @@ pub const Copies = struct {
         const said = try x.raisin.get(Said, a, "go", .{ clock(), Raw{ .text = text.items }, Raw{ .text = x.newPlan() } });
         var y = Doing{ .x = x, .a = a, .events = events };
         try y.do(said);
-        for (events) |e| if (e == .drop) try x.dropped(a, e.drop);
+        for (events) |e| if (e == .drop) try x.dropped(a, e.drop.n, e.drop.at);
         var due = said.due;
         while (y.unsynced) {
             // (another plan may come of what is on disk now)
@@ -432,10 +439,10 @@ pub const Copies = struct {
         return x.plan;
     }
 
-    fn dropped(x: *Copies, a: Allocator, n: u64) !void {
+    fn dropped(x: *Copies, a: Allocator, n: u64, now_at: ?u64) !void {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        if (n <= x.log.base.n or n > x.agreed) return;
+        if (n < x.log.base.n or n == x.log.base.n and now_at == null or n > x.agreed) return;
         var at = x.log.base.at;
         var members = x.log.base.members;
         for (x.log.entries.items[0..@intCast(n - x.log.base.n)]) |e| switch (e.kind) {
@@ -443,7 +450,7 @@ pub const Copies = struct {
             .members => members = try a.dupe(u8, e.text),
             else => {},
         };
-        try x.log.drop(n, at, members);
+        try x.log.drop(n, now_at orelse at, members);
         x.planned();
     }
 
@@ -602,7 +609,7 @@ pub const Copies = struct {
                     break;
                 }
                 const e = x.log.get(n);
-                try texts.append(gpa, @intFromEnum(e.kind));
+                try texts.append(gpa, @backingInt(e.kind));
                 try number(&texts, e.text.len);
                 try texts.appendSlice(gpa, e.text);
             }

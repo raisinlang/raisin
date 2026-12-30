@@ -64,6 +64,7 @@ else
 const NO_PROMPT = "{\"error\": \"this server can't answer: a question is compiled, and a server that raisin build made has no compiler. `raisin serve` has\"}";
 
 const MAKE = "--%upgrade";
+const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
 
 const Options = struct {
@@ -88,7 +89,8 @@ const Options = struct {
     timeout: []const u8 = "30s", // of requests and calls
     rollback: []const u8 = "", // the option
     backup: std.ArrayList([]const u8) = .empty, // the options
-    upgrade: enum { no, ask, check, make, make_check } = .no, // (make: what the server that is asked has another process do)
+    upgrade: enum { no, ask, check, make, make_check, make_key } = .no, // (make: what the server that is asked has another process do)
+    more: std.ArrayList([]const u8) = .empty,
     on: ?On = null, // (native)
     @"resume": bool = false, // (native: this is the journal's current release, whatever began it)
     given: std.ArrayList([]const u8) = .empty, // the names of all
@@ -116,6 +118,8 @@ const Options = struct {
         };
         if (eql(u8, x, "--proxy")) {
             o.proxy = true;
+        } else if (after(x, WITH)) |v| {
+            try o.more.append(a, v);
         } else if (eql(u8, x, "--fresh")) {
             o.fresh = true;
         } else if (eql(u8, x, "--join=none")) {
@@ -139,7 +143,7 @@ const Options = struct {
             o.rollback = x;
         } else if (after(x, "--backup=") != null or after(x, "--restore=") != null or after(x, "--until=") != null) {
             try o.backup.append(a, x);
-        } else if (for ([_][]const u8{ "--upgrade", "--upgrade=check", MAKE, MAKE ++ "=check" }, 1..) |y, i| {
+        } else if (for ([_][]const u8{ "--upgrade", "--upgrade=check", MAKE, MAKE ++ "=check", MAKE ++ "=key" }, 1..) |y, i| {
             if (eql(u8, x, y)) break i;
         } else null) |i| {
             o.upgrade = @fromBackingInt(@intCast(i));
@@ -194,7 +198,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--accept-loss", "--replace-after", "--balance", "--load" } ++ (if (native) [_][]const u8{ "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover" } else [_][]const u8{});
+const LACKS = [_][]const u8{ "--readers", "--independent-by", "--related-by", "--groups", "--replace-after", "--balance", "--load" } ++ (if (native) [_][]const u8{ "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -319,7 +323,7 @@ pub const Serve = struct {
     ticks: bool = false, // is there one among them?
     looks: Job = .{ .kind = .grpc },
     server: ?*web.Server = null,
-    switcher: live.Server = .{ .begin = beginSwitch, .pause = pause_, .waits = waits, .stop = stopProgram, .again = again },
+    switcher: live.Server = .{ .begin = beginSwitch, .pause = pause_, .waits = waits, .stop = stopProgram, .again = again, .passes = passes },
     switches: ?*live.Listener = null,
     grpc: ?*Grpc = null,
     plan: ?Value = null, // serve/grpc.ray's, of the program that is to start
@@ -441,6 +445,7 @@ pub const Serve = struct {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         s.checks.every = k.o.check;
+        try k.begun(if (x.journal) |j| j.size else 0);
         try s.checks.begin(arena.allocator(), s.o.journal, try @import("calls.zig").releaseNow(arena.allocator(), s.o.journal));
     }
 
@@ -466,7 +471,13 @@ pub const Serve = struct {
                 const given = k.given.load(.acquire);
                 const some = try x.after(a, given, 1000);
                 if (some.len > 0) {
-                    try s.give_(a, given, some);
+                    const n = for (some, 0..) |e, i| {
+                        if (e.kind == .adopt) break i;
+                    } else some.len;
+                    if (n > 0) try s.give_(a, given, some[0..n]) else {
+                        s.end();
+                        if (try k.adopt(some[0].text, given + 1)) try s.start() else try k.lacksNext(a);
+                    }
                     continue;
                 }
                 if (now_.role == .leader and given >= now_.first and !k.handing.load(.acquire)) {
@@ -606,7 +617,12 @@ pub const Serve = struct {
         if (o.rollback.len > 0) {
             try argv.append(a, o.rollback);
             // (a server that runs does it, without a stop)
-            if (o.backup.items.len == 0 and !eql(u8, o.rollback, "--rollback=check")) if (try live.ask(a, o.journal, o.rollback)) |status| return status;
+            const only_says = eql(u8, o.rollback, "--rollback=check");
+            if (o.backup.items.len == 0 and !only_says) if (try live.ask(a, o.journal, o.rollback)) |status| return status;
+            if (files.exists(try with(a, o.journal, ".copies"))) {
+                if (!only_says) return s.failed("{s} is one copy of several, which are rolled back together, while they run: start them first", .{o.journal});
+                try argv.append(a, "--copy");
+            }
         }
         return s.raisinTo(argv.items, null, null);
     }
@@ -638,7 +654,9 @@ pub const Serve = struct {
             .native = native,
         };
         return try live.ask(a, o.journal, try std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(asked, .{})})) orelse {
-            say("no server runs on {s}: start it with the new program", .{o.journal});
+            if (files.exists(try with(a, o.journal, ".copies"))) {
+                say("{s} is one copy of several, which are upgraded together, while they run: start them first", .{o.journal});
+            } else say("no server runs on {s}: start it with the new program", .{o.journal});
             return 1;
         };
     }
@@ -663,7 +681,11 @@ pub const Serve = struct {
         const config = try s.prepare(.given);
         const derived = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{config}), .{ .allocate = .alloc_always });
         const more = if (native) &.{"--releases"} else derived;
-        return s.raisinTo(try std.mem.concat(a, []const u8, &.{ &.{ if (o.upgrade == .make_check) "--upgrade=check" else "--upgrade", "--live" }, config.run[2..], more }), null, null);
+        return s.raisinTo(try std.mem.concat(a, []const u8, &.{ &.{ switch (o.upgrade) {
+            .make_check => "--upgrade=check",
+            .make_key => "--upgrade=key",
+            else => "--upgrade",
+        }, "--live" }, o.more.items, config.run[2..], more }), null, null);
     }
 
     // ---- its start
@@ -742,7 +764,9 @@ pub const Serve = struct {
             try s.cluster.?.waits();
             if (s.grpc) |g| g.calls = try @import("calls.zig").CallLog.read(o.journal, &s.why);
         }
-        const config = try s.prepare(if (s.cluster != null and s.cluster.?.follows(o.journal)) .recorded else .either);
+        const follows = s.cluster != null and s.cluster.?.follows(o.journal);
+        if (follows) try s.sayOther();
+        const config = try s.prepare(if (follows) .recorded else .either);
         _ = try s.call("start", .{config});
         try s.attach();
         if (s.grpc) |g| try g.setup(s.plan.?, true);
@@ -760,7 +784,7 @@ pub const Serve = struct {
             (try std.Thread.spawn(.{}, watchRoom, .{room})).detach();
         }
         // (a rollback, or an upgrade, may be asked for while the program is served)
-        if (o.journal.len > 0 and s.cluster == null) s.switches = live.Listener.start(a, o.journal, &s.switcher) catch |e| blk: {
+        if (o.journal.len > 0) s.switches = live.Listener.start(a, o.journal, &s.switcher) catch |e| blk: {
             say("warning: --rollback will need the server stopped: {s}", .{files.why(e)});
             break :blk null;
         };
@@ -939,6 +963,13 @@ pub const Serve = struct {
         const text = try std.fmt.allocPrint(a, "--release_site={f}", .{std.json.fmt(site, .{})});
         x.run = try std.mem.concat(a, []const u8, &.{ x.run, &.{text}, try s.planned(&x, false) });
         return x;
+    }
+
+    // Says so if the program given isn't the one that the copies run, which this one is to run too.
+    fn sayOther(s: *Serve) !void {
+        const a = s.a;
+        const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{try s.prepare(.given)}), .{ .allocate = .alloc_always });
+        _ = try s.raisin(try std.mem.concat(a, []const u8, &.{ &.{ "--which", "--copy" }, s.o.run.items, more }));
     }
 
     // The program, if it isn't source but a server itself.
@@ -1152,7 +1183,8 @@ pub const Serve = struct {
                     continue;
                 },
                 .held => {
-                    j.held.held() catch return 1;
+                    if (s.cluster != null and !s.leading) j.held.refused("this copy of the server leads no more: ask again") else j.held.held() catch return 1;
+                    if (s.cluster != null) changed(&s.clustered);
                     continue;
                 },
                 // (an alarm that is due waits for room)
@@ -1428,29 +1460,71 @@ pub const Serve = struct {
         const s = atSwitcher(x);
         const o = &s.o;
         const journal = try with(a, "--journal=", o.journal);
+        var into: std.ArrayList([]const u8) = .empty;
+        if (s.cluster) |k| try into.appendSlice(a, &.{ "--copy", try with(a, "--into=", try k.next(a)) });
         switch (what) {
-            .rollback => |option| return .{ .args = try a.dupe([]const u8, if (native) &.{ @import("native_main.zig").COMMAND, journal, option, "--live" } else &.{ journal, option, "--live" }) },
+            .rollback => |option| return .{ .args = try std.mem.concat(a, []const u8, &.{ if (native) &.{@import("native_main.zig").COMMAND} else &.{}, &.{ journal, option, "--live" }, into.items }) },
             .upgrade => |u| {
-                if (u.native != native) return s.failed("{s}", .{if (native) "the server is a native program, and so must the new one be (raisin build --serve), and run with --upgrade itself" else "the server isn't a native program: stop it, and start the new one with `raisin serve PROGRAM`, which has the journal go over to it"});
-                const n = if (native) Site{ .program = u.program } else try s.named(a, u);
-                var argv: std.ArrayList([]const u8) = .empty;
-                const make_ = if (u.check) MAKE ++ "=check" else MAKE;
-                try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
-                for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
-                    if (starts(u8, y, z)) break;
-                } else try argv.append(a, y);
-                if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
-                const mode = if (u.mode.len > 0) u.mode else o.mode;
-                if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
-                if (o.grpc.len > 0) try argv.append(a, try with(a, "--grpc=", o.grpc));
-                for (o.targets.items) |t| try argv.append(a, try with(a, "--grpc_target=", t));
-                if (eql(u8, o.addr, "none")) try argv.append(a, "--addr=none");
-                if (u.release) try argv.append(a, "--release");
-                if (u.replay) try argv.append(a, "--replay");
-                if (!native) try argv.append(a, n.program);
-                return .{ .program = if (native) try a.dupe(u8, n.program) else null, .args = argv.items };
+                if (u.key.len > 0) if (s.cluster) |k| try into.append(a, try std.fmt.allocPrint(a, "--expect={f}", .{std.json.fmt(.{ .key = u.key, .asked = u.asked, .leads = k.address }, .{})}));
+                return s.makes(a, u, if (u.check) MAKE ++ "=check" else MAKE, into.items);
             },
         }
+    }
+
+    fn makes(s: *Serve, a: Allocator, u: live.Upgrade, make_: []const u8, more: []const []const u8) !live.Process {
+        const o = &s.o;
+        const journal = try with(a, "--journal=", o.journal);
+        if (u.native != native) return s.failed("{s}", .{if (native) "the server is a native program, and so must the new one be (raisin build --serve), and run with --upgrade itself" else "the server isn't a native program: stop it, and start the new one with `raisin serve PROGRAM`, which has the journal go over to it"});
+        const n = if (native) Site{ .program = u.program } else try s.named(a, u);
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
+        for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
+            if (starts(u8, y, z)) break;
+        } else try argv.append(a, y);
+        if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
+        const mode = if (u.mode.len > 0) u.mode else o.mode;
+        if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
+        if (o.grpc.len > 0) try argv.append(a, try with(a, "--grpc=", o.grpc));
+        for (o.targets.items) |t| try argv.append(a, try with(a, "--grpc_target=", t));
+        if (eql(u8, o.addr, "none")) try argv.append(a, "--addr=none");
+        if (u.release) try argv.append(a, "--release");
+        if (u.replay) try argv.append(a, "--replay");
+        for (more) |y| try argv.append(a, try with(a, WITH, y));
+        if (!native) try argv.append(a, n.program);
+        return .{ .program = if (native) try a.dupe(u8, n.program) else null, .args = argv.items };
+    }
+
+    // Has the copy that leads do it, if that isn't this one.
+    fn passes(x: *live.Server, a: Allocator, line: []const u8, what: live.What, fd: c.fd_t) anyerror!bool {
+        const s = atSwitcher(x);
+        errdefer x.why = s.why;
+        const k = s.cluster orelse return false;
+        const until = h2.clock() + 10_000;
+        const to = while (true) : (pause(20)) {
+            if (k.takes()) return false;
+            const to = k.leader();
+            if (to.len > 0 and !eql(u8, to, k.address)) break to;
+            if (h2.clock() > until) return s.failed("no copy of the server leads: ask again once one does", .{});
+        };
+        var given = line;
+        if (what == .upgrade and what.upgrade.key.len == 0) {
+            // (it is to have the same program there)
+            var u = what.upgrade;
+            const process = try s.makes(a, u, MAKE ++ "=key", &.{"--copy"});
+            const got = try std.process.run(a, files.io, .{ .argv = try std.mem.concat(a, []const u8, &.{ &.{try std.process.executablePathAlloc(files.io, a)}, process.args }) });
+            if (got.term != .exited or got.term.exited != 0) return s.failed("{s}\nNot upgraded: the copies of the server go on as before.", .{std.mem.trim(u8, got.stderr, "\n")});
+            u.key = std.mem.trim(u8, got.stdout, " \n");
+            u.asked = k.address;
+            // (the files that this server was started with: those of the other one)
+            const here = try s.named(a, u);
+            if (eql(u8, here.program, s.o.program)) u.program = "";
+            if (eql(u8, here.templates, s.o.templates)) u.templates = "";
+            if (eql(u8, here.descriptor, s.descriptor())) u.descriptor = "";
+            given = try std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(u, .{})});
+        }
+        const whole = k.passBack(a, to, given, fd) catch |e| return s.failed("{s}, which leads, can't be asked: {s}", .{ to, files.why(e) });
+        if (!whole) return s.failed("{s} ended, or can't be reached any more, before it said how it went: the server's page says which version runs", .{to});
+        return true;
     }
 
     // Its files, by the names that the server's next start is likely to use
@@ -1489,13 +1563,54 @@ pub const Serve = struct {
         }
     }
 
-    fn stopProgram(x: *live.Server) void {
-        atSwitcher(x).end();
+    fn stopProgram(x: *live.Server) anyerror!void {
+        const s = atSwitcher(x);
+        const k = s.cluster orelse return s.end();
+        // (the switch is made in a copy of its files, and it may go on)
+        errdefer x.why = s.why;
+        const j = s.called.?.journal.?;
+        j.say() catch {};
+        if (!s.settled()) return s.failed("this copy of the server leads no more: ask again", .{});
+        _ = try j.r.tell("settle", "", "");
+        try k.copyNext();
     }
 
-    fn again(x: *live.Server, _: Allocator, w: *const live.Switch, done: bool) anyerror!void {
+    // All copies go on from what was made.
+    fn goOver(s: *Serve, w: *live.Switch) !void {
+        const k = s.cluster.?;
+        const got = k.agreeNext(w.a) catch |e| {
+            w.say("raisin: {s}\n", .{if (e == error.Failed) k.why else files.why(e)});
+            w.status = 1;
+            return;
+        };
+        if (w.what == .upgrade) try s.isNow(w.what.upgrade);
+        s.end();
+        s.leading = false;
+        if (!try k.adopt(got.id, got.n)) return s.failed("{s} hasn't got the release that all copies agreed on", .{k.address});
+        _ = try s.call("start", .{try s.prepare(.recorded)});
+        try s.attach();
+        // (it leads as before, if it still does: calls to other systems, and what clients wait for, go on)
+        const now_ = k.copies.?.now();
+        if (now_.role == .leader and now_.first == s.led) {
+            s.leading = true;
+            s.called.?.journal.?.leads = true;
+            _ = s.call("lead", .{}) catch |e| if (!s.mends) return e;
+        }
+        if (s.grpc) |g| if (!s.mends) g.setup(s.plan.?, false) catch |e| if (!s.mends) return e;
+        w.say("The copies of the server go on from there.\n", .{});
+    }
+
+    fn again(x: *live.Server, _: Allocator, w: *live.Switch, done: bool) anyerror!void {
         const s = atSwitcher(x);
         const what = w.what;
+        if (s.cluster != null) {
+            errdefer {
+                x.why = s.why;
+                say("{s}", .{s.why});
+            }
+            if (done) try s.goOver(w);
+            return;
+        }
         if (native) {
             errdefer {
                 x.why = s.why;
@@ -1511,27 +1626,30 @@ pub const Serve = struct {
             });
             // (it is this one, which goes on below)
         }
-        const a = s.a;
-        const o = &s.o;
-        if (!native and done and what == .upgrade) {
-            const n = try s.named(a, what.upgrade);
-            o.program = try a.dupe(u8, n.program);
-            o.templates = try a.dupe(u8, n.templates);
-            const set = if (n.descriptor.len > 0) try with(a, "--descriptor_set=", n.descriptor) else "";
-            for ([_]*std.ArrayList([]const u8){ &o.run, &o.compiler }) |all| {
-                var kept: std.ArrayList([]const u8) = .empty;
-                for (all.items) |y| if (!eql(u8, y, "--release") and !eql(u8, y, "--replay") and !starts(u8, y, "--forms=") and !starts(u8, y, "--descriptor_set=")) try kept.append(a, y);
-                if (set.len > 0) try kept.append(a, set);
-                all.* = kept;
-            }
-            try o.run.append(a, try with(a, "--forms=", o.templates));
-        }
+        if (!native and done and what == .upgrade) try s.isNow(what.upgrade);
         errdefer {
             x.why = s.why;
             say("{s}", .{s.why});
         }
         _ = try s.call("start", .{try s.prepare(.recorded)});
         if (s.grpc) |g| try g.setup(s.plan.?, false);
+    }
+
+    // The program that this server is said to serve is that one from now on.
+    fn isNow(s: *Serve, u: live.Upgrade) !void {
+        const a = s.a;
+        const o = &s.o;
+        const n = try s.named(a, u);
+        o.program = try a.dupe(u8, n.program);
+        o.templates = try a.dupe(u8, n.templates);
+        const set = if (n.descriptor.len > 0) try with(a, "--descriptor_set=", n.descriptor) else "";
+        for ([_]*std.ArrayList([]const u8){ &o.run, &o.compiler }) |all| {
+            var kept: std.ArrayList([]const u8) = .empty;
+            for (all.items) |y| if (!eql(u8, y, "--release") and !eql(u8, y, "--replay") and !starts(u8, y, "--forms=") and !starts(u8, y, "--descriptor_set=")) try kept.append(a, y);
+            if (set.len > 0) try kept.append(a, set);
+            all.* = kept;
+        }
+        try o.run.append(a, try with(a, "--forms=", o.templates));
     }
 
     // ---- the other threads

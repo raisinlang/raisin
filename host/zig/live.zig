@@ -25,6 +25,9 @@ pub const Upgrade = struct {
     replay: bool = false,
     check: bool = false, // only say whether it could
     native: bool = false, // program is what raisin build --serve made
+    // of several copies: what the program is made of at the one that was asked, which passed this on
+    key: []const u8 = "",
+    asked: []const u8 = "",
 };
 
 pub const What = union(enum) {
@@ -42,10 +45,12 @@ pub const Server = struct {
     /// where it doesn't run, and ended after that; and then the program goes on.
     pause: *const fn (*Server, *Switch) void,
     /// In held: ends the program.
-    stop: *const fn (*Server) void,
+    stop: *const fn (*Server) anyerror!void,
     /// The program was stopped: serves the current release (that of what, if done), maybe
     /// as another program in this process, which says the rest to who asked (toldBy).
-    again: *const fn (*Server, Allocator, *const Switch, done: bool) anyerror!void,
+    again: *const fn (*Server, Allocator, *Switch, done: bool) anyerror!void,
+    /// Another server is to do it (line: what is asked), and says the rest to that connection. false: this one is to.
+    passes: *const fn (*Server, Allocator, line: []const u8, What, c.fd_t) anyerror!bool,
     /// Why begin or again failed, if that was error.Failed.
     why: []const u8 = "",
 };
@@ -74,14 +79,21 @@ fn socket() !c.fd_t {
 
 // ---- who asks
 
-/// Has the server that runs the journal's program do it, and prints what it
-/// says: the exit status. null: there is none.
-pub fn ask(a: Allocator, journal: []const u8, line: []const u8) !?i32 {
+/// A connection to the server that runs the journal's program. null: there is none.
+pub fn connect(a: Allocator, journal: []const u8) !?c.fd_t {
     const path = files.read(a, try fileOf(a, journal)) catch return null;
     const at = address(std.mem.trim(u8, path, " \n")) catch return null;
     const fd = try socket();
+    if (c.connect(fd, @ptrCast(&at), @sizeOf(c.sockaddr.un)) == 0) return fd;
+    _ = c.close(fd); // (it was killed)
+    return null;
+}
+
+/// Has the server that runs the journal's program do it, and prints what it
+/// says: the exit status. null: there is none.
+pub fn ask(a: Allocator, journal: []const u8, line: []const u8) !?i32 {
+    const fd = try connect(a, journal) orelse return null;
     defer _ = c.close(fd);
-    if (c.connect(fd, @ptrCast(&at), @sizeOf(c.sockaddr.un)) != 0) return null; // (it was killed)
     files.put(fd, try std.mem.concat(a, u8, &.{ line, "\n" }));
     var end: std.ArrayList(u8) = .empty; // the status, after a NUL
     var ending = false;
@@ -157,29 +169,31 @@ pub const Listener = struct {
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const a = arena.allocator();
-        const status = l.answer(a, fd) catch |e| blk: {
+        const status = (l.answer(a, fd) catch |e| blk: {
             tell(a, fd, "raisin: {s}\n", .{if (e == error.Failed) l.server.why else files.why(e)});
             break :blk 1;
-        };
+        }) orelse return;
         tell(a, fd, "\x00{d}\n", .{status});
     }
 
-    fn answer(l: *Listener, a: Allocator, fd: c.fd_t) !i32 {
-        const what = question(a, fd) catch null orelse {
+    // null: another server says the rest
+    fn answer(l: *Listener, a: Allocator, fd: c.fd_t) !?i32 {
+        const line, const what = question(a, fd) catch null orelse {
             tell(a, fd, "raisin: the server doesn't know what is asked: is it of another version?\n", .{});
             return 2;
         };
+        if (try l.server.passes(l.server, a, line, what, fd)) return null;
         if (l.busy.swap(true, .acquire)) {
             tell(a, fd, "raisin: the program is being rolled back or upgraded already\n", .{});
             return 1;
         }
         defer l.busy.store(false, .release);
         var s = Switch{ .server = l.server, .a = a, .what = what, .to = fd };
-        return s.run();
+        return try s.run();
     }
 
     // What is asked, a line.
-    fn question(a: Allocator, fd: c.fd_t) !?What {
+    fn question(a: Allocator, fd: c.fd_t) !?struct { []const u8, What } {
         var text: std.ArrayList(u8) = .empty;
         while (std.mem.indexOfScalar(u8, text.items, '\n') == null) {
             if (text.items.len > 1 << 20) return null;
@@ -189,11 +203,11 @@ pub const Listener = struct {
             if (n == 0 or n < 0 and std.posix.errno(n) != .INTR) return null;
         }
         const line = text.items[0..std.mem.indexOfScalar(u8, text.items, '\n').?];
-        if (after(line, "--upgrade ")) |x| return .{ .upgrade = try std.json.parseFromSliceLeaky(Upgrade, a, x, .{ .ignore_unknown_fields = true }) };
-        if (eql(u8, line, "--rollback")) return .{ .rollback = line };
+        if (after(line, "--upgrade ")) |x| return .{ line, .{ .upgrade = try std.json.parseFromSliceLeaky(Upgrade, a, x, .{ .ignore_unknown_fields = true }) } };
+        if (eql(u8, line, "--rollback")) return .{ line, .{ .rollback = line } };
         const list = after(line, "--rollback=accept:") orelse return null;
         for (list) |b| if (!std.ascii.isHex(b)) return null;
-        return .{ .rollback = line };
+        return .{ line, .{ .rollback = line } };
     }
 };
 
@@ -276,8 +290,12 @@ pub const Switch = struct {
                 s.mutex.lockUncancelable(files.io);
                 s.ended = true;
                 s.mutex.unlock(files.io);
-                s.stopped = true;
-                s.server.stop(s.server);
+                if (s.server.stop(s.server)) |_| {
+                    s.stopped = true;
+                } else |e| {
+                    s.say("raisin: {s}\n", .{if (e == error.Failed) s.server.why else files.why(e)});
+                    _ = c.kill(s.pid, .KILL);
+                }
             }
             files.put(s.answers, "\n");
         }
@@ -288,6 +306,23 @@ pub const Switch = struct {
             s.status = 1;
             return e;
         };
+    }
+
+    /// In place of held: it can't be made here any more.
+    pub fn refused(s: *Switch, why: []const u8) void {
+        defer s.done.set(files.io);
+        s.say("raisin: {s}\n", .{why});
+        s.mutex.lockUncancelable(files.io);
+        if (!s.ended) _ = c.kill(s.pid, .KILL);
+        s.ended = true;
+        s.mutex.unlock(files.io);
+        s.finish();
+        s.status = 1;
+    }
+
+    /// To who asked.
+    pub fn say(s: *Switch, comptime f: []const u8, args: anytype) void {
+        tell(s.a, s.to, f, args);
     }
 
     // What the process asks; null: it has ended.
