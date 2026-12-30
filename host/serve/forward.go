@@ -124,7 +124,7 @@ func (g *grpcHost) forward(ctx context.Context, stream grpc.ServerStream, m *met
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	out, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}), grpc.MaxCallRecvMsgSize(innerBytes))
+	out, err := conn.NewStream(passes(ctx), &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}), grpc.MaxCallRecvMsgSize(innerBytes))
 	if err != nil {
 		return false, err // (nothing was sent)
 	}
@@ -157,6 +157,9 @@ func (g *grpcHost) forward(ctx context.Context, stream grpc.ServerStream, m *met
 					err = status.Error(codes.Unavailable, "the server is stopping")
 				}
 			default:
+			}
+			if isStale(out.Trailer()) {
+				stream.SetTrailer(metadata.Pairs(staleMark, "1"))
 			}
 			return len(out.Trailer().Get(notTaken)) == 0, err
 		}

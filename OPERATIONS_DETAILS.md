@@ -110,8 +110,7 @@ More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
     raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray      # the first server
     raisinserve order.ray                                          # any other, with raisin-cluster
 
-**How the work is divided.** Each value of the field belongs to one of a fixed number of
-groups. For each group the whole program is run once, with that group's events only. The servers
+**How the work is divided.** Each value of the field belongs to one group of several. For each group the whole program is run once, with that group's events only. The servers
 share the groups evenly.
 
 **Backups.** One server leads a group, and others back it up: `--backups=N` of them. The first
@@ -133,16 +132,16 @@ backup runs the program along, and is ready to lead. The others only keep the jo
 - **One server more than each group needs** (four, by default) lets the cluster heal by itself: when a server has been away for
   five minutes, the others get the backups that it had. `--replace-after=1h` changes how long, for all servers, and `off` ends it. Choose more if
   your servers are often away for longer, as copying large journals takes time and disk space.
-- **The cluster moves work by itself:** a server with more cores gets more of it, and each night one thing moves if that relieves the busiest server.
+- **The cluster moves work by itself:** a server with more cores gets more of it, and each night it divides a group that is too busy for one core, or moves one thing if that relieves the busiest server.
   `--load` says what moved and what is next, `--balance=now` does it at once, and starting any one server with `--balance=off` ends it for all.
-  ([Details](EXTENSIONS.md#moving-work-by-itself))
+  ([Details](EXTENSIONS.md#moving-work-by-itself)) `raisinserve --divide=3 order.ray` divides group 3 now, while events come. ([Details](EXTENSIONS.md#dividing-a-group))
 
 **What happens on the first server**
 
 1. It finds its own address in `--join`, and sees that nobody else there is in a
    cluster yet.
 2. It makes `raisin-cluster` beside the program, with the addresses of `--join` and a new secret.
-3. It sets the number of groups, for good: one for each of its cores, but at least 8.
+3. It sets the number of groups to begin with: one for each of its cores, but at least 8.
 4. It starts each group as [one server](#starting-one-server), with the journal
    `order.journal.group1` and so on.
 
@@ -372,7 +371,7 @@ It shows the last seven days, for one server or, asked on any of its machines, a
 | What you see | What helps |
 | --- | --- |
 | One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
-| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. Their number is fixed when a cluster begins, so [begin it with more](#starting-a-cluster) |
+| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. A cluster divides the busiest one each night, and `--divide=K` does it now ([details](EXTENSIONS.md#dividing-a-group)). A server without `--join` can be started again with it |
 | `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
 | One of the `busiest keys` has most of its group's events | Nothing divides one value of a key. A finer field would |
 | `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |

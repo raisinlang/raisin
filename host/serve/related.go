@@ -10,6 +10,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"io"
+	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -108,12 +110,15 @@ func readRequests(in []byte) (rs []relatedRequest, err error) {
 // copy of the group leads no more: it can be sent again.
 var errNotTaken = errors.New("not taken")
 
-const codeNotTaken = 99 // (no gRPC code)
+const codeNotTaken, codeStale = 99, 98 // (no gRPC codes)
 
 func putAnswer(out []byte, a relatedAnswer) []byte {
 	out = binary.AppendUvarint(out, uint64(a.at))
 	if a.err == errNotTaken {
 		return putBytes(binary.AppendUvarint(out, codeNotTaken), nil)
+	}
+	if a.err == errStale {
+		return putBytes(binary.AppendUvarint(out, codeStale), nil)
 	}
 	if a.err != nil {
 		s := status.Convert(a.err)
@@ -129,6 +134,8 @@ func readAnswers(in []byte) (as []relatedAnswer, err error) {
 		code := codes.Code(p.number())
 		if a.data = p.bytes(); code == codeNotTaken {
 			a.err = errNotTaken
+		} else if code == codeStale {
+			a.err = errStale
 		} else if code != codes.OK {
 			a.err, a.data = status.Error(code, string(a.data)), nil
 		}
@@ -146,6 +153,7 @@ func readAnswers(in []byte) (as []relatedAnswer, err error) {
 // all have it, or a failure.
 type related struct {
 	relatedRequest
+	a    string       // its related key
 	left atomic.Int32 // the groups that haven't answered
 	mu   sync.Mutex
 	out  answer
@@ -179,12 +187,13 @@ type toTake struct {
 // first one's; a failure is any's. (The groups that did take
 // it have it then: a client that sends it again has them take it twice,
 // unless the program says `once`.)
-func (g *groups) everyGroup(stream grpc.ServerStream, m *method, in []byte, to []*group) error {
-	r := &related{relatedRequest: relatedRequest{path: m.path, data: in}, done: make(chan struct{})}
-	r.left.Store(int32(len(to)))
+func (g *groups) everyGroup(stream grpc.ServerStream, m *method, in []byte, rt *routes, a string) error {
+	r := &related{relatedRequest: relatedRequest{path: m.path, data: in}, a: a, done: make(chan struct{})}
 	g.busy.Add(1) // (until each group has it, whether or not the client waits)
 	r.over = func() { g.busy.Add(-1) }
 	g.relating.Lock() // (each group is to get them in the same order)
+	to := g.at.Load().withData(rt, a)
+	r.left.Store(int32(len(to)))
 	for i, gr := range to {
 		gr.take(toTake{r, i == 0})
 	}
@@ -205,9 +214,57 @@ func (gr *group) take(r toTake) {
 	gr.takingMu.Lock()
 	defer gr.takingMu.Unlock()
 	gr.toTake = append(gr.toTake, r)
-	if !gr.taking {
+	gr.takes()
+}
+
+// takes has the group be given what waits, if it isn't yet. Under takingMu.
+func (gr *group) takes() {
+	if !gr.taking && !gr.holds && len(gr.toTake) > 0 {
 		gr.taking = true
 		go gr.takeAll()
+	}
+}
+
+// shares is for a group that was divided, and other, which has the other half (only: of what has that
+// value of the related key): what waits for this one is for both; and so is what it is being
+// given, if it comes back, as it was divided before that (giveBatch). Under relating.
+func (gr *group) shares(other *group, only string) {
+	gr.takingMu.Lock()
+	defer gr.takingMu.Unlock()
+	other.takingMu.Lock()
+	defer other.takingMu.Unlock()
+	gr.known, other.known = other.number, other.number
+	gr.half, gr.only = other, only
+	other.toTake = append(other.toTake, forOther(gr.toTake, only)...)
+	if other.holds = gr.taking; !other.holds {
+		gr.half = nil
+		other.takes()
+	}
+}
+
+// forOther is those of rs that the other half of a group is to be given too.
+func forOther(rs []toTake, only string) (out []toTake) {
+	for _, r := range rs {
+		if only == "" || r.a == only {
+			r.left.Add(1)
+			out = append(out, toTake{r.related, false})
+		}
+	}
+	return out
+}
+
+// lets has the other half be given what waits for it, once this one's batch that was on its way when it was
+// divided is done with.
+func (gr *group) lets() {
+	gr.takingMu.Lock()
+	other := gr.half
+	gr.half = nil
+	gr.takingMu.Unlock()
+	if other != nil {
+		other.takingMu.Lock()
+		other.holds = false
+		other.takes()
+		other.takingMu.Unlock()
 	}
 }
 
@@ -220,7 +277,7 @@ func (gr *group) takeAll() {
 			size += len(gr.toTake[n].data)
 			n++
 		}
-		batch := gr.toTake[:n:n]
+		batch, known := gr.toTake[:n:n], gr.known
 		if gr.toTake = gr.toTake[n:]; n == 0 {
 			gr.toTake, gr.taking = nil, false
 		}
@@ -229,16 +286,35 @@ func (gr *group) takeAll() {
 			return
 		}
 		took := make(chan struct{})
-		go gr.giveBatch(batch, took, time.Now().Add(holding))
+		go gr.giveBatch(batch, took, time.Now().Add(holding), known)
 		<-took
+		gr.lets()
 	}
 }
 
 // giveBatch gives the group a batch, and notes its answers. took is closed once
 // the program has it (an answer may come long after), or it failed. What the
 // group says that it didn't take, as the copy asked leads no more, it is given
-// again until limit.
-func (gr *group) giveBatch(batch []toTake, took chan struct{}, limit time.Time) {
+// again until limit. known: the newest division of the group that this server knew when it was its turn. If there
+// was another, the group takes none of it, and is given it again, as the other half is.
+func (gr *group) giveBatch(batch []toTake, took chan struct{}, limit time.Time, known int) {
+	divided := func(batch []toTake) {
+		ok := gr.g.newer(context.Background(), gr, known)
+		gr.takingMu.Lock()
+		now, other, only := gr.known, gr.half, gr.only
+		gr.takingMu.Unlock()
+		if !ok || other == nil {
+			for _, r := range batch {
+				r.answered(r.first, answer{err: errStale})
+			}
+			close(took)
+			return
+		}
+		other.takingMu.Lock()
+		other.toTake = append(forOther(batch, only), other.toTake...)
+		other.takingMu.Unlock()
+		gr.giveBatch(batch, took, time.Now().Add(holding), now)
+	}
 	again := func(rest []toTake) {
 		if time.Now().After(limit) {
 			for _, r := range rest {
@@ -248,10 +324,11 @@ func (gr *group) giveBatch(batch []toTake, took chan struct{}, limit time.Time) 
 			return
 		}
 		time.Sleep(5 * time.Millisecond)
-		gr.giveBatch(rest, took, limit)
+		gr.giveBatch(rest, took, limit, known)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	ctx = metadata.AppendToOutgoingContext(ctx, epochMark, strconv.Itoa(known))
 	requests := make([]relatedRequest, len(batch))
 	for i, r := range batch {
 		requests[i] = r.relatedRequest
@@ -279,19 +356,23 @@ func (gr *group) giveBatch(batch []toTake, took chan struct{}, limit time.Time) 
 			break
 		}
 		var rest []toTake
+		stale := false
+		slices.SortStableFunc(answers, func(a, b relatedAnswer) int { return a.at - b.at }) // (what is given again: in that order)
 		for _, a := range answers {
 			r, is := open[a.at]
 			if !is {
 				continue
 			}
 			delete(open, a.at)
-			if a.err == errNotTaken {
-				rest = append(rest, r)
+			if a.err == errNotTaken || a.err == errStale {
+				rest, stale = append(rest, r), stale || a.err == errStale
 			} else {
 				r.answered(r.first, a.answer)
 			}
 		}
-		if first && len(rest) > 0 {
+		if first && stale {
+			go divided(rest)
+		} else if first && len(rest) > 0 {
 			go again(rest)
 		} else if first {
 			close(took)
@@ -352,7 +433,7 @@ func (g *grpcHost) takeRelated(stream grpc.ServerStream) error {
 			continue
 		}
 		at = append(at, i)
-		rs = append(rs, &arrived{m: m, fields: fields(req, true), ch: make(chan answer, 1), done: make(chan struct{}), related: true, came: came, decoded: time.Now()})
+		rs = append(rs, &arrived{m: m, fields: fields(req, true), ch: make(chan answer, 1), done: make(chan struct{}), related: true, came: came, decoded: time.Now(), epoch: epochIn(stream.Context())})
 	}
 	inner := g.copies != nil && fromCopy(stream.Context())
 	untaken := true
@@ -397,6 +478,10 @@ func (g *grpcHost) takeRelated(stream grpc.ServerStream) error {
 				continue
 			}
 			untaken = false
+			if r.stale { // (it wasn't taken, but as some before it may have been, that is its answer)
+				ready = append(ready, relatedAnswer{leftAt[k], answer{err: errStale}})
+				continue
+			}
 			a := relatedAnswer{leftAt[k], answer{err: r.err}}
 			if r.err == nil {
 				select {

@@ -213,6 +213,9 @@ func (c *copies) adoptNext() error {
 	if need > 0 {
 		return fmt.Errorf("too few copies have it, so nothing was changed: %v", errors.Join(why...))
 	}
+	if h := c.moves.now().Half; h != nil { // (the other half follows this one's journal: divide.go)
+		return fmt.Errorf("group %d is being divided: ask again once it is", h.Of)
+	}
 	if err := c.propose(entry{Adopt: a}); err != nil {
 		return fmt.Errorf("this copy lost the lead: the next one's page says which version runs")
 	}
@@ -274,8 +277,8 @@ func (c *copies) adopted() error {
 			said = true
 		}
 	}
-	return c.snaps.put(c.stagedPath(a.ID), func(h *sentHeader) *copyState {
-		return &copyState{At: h.At, Base: st.Base, Before: a.Lines, Through: a.Index, Forced: st.Forced}
+	return c.snaps.put(c.stagedPath(a.ID), func(h *sentHeader) (*copyState, error) {
+		return &copyState{At: h.At, Base: st.Base, Before: a.Lines, Through: a.Index, Forced: st.Forced}, nil
 	})
 }
 
