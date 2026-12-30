@@ -328,7 +328,7 @@ const Front = struct {
             return f.failed("groups on several servers aren't in this server yet (design/clusters.md): --join=none runs them on this one", .{});
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
-        if (checks) return f.check(want, if (n == 0) 8 else n, journal, pass);
+        if (checks) return f.check(keys, if (n == 0) 8 else n, journal);
         var was: ?*const Keys = null;
         if (journal.len > 0) {
             if (try f.noted(journal)) |is| {
@@ -493,12 +493,32 @@ const Front = struct {
     }
 
     // Would the groups give what the program does with all events of this journal?
-    fn check(f: *Front, split: []const u8, n: u32, journal: []const u8, pass: []const []const u8) !i32 {
-        _ = split;
-        _ = n;
-        _ = pass;
+    fn check(f: *Front, keys: *const Keys, n: u32, journal: []const u8) !i32 {
+        const a = f.a;
+        const o = &f.o;
         if (journal.len == 0) return f.failed("--independent-by=check:FIELD needs the journal of a server without --independent-by", .{});
-        return f.failed("--independent-by=check isn't there yet", .{});
+        var shared: command.Shared = try .init(a);
+        const t = &shared.tools;
+        const forms = t.formOptions(if (o.templates.len > 0) o.templates else std.fs.path.dirname(o.program) orelse ".") catch |e| return f.failed("{s}", .{files.why(e)});
+        const flags = try std.mem.concat(a, []const u8, &.{ o.compiler.items, forms });
+        const bytes = t.compile(o.program, flags) catch |e| return if (e == error.Failed) f.failed("{s}", .{t.why}) else e;
+        const k = command.Keepers.start(t) catch |e| return if (e == error.Failed) f.failed("{s}", .{t.why}) else e;
+        const conf = try keys.conf(a, null);
+        const Spread = struct { []const u8, u32 };
+        var spreads: std.ArrayList(Spread) = .empty;
+        var it = keys.spreads.iterator();
+        while (it.next()) |e| try spreads.append(a, .{ e.key_ptr.*, e.value_ptr.* });
+        const got = k.askRelease(struct { same: bool, text: []const u8 }, a, warns, "check_split", .{
+            journal, .{ .given = try k.disk.keep(bytes) },
+            .{ .independent = conf.independent, .other = conf.other, .related = keys.related, .spread = keys.spread, .spreads = spreads.items },
+            n,
+        }) catch |e| return if (e == error.Failed) f.failed("--independent-by=check: {s}", .{k.why}) else e;
+        files.put(1, got.text);
+        return @intFromBool(!got.same);
+    }
+
+    fn warns(text: []const u8) void {
+        files.put(2, text);
     }
 
     // ---- signals

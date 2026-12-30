@@ -13,7 +13,7 @@ def line(text: str) -> Part
 def lines_of(ref: Ref, quiet: bool) -> Part
 def lines_here(n: int) -> Part
 def state_of(text: str, ref: Ref) -> Part
-def run_apart(program: Ref, args: list[str], parts: list[Part], text: str, reads: dict[str, Any | None], disk: bool, capture: bool, optional: list[str], clock: list[str]) -> Apart
+def run_apart(program: Ref, args: list[str], parts: list[Part], text: str, reads: dict[str, Any | None], disk: bool, capture: bool, optional: list[str], clock: list[str], prints: bool) -> Apart
 def is_callable(program: Ref) -> bool
 def _str(x: Any | None) -> str
 def current_dir() -> str

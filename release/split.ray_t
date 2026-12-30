@@ -1,0 +1,22 @@
+# Type annotations for split.ray.
+type Key = struct[value: str, which: int]
+type By = struct[field: str, other: dict[str, str]]
+type Part = struct[name: str, value: dict[str, str]]
+type Spread = struct[all: int, of: dict[str, int]]
+type Event = struct[line: str, key: Key | None, name: str, groups: list[int]]
+
+def check_split(path: str, program: dict[str, Any], keys: dict[str, Any | None], n: int) -> dict[str, Any]
+def _lines_of(path: str) -> list[str]
+def _run(program: dict[str, Any], args: list[str], lines: list[str]) -> list[list[str]]
+def _key_of(parts: list[Part], by: list[By]) -> Key | None
+def _groups_of(key: Key | None, related: str | None, n: NonZero[int], spread: Spread) -> list[int] | None
+def _hash(s: str) -> int
+def _cut(s: str, sep: str) -> list[str]
+def _fields(text: str) -> dict[str, str] | None
+def _plain(text: str) -> str
+def _changes(lines: list[str]) -> dict[str, list[str]]
+def _nth(xs: list[str], i: int) -> str | None
+def _short(s: str | None) -> str
+def _runs(s: str) -> list[str]
+def _spread(x: list[Any | None]) -> tuple[str, int]
+def _strings(x: Any | None) -> list[str]

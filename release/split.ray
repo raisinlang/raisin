@@ -1,0 +1,258 @@
+# split.ray — would a server give the same if it were split into groups?
+# (raisin serve --independent-by=check:FIELD [--related-by=FIELD2
+# [--spread=N]]; EXTENSIONS.md, "Groups")
+#
+# The journal's events are given to the program whole, and to N more of it, to
+# each those of its group, as host/zig/groups.zig would. What each event
+# changed is compared. The journal is only read.
+
+load("../journal/journal.ray", "segments", "snapshot_through")
+load("../system/apart.ray", "line", "lines_here", "run_apart")
+load("../system/files.ray", "read")
+load("../system/host.ray", "json_decode")
+load("again.ray", "ran_whole", "why_not")
+
+_SHOWN = 200  # characters of a value
+
+def check_split(path, program, keys, n):
+    """Compares the events of the journal at path, given to program (an
+    apart.ray ref) whole and split into n groups by keys, a dict: "independent",
+    the fields; "other", for each of them its names in other methods, forms and
+    components ("Cancel.clordid,Book.id"); "related", the related key, or "";
+    "spread", how many groups have the data of one of its values, 0: all; and
+    "spreads", [value, how many instead]. Returns {same: is nothing different, text}."""
+    fields = _strings(keys["independent"])
+    by = [struct(field = f, other = {p.partition(".")[0]: p.partition(".")[2] for p in o.split(",") if p != ""}) for f, o in zip(fields, _strings(keys["other"]))]
+    related = cast(keys["related"], str) ?? ""
+    spread = struct(all = cast(keys["spread"], int) ?? 0, of = {v: k for v, k in [_spread(cast(x, list) ?? []) for x in cast(keys["spreads"], list) ?? []]})
+    if n < 1:
+        fail("want a number of groups")
+    lines = _lines_of(path)
+    events = []
+    for l in lines:
+        parts = [struct(name = p.partition(":")[0].strip(), value = _fields(p.partition(":")[2].strip()) ?? {}) for p in _cut(l, ";")]
+        key = _key_of(parts, by)
+        r = _key_of(parts, [struct(field = related, other = {})]) if related != "" else None
+        events.append(struct(line = l, key = key, name = parts[0].name, groups = _groups_of(key, r.value if r is not None else None, n, spread) ?? list(range(n))))
+
+    whole = _run(program, [], lines)
+    runs = [_run(program, ["%%keys=%d/%d" % (k + 1, n)], [e.line for e in events if k in e.groups]) for k in range(n)]
+    at = [0] * n  # how many events of each group were compared
+    everywhere = {}  # what has events without a key -> how many
+    lone = {}  # the variables with another value in each group
+    found = {}  # what differs -> as _note has it
+    for i, e in enumerate(events):
+        g = e.groups[0]
+        rows = runs[g][at[g]]
+        for k in e.groups:
+            at[k] += 1
+        if e.key is None:  # (given to several, so not compared)
+            everywhere[e.name] = everywhere.get(e.name, 0) + 1
+            continue
+        a, b = _changes(whole[i]), _changes(rows)
+        for what in a | b:
+            va, vb = a.get(what, []), b.get(what, [])
+            name, _, op = what.partition(" ")
+            if op == "=" and not (va and vb and _fields(va[0]) is not None and _fields(vb[0]) is not None):
+                if va != vb:
+                    lone[name] = True
+            elif len(va) != len(vb):
+                k = [k for k in range(max(len(va), len(vb)) ?? 0) if _nth(va, k) != _nth(vb, k)][0] ?? 0
+                _differs(found, "what is printed" if what == "" else "the rows of " + name if op == "+" else "the rows that %s loses" % name if op == "-" else what, i, _nth(va, k), _nth(vb, k))["renamed"] = False
+            else:
+                for x, y in zip(va, vb):
+                    _compare(found, "what is printed" if what == "" else name, i, g, x, y)
+    return _told(events, by, related if spread.all > 0 else "", n, everywhere, lone, found)
+
+def _lines_of(path):
+    """The events of the journal at path, since its first."""
+    if read(path + ".groups") is not None:
+        fail("the events of %s are in groups already: it takes the journal of a server without --independent-by" % path)
+    later = segments(path)
+    if snapshot_through(path) > 0 and 1 not in later:
+        fail("the first events of %s are gone: only the state after them is kept" % path)
+    out = []
+    for file in ["%s.%d" % (path, k) for k in later] + [path]:
+        out += [l for l in (read(file) ?? "").split("\n")[:-1] if l.strip() != "" and not l.startswith(".")]
+    return out
+
+def _run(program, args, lines):
+    """What the program did for each of the lines: [line]."""
+    ran = run_apart(program, args, [line("\0changes"), lines_here(len(lines))], "".join([l + "\n" for l in lines]), disk = True, prints = True)
+    if not ran_whole(ran):
+        fail("the program ended before the journal did: " + why_not(ran))
+    return [said for said, _ in ran.rows[1:]]
+
+# ---- which group an event is for
+
+def _key_of(parts, by):
+    """struct(value, which): the key of an event, or None if it names none."""
+    for p in parts:
+        short = p.name.removesuffix("_request")
+        other = [k.other.get(p.name) ?? k.other.get(short) for k in by]
+        said = [i for i, o in enumerate(other) if o is not None]
+        for i, k in enumerate(by):
+            if said and i != said[0]:
+                continue
+            text = p.value.get(other[i] ?? k.field)
+            if text is not None and text != "None":
+                return struct(value = _plain(text), which = i)
+    return None
+
+def _groups_of(key, related, n, spread):
+    """The groups that take an event with that key (or None), and that value of
+    the related key (or None); None: every one."""
+    if spread.all == 0 or (key is not None and key.which > 0):
+        return [_hash(key.value) % n] if key is not None else None
+    if related is None or (related == "" and key is not None):
+        if key is not None:
+            fail("an event has %s but no value of the --related-by field, which --spread needs" % key.value)
+        return None
+    some = [(_hash(related) + j) % n for j in range(min(spread.of.get(related, spread.all), n))]
+    return some if key is None or len(some) == 0 else [some[_hash(key.value) % len(some)]]
+
+def _hash(s):
+    """As host/zig/keys.zig's."""
+    h = 0x811C9DC5
+    for b in s.elems():
+        h = ((h ^ ord(b)) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+# ---- values, as text
+
+def _cut(s, sep):
+    """s, cut at each sep that is in no brackets, and no string."""
+    out = []
+    depth, start = 0, 0
+    quoted, escaped = False, False
+    for i, c in enumerate(s.elems()):
+        if escaped:
+            escaped = False
+        elif quoted:
+            escaped = c == "\\"
+            quoted = c != "\""
+        elif c == "\"":
+            quoted = True
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif depth == 0 and i >= start and s.startswith(sep, i):
+            out.append(s[start:i])
+            start = i + len(sep)
+    return out + [s[start:]]
+
+def _fields(text):
+    """field -> text, of a struct's text; None if it is something else."""
+    if not text.startswith("struct(") or not text.endswith(")"):
+        return None
+    return {f.partition(" = ")[0]: f.partition(" = ")[2] for f in _cut(text[len("struct("):-1], ", ") if f != ""}
+
+def _plain(text):
+    """The value of a field as a request or a form has it."""
+    if not text.startswith("\""):
+        return text
+    got = []
+    if test_catch(lambda: got.append(json_decode(text))) is None:
+        return cast(got[0], str) ?? text
+    return text[1:-1]  # (an escape that JSON hasn't)
+
+def _changes(lines):
+    """What an event changed: "name op" -> the values' texts; "" -> what was printed."""
+    out = {}
+    for l in lines:
+        name, _, rest = l.partition(" ")
+        op, text = rest[:1], rest[2:]
+        if l.startswith("%") and name not in ("%", "") and not name.startswith("%%") and op != "" and op in "-+=~" and rest[1:2] in ("", " "):
+            out.setdefault(name[1:] + " " + op, []).append(text)
+        else:
+            out.setdefault("", []).append(l)
+    return out
+
+# ---- what differs
+
+def _note(found, what):
+    """count: of its values, how many differ; of: how many there were; first,
+    which did; pairs: a group -> the whole's text -> the group's; renamed: may
+    it be a number that each group gives itself: one of its for one of the whole's?"""
+    return found.setdefault(what, {"count": 0, "of": 0, "first": "", "pairs": {}, "back": {}, "renamed": True})
+
+def _differs(found, what, i, a, b):
+    f = _note(found, what)
+    f["count"] += 1
+    if f["first"] == "":
+        f["first"] = "event %d: %s whole, %s split" % (i + 1, _short(a), _short(b))
+    return f
+
+def _compare(found, what, i, group, a, b):
+    fa, fb = _fields(a), _fields(b)
+    if fa is not None and fb is not None:
+        for name in fa | fb:
+            _compare(found, what + "." + name, i, group, fa.get(name, "None"), fb.get(name, "None"))
+        return
+    f = _note(found, what)
+    f["of"] += 1
+    there, back = f["pairs"].setdefault(group, {}), f["back"].setdefault(group, {})
+    if there.get(a, b) != b or back.get(b, a) != a:
+        f["renamed"] = False
+    there[a] = b
+    back[b] = a
+    if a != b:
+        _differs(found, what, i, a, b)
+
+def _nth(xs, i):
+    return xs[i] if i < len(xs) else None
+
+def _short(s):
+    return "nothing" if s is None else s[:_SHOWN] + "..." if len(s) > _SHOWN else s
+
+def _told(events, by, spread_by, n, everywhere, lone, found):
+    field = " or ".join([k.field for k in by])
+    keyed = [e for e in events if e.key is not None]
+    out = ["%d events with %d values of %s, in %d of %d groups, whole and split:" % (
+        len(keyed), len({k: True for k in [(k.which, k.value) for k in [e.key for e in events] if k is not None]}), field, len({e.groups[0]: True for e in keyed}), n)]
+    for name, count in everywhere.items():
+        out.append("- %s: %d without %s, given to %s, and not compared" % (name, count, field, "every group" if spread_by == "" else "the groups of its " + spread_by))
+    # An id is the group's own number for the whole's, and so is what is made of
+    # one (`"%s-%d" % (report.symbol, report.id)`). What else differs is wrong,
+    # though it may look as one: a running total does.
+    ids = {p: True for what, f in found.items() if what.endswith(".id") and f["renamed"] for p in _numbered(f)}
+    wrong, renamed = [], []
+    for what, f in found.items():
+        if f["count"] > 0:
+            fine = f["renamed"] and all([_same_but_ids(p, ids) for p in _numbered(f)])
+            (renamed if fine else wrong).append("- %s: %d of %d; the first, %s" % (what, f["count"], max(f["of"], f["count"]), f["first"]))
+    if wrong:
+        out += ["DIFFERENT:"] + wrong
+    if renamed:
+        out += ["Ids, and what is made of them, which only are other numbers:"] + renamed
+    if lone:
+        out.append("With a value of its own in each group, so that no page can show it: " + ", ".join(list(lone)))
+    out.append("The program doesn't do the same when it is split." if wrong else "The rest is the same.")
+    return {"same": not wrong, "text": "".join([l + "\n" for l in out])}
+
+def _numbered(f):
+    """(group, the whole's, the group's) of all that differ."""
+    return [(k, a, b) for k, there in f["pairs"].items() for a, b in there.items() if a != b]
+
+def _same_but_ids(pair, ids):
+    k, a, b = pair
+    x, y = _runs(a), _runs(b)
+    return len(x) == len(y) and all([v == w or (k, v, w) in ids for v, w in zip(x, y)])
+
+def _runs(s):
+    """s, cut into its numbers and what is between them."""
+    out = [""]
+    digits = False
+    for c in s.elems():
+        if c.isdigit() != digits:
+            digits = not digits
+            out.append("")
+        out[-1] += c
+    return out
+
+def _spread(x):
+    return cast(x[0], str) ?? "", cast(x[1], int) ?? 1
+
+def _strings(x):
+    return [cast(s, str) ?? "" for s in cast(x, list) ?? []]

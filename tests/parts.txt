@@ -129,6 +129,13 @@ copies               alone     node tests/copies.mjs
 join                 alone     node tests/join.mjs
 # Many gRPC requests at once.
 many                 alone     node tests/many.mjs
+many_readers         alone     node tests/many.mjs --readers=2
+# The program run once for each group of keys (--independent-by).
+groups               alone     node tests/groups.mjs
+# ... split by two keys: an order's events to its group, a price to every group
+groups_related       alone     node tests/groups_related.mjs
+# ... by two independent keys, one of them added later
+groups_keys          alone     node tests/groups_keys.mjs
 # A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.

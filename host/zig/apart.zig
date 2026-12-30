@@ -222,6 +222,7 @@ const Asked = struct {
     capture: bool,
     optional: []const []const u8,
     clock: []const []const u8,
+    prints: bool = false,
 };
 
 const Row = struct { said: std.ArrayList(u8) = .empty, any: bool = false, err: std.ArrayList(u8) = .empty };
@@ -256,7 +257,7 @@ const Told = struct {
 
     fn take(p: *Told, to: host.Stream, b: []const u8) !void {
         const row = if (p.in_row) &p.rows.items[p.rows.items.len - 1] else null;
-        switch (to) {
+        switch (if (to == .out and p.q.prints) .feed else to) {
             .out => if (p.q.program.named != null) try p.out.appendSlice(p.a, b),
             .err => {
                 try p.why.appendSlice(p.a, b);

@@ -1,0 +1,10 @@
+<!doctype html>
+<title>Positions</title>
+<form method="post" action="/note">
+  <input name="account"><input name="text"><button>Note</button>
+</form>
+<ul>
+  <li $for="order">order $order.order_id: $order.filled</li>
+  <li $for="price">price $price.symbol</li>
+  <li $for="position">position $position.account: $position.qty</li>
+</ul>

@@ -1,4 +1,4 @@
-// What tests of the exchange share (tests/room.mjs): servers of the
+// What tests/groups.mjs and tests/groups_servers.mjs share: servers of the
 // exchange (examples/exchange), its messages, and some trading.
 import { spawn } from "node:child_process";
 import { openSync, readFileSync } from "node:fs";
