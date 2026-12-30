@@ -318,7 +318,8 @@ def tick(r, now):
     r["due"] = now + r["silence"] // 5
     if r["hand_to"] and now >= r["hand_by"]:
         r["hand_to"] = ""
-    if not _most(r, [r["me"]] + [m for m, at in r["said"].items() if now - at <= r["silence"]]):
+    # (longer than the others wait for this one: on a busy machine an answer may be late)
+    if not _most(r, [r["me"]] + [m for m, at in r["said"].items() if now - at <= 3 * r["silence"]]):
         _follow(r, r["term"], "")  # (another may lead)
         return
     for m in list(r["next"]):

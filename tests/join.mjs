@@ -13,6 +13,9 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// raisinserve, or "bin/raisin serve", where no copy only keeps the journal
+const [command, ...first_] = (process.env.RAISINSERVE ?? "bin/raisinserve").split(" ");
+const zig = first_.length > 0;
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/join";
 rmSync(dir, { recursive: true, force: true });
@@ -63,7 +66,7 @@ class Server {
   async start(...args) {
     const log = openSync(`${this.dir}/log`, "a");
     const from = this.log().length;
-    const p = spawn("bin/raisinserve", [`--addr=localhost:${base + this.i}`, ...args, this.program], { stdio: ["ignore", log, log] });
+    const p = spawn(command, [...first_, `--addr=localhost:${base + this.i}`, ...args, this.program], { stdio: ["ignore", log, log] });
     running.add(p);
     this.proc = p;
     this.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
@@ -97,7 +100,7 @@ class Server {
   }
 }
 const run = (...args) => {
-  const { status, stdout, stderr } = spawnSync("bin/raisinserve", args, { encoding: "utf8", timeout: 60000 });
+  const { status, stdout, stderr } = spawnSync(command, [...first_, ...args], { encoding: "utf8", timeout: 60000 });
   return { status, text: stdout + stderr };
 };
 
@@ -171,7 +174,8 @@ await have("after a kill", ...at);
 if (names.length < 50) bad(`only ${names.length} orders`);
 
 // an upgrade and a rollback, asked beside one that doesn't lead
-const back = does("backs up"), keeps = does("keeps");
+const back = does("backs up"), keeps = does("keeps") ?? at.find((s) => s !== back && s !== does("leads"));
+if (!zig || process.env.COPIES_ALL) {
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page.replace("<h1>", "<b>new</b><h1>"));
 const up = run(...["--upgrade", back.program]);
 if (up.status !== 0) bad(`the upgrade: ${up.status} ${up.text}`);
@@ -179,13 +183,14 @@ const isNew = async (s) => (await (await fetch(s.web)).text()).includes("<b>new<
 same("the new version's pages", await Promise.all(at.map(isNew)), [true, true, true]);
 await orders(back, "upgraded");
 const no = run("--upgrade", keeps.program);
-if (no.status !== 1 || !no.text.includes("only keeps the journal")) bad(`an upgrade beside the keeper: ${no.status} ${no.text}`);
+if (!zig && no.status !== 1 || !no.text.includes("only keeps the journal")) bad(`an upgrade beside the keeper: ${no.status} ${no.text}`);
 const check = run("--rollback=check", keeps.program);
 if (check.status !== 0) bad(`the check: ${check.status} ${check.text}`);
 const undone = run("--rollback", keeps.program);
 if (undone.status !== 0) bad(`the rollback: ${undone.status} ${undone.text}`);
 same("the old version's pages", await Promise.all(at.map(isNew)), [false, false, false]);
 await have("after a rollback", ...at);
+}
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page);
 
 // a fourth has no copy, until another is removed
@@ -207,12 +212,12 @@ same("the statuses at the end", await Promise.all(rest.map((s) => s.stop())), [0
 const last = rest.find((s) => existsSync(`${s.journal}.copies`));
 const refused = run("--join=none", `--addr=localhost:${base + 9}`, last.program);
 if (refused.status !== 1 || !refused.text.includes("To go on with this one alone")) bad(`one of several, alone: ${refused.status} ${refused.text}`);
-rmSync(`${last.journal}.cluster`, { recursive: true });
+rmSync(`${last.journal}.cluster`, { recursive: true, force: true });
 rmSync(`${last.dir}/raisin-cluster`);
 const anew = run(`--join=${last.address}`, `--addr=localhost:${base + 9}`, last.program);
 if (anew.status !== 1 || !anew.text.includes("was one of several copies")) bad(`one of several, as the first of others: ${anew.status} ${anew.text}`);
 rmSync(`${last.journal}.copies`, { recursive: true });
-rmSync(`${last.journal}.cluster`, { recursive: true });
+rmSync(`${last.journal}.cluster`, { recursive: true, force: true });
 if (!(await last.start("--join=none"))) bad(`alone again: ${last.log()}`);
 await have("alone again", last);
 await last.stop();

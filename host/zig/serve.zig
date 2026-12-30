@@ -387,7 +387,7 @@ pub const Serve = struct {
         s.do(&j) catch {};
     }
 
-    const AGAIN = "RAISINSERVE_AGAIN"; // what listens already
+    const AGAIN = "RAISINSERVE_AGAIN"; // what listens already, for the process that startAgain makes of this one
     const Again = struct { addr: ?On.At = null, grpc: ?On.At = null };
 
     fn startAgain(s: *Serve) !noreturn {
@@ -398,7 +398,11 @@ pub const Serve = struct {
             _ = c.fcntl(z.fd, c.F.SETFD, @as(c_int, 0));
         };
         var argv: std.ArrayList(?[*:0]const u8) = .empty;
-        var given = std.mem.splitScalar(u8, std.mem.trimEnd(u8, try files.read(a, "/proc/self/cmdline"), "\x00"), 0);
+        const own = c.open("/proc/self/cmdline", .{}, @as(c.mode_t, 0));
+        const buf = try a.alloc(u8, 1 << 20);
+        const n = c.read(own, buf.ptr, buf.len);
+        if (n <= 0) return error.InputOutput;
+        var given = std.mem.splitScalar(u8, std.mem.trimEnd(u8, buf[0..@intCast(n)], "\x00"), 0);
         while (given.next()) |y| try argv.append(a, try a.dupeSentinel(u8, y, 0));
         try argv.append(a, null);
         var env: std.ArrayList(?[*:0]const u8) = .empty;

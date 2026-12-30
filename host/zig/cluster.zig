@@ -714,7 +714,7 @@ pub const Cluster = struct {
             }
             log = Log.open(path) catch null;
         } else {
-            k.key = k.file.key orelse return k.failed("{s} has no secret: copy the file from a server that is there", .{k.file.path});
+            k.key = k.file.key orelse return k.failed("{s} was one of several copies, of servers that this one doesn't know. Copy {s} from one of them. Or, to begin with this one: stop them all, take the one whose journal is the longest, and remove its {s}", .{ k.journal, FILE, k.dir });
             k.name = std.mem.trim(u8, try files.read(a, id), " \n");
             if (!eql(u8, addressOf(k.name), k.address))
                 return k.failed("this server was at {s}, and is now at {s}: start it with --address={s}, or, to have it join as a new one, --remove={s} and remove {s}", .{ addressOf(k.name), k.address, addressOf(k.name), addressOf(k.name), k.dir });
@@ -791,7 +791,7 @@ pub const Cluster = struct {
         const name = std.fs.path.basename(k.journal);
         for (all) |ext| if (std.mem.indexOfScalar(u8, ext, '/') == null) try files.rename(try with(a, k.journal, ext), try std.fmt.allocPrint(a, "{s}/{s}{s}", .{ left, name, ext }));
         try removeAll(a, try with(a, k.journal, ".releases"));
-        say("servers: this server's own events are in {s} now: it gets the others'", .{left});
+        say("servers: what this server had is in {s} now", .{left});
     }
 
     // ---- the network
