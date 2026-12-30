@@ -4,19 +4,14 @@
 // equal bin/raisin repl's (tests/repl/session.out). Then the session, saved
 // (journal()) and restored into a new one, as the page does on a reload,
 // must be the same: if not, that is printed too.
-//   node tests/repl/browser_mode.mjs [compiler.wasm] < tests/repl/session.in
+//   node tests/repl/browser_mode.mjs [compiler.wasm, or a site's directory] < tests/repl/session.in
 import { readFileSync } from "node:fs";
-import { loadModule } from "../../host/wasmhost.mjs";
-import { fileURLToPath } from "node:url";
-import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../tools/wasmcache.mjs";
+import { programs } from "./programs.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
-const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
 const options = {
-  session: loadModule(compileSession()),
-  compiler,
-  base: loadModule(compileBase(process.argv[2] ? readFileSync(process.argv[2]) : null)),
+  ...programs(process.argv[2]),
   checking: true, // (as web/repl_worker.js starts it)
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
@@ -24,8 +19,6 @@ const options = {
   writeFile: (p, data) => files.set(p, data),
   out: (t) => process.stdout.write(t),
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS,
-    process.argv[2] ? readFileSync(process.argv[2]) : null)),
 };
 const session = new Session(options);
 const lines = readFileSync(0, "utf8").replace(/\n$/, "").split("\n");

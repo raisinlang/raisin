@@ -1,16 +1,13 @@
 // The session as a file and back (web/github/file.js, Session.start), with
-// the real compiler. node web/github/test/file_test.mjs [compiler.wasm]
+// the real compiler. node web/github/test/file_test.mjs [compiler.wasm, or a site's directory]
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
-import { compileBase, compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../tools/wasmcache.mjs";
-import { loadModule } from "../../../host/wasmhost.mjs";
+import { programs } from "../../../tests/repl/programs.mjs";
 import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
-const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
-const base = loadModule(compileBase(process.argv[2] ? readFileSync(process.argv[2]) : null));
-const sessionModule = loadModule(compileSession());
-const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
+const { compiler, base, session: sessionModule, checker: theChecker } = programs(process.argv[2]);
+const checker = theChecker();
 function session(dialectFlags = []) {
   const files = new Map();
   let printed = "";
