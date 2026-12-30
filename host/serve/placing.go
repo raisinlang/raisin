@@ -23,6 +23,24 @@ type places struct {
 	copies  int             // of each group
 	at      int             // the version of the state that this makes
 	rests   map[string]bool // those that are to lead nothing
+	lost    map[string]bool // those that have been away for so long that others get what they had
+}
+
+// waits says whether a group has to wait for a server that is lost: the others don't have all
+// that it had, or can't agree without it.
+func (p *places) waits(pl place) bool {
+	there := 0
+	some := false
+	for _, c := range pl.Copies {
+		some = some || p.lost[c.Server]
+		if p.alive[c.Server] {
+			there++
+		}
+	}
+	if len(pl.Copies) <= 2 {
+		return some && !p.alive[pl.Copies[0].Server] // (--failover has the backup lead)
+	}
+	return some && there*2 <= len(pl.Copies)
 }
 
 // count is how many copies each server that stays has, of those that `is` accepts.
@@ -59,12 +77,14 @@ func (p *places) least(n map[string]int, but []copyAt) string {
 // next says where the copies of one group are to be instead, or false: all
 // are where they should be, or can't be yet. free: the group may be moved now.
 func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
+	mayMove := free
+	free = func(k int) bool { return mayMove(k) && !p.waits(p.all[k]) }
 	stays := func(c copyAt) bool { return slices.Contains(p.servers, c.Server) }
 	run, lead, keep := p.count(runs), p.count(leads), p.count(keeps)
 	// a group that has too few or too many, or one on a server that goes
 	for k, pl := range p.all {
 		goes := slices.ContainsFunc(pl.Copies, func(c copyAt) bool { return !stays(c) })
-		if len(pl.Copies) == p.copies && !goes || !free(k) && !(goes && pl.Founded && !pl.Settled) {
+		if len(pl.Copies) == p.copies && !goes || !free(k) && !(goes && pl.Founded && !pl.Settled) || p.waits(pl) {
 			continue
 		}
 		have := slices.Concat(pl.Copies, pl.Old)

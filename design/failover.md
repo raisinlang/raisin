@@ -95,8 +95,7 @@ leader gives the original answer if there was one.
 A copy that lost its disk joins by itself, as a new one: under another name in
 the election, after the leader has taken out the old one and sent it the
 journal. If it came back empty under its old name, it could help elect a leader
-that lacks an accepted event. A server that is away for good isn't replaced by another by itself: [balance.md](balance.md#when-a-server-is-lost)
-proposes that.
+that lacks an accepted event. A server that stays away is replaced by another: [balance.md](balance.md#when-a-server-is-lost).
 
 ## With one backup
 

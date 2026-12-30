@@ -221,12 +221,12 @@ await until("two servers have the groups", () => spread([2, 3], 2));
 await there("with two", [2, 3]);
 step("one that is away is removed");
 
-// a server that has the only copy of groups can't be removed while it is
-// away; and the others go on
+// a server that is away and leads groups with one backup can't be removed: the backup
+// is to lead first. (If that one kept the list of the servers, there is nobody to ask.)
 await servers[3].stop("SIGKILL");
 await sleep(2500);
 said = await command(`--remove=${names[3]}`);
-if (said.code !== 1 || !/nobody else has the events|are away/.test(said.text)) bad(`removing the only copy: ${JSON.stringify(said)}`);
+if (said.code !== 1 || !/have the backup lead first|are away/.test(said.text)) bad(`removing one that leads and is away: ${JSON.stringify(said)}`);
 if (!(await servers[3].start())) bad(`the last one doesn't start again: ${log(servers[3]).slice(-600)}`);
 
 // the first joins again, with the same command as at first

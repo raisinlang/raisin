@@ -232,7 +232,7 @@ func runGroups(args []string) {
 	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root, related, spread := 0, 1, "", "", ""
-	var backups *int // (nil: not said)
+	var backups, replace *int // (nil: not said)
 	failsOver, failsAt, accept, load := false, "", false, false
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
@@ -290,6 +290,16 @@ func runGroups(args []string) {
 			load = true
 		case "--accept-loss":
 			accept = true
+		case "--replace-after":
+			after, err := time.ParseDuration(v)
+			if v == "off" {
+				after, err = 0, nil
+			}
+			if err != nil || after < 0 || after > 0 && after < 5*time.Second {
+				die(errors.New("--replace-after=TIME: want 5m, 1h, ... or off"))
+			}
+			n := int(after.Seconds())
+			replace = &n
 		case "--backups":
 			b, err := strconv.Atoi(v)
 			if err != nil || b < 0 || b > maxBackups {
@@ -355,8 +365,8 @@ func runGroups(args []string) {
 	if accept && !failsOver {
 		die(errors.New("--accept-loss is for --failover"))
 	}
-	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil) {
-		die(fmt.Errorf("--address, --servers, --remove, --backups and --failover need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
+	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil || replace != nil) {
+		die(fmt.Errorf("--address, --servers, --remove, --backups, --replace-after and --failover need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
 	}
 	if load && file == nil {
 		if len(args) > 0 {
@@ -636,6 +646,9 @@ func runGroups(args []string) {
 		}
 		if err == nil && backups != nil && g.cluster != nil {
 			err = g.cluster.backs(*backups)
+		}
+		if err == nil && replace != nil && g.cluster != nil {
+			err = g.cluster.replaces(*replace)
 		}
 		if err != nil {
 			fail(err)

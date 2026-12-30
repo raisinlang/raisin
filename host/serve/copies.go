@@ -267,6 +267,9 @@ func (c *copies) open() error {
 		if err := c.unconfirmed(); err != nil {
 			return err
 		}
+		if err := os.RemoveAll(c.journal + givenUp); err != nil {
+			return err
+		}
 		return c.goOn(c.state)
 	}
 	st := &copyState{}

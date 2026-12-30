@@ -41,7 +41,7 @@ func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(),
 		} else if p != nil {
 			p.force = at.Force
 		}
-		if err := gr.files(is, at.Founded); err != nil {
+		if err := gr.files(is, at); err != nil {
 			fail(err)
 		}
 		if p == nil && is != nil {
@@ -138,7 +138,7 @@ func (g *groups) firstIsUp() { g.up.Do(func() { close(g.first) }) }
 
 // files puts the group's files here aside, in FILE.groupK.left, if they aren't
 // those of the copy `is` (nil: there is to be none).
-func (gr *group) files(is *copyAt, founded bool) error {
+func (gr *group) files(is *copyAt, at place) error {
 	journal := gr.g.journalOf(gr.number)
 	note := filepath.Join(gr.g.cluster.dir, "group"+strconv.Itoa(gr.number))
 	since, err := os.ReadFile(note)
@@ -149,8 +149,16 @@ func (gr *group) files(is *copyAt, founded bool) error {
 		return nil
 	}
 	// (the first server may go on from a journal that it had when it was alone)
-	if is == nil || founded || is.Since != 1 {
-		if err := putAside(journal); err != nil {
+	if n, _ := strconv.Atoi(string(since)); n > 0 && n < at.Force && at.Forced != gr.g.cluster.name {
+		// (another was made to lead, maybe while this server was away: failover.go's unconfirmed)
+		if err := putAside(journal, givenUp); err != nil {
+			return err
+		}
+		if is == nil {
+			say("group %d: --failover had another server lead while this one may have been away: what it had is in %s%s, as some events may be nowhere else", gr.number, journal, givenUp)
+		}
+	} else if is == nil || at.Founded || is.Since != 1 {
+		if err := putAside(journal, ".left"); err != nil {
 			return err
 		}
 	}
@@ -166,12 +174,12 @@ func (gr *group) files(is *copyAt, founded bool) error {
 // stays says whether a file beside a journal, by what follows its name, isn't of its
 // events: it is the server's, or was put aside.
 func stays(ext string) bool {
-	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret", ".unconfirmed", ".load", ".load.now"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
+	return slices.Contains([]string{".left", givenUp, ".cluster", ".cluster.left", ".lock", ".secret", ".unconfirmed", ".load", ".load.now"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
 }
 
-// putAside moves a journal, and what is beside it, to FILE.left, in place of
+// putAside moves a journal, and what is beside it, to FILE.left (`to`), in place of
 // what is there.
-func putAside(journal string) error {
+func putAside(journal, to string) error {
 	files, err := filepath.Glob(globQuote(journal) + ".*")
 	if err != nil {
 		return err
@@ -183,14 +191,14 @@ func putAside(journal string) error {
 	if len(files) == 0 {
 		return nil
 	}
-	if err := os.RemoveAll(journal + ".left"); err != nil {
+	if err := os.RemoveAll(journal + to); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(journal+".left", 0o700); err != nil {
+	if err := os.MkdirAll(journal+to, 0o700); err != nil {
 		return err
 	}
 	for _, f := range files {
-		if err := os.Rename(f, filepath.Join(journal+".left", filepath.Base(f))); err != nil {
+		if err := os.Rename(f, filepath.Join(journal+to, filepath.Base(f))); err != nil {
 			return err
 		}
 	}
@@ -393,10 +401,13 @@ func serversText(a *response) string {
 	} else if moving != nil {
 		fmt.Fprintf(&out, "on the way to other servers: groups %s\n", strings.Join(moving, ","))
 	}
-	var waits, behind []string
+	var waits, behind, fewer []string
 	for i, g := range a.State.Groups {
 		if a.Leads[i] == "" && g.Founded {
 			waits = append(waits, strconv.Itoa(i+1))
+		}
+		if len(g.Copies) > 2 && slices.ContainsFunc(g.Copies, func(c copyAt) bool { return slices.Contains(a.Away, c.Server) }) {
+			fewer = append(fewer, strconv.Itoa(i+1))
 		}
 		if g.Behind {
 			behind = append(behind, strconv.Itoa(i+1))
@@ -411,6 +422,26 @@ func serversText(a *response) string {
 		fmt.Fprintln(&out, "the backup is away or behind")
 	} else if behind != nil {
 		fmt.Fprintf(&out, "the backup is away or behind: groups %s\n", strings.Join(behind, ","))
+	}
+	if fewer != nil {
+		what := "one of its backups is away"
+		if !one {
+			what = "one of the servers is away of groups " + strings.Join(fewer, ",")
+		}
+		others := 0
+		for _, m := range a.State.Servers {
+			if !m.Leaving && !slices.Contains(a.Away, m.Address) {
+				others++
+			}
+		}
+		switch after := a.State.replaceAfter(); {
+		case after == 0:
+			fmt.Fprintf(&out, "%s, and --replace-after=off: nothing takes its place\n", what)
+		case others < len(a.State.Groups[0].Copies):
+			fmt.Fprintf(&out, "%s: if another fails too, they stop. A server that joins would take its place\n", what)
+		default:
+			fmt.Fprintf(&out, "%s: another takes its place %s after it went away\n", what, replaceText(after))
+		}
 	}
 	return out.String()
 }

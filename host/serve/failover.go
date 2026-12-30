@@ -88,12 +88,10 @@ func (c *copies) forced(store *raftboltdb.BoltStore) error {
 // to lead in its place, in FILE.unconfirmed: those of the journal put aside
 // (clustergroups.go's files) that aren't in the one that this copy was given.
 func (c *copies) unconfirmed() error {
-	to := c.moves.now()
-	is := servedBy(to.Copies, c.name)
-	if is == nil || to.Force == 0 || is.Since != to.Force {
+	had := filepath.Join(c.journal+givenUp, filepath.Base(c.journal))
+	if _, err := os.Stat(had); os.IsNotExist(err) {
 		return nil
 	}
-	had := filepath.Join(c.journal+".left", filepath.Base(c.journal))
 	old, err := wholeJournal(had)
 	if err != nil {
 		return err
@@ -135,6 +133,10 @@ func (c *copies) unconfirmed() error {
 	}
 	return nil
 }
+
+// givenUp ends the name of the directory with what a server had of a group that others
+// went on with, and that it has no more.
+const givenUp = ".given-up"
 
 // wholeJournal reads a journal with the files that came before it.
 func wholeJournal(journal string) (io.ReadCloser, error) {

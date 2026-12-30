@@ -130,6 +130,9 @@ backup runs the program along, and is ready to lead. The others only keep the jo
 - With fewer servers than that, there are as many backups as there can be. So two servers have one each, and failover is manual.
   `--servers` says so: `--backups=2 (1 until there are more servers)`.
 - To change it, start any one of the servers again with another `--backups=N`. The cluster adds or ends backups while it goes on.
+- **One server more than each group needs** (four, by default) lets the cluster heal by itself: when a server has been away for
+  five minutes, the others get the backups that it had. `--replace-after=1h` changes how long, for all servers, and `off` ends it. Choose more if
+  your servers are often away for longer, as copying large journals takes time and disk space.
 
 **What happens on the first server**
 
@@ -459,7 +462,8 @@ If events would be lost, decide whether you can wait for the server after all. I
 
 **When the lost server is back,** start it with the same command. It becomes a backup by itself. If it had events that nobody else has, they are put in
 `order.journal.group1.unconfirmed` there, one on each line as in the journal, and its log says how many. Nothing reads that
-file. Look at them, and enter again by hand what is missing. If the server never comes back,
+file. Look at them, and enter again by hand what is missing. (If other servers have [taken its place](#starting-a-cluster) meanwhile, all that it had
+of the group is in `order.journal.group1.given-up` instead, until it gets the group again.) If the server never comes back,
 [remove it](#removing-or-replacing-a-server).
 
 **Before you turn a server off on purpose,** stopping it with SIGTERM is enough: it hands over first. `raisinserve --failover=10.0.0.1:7000 order.ray`
