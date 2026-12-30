@@ -2314,7 +2314,7 @@ diagnostics.
     damaged, the state is another, or the program fails. That takes as long
     as replaying the journal (28 s with 100,000 orders), and touches nothing
     else.
-  - Of several copies ("Several copies"), any one can be backed up. To go on
+  - Of several copies ("Backups"), any one can be backed up. To go on
     from a backup, restore it for one of them, and have the others join that one.
   Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
   (the check) and journal/times.ray;
@@ -2418,7 +2418,7 @@ diagnostics.
     so put new pages there last, or in a directory of their own.
   - A program whose top level reads the clock, or a file that it writes
     itself, would come to another state at each start: it is refused.
-  - Of several copies ("Several copies"), give the command beside any one. The one
+  - Of several copies ("Backups"), give the command beside any one. The one
     that leads works it out, sends the others the new release with its state, and
     once most have that on disk, all go over at the same event, or none does. One
     that is away follows when it is back. The others get the program itself
@@ -5788,7 +5788,7 @@ from then on on the first too:
 
 A server that joins takes over its share of the groups, a few at a time, while
 they go on taking events: nothing is refused, as long as each server answers the others within
-300 ms (`--copies_timeout=DURATION`, "Several copies"). Any server takes any request, and passes
+300 ms (`--backups_timeout=DURATION`, "Backups"). Any server takes any request, and passes
 it on to the group's. A client may use one, or all.
 
 - `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
@@ -5821,26 +5821,28 @@ it on to the group's. A client may use one, or all.
 
 **How the groups are shared:**
 
-- **One or two servers** have one copy of each group. They share the work, but if one
-  fails its groups stop until it is back.
-- **Three or more** have three copies of each group, on different servers, and work as
-  in "Several copies": the first leads, the second runs the program too, and the
-  third only keeps the journal. An event is answered once two of the three have it
+- **Each group has two backups** (`--backups=N`), on different servers, and works as
+  in "Backups": one server leads it, the first backup runs the program too, and the
+  second only keeps the journal. An event is answered once two of the three have it
   on disk. So any one server can fail: another leads its groups within a second,
   and when it is back, and has what it missed, it leads them again after
   about five seconds.
+- **Two servers** share the work, and each backs up the other's groups. If one
+  fails, its groups wait until it is back, or until you have the other lead them ("Failing over by hand").
 - Each server leads as many groups as the others, give or take one, and as many
-  second and third copies. As few copies as possible move for it.
+  backups of each kind. As few as possible move for it.
 
 **Which servers there are,** and which groups each has:
 
     $ raisinserve --servers exchange.ray
-    3 servers, --independent-by=symbol, 8 groups
+    3 servers, --independent-by=symbol, 8 groups, --backups=2
     a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
     10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
     10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
 
-The program only says where raisin-cluster is; without one, it is in the current directory.
+The program only says where raisin-cluster is; without one, it is in the current directory. It also says
+which servers are `away`, and since when, which groups are `on the way to other servers`, which have no server that
+leads, and whose one backup `is away or behind`.
 
 **Removing a server** has the others take over what it has, and then it ends:
 
@@ -5850,10 +5852,10 @@ The program only says where raisin-cluster is; without one, it is in the current
   clients of the others notice nothing, but it keeps its place, as for a new version of
   raisin or of the machine. A server that is away for good has to be removed:
   the others don't do that by themselves, and until then its groups have
-  one copy less.
+  one backup less.
 - One that is away can be removed too, unless nobody else has the events of one of
-  its groups (one of two servers).
-- With two left of three, each group goes back to one copy.
+  its groups (`--backups=0`). With one backup, have that one lead first (`--failover`).
+- With two left of three, each group has one backup.
 - A server that was removed joins again as a new one when it is started again. Let
   whatever watches it start it again only if it fails: it ends with status 0.
 - The files of a group that has gone to other servers are put aside in
@@ -5861,8 +5863,8 @@ The program only says where raisin-cluster is; without one, it is in the current
 
 **What else to know:**
 
-- A group goes on while two of its three servers are there, any two. When two servers
-  fail, the groups that have copies on both take no events, and their
+- A group with two backups goes on while two of its three servers are there, any two. When two servers
+  fail, the groups that are on both take no events, and their
   requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
 - Servers join, are removed, and get groups while most of the first few are there: one of
   two, two of three or four, three of five or more (`--servers` says which are away). What is
@@ -5884,17 +5886,15 @@ The program only says where raisin-cluster is; without one, it is in the current
   than the others stops, and says so. One that was given another program runs
   what the others do, with their pages, until `--upgrade` ("Upgrading a server").
 - If both servers that run a group's program lose their disks, the third still has the
-  journal, but maybe not the last events that were answered (two disks are enough for an answer), and it can't go on alone. Its files for the group
-  (FILE.groupK and what begins with that name, but for FILE.groupK.copies) are
-  what a server that runs alone has.
-- Two copies run the program, so a server needs the memory of two groups for each that
+  journal, but maybe not the last events that were answered (two disks are enough for an answer), so it doesn't go on by itself: "Failing over by hand".
+- The leader and a backup run the program, so a server needs the memory of two groups for each that
   it leads. The second's work costs nearly as much as the leader's, and the
   third's a tenth of it (the exchange: 7.7, 7.3 and 0.8 ms of a core's time an
   order). So three servers take about one and a half times the events that one with
   groups takes alone, and more servers add to that. This is worked out, not
   measured on several machines: "Trying groups on several machines" says how to.
 - Code: host/serve/cluster.go (who is there), placing.go (which server gets what),
-  groupcopies.go (how a group moves), clustergroups.go and, for the third copy, keeper.go.
+  groupcopies.go (how a group moves), clustergroups.go and, for backups that only keep the journal, keeper.go.
   Tests: tests/groups_servers.mjs, in which one server becomes four and then three
   under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
   raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
@@ -5914,8 +5914,9 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
       raisinserve: the disk is nearly full (150 MB free): events are refused until there is room again
       raisinserve: there is room on the disk again (2.0 GB free): events are taken
 
-- **One of three or more servers** hands over the groups that it leads, and ends (status 1), if
-  every group that it has a copy of has two more at servers that are there. It doesn't start
+- **One of several servers** hands over the groups that it leads, and ends (status 1), if
+  the others can go on without it: every group that it leads or backs up has two more servers that are there, or
+  its one backup, which has all. It doesn't start
   again until there is room. If the others couldn't go on without it, it stays, and refuses
   events as a server alone does.
 
@@ -5940,7 +5941,7 @@ machine with Go, Node and ssh:
   Let nobody else in: the first is for clients, and open to all who reach it.
 - `run` tries these, one after another, each from an empty journal, and
   prints a table at the end. `run three kill` does only those.
-  - `one`: the exchange not split, with one that leads, one that backs it up, and one that only keeps the journal ("Several copies").
+  - `one`: the exchange not split, with one that leads, one that backs it up, and one that only keeps the journal ("Backups").
   - `alone`: the first machine alone, split into a group for each core, without
     backups.
   - `three`: split over the first three machines.
@@ -6207,7 +6208,7 @@ holds its value:
   `"\0files"`. Tests:
   tests/file_vars.mjs, tests/file_vars/, tests/types/file*.ray.
 
-## Several copies
+## Backups
 
 A server that must go on when its machine fails can run on three machines,
 each of which has a copy of it. Nothing here concerns a server that isn't
@@ -6225,19 +6226,23 @@ The file, addresses, `--servers` and `--remove` are as in "Groups on several ser
 is `--independent-by`: without it there is one group, which has all events and so any program will do, also one that
 has users or shows lone variables. More servers then take no more events than one.
 
-- **How many servers:** with one or two, one of them has the only copy, and the other passes requests on
-  to it. With three, one leads, one runs the program too and backs it up, and one only keeps the
-  journal, which costs a tenth of that. Any one of them can fail. A
-  fourth has no copy until one of the others is removed.
+- **How many backups:** `--backups=N`, 0 to 4, given to any one of the servers when it starts. It then holds for all, and is
+  remembered. The default is 2. Fewer servers than N and one have as many backups as they can.
+  - `0`: there is no backup at all. If the server fails, everything waits for it, and if its disk
+    is lost, so are the events since the last `--backup`. The other servers only pass requests on.
+  - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
+  - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
+- The first backup runs the program too, and is ready to lead. The others only keep the
+  journal, which costs a tenth of that. A server more than these has no copy until one of the others is removed.
 - The copy that leads answers requests, takes the forms and makes
   the calls to other servers. Its program works on each line of the journal (a request,
   a form, a reply) while the copies are sent it, and nothing that comes of it leaves
-  the server (an answer, a page, a file, a call) until two of the three have it on
+  the server (an answer, a page, a file, a call) until two of the three (with two backups) have it on
   disk. So what was answered is still there when any one machine is lost.
   The backup gives the same lines to its own program, and so has the same
   state: definitions are deterministic.
-- When the leader fails, the others notice after 300 ms without a word from
-  it (`--copies_timeout=DURATION`), and the backup leads, usually within a
+- When the leader fails, and there are two backups or more, the others notice after 300 ms without a word from
+  it (`--backups_timeout=DURATION`), and the backup leads, usually within a
   second. When the old one is back, and has what it missed, it leads again after about five seconds. What the old one hadn't answered fails with `UNAVAILABLE`,
   whether or not it was taken: a client that sends it again, to another
   server, is safe if the program says `unique` ("Repeated events"). Streams end
@@ -6249,9 +6254,9 @@ has users or shows lone variables. More servers then take no more events than on
   program doesn't take long to start. Until then that copy answers no page, and doesn't lead.
 - When another copy fails, nothing happens. It catches up when it is back,
   also when it was away for so long that the others no longer have what it
-  missed (`--copies_log=N`, default 10000 events): then it is sent the
+  missed (`--backups_log=N`, default 10000 events): then it is sent the
   journal, and its program starts again from that.
-  When two of three have failed, no request is taken until one is back.
+  When two of three have failed, no request is taken until one is back, or you have the third lead.
 - Clients may use any server. The backup too
   answers `GET` itself (pages, `/api`, the components that they ask, static
   files), after it has asked the one that leads how far it is, and has got as far. So no page lacks what was
@@ -6285,7 +6290,7 @@ has users or shows lone variables. More servers then take no more events than on
   and gets from there what the journal lacks.
 - A server whose disk is lost is started again with the same command, and gets the others' journal. One whose
   machine is lost for good is removed (`--remove`), and another joins.
-- After every 1000 events (`--copies_check=N`, the same for each) a copy
+- After every 1000 events (`--backups_check=N`, the same for each) a copy
   compares a checksum of what its program's variables became with the one that
   leads. If they differ, it says so and stops with status 1, rather than lead
   one day with another state. Remove its `FILE.copies`, and it gets the others' journal: its own is put aside, in FILE.aside-TIME. What was wrong before a copy started is noticed only once it
@@ -6314,12 +6319,12 @@ has users or shows lone variables. More servers then take no more events than on
   journal is kept whole, and a copy that starts replays it.
 - Servers on one machine may share the program's directory: each replaces
   `<name>.serve.ray`, the program as it is run, as a whole.
-- When restarting one server after another, wait until `--servers` shows none `away`, and no copy on the way: with one still starting and another stopped, only one is
+- When restarting one server after another, wait until `--servers` shows none `away`, `on the way` or `behind`: with one still starting and another stopped, only one is
   left, and nothing is taken.
 - Two servers share the pages, but the backup applies all the events too. To share
   those, split the program: [design/load.md](design/load.md).
 - Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
-  with three copies, and 1.5 ms with one and a journal; between machines, add
+  with two backups, and 1.5 ms with none; between machines, add
   the network's round trip. A page asked for right after a change, on a quiet server, takes about 9
   ms longer at a copy that doesn't lead, which first has to hear of the change.
 - Code: host/serve/groups.go (`one`: the server passes on what comes to a process that has the copy), host/serve/copies.go (the agreed journal, with
@@ -6327,12 +6332,40 @@ has users or shows lone variables. More servers then take no more events than on
   (the journal sent whole, and a copy replaced), host/serve/copyback.go
   (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
-  host/serve/reads.go (pages from a backup), keeper.go (the copy that only keeps the journal),
+  host/serve/reads.go (pages from a backup), keeper.go (the copy that only keeps the journal), instep.go (one backup),
+  failover.go (by hand),
   serve/serve.ray (`follow`, `lead`, and `_agree`, with which it has a line
   agreed on as the program is called for it). Why it is
   so: [design/failover.md](design/failover.md). Tests: tests/join.mjs, in which a server alone becomes the first of several, and one of those is alone again; and tests/copies.mjs, which
   kills, stops and holds copies while clients place orders and ask for pages, cuts
   the leader off from the others, has one lose its files, and rolls the program back.
+
+### Failing over by hand
+
+With one backup (`--backups=1`, or two servers), it can't lead by itself: when it hears nothing from the leader, it can't
+tell a dead one from a cut cable, and two leaders would each answer events that the other doesn't know. So somebody says it:
+
+    raisinserve --failover shop.ray
+
+[OPERATIONS_DETAILS.md](OPERATIONS_DETAILS.md#failing-over-by-hand) says step by step what to do when a server has failed.
+
+- `--failover` can be given beside any server that is left. For every server that is away, the groups that it led are led by their backups. It
+  says what became of each group, and ends with status 1 if not all have a leader.
+- If events that were answered may be lost, it does nothing, says why, and wants `--accept-loss` too. That is so if the leader had gone
+  on without its backup; if nobody knows, as with two servers; and if a group with more backups lost most of its servers.
+  Then the server left that has the most events leads.
+- `--failover=HOST:PORT` is for the groups of that server only. If it is there, it hands over first, and nothing is lost
+  or refused. It leads nothing until it is started again.
+- **What an answer waits for, with one backup:** the leader and the backup having the event on disk. If the backup is away
+  or stands still for 2 seconds, the leader goes on alone, once the list of the servers says that the backup is
+  behind (`--servers`: `the backup is away or behind`). When the backup has caught up, events wait for it again.
+- **With three servers or more, a leader that can reach neither its backup nor the list takes no events,** as it may have been replaced.
+  With two, the one that is left goes on. So make sure that the other is off before you use `--failover`.
+- A server that others lead for is a backup when it is back. Events that only it had are put in
+  FILE.unconfirmed (FILE.groupK.unconfirmed), as journal lines, and it says how many. Nothing reads them.
+- One that is stopped in order (SIGTERM) has its backups lead first.
+- Code: host/serve/instep.go (what the leader waits for), host/serve/failover.go. Test: tests/backups.mjs, in which servers are killed, stopped and cut
+  off from each other with one backup, and no answered order is lost but those that `--accept-loss` gives up.
 
 ### Trying copies on three machines
 

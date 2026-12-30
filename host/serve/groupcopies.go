@@ -40,6 +40,19 @@ type place struct {
 	Old     []copyAt `json:"old,omitempty"` // those that go once the others are there
 	Settled bool     `json:"settled"`       // Copies have all that there is, and no other has a vote
 	Founded bool     `json:"founded"`       // it was settled once, so it may have events
+	// Behind: the one backup hasn't all that was answered (instep.go)
+	Behind bool `json:"behind,omitempty"`
+	// Force is At of when the first of Copies was made to lead without the others, or 0 (failover.go)
+	Force int `json:"force,omitempty"`
+	// Forced is the server of that copy
+	Forced string `json:"forced,omitempty"`
+}
+
+// forces says whether the copy at `server` was made to lead without the others. (One that came
+// there since then wasn't.)
+func (p *place) forces(server string) bool {
+	is := servedBy(p.Copies, server)
+	return p.Force != 0 && p.Forced == server && is != nil && is.Since < p.Force
 }
 
 func servedBy(copies []copyAt, server string) *copyAt {
@@ -59,6 +72,8 @@ type moves struct {
 
 	mu     sync.Mutex
 	to     place
+	began  place         // the first `to`
+	may    func()        // this copy may go on alone (instep.go)
 	told   chan struct{} // closed once `to` is there
 	orphan chan struct{} // closed: the server that started this copy is gone
 }
@@ -86,7 +101,8 @@ func newGroupCopies(name, socket, group, journal string, founds, keeps bool, con
 	defer c.smu.Unlock()
 	c.net, err = newGroupNet(name, socket, number, conf, c.hello, c.joined)
 	if err == nil {
-		c.net.staging, c.net.reading = c.staging, c.reads.answer
+		c.net.staging, c.net.reading, c.net.acking = c.staging, c.reads.answer, c.acking
+		c.moves.may = c.mayGoOn
 	}
 	return c, err
 }
@@ -101,6 +117,10 @@ func (m *moves) listen(from io.Reader) {
 			close(m.orphan)
 			return
 		}
+		if string(line) == goOnAlone {
+			m.may()
+			continue
+		}
 		var to place
 		if json.Unmarshal(line, &to) != nil {
 			continue
@@ -108,12 +128,18 @@ func (m *moves) listen(from io.Reader) {
 		m.mu.Lock()
 		first := m.to.At == 0
 		m.to = to
+		if first {
+			m.began = to
+		}
 		m.mu.Unlock()
 		if first {
 			close(m.told)
 		}
 	}
 }
+
+// goOnAlone is what the server says to a copy that asked if it may (instep.go).
+const goOnAlone = "alone\n"
 
 // orphaned returns when the server that started this copy is gone.
 func (m *moves) orphaned() { <-m.orphan }
@@ -144,6 +170,16 @@ func (m *moves) names(c *copies) []string {
 		}
 	}
 	return names
+}
+
+// since is copyAt.Since of the copy at `server`, this one.
+func (m *moves) since(server string) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if is := servedBy(slices.Concat(m.began.Copies, m.began.Old), server); is != nil {
+		return is.Since
+	}
+	return 0
 }
 
 func (m *moves) first() string { return m.now().Copies[0].Server }
@@ -198,7 +234,8 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 	for _, s := range f.Configuration().Servers {
 		there[string(s.Address)] = s
 	}
-	whole, late := true, false
+	whole, late, votesYet := true, false, false
+	others := slices.ContainsFunc(f.Configuration().Servers, func(s raft.Server) bool { return servedBy(to.Copies, string(s.Address)) == nil })
 	defer func() { c.moves.slows.Store(late) }()
 	for _, a := range to.Copies {
 		s, ok := there[a.Server]
@@ -216,7 +253,15 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 		if caught && !h.Keeps && h.Has+near < c.reads.has() {
 			caught, late = false, true
 		}
-		if caught && s.Suffrage != raft.Voter {
+		// (one backup has no vote: instep.go. But it keeps it until the others are out: with one of three away,
+		// that one can't be taken out without it)
+		votes := !to.oneBackup() || a.Server == to.Copies[0].Server
+		if caught && !votes && s.Suffrage == raft.Voter {
+			if votesYet = others; !others {
+				caught = c.raft.DemoteVoter(s.ID, 0, 5*time.Second).Error() == nil
+			}
+		}
+		if caught && votes && s.Suffrage != raft.Voter {
 			if caught = c.raft.AddVoter(s.ID, s.Address, 0, 5*time.Second).Error() == nil; caught {
 				say("copies: %s has caught up, and has a vote", a.Server)
 			}
@@ -251,5 +296,5 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 			delete(there, name)
 		}
 	}
-	return len(there) == 0
+	return len(there) == 0 && !votesYet && (!to.oneBackup() || !to.Behind && c.inStepNow())
 }

@@ -1,4 +1,4 @@
-// Tries a server on three Linux machines (EXTENSIONS.md, "Several copies"), which
+// Tries a server on three Linux machines (EXTENSIONS.md, "Backups"), which
 // are stopped, killed, frozen and cut off from each other
 // while clients place orders. Run it from a checkout, on a machine that can
 // reach the three with ssh (EXTENSIONS.md, "Trying copies on three machines"):

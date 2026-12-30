@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Servers come, go and are away, in any order; the groups' copies are placed
+// Servers come, go and are away, in any order, and --backups changes; the groups' copies are placed
 // after each, and are then spread evenly, on servers that stay, without a
 // step that leaves a group without most of its copies.
 func TestPlacing(t *testing.T) {
@@ -19,6 +19,10 @@ func TestPlacing(t *testing.T) {
 			all[k] = place{At: 1, Copies: []copyAt{{Server: "s0", Since: 1}}, Founded: true, Settled: true}
 		}
 		servers, came, version := []string{"s0"}, 1, 1
+		backups := defaultBackups
+		if r.Intn(2) == 0 {
+			backups = r.Intn(maxBackups + 1)
+		}
 		for range 12 {
 			if len(servers) < 7 && (len(servers) == 1 || r.Intn(3) > 0) {
 				servers = append(servers, fmt.Sprintf("s%d", came))
@@ -27,11 +31,14 @@ func TestPlacing(t *testing.T) {
 				i := r.Intn(len(servers))
 				servers = slices.Delete(slices.Clone(servers), i, i+1)
 			}
+			if r.Intn(8) == 0 {
+				backups = r.Intn(maxBackups + 1)
+			}
 			alive := map[string]bool{}
 			for _, s := range servers {
 				alive[s] = true
 			}
-			p := &places{all: all, servers: servers, alive: alive, copies: copiesFor(len(servers))}
+			p := &places{all: all, servers: servers, alive: alive, copies: min(len(servers), backups+1)}
 			steps := 0
 			for {
 				version++
@@ -50,7 +57,7 @@ func TestPlacing(t *testing.T) {
 					}
 					break
 				}
-				if steps++; steps > 6*n+10 {
+				if steps++; steps > 10*n+20 {
 					t.Fatalf("seed %d: no end", seed)
 				}
 				was := all[k]
@@ -70,7 +77,7 @@ func TestPlacing(t *testing.T) {
 					t.Fatalf("seed %d: group %d has %v", seed, k, pl.Copies)
 				}
 				for i, c := range pl.Copies {
-					if !slices.Contains(servers, c.Server) || servedBy(pl.Copies[:i], c.Server) != nil || c.Keeps != (i == 2) {
+					if !slices.Contains(servers, c.Server) || servedBy(pl.Copies[:i], c.Server) != nil || c.Keeps != (i >= 2) {
 						t.Fatalf("seed %d: group %d has %v, of %v", seed, k, pl.Copies, servers)
 					}
 				}

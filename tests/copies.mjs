@@ -1,4 +1,4 @@
-// Test of several copies of a server (EXTENSIONS.md, "Several copies"):
+// Test of several copies of a server (EXTENSIONS.md, "Backups"):
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
@@ -223,7 +223,7 @@ const snapshot = (c, i) => {
 };
 
 async function ledger() {
-  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...options, "tests/copies/ledger.ray"]);
+  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_log=200", "--backups_check=100", ...options, "tests/copies/ledger.ray"]);
   // waits until copy i, which lost its files, is one of the copies again
   const joined = async (i) => {
     const name = `localhost:${c.peers[i]} has caught up`;
@@ -344,7 +344,7 @@ async function ledger() {
   c.start(odd);
   await until(() => c.log(odd).slice(c.procs[odd].from).includes("http://"), "its start");
   await sleep(500);
-  // (the copies compare after every 100 lines: --copies_check)
+  // (the copies compare after every 100 lines: --backups_check)
   let status = null;
   c.procs[odd].ended.then((s) => (status = s));
   const from = Date.now();
@@ -410,7 +410,7 @@ async function keeper() {
   const log = openSync(`${dir}/keeper-server.log`, "a");
   const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
-  const c = new Copies("keeper", base + 70, (c) => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=60s", "--copies_log=5", "tests/grpc/caller.ray"]);
+  const c = new Copies("keeper", base + 70, (c) => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=60s", "--backups_log=5", "tests/grpc/caller.ray"]);
   const post = (port, path, form) => fetch(`http://localhost:${port}/${path}`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
   const requests = async () => (await (await fetch(`http://localhost:${http}/`)).text()).match(/<p>/g)?.length ?? 0;
   const replies = (text) => [...text.matchAll(/<p>.*?Place (\d+)[^:]*: ([^:,]*)/g)].map((m) => `${m[1]} ${m[2]}`);
@@ -509,7 +509,7 @@ async function keeper() {
 // The copies compare their states after every order, and one after another
 // starts again: what a program says as it starts is no difference.
 async function checks() {
-  const c = new Copies("checks", base + 50, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_check=1", "tests/copies/ledger.ray"]);
+  const c = new Copies("checks", base + 50, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=1", "tests/copies/ledger.ray"]);
   await c.begin();
   await client(c, "a", 1, 0.3);
   await c.settled();
@@ -529,7 +529,7 @@ async function checks() {
 // place orders: it may have worked on some that the others then never heard of
 // (host/serve/copies.go, mend), or that the next leader has too.
 async function cut() {
-  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_check=20", "--readers=1", "tests/copies/ledger.ray"]);
+  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", "--readers=1", "tests/copies/ledger.ray"]);
   const file = (i) => `${dir}/cut${i}`;
   await c.begin([], (i) => ({ RAISINSERVE_CUT: file(i) }));
   const load = client(c, "a", 6, 20);
@@ -571,7 +571,7 @@ async function cut() {
   return `${answers.length} orders through ${times} cuts, ${again} in the middle of one (${said})`;
 }
 
-// Each copy answers pages (EXTENSIONS.md, "Several copies"): an answer
+// Each copy answers pages (EXTENSIONS.md, "Backups"): an answer
 // says which did (RAISINSERVE_TELLS_COPY), and the template which release's it is.
 async function pages() {
   const at = (i) => `${dir}/pages${i}`;
@@ -581,7 +581,7 @@ async function pages() {
     writeFileSync(`${at(i)}/p.ray`, 'give take note : "0"\n\ngive def noted(times = 1):\n    return:\n        text: note * times\n');
     template(i, "first");
   }
-  const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);
+  const c = new Copies("pages", base + 60, (c, i) => ["--backups_log=200", ...options, `${at(i)}/p.ray`]);
   const post = async (i, note) => {
     try {
       const r = await fetch(`http://localhost:${c.http[i]}/note`, { method: "POST", body: new URLSearchParams({ note }), redirect: "manual", signal: AbortSignal.timeout(30000) });
@@ -698,7 +698,7 @@ give a Place_response:
   const page = (version) => writeFileSync(`${src}/index.html`, `<h1>${version}</h1><p $for="order">$order.customer</p>`);
   writeFileSync(`${src}/p.ray`, program);
   page("old");
-  const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", `${src}/p.ray`]);
+  const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_log=200", "--backups_check=100", `${src}/p.ray`]);
   const back = (i, ...options) => c.ask(i, ...options);
   const pages = async (what, version, answers) => {
     // (each is asked while it leads, as the others pass it on)
@@ -792,7 +792,7 @@ give a Place_response:
 `);
     writeFileSync(`${at(i)}/index.html`, `<h1>${v}</h1><p $for="order">$order.customer $order.fee $order.after</p>`);
   };
-  const c = new Copies("upgrade", base + 90, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=50", `${at(i)}/p.ray`]);
+  const c = new Copies("upgrade", base + 90, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_log=200", "--backups_check=50", `${at(i)}/p.ray`]);
   const up = (i, ...options) => c.ask(i, "--upgrade", ...options, `${at(i)}/p.ray`);
   const all = [0, 1, 2];
   let answers = [];

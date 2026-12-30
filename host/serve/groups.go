@@ -198,6 +198,7 @@ type process struct {
 	ended chan struct{}
 	stops atomic.Bool // it was told to
 	is    copyAt      // of a cluster
+	force int         // ... place.Force, when it was started
 }
 
 // front is a process that makes pages (serve/serve.ray's, which runs no
@@ -230,6 +231,8 @@ func runGroups(args []string) {
 	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
 	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root, related, spread := 0, 1, "", "", ""
+	var backups *int // (nil: not said)
+	failsOver, failsAt, accept := false, "", false
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
@@ -280,6 +283,16 @@ func runGroups(args []string) {
 			list = true
 		case "--remove":
 			remove = v
+		case "--failover":
+			failsOver, failsAt = true, v
+		case "--accept-loss":
+			accept = true
+		case "--backups":
+			b, err := strconv.Atoi(v)
+			if err != nil || b < 0 || b > maxBackups {
+				die(fmt.Errorf("--backups=N: want a number, 0 to %d", maxBackups))
+			}
+			backups = &b
 		case "--rollback", "--upgrade", "--backup", "--restore", "--until":
 			die(fmt.Errorf("%s can't be used with --independent-by (yet)", name))
 		default:
@@ -293,7 +306,7 @@ func runGroups(args []string) {
 				root = v
 			case "--proxy":
 				g.proxy = true
-			case "--copies_timeout":
+			case "--backups_timeout":
 				if d, err := time.ParseDuration(v); err == nil && d > 0 {
 					silence = d
 				}
@@ -336,11 +349,14 @@ func runGroups(args []string) {
 			die(fmt.Errorf("%s doesn't say where the servers are: it needs a line join = HOST:PORT", f.path))
 		}
 	}
-	if file == nil && (address != "" || list || remove != "") {
-		die(fmt.Errorf("--address, --servers and --remove need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
+	if accept && !failsOver {
+		die(errors.New("--accept-loss is for --failover"))
 	}
-	if list || remove != "" {
-		os.Exit(aboutServers(seeds, file, remove))
+	if file == nil && (address != "" || list || remove != "" || failsOver || backups != nil) {
+		die(fmt.Errorf("--address, --servers, --remove, --backups and --failover need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
+	}
+	if list || remove != "" || failsOver {
+		os.Exit(aboutServers(seeds, file, remove, failsOver, failsAt, accept))
 	}
 	if split == "" && file == nil {
 		if plays {
@@ -471,8 +487,9 @@ func runGroups(args []string) {
 			fail(fmt.Errorf("%v (--address=HOST:PORT is where the other servers reach this one)", err))
 		}
 		g.cluster.die, g.cluster.net.socket = fail, g.socket
+		g.cluster.group = func(k int) *group { return g.all[k-1] }
 		go g.cluster.net.accept()
-		if err := g.cluster.enter(journal, seeds, split, n); err != nil {
+		if err := g.cluster.enter(journal, seeds, split, n, backups); err != nil {
 			fail(err)
 		}
 		s, _ := g.cluster.now()
@@ -486,7 +503,7 @@ func runGroups(args []string) {
 	}
 	if journal != "" {
 		g.room = newRoom(journal, sayRoom)
-		if s := g.state(); s != nil && g.room.diskCritical() && copiesFor(len(s.stay())) > 1 {
+		if s := g.state(); s != nil && g.room.diskCritical() && s.copies() > 1 {
 			fail(fmt.Errorf("the disk is nearly full (%s free): make room, then start it again (the others have its groups meanwhile)", mb(g.room.diskFree.Load())))
 		}
 	}
@@ -604,6 +621,9 @@ func runGroups(args []string) {
 		if err == nil && want != "" && !g.one() {
 			err = g.grow(want, journal != "" && !plays)
 		}
+		if err == nil && backups != nil && g.cluster != nil {
+			err = g.cluster.backs(*backups)
+		}
 		if err != nil {
 			fail(err)
 		}
@@ -677,6 +697,7 @@ func runGroups(args []string) {
 				// (first the last requests are passed on: clients take a moment
 				// to hear that this server takes no more)
 				if g.cluster != nil {
+					g.cluster.handOff(time.Now().Add(5 * time.Second))
 					g.cluster.leave()
 				}
 				time.Sleep(leaving)

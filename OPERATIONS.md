@@ -73,7 +73,8 @@ From now on, the first server is started with `raisinserve order.ray` too.
 
     raisinserve --servers order.ray
 
-- Use at least three servers if the cluster must survive losing one.
+- With three servers or more, the others go on by themselves when one fails. With two, [you have them do so](#a-server-has-failed).
+- Each group of events has two backups. `--backups=1`, `0` or more changes that. [Details](OPERATIONS_DETAILS.md#starting-a-cluster)
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
 - To make a server that you have the first of a cluster, stop it, and start it with `--join=10.0.0.1:7000` added.
 
@@ -146,8 +147,8 @@ In a cluster, start each server by hand once first, as above. Then:
     sudo systemctl restart order
     journalctl -u order -f          # its log
 
-**In a cluster of three or more,** restart one server at a time. Before the next, wait
-until `raisinserve --servers order.ray` shows no `away` and no `on the way`. Clients of the other servers notice
+**In a cluster,** restart one server at a time. Before the next, wait
+until `raisinserve --servers order.ray` shows no `away`, `on the way` or `behind`. Clients of the other servers notice
 nothing.
 
 [Details: starting, stopping and restarting](OPERATIONS_DETAILS.md#starting-stopping-and-restarting)
@@ -224,14 +225,14 @@ add `--until="2026-12-24 14:05"` before the program.
 
 ### A cluster
 
-Three or more servers already keep each event on several machines, but that doesn't help
+Several servers already keep each event on several machines, but that doesn't help
 against a mistake, or losing them all.
 
 **Without `--independent-by`,** back it up as [one server](#one-server), on any server that has a copy of the data.
 
 **With `--independent-by`,** there is no one command for a whole cluster yet: its events
-are in groups, which are backed up one by one. With up to three servers, run this on any
-one of them, once `raisinserve --servers order.ray` shows no `away` and no `on the way`. With
+are in groups, which are backed up one by one. With two or three servers, run this on any
+one of them, once `raisinserve --servers order.ray` shows no `away`, `on the way` or `behind`. With
 more, run it on each:
 
     for r in order.journal.group*.releases; do
@@ -244,6 +245,28 @@ Restoring takes a few more steps:
 [Details: backing up and restoring a cluster](OPERATIONS_DETAILS.md#backing-up-and-restoring-a-cluster)
 
 ## When something is wrong
+
+### A server has failed
+
+On any other server, `raisinserve --servers order.ray` shows which one is `away`, and whether groups wait for it (`no server leads`).
+
+- **No group waits:** another leads already. Start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can.
+- **Groups wait** (with two servers, with `--backups=1`, or if several servers failed):
+
+  1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.
+  2. Otherwise, **make sure that it is off, and stays off:** pull its plug, or stop the virtual machine. With only two servers it might
+     still be running, and take events that nobody else sees.
+  3. `raisinserve --failover order.ray`. If it says that events would be lost, decide whether you can wait for the server
+     after all. If not, add `--accept-loss`.
+  4. Check with `raisinserve --servers order.ray` that no group waits, and that your clients get through. If they name the
+     failed server, point them to another one.
+  5. Start the old server again when you can, or a new one as in [Start it: a cluster](#start-it-a-cluster). Until then these groups have no backup. It becomes one by itself.
+
+Before you turn off a server on purpose, stop it as usual: it hands over first, and nobody notices.
+
+[Details: failing over by hand](OPERATIONS_DETAILS.md#failing-over-by-hand)
+
+### Messages
 
 | What you see | What to do |
 | --- | --- |
@@ -259,7 +282,8 @@ Restoring takes a few more steps:
 | `can't be reached`, and a server that was joining stops | The first server wasn't ready yet. Start this one again |
 | `has no secret, or isn't there` | Copy `raisin-cluster` from the first server |
 | `this server was at 10.0.0.1:7000, and is now at ...` | Its address changed, or its files are another server's. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |
-| `--servers` shows `away` | That server is down, or can't be reached at port 7000. Start it, or `--remove` it |
-| Pages answer 503, gRPC `UNAVAILABLE` | Too few servers are there. Start those that are away |
-| `the disk is nearly full`: events are refused, though pages still answer | Make room: the server takes events again by itself. One of three or more servers ends instead: start it again once there is room. Nothing that was answered is lost |
+| `--servers` shows `away` | That server is down, or can't be reached at port 7000. [A server has failed](#a-server-has-failed) |
+| `--servers` shows `the backup is away or behind` | If a server is `away`, start it. Otherwise the backup is catching up: wait |
+| Pages answer 503, gRPC `UNAVAILABLE` | Too few servers are there. [A server has failed](#a-server-has-failed) |
+| `the disk is nearly full`: events are refused, though pages still answer | Make room: the server takes events again by itself. One whose groups others can lead ends instead: start it again once there is room. Nothing that was answered is lost |
 | A server lost its disk | One server: restore the backup. A cluster: start it again as a new server, and it gets its data from the others. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |

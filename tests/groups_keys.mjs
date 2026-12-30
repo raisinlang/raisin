@@ -149,7 +149,7 @@ await until("positions, in the cluster, once they have a key", more, once);
 await trade(more, "C");
 await until("positions, by way of either server", s2, twice);
 const servers = spawnSync("bin/raisinserve", ["--servers", `--cluster=${dir}/cluster`, `--join=${names[0]}`, program.program], { encoding: "utf8" });
-if (!servers.stdout.startsWith("2 servers, --independent-by=order_id,account --related-by=symbol, 2 groups\n")) bad(`--servers: ${servers.stdout}${servers.stderr}`);
+if (!servers.stdout.startsWith("2 servers, --independent-by=order_id,account --related-by=symbol, 2 groups, --backups=2 (1 until there are more servers)\n")) bad(`--servers: ${servers.stdout}${servers.stderr}`);
 await Promise.all([more, s2].map((s) => s.stop("SIGTERM")));
 
 if (!failed) console.log("groups_keys: ok (orders and accounts, each by a key of its own; a key added to a server, and to a cluster of two)");

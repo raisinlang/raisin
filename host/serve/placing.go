@@ -1,9 +1,9 @@
 // Which server of a cluster (cluster.go) has which copies of the groups.
 //
-// With one or two servers each group has one copy, so they share the work,
-// and one that is gone takes its groups with it. With three or more each group
-// has three, on different servers: one leads, one runs the program too, and one
-// only keeps the journal. So any one server can fail.
+// Each group has as many backups as --backups says, or as there are other servers
+// (clusterState.copies), on different servers: one copy leads, one runs the program too, and
+// the others only keep the journal. With two backups any one server can fail; with
+// one, somebody has to have the backup lead then (failover.go).
 //
 // Each server gets as many as the others, give or take one: of the copies that
 // run the program, then of those that lead, then of the keepers. As few copies
@@ -15,14 +15,6 @@ import (
 	"slices"
 )
 
-// copiesFor is how many copies each group has, on that many servers.
-func copiesFor(servers int) int {
-	if servers < 3 {
-		return 1
-	}
-	return 3
-}
-
 // places is what the placing works with.
 type places struct {
 	all     []place
@@ -30,6 +22,7 @@ type places struct {
 	alive   map[string]bool // ... and are there
 	copies  int             // of each group
 	at      int             // the version of the state that this makes
+	rests   map[string]bool // those that are to lead nothing
 }
 
 // count is how many copies each server that stays has, of those that `is` accepts.
@@ -97,7 +90,12 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 			}
 			return k, full[:1], true
 		}
-		full, keeper = full[:min(len(full), 2)], keeper[:min(len(keeper), 1)]
+		if p.copies == 2 && len(full) == 1 && len(keeper) > 0 {
+			// (it goes on keeping the journal at first: to run the program it has to start again,
+			// and if the third server is away, the one that leads needs its vote until that one is out)
+			return k, slices.Concat(full, keeper[:1]), true
+		}
+		full, keeper = full[:min(len(full), 2)], keeper[:min(len(keeper), p.copies-2)]
 		for len(full) < 2 {
 			s := p.least(run, slices.Concat(full, keeper))
 			if s == "" {
@@ -105,12 +103,22 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 			}
 			full = append(full, copyAt{Server: s, Since: p.at})
 		}
-		if len(keeper) == 0 {
-			if s := p.least(keep, full); s != "" {
-				keeper = []copyAt{{Server: s, Keeps: true, Since: p.at}}
+		for len(keeper) < p.copies-2 {
+			s := p.least(keep, slices.Concat(full, keeper))
+			if s == "" {
+				break
 			}
+			keeper = append(keeper, copyAt{Server: s, Keeps: true, Since: p.at})
 		}
 		if to := slices.Concat(full, keeper); len(to) == p.copies {
+			return k, to, true
+		}
+	}
+	for k, pl := range p.all {
+		// (the second step of that)
+		if len(pl.Copies) == 2 && pl.Copies[1].Keeps && free(k) {
+			to := slices.Clone(pl.Copies)
+			to[1].Keeps = false
 			return k, to, true
 		}
 	}
@@ -132,9 +140,9 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 	}
 	for k, pl := range p.all {
 		// (the second step of what is below: three run the program for a while)
-		if n := slices.IndexFunc(pl.Copies, func(c copyAt) bool { return c.Keeps }); n < 0 && p.copies == 3 && free(k) {
+		if len(pl.Copies) > 2 && !pl.Copies[2].Keeps && free(k) {
 			to := slices.Clone(pl.Copies)
-			slices.SortStableFunc(to, func(a, b copyAt) int { return run[a.Server] - run[b.Server] })
+			slices.SortStableFunc(to[:3], func(a, b copyAt) int { return run[a.Server] - run[b.Server] })
 			to[2].Keeps = true
 			return k, to, true
 		}
@@ -146,6 +154,8 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 				// (rather one that lo has nothing of; and the backup's than the leader's)
 				of := 1
 				switch c := servedBy(pl.Copies, lo); {
+				case i == 0 && p.rests[lo]:
+					continue
 				case c == nil && (i == 1 || p.copies == 1):
 					of = 4
 				case c == nil:
@@ -161,26 +171,30 @@ func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
 		if best >= 0 {
 			to := slices.Clone(p.all[best].Copies)
 			if kind == 1 {
-				servedBy(to, lo).Keeps = false
+				i := slices.IndexFunc(to, func(c copyAt) bool { return c.Server == lo })
+				to[i].Keeps = false
+				to[2], to[i] = to[i], to[2] // (after the other two that run it)
 			} else {
 				*servedBy(to, hi) = copyAt{Server: lo, Since: p.at}
 			}
 			return best, to, true
 		}
 	}
-	if p.copies < 3 {
+	if p.copies < 2 {
 		return 0, nil, false
 	}
 	// (the lead goes to the backup, whose server may give another away in turn)
-	if k, _, ok := p.towards(lead, free, 0, func(c []copyAt, to string) bool { return c[1].Server == to }); ok {
+	if k, _, ok := p.towards(lead, free, 0, func(c []copyAt, to string) bool { return c[1].Server == to && !p.rests[to] }); ok {
 		to := slices.Clone(p.all[k].Copies)
 		to[0], to[1] = to[1], to[0]
 		return k, to, true
 	}
-	if k, lo, ok := p.towards(keep, free, 2, func(c []copyAt, to string) bool { return servedBy(c, to) == nil }); ok {
-		to := slices.Clone(p.all[k].Copies)
-		to[2] = copyAt{Server: lo, Keeps: true, Since: p.at}
-		return k, to, true
+	for i := 2; i < p.copies; i++ {
+		if k, lo, ok := p.towards(keep, free, i, func(c []copyAt, to string) bool { return servedBy(c, to) == nil }); ok {
+			to := slices.Clone(p.all[k].Copies)
+			to[i] = copyAt{Server: lo, Keeps: true, Since: p.at}
+			return k, to, true
+		}
 	}
 	return 0, nil, false
 }
@@ -231,7 +245,9 @@ func free(all []place, alive map[string]bool, atOnce int) func(k int) bool {
 // place puts group k's copies at `to`.
 func (p *places) place(k int, to []copyAt) {
 	was := p.all[k]
-	now := place{At: p.at, Copies: to, Founded: was.Founded}
+	now := place{At: p.at, Copies: to, Founded: was.Founded, Force: was.Force, Forced: was.Forced}
+	// (one backup is behind until the copy that leads finds that it isn't: instep.go)
+	now.Behind = now.oneBackup() && (was.Behind || !was.oneBackup())
 	for _, c := range slices.Concat(was.Copies, was.Old) {
 		if servedBy(to, c.Server) == nil && servedBy(now.Old, c.Server) == nil {
 			now.Old = append(now.Old, c)

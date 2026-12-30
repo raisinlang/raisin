@@ -72,7 +72,7 @@ for (const [name, args] of [["alone", []], ["groups", ["--independent-by=symbol"
 
 // three that share the groups
 const names = [0, 1, 2].map((i) => `localhost:${base + 20 + i}`);
-const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--independent-by=symbol", "--groups=3", `--join=${names[0]}`] : []), `--address=${address}`, `--cluster=${dir}/cluster`, "--copies_timeout=1s"));
+const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--independent-by=symbol", "--groups=3", `--join=${names[0]}`] : []), `--address=${address}`, `--cluster=${dir}/cluster`, "--backups_timeout=1s"));
 for (const s of servers) if (!(await s.start())) bad(`${s.name} doesn't start: ${log(s).slice(-600)}`);
 const spread = async () => {
   const { execFile } = await import("node:child_process");

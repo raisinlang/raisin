@@ -1,5 +1,5 @@
 // Rolling back and upgrading the program of several copies of the server
-// (EXTENSIONS.md, "Rolling back", "Upgrading a server", "Several copies"). The
+// (EXTENSIONS.md, "Rolling back", "Upgrading a server", "Backups"). The
 // one that leads works it out while it is served, as a server that runs alone
 // does (rollback.go), but makes the switch in a copy of its files
 // (FILE.copies/next). It sends what came of that to the others, and once most
@@ -275,7 +275,7 @@ func (c *copies) adopted() error {
 		}
 	}
 	return c.snaps.put(c.stagedPath(a.ID), func(h *sentHeader) *copyState {
-		return &copyState{At: h.At, Base: st.Base, Before: a.Lines, Through: a.Index}
+		return &copyState{At: h.At, Base: st.Base, Before: a.Lines, Through: a.Index, Forced: st.Forced}
 	})
 }
 

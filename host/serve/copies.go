@@ -1,5 +1,5 @@
 // Several copies of a server's program (or of one group of it) that keep the
-// same journal, so that one can fail (--join; EXTENSIONS.md, "Several copies";
+// same journal, so that one can fail (--join; EXTENSIONS.md, "Backups";
 // design/failover.md). Which servers have one, and which of them is to lead:
 // groupcopies.go.
 //
@@ -81,6 +81,8 @@ type copyState struct {
 	// of the log's lines came before it, and Through the entry that said so
 	Before  int64  `json:"before,omitempty"`
 	Through uint64 `json:"through,omitempty"`
+	// Forced is the last place.Force that this copy knows of (failover.go)
+	Forced int `json:"forced,omitempty"`
 	// Adopting is one that was agreed on, until it is done
 	Adopting *adoption `json:"adopting,omitempty"`
 }
@@ -95,7 +97,7 @@ type copies struct {
 	name    string // its server's address
 	id      string // what Raft knows it by: its name, unless it joined later (copysnap.go)
 	snaps   *snapStore
-	keep    uint64 // about how many of the log's entries are kept (--copies_log)
+	keep    uint64 // about how many of the log's entries are kept (--backups_log)
 	silence time.Duration
 	journal string
 	dir     string
@@ -106,6 +108,8 @@ type copies struct {
 	notify  chan bool
 	quiet   func() bool // whether every request that this copy took has its answer
 	moves   *moves      // where the copies are to be (groupcopies.go)
+	store   *ackStore   // the log
+	step    *inStep     // what this one knows of the one backup, while it leads (instep.go)
 	gives   sync.Mutex  // held while this copy has the first one lead (giveFirst)
 	kept    time.Time   // when that would have taken too long, last (under gives)
 	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
@@ -134,7 +138,7 @@ type copies struct {
 
 	// the checks (under cmu)
 	cmu   sync.Mutex
-	every int64     // how many lines a check is for (--copies_check)
+	every int64     // how many lines a check is for (--backups_check)
 	fed   int64     // how many of the log's lines the program has had
 	new   bool      // it had one since it was last heard
 	sum   hash.Hash // of what the change feed said since the last multiple of every
@@ -156,6 +160,7 @@ type copies struct {
 	lmu     sync.Mutex
 	leads   string        // the copy that leads, as far as this one knows, or ""
 	gone    chan struct{} // closed when it doesn't any more
+	goes    chan struct{} // closed when this copy, the one backup, is about to stop (instep.go)
 	seen    time.Time     // when there was one last
 	could   time.Time     // since when, after that, another could have led (keeper.go)
 	reached func()        // whether one leads has changed
@@ -167,7 +172,7 @@ type copies struct {
 }
 
 func someCopies(name, journal string, silence time.Duration, keep, every int) (*copies, error) {
-	c := &copies{name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64), gone: make(chan struct{}), sum: sha256.New(), keep: uint64(keep), every: int64(every)}
+	c := &copies{name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64), gone: make(chan struct{}), goes: make(chan struct{}), sum: sha256.New(), keep: uint64(keep), every: int64(every), step: newInStep()}
 	c.reads = &reads{c: c, waiters: map[chan struct{}]uint64{}}
 	id, err := randomID(8)
 	c.run = id
@@ -257,6 +262,9 @@ func (c *copies) open() error {
 	}
 	if !c.moves.founds {
 		if err := c.join(); err != nil {
+			return err
+		}
+		if err := c.unconfirmed(); err != nil {
 			return err
 		}
 		return c.goOn(c.state)
@@ -526,13 +534,22 @@ func (c *copies) start() error {
 	conf.BatchApplyCh = true
 	conf.NoSnapshotRestoreOnStart = true // (goOn does it)
 	conf.Logger = hclog.New(&hclog.LoggerOptions{Name: "raisinserve: copies", Level: hclog.Error, Output: os.Stderr, DisableTime: true, Exclude: c.seldom()})
-	store, err := raftboltdb.NewBoltStore(filepath.Join(c.dir, "log"))
+	disk, err := raftboltdb.NewBoltStore(filepath.Join(c.dir, "log"))
 	if err != nil {
 		return err
 	}
+	if err := c.forced(disk); err != nil {
+		return err
+	}
+	store, err := newAckStore(disk)
+	if err != nil {
+		return err
+	}
+	c.store = store
 	var transport raft.Transport
 	network := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
-	if transport = network; c.onlyKeeps() {
+	insists := insistent{network, new(atomic.Pointer[raft.Raft])}
+	if transport = insists; c.onlyKeeps() {
 		transport = holdBack{network, c}
 	}
 	snapshots := c.snaps
@@ -550,12 +567,14 @@ func (c *copies) start() error {
 	if c.raft, err = raft.NewRaft(conf, c, store, store, snapshots, transport); err != nil {
 		return err
 	}
+	insists.raft.Store(c.raft)
 	c.joins.Store(true)
 	if c.onlyKeeps() {
 		go c.hold()
 	} else {
 		go c.watch()
 		go c.tellSent()
+		go c.heedBackup()
 	}
 	go c.observe()
 	go c.renote()
@@ -633,7 +652,7 @@ func (c *copies) reaches() bool {
 }
 
 // takes says whether this copy takes requests.
-func (c *copies) takes() bool { return c.leading.Load() && !c.handing.Load() }
+func (c *copies) takes() bool { return c.leading.Load() && !c.handing.Load() && !c.stuck() }
 
 // handOver has another copy lead, before this one stops, once what it has
 // taken is answered (quiet): it holds back new requests for that, but for a
@@ -648,6 +667,11 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 		return !c.leading.Load()
 	}
 	c.stopping.Store(true)
+	if to := c.moves.now(); to.oneBackup() && !c.leading.Load() {
+		close(c.goes)
+		time.Sleep(saysGoodbye)
+		return
+	}
 	for {
 		c.handing.Store(true)
 		if wait(time.Second) || !time.Now().Before(limit) {
@@ -661,7 +685,7 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 		c.flushSent()
 		c.mu.Unlock()
 	}
-	if c.leading.Load() && len(c.others()) > 0 {
+	if to := c.moves.now(); c.leading.Load() && len(c.others()) > 0 && !to.oneBackup() { // (one: its server saw to it, if it could)
 		// (Raft keeps connections: one to a copy that was started again since
 		// fails when it is used, and only then is another made)
 		var err error
@@ -765,7 +789,7 @@ func (c *copies) watch() {
 		case <-time.After(time.Second):
 			// (it leads still, as when it couldn't hand over)
 			if c.leading.Load() || c.stopping.Load() || c.raft.State() != raft.Leader {
-				if c.leading.Load() && !c.stopping.Load() && c.toLead() != c.name && time.Since(c.since) > settled {
+				if c.leading.Load() && !c.stopping.Load() && c.toLead() != c.name && (time.Since(c.since) > settled || c.oneBackup()) {
 					c.since = time.Now()
 					c.giveFirst()
 				}
@@ -1140,8 +1164,13 @@ func (c *copies) agree(lines []string) int {
 	}
 	n := 0
 	for n < len(waits) && waits[n]() == nil {
-		c.note(es[n])
 		n++
+	}
+	if n > 0 && !c.waitBackup(c.reads.has()) {
+		n = 0 // (this process ends: nobody is told that it took them)
+	}
+	for _, e := range es[:n] {
+		c.note(e)
 	}
 	if n < len(lines) {
 		c.ahead = true
