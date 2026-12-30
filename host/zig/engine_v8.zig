@@ -19,6 +19,7 @@ pub const Engine = struct {
     context: *const Value,
     undef: *const Value,
     outer: [3]usize = undefined, // the scope of what is made outside calls
+    scripts: std.AutoHashMapUnmanaged(c_int, bool) = .empty, // of modules, by V8's number for each: is it a base?
 
     /// For the thread that calls this, which has STACK bytes of stack left.
     pub fn init() *Engine {
@@ -66,9 +67,23 @@ pub const Engine = struct {
             const f = v8.v8__StackTrace__GetFrame(t, e.isolate, @intCast(i));
             if (!v8.v8__StackFrame__IsWasm(f)) continue;
             all[n] = @intCast(v8.v8__StackFrame__GetColumn(f) - 1); // (columns begin at 1)
+            if (try e.inBase(f)) all[n] |= wasm.Debug.BASE;
             n += 1;
         }
         return all[0..n];
+    }
+
+    // V8's name of a module is "wasm://wasm/NAME-HASH", and a base's own name raisin.base.
+    const BASE_NAME = "wasm/raisin.base";
+
+    fn inBase(e: *Engine, f: *const v8.Frame) !bool {
+        const known = try e.scripts.getOrPut(gpa, v8.v8__StackFrame__GetScriptId(f));
+        if (!known.found_existing) {
+            const name = if (v8.v8__StackFrame__GetScriptNameOrSourceURL(f)) |x| try e.text(gpa, x) else "";
+            defer gpa.free(name);
+            known.value_ptr.* = std.mem.indexOf(u8, name, BASE_NAME) != null;
+        }
+        return known.value_ptr.*;
     }
 
     /// Compiled Wasm bytes, to make programs of. They must stay.
@@ -130,6 +145,13 @@ pub const Module = struct {
     bytes: []const u8,
     compiled: *const Value,
     debug: wasm.Debug,
+    base: ?*Module = null, // what it was compiled against (compiler/link.ray)
+
+    /// Says what it was compiled against, before a program is made of it.
+    pub fn against(m: *Module, base: *Module) !void {
+        try m.debug.against(gpa, &base.debug);
+        m.base = base;
+    }
 
     fn program(m: *Module, client: *host.Client, args: []const []const u8) !*Program {
         const p = try gpa.create(Program);
@@ -144,6 +166,7 @@ pub const Program = struct {
     engine: *Engine,
     debug: *const wasm.Debug,
     exports: ?*const Value = null, // (a global, as mem is, and what host.zig holds)
+    base: ?*const Value = null, // the exports of its base, if it has one
     mem: ?*const Value = null,
     host: Host,
     gives: ?*Values = null, // what its change feed is about goes there, not as text
@@ -175,7 +198,7 @@ pub const Program = struct {
         // null: it threw
         pub fn text(x: *const Values, by: *Program, v: Ref) ?Ref {
             const e = by.engine;
-            const f = e.get(x.program.?.exports.?, "reactive_text").?;
+            const f = x.program.?.given("reactive_text").?;
             return v8.v8__Function__Call(f, e.context, e.undef, 1, &.{v});
         }
     };
@@ -214,7 +237,7 @@ pub const Program = struct {
     }
 
     pub fn close(p: *Program) void {
-        for ([_]?*const Value{ p.exports, p.mem, p.host.kept_call }) |g| if (g) |x| v8.v8__Global__Reset(x);
+        for ([_]?*const Value{ p.exports, p.base, p.mem, p.host.kept_call }) |g| if (g) |x| v8.v8__Global__Reset(x);
         p.host.deinit();
         gpa.destroy(p);
     }
@@ -227,9 +250,14 @@ pub const Program = struct {
         var t = Try.enter(e.isolate);
         defer t.leave();
         p.host.outer = try p.depth();
-        const f = e.get(p.exports.?, if (p.host.client.keeps == .entry) "test_call0" else "reactive_call0").?;
+        const f = p.given(if (p.host.client.keeps == .entry) "test_call0" else "reactive_call0").?;
         if (v8.v8__Function__Call(f, e.context, e.undef, 1, &.{p.host.kept_call.?}) == null) return p.stopped(&t);
         return 0;
+    }
+
+    // What it, or else its base, exports as name.
+    fn given(p: *Program, name: []const u8) ?*const Value {
+        return p.engine.get(p.exports.?, name) orelse p.engine.get(p.base orelse return null, name);
     }
 
     // How many calls of programs there are on the stack (this one's are the next).
@@ -244,12 +272,19 @@ pub const Program = struct {
         const client = p.host.client;
         var t = Try.enter(e.isolate);
         defer t.leave();
-        const given = p.imports();
+        var gets = p.imports();
         const wa = e.get(v8.v8__Context__Global(e.context), "WebAssembly").?;
-        const instance = v8.v8__Function__NewInstance(e.get(wa, "Instance").?, e.context, 2, &.{ m.compiled, given }) orelse return p.stopped(&t);
+        const Instance = e.get(wa, "Instance").?;
+        if (m.base) |b| {
+            const base = v8.v8__Function__NewInstance(Instance, e.context, 2, &.{ b.compiled, gets }) orelse return p.stopped(&t);
+            p.base = v8.v8__Global__New(e.isolate, e.get(base, "exports").?);
+            gets = v8.v8__Object__New(e.isolate);
+            _ = v8.v8__Object__Set(gets, e.context, e.string("base"), p.base.?);
+        }
+        const instance = v8.v8__Function__NewInstance(Instance, e.context, 2, &.{ m.compiled, gets }) orelse return p.stopped(&t);
         p.exports = v8.v8__Global__New(e.isolate, e.get(instance, "exports").?);
-        if (e.get(p.exports.?, "memory")) |x| p.mem = v8.v8__Global__New(e.isolate, x);
-        const f = e.get(p.exports.?, name) orelse {
+        if (p.given("memory")) |x| p.mem = v8.v8__Global__New(e.isolate, x);
+        const f = p.given(name) orelse {
             client.vtable.write(client, .err, try std.fmt.allocPrint(gpa, "no exported function \"{s}\"\n", .{name}));
             return 2;
         };
@@ -291,7 +326,8 @@ pub const Program = struct {
             while (lines.next()) |l| {
                 const at = std.mem.indexOf(u8, l, ":wasm-function[") orelse continue;
                 const hex = std.mem.indexOfPos(u8, l, at, "]:0x") orelse continue;
-                try where.append(gpa, std.fmt.parseInt(u32, std.mem.sliceTo(l[hex + 4 ..], ')'), 16) catch continue);
+                const offset = std.fmt.parseInt(u32, std.mem.sliceTo(l[hex + 4 ..], ')'), 16) catch continue;
+                try where.append(gpa, if (std.mem.indexOf(u8, l, Engine.BASE_NAME) != null) offset | wasm.Debug.BASE else offset);
             }
         };
         return p.host.reportTrap(try e.errorText(gpa, x), where.items);
@@ -315,11 +351,11 @@ pub const Program = struct {
 
     pub fn callnames(p: *Program, a: std.mem.Allocator) ![]const []const u8 {
         const e = p.engine;
-        const count = e.get(p.exports.?, "callname_count") orelse return &.{};
+        const count = p.given("callname_count") orelse return &.{};
         const n = v8.v8__Function__Call(count, e.context, e.undef, 0, &.{}) orelse return &.{};
         const names = try a.alloc([]const u8, @intCast(v8.v8__Int32__Value(n)));
         if (names.len == 0) return names;
-        const name = e.get(p.exports.?, "callname_get").?;
+        const name = p.given("callname_get").?;
         for (names, 0..) |*out, i| {
             const len = v8.v8__Function__Call(name, e.context, e.undef, 1, &.{v8.v8__Integer__New(e.isolate, @intCast(i))}) orelse return &.{};
             out.* = try a.dupe(u8, p.memory()[0..@intCast(v8.v8__Int32__Value(len))]);
@@ -331,7 +367,7 @@ pub const Program = struct {
         const e = p.engine;
         var t = Try.enter(e.isolate);
         defer t.leave();
-        if (v8.v8__Function__Call(e.get(p.exports.?, name).?, e.context, e.undef, 1, &.{f}) != null) return null;
+        if (v8.v8__Function__Call(p.given(name).?, e.context, e.undef, 1, &.{f}) != null) return null;
         const x = t.exception() orelse return error.Passing;
         if (v8.v8__Value__IsExternal(x)) {
             const r: *const host.Raised = @ptrCast(@alignCast(v8.v8__External__Value(x)));

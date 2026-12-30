@@ -2414,9 +2414,15 @@ which most is starting Node, twice a program). A start with all compiled is 10
 to 20 ms slower. V8 doesn't inline across modules, so what computes much is
 slower: seven small loops took 1% (integers) to 26% (lists, dicts, strings)
 longer. So what is served, has a journal or is a release is compiled whole,
-as ever, and so is any program with --whole. The Zig host compiles whole too,
-so tests/zig.sh runs the same tests on whole programs, and tests/base.mjs
-compares the two.
+as ever, and so is any program with --whole. bin/raisin does the same, with the
+same files. tests/zig.sh runs tests/extensions/ on whole programs, and
+tests/base.mjs compares the two kinds.
+An edited examples/total.ray starts in 0.26 s with bin/raisin, not 0.64.
+
+V8 15, bin/raisin's, can say for optimized code that another call is being made
+than the one that is, one before it. If that one was inlined, its function is
+in the trace too, though it isn't running: such frames are dropped, as nothing
+in them calls the next (wasm.zig's misplaced). tests/index.mjs came upon it.
 
 A value that both make on first use needs to be one: `cast(x, str)` compares
 str with the prelude's own str. So the globals of such values are the base's
