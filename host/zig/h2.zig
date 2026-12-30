@@ -353,12 +353,19 @@ pub const Conn = struct {
     pub fn drop(conn: *Conn) void {
         if (conn.refs.fetchSub(1, .acq_rel) != 1) return;
         nghttp2_session_del(conn.session);
-        _ = c.close(conn.fd);
-        for (conn.wakes) |w| _ = c.close(w);
+        conn.hangUp();
         conn.out.deinit(gpa);
         conn.streams.deinit(gpa);
         conn.events.deinit(gpa);
         gpa.destroy(conn);
+    }
+
+    // (With mutex, or as the last who has it.)
+    fn hangUp(conn: *Conn) void {
+        for ([_]*c.fd_t{ &conn.fd, &conn.wakes[0], &conn.wakes[1] }) |fd| {
+            if (fd.* >= 0) _ = c.close(fd.*);
+            fd.* = -1;
+        }
     }
 
     fn lock(conn: *Conn) void {
@@ -398,7 +405,7 @@ pub const Conn = struct {
         conn.wake();
     }
 
-    fn wake(conn: *Conn) void {
+    fn wake(conn: *Conn) void { // (with mutex)
         _ = c.write(conn.wakes[1], "w", 1);
     }
 
@@ -467,7 +474,7 @@ pub const Conn = struct {
             const s = conn.streams.keys()[0];
             conn.closeStream(s, .{ .status = if (s.status != null) s.result(0) else .{ .code = .UNAVAILABLE, .message = "error reading from server: EOF" } });
         }
-        _ = c.shutdown(conn.fd, c.SHUT.RDWR);
+        conn.hangUp(); // (requests that the program didn't see yet may hold conn for long)
         conn.tell();
         conn.drop();
     }

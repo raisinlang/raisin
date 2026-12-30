@@ -37,6 +37,8 @@ const same = (what, got, want) => {
 const running = new Set();
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
+const [command, ...first] = (process.env.RAISINSERVE ?? "bin/raisinserve").split(" "); // (or "bin/raisin serve")
+
 class Server {
   constructor(name, at, program, ...args) {
     Object.assign(this, { name, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
@@ -44,7 +46,7 @@ class Server {
   }
   async start() {
     const log = openSync(this.log, "a");
-    const p = (this.proc = spawn("bin/raisinserve", this.args, { stdio: ["ignore", log, log] }));
+    const p = (this.proc = spawn(command, [...first, ...this.args], { stdio: ["ignore", log, log] }));
     running.add(p);
     this.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
     for (let k = 0; k < 1200; k++) { // (the first start may compile the server)
