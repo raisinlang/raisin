@@ -23,7 +23,10 @@ flags="-fllvm -fno-omit-frame-pointer -fstrip -lc"
 
 # Each part of a unit has a directory (native.zig's compile). As many are compiled at the
 # same time as there are processors.
+# (Zig keeps something of every source it is given, forever: not of these)
 if [ "$what" = units ]; then
+  export ZIG_GLOBAL_CACHE_DIR="$dir/cache"
+  s=0
   for d in "$dir"/*-*/; do
     d=${d%/}
     part=$(basename "$d")
@@ -35,8 +38,9 @@ if [ "$what" = units ]; then
     esac
     echo "$ZIG build-obj $flags -O$opt --dep rt --dep prog -Mroot=native/part.zig --dep prog --dep opt -Mrt=native/rt.zig" \
       "--dep rt '-Mprog=$d/prog.zig' '-Mopt=$d/opt.zig' --name '$unit${part##*-}' '-femit-bin=$dir/$unit.${part##*-}.o'"
-  done | tr '\n' '\0' | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" sh -c
-  exit
+  done | tr '\n' '\0' | xargs -0 -n 1 -P "$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)" sh -c || s=$?
+  rm -rf "$dir/cache"
+  exit $s
 fi
 if [ "$what" = clean ]; then # (what they were made from)
   rm -rf "$dir"/*-*/
