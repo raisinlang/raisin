@@ -84,7 +84,7 @@ for (const s of [a, b]) same("the orders", ((await s.get("/"))[1].match(/<i>\w+/
 // still the one that leads that group
 const children = (pid) => readdirSync("/proc").filter((p) => /^\d+$/.test(p) && existsSync(`/proc/${p}/stat`)).filter((p) => {
   try {
-    return readFileSync(`/proc/${p}/stat`, "utf8").split(") ").at(-1).split(" ")[1] === String(pid) && readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--group=");
+    return readFileSync(`/proc/${p}/stat`, "utf8").split(") ").at(-1).split(" ")[1] === String(pid) && readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--%group=");
   } catch {
     return false; // (it has ended)
   }
@@ -94,7 +94,7 @@ same("the second's groups, one of which it backs up", groups2.length, 2);
 process.kill(Number(groups2[0]), "SIGKILL");
 same("the exit status when a group has died", await b.ended, 1);
 if (log(b).includes("was removed")) bad(`a server whose group died says that it was removed: ${log(b)}`);
-same("what it knows of the cluster", existsSync(`${b.dir}/shop.journal.cluster`), true);
+same("what it knows of the cluster", existsSync(`${b.dir}/shop.journal.servers.copies`), true);
 if (!(await b.start())) bad(`the second doesn't start again: ${log(b)}`);
 for (let i = 0; i < 100 && (await b.get("/"))[0] !== 200; i++) await new Promise((r) => setTimeout(r, 200));
 same("the orders after that", ((await b.get("/"))[1].match(/<i>\w+/g) ?? []).map((t) => t.slice(3)).sort(), symbols);
