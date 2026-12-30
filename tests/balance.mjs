@@ -72,7 +72,7 @@ const count = (s) => runs(s) + s.keeps.length;
 const early = cli("--balance=now");
 if (early.status !== 0 || !/^nothing is moved: it needs two days of measurements, and has 0 hours/.test(early.text)) bad(`without measurements: ${early.text}`);
 
-// (three days, with an hour each in which two groups that the same small server runs are as busy as can be)
+// (three days, with an hour each in which two groups that the same small server runs are busy, but not so much that one is divided)
 const busy = [1, 2, 3].find((i) => runs(at[i]) === 2);
 const groups = [...at[busy].leads, ...at[busy].backs];
 const hour = 3600;
@@ -85,7 +85,7 @@ servers.forEach((s, i) => {
     for (let k = 1; k <= 4; k++) {
       const as = at[i].leads.includes(k) ? "leads" : "backs";
       if (as === "backs" && !at[i].backs.includes(k)) continue;
-      const ms = h % 24 === 12 && groups.includes(k) ? 54000 : 600;
+      const ms = h % 24 === 12 && groups.includes(k) ? 34000 : 600;
       lines.push({ t, group: k, as, events: new Array(60).fill(ms / 10), busy: new Array(60).fill(ms), memory: 200, disk: 1000 });
       for (let m = 0; m < 60; m++) own[m] += ms / 60;
     }

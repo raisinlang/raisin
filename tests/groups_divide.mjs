@@ -9,7 +9,7 @@
 // orders: with a related key (examples/oms), whose prices go to both halves, and --spread.
 // timed: a program whose rows end at a time of their own.
 import { execFile, execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
@@ -302,7 +302,20 @@ alarm : min([d.ends for d in deal if d.open] or [1e10])
     }));
     const rows = async () => [...(await (await fetch(`${s.web}/`)).text()).matchAll(/<p>(\S+) (\S+) (\S+)<\/p>/g)].map((m) => m.slice(1));
     await sleep(1500);
-    await c.divide(1);
+    // (the job does it, as the group was busy for three days, going by what is noted)
+    const hour = Math.floor(Date.now() / 3600e3) * 3600;
+    const busy = [...Array(72).keys()].flatMap((h) => {
+      const mins = (n) => Array(60).fill(n);
+      return [{ t: hour - 3600 * (h + 1), group: 1, as: "leads", events: mins(100), busy: mins(48000) }, { t: hour - 3600 * (h + 1), cores: 4, own: mins(900) }];
+    });
+    appendFileSync(`${s.journal}.load`, busy.map((n) => JSON.stringify(n) + "\n").join(""));
+    const what = "group 1 is divided, as it is 80% busy in bursts: group 2 gets half of it";
+    const next = (await c.command("--load")).text;
+    if (!next.includes(`next change: ${what} (at about `)) bad(`--load says: ${next}`);
+    same("--balance=now", await c.command("--balance=now"), { code: 0, text: `${what}\n` });
+    await c.until("the job's division", async () => (await c.command("--servers")).text.includes("group 2 has half of what was group 1's\n"), 20000);
+    const did = (await c.command("--load")).text;
+    if (!did.includes(`${what}\n`) || !did.includes("next change: none: ")) bad(`--load says then: ${did}`);
     const now = await rows();
     same("no deal is in two groups", new Set(now.map(([name]) => name)).size, now.length);
     await c.divide(1);
