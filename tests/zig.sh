@@ -33,4 +33,5 @@ together() {
 together compile.sh compile_errors.sh
 together extensions.sh
 together frp.sh guide.mjs index.mjs lists.mjs
+together journal.sh snapshot.sh savestate.sh write_failed.sh file_vars.mjs rework.mjs
 exit $status

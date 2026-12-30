@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line works in Zig (step 1 below), and so do native programs without a journal; the other steps are to come.** Today a server is a Go program
+**Status: being built. The command line works in Zig (step 1 below), with a journal (the first part of step 2), and so do native programs without one; the other steps are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -45,12 +45,18 @@ Each step is tested by the scripts that test Node and Go now, run with the
 Zig program instead. What it can't do yet, it says; Node and Go stay until it can do all.
 
 1. **The command line** (done): `bin/raisin [options] prog.ray` compiles, checks and runs a program, with
-   standard input and `--changes`, with node host/run.mjs's options, output and tracebacks. It refuses
-   the options of a journal and of releases, and a program that has a PROGRAM.release beside it. The REPL
-   and the type checker's own command stay with Node until the journal is done. tests/zig.sh runs the tests of programs with it.
-2. **The journal**, with snapshots, saved states, releases, upgrades and rollback. The decisions are
-   in Raisin already ([journal.md](journal.md)); what moves is host/diskfiles.mjs, and the
-   rest of host/*.mjs.
+   standard input and `--changes`, with node host/run.mjs's options, output and tracebacks. The REPL
+   and the type checker's own command stay with Node for now. tests/zig.sh runs the tests of programs with it.
+2. **The journal**. What is done to its files is decided
+   in Raisin already ([journal.md](journal.md)); what moves is what those programs ask of their host
+   (host/diskfiles.mjs, host/system.mjs), and what calls them.
+   - *Done*: `--journal`, `.snapshot`, `--savestate`, and `--mode=play` on a journal. The files are the same as Node's, so
+     either can go on with the other's. host/zig/system.zig runs raisin's own programs, host/zig/disk.zig
+     answers their questions, host/zig/journal.zig keeps a program's journal. A snapshot, or a saved state, is made
+     in a thread of its own with a V8 of its own.
+   - *Next*: releases, upgrades, rollback and backups. Until then `bin/raisin` refuses their options, and a program that has a
+     PROGRAM.release beside it. Then the journal in native programs, for which the
+     journal's own Raisin programs are translated too, and built in.
 3. **Pages**: HTTP and server-sent events, around the same `serve.ray`.
 4. **gRPC**: HTTP/2, through nghttp2, a C library, since Zig's own library has HTTP/1 only. The messages
    themselves could be read and written by lib/proto.ray, which does both already, in place of

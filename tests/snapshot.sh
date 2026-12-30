@@ -13,6 +13,8 @@
 # yet is replayed, one it holds is ignored (and removed). And without a
 # journal, `.snapshot` is refused.
 cd "$(dirname "$0")/.."
+# What runs the programs: node host/run.mjs, or bin/raisin (host/zig).
+export RAISIN="${RAISIN:-node host/run.mjs}"
 mkdir -p out/snapshot
 d=out/snapshot
 fail=0
@@ -25,9 +27,9 @@ check() { # check <program> <input> <restart after line N>
   rm -f $d/$name.*
   prog=$src popts="$RUNFLAGS $flags"
   if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)
-    node host/run.mjs --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
+    $RAISIN --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
   fi
-  run() { node host/run.mjs --changes $popts --journal=$d/$name.$1 "$prog"; }
+  run() { $RAISIN --changes $popts --journal=$d/$name.$1 "$prog"; }
   # 1
   (cat "$in"; echo .snapshot) | run all > $d/$name.all.out 2> $d/$name.all.err
   # 2
@@ -48,7 +50,7 @@ check() { # check <program> <input> <restart after line N>
   # what 3's restart printed: the startup's output, then the values
   # restored (the change feed: as many lines as startup's gives values),
   # then what the lines after the restart print in 1
-  node host/run.mjs --changes $popts "$prog" < /dev/null > $d/$name.ray_t.out 2> $d/$name.ray_t.err
+  $RAISIN --changes $popts "$prog" < /dev/null > $d/$name.ray_t.out 2> $d/$name.ray_t.err
   start=$(wc -l < $d/$name.ray_t.out) vars=$(grep -c '^%[A-Za-z_][A-Za-z0-9_]* = ' $d/$name.ray_t.out)
   awk -v a=$start -v b=$((start + vars)) 'NR <= a || NR > b' $d/$name.snap.out > $d/$name.snap.rest
   for o in out err; do
@@ -77,7 +79,7 @@ check tests/extensions/for_events.ray tests/extensions/for_events.in 8
 j=$d/old; rm -f $j $j.*
 cp tests/extensions/reactive_state_values.old $j.snapshot
 (tail -n +5 tests/extensions/reactive_state_values.in; echo .snapshot) |
-  node host/run.mjs --journal=$j $(node tests/wasm_of.mjs tests/extensions/reactive_state_values.ray $RUNFLAGS) > /dev/null 2>&1
+  $RAISIN --journal=$j $(node tests/wasm_of.mjs tests/extensions/reactive_state_values.ray $RUNFLAGS) > /dev/null 2>&1
 cmp -s <(state $d/reactive_state_values.all) <(state $j) || bad "old: a different state"
 echo "snapshot: old: ok"
 
@@ -86,20 +88,20 @@ echo "snapshot: old: ok"
 # written, a segment it holds may be left: ignored, and removed.
 src=tests/extensions/reactive_basic.ray in=tests/extensions/reactive_basic.in j=$d/crash
 rm -f $j $j.*
-(head -10 $in; echo .snapshot) | node host/run.mjs $RUNFLAGS --journal=$j $src > /dev/null 2>&1
+(head -10 $in; echo .snapshot) | $RAISIN $RUNFLAGS --journal=$j $src > /dev/null 2>&1
 sed -n 11,20p $in > $j.2             # renamed, but no snapshot of it yet
 sed -n 21,25p $in > $j               # the lines after it
 printf 'tax : 77\n' > $j.1           # held by the snapshot already: never replayed
-(tail -n +26 $in; echo .snapshot) | node host/run.mjs $RUNFLAGS --journal=$j $src > /dev/null 2>&1
+(tail -n +26 $in; echo .snapshot) | $RAISIN $RUNFLAGS --journal=$j $src > /dev/null 2>&1
 cmp -s <(state $d/reactive_basic.all) <(state $j) || bad "crash: a different state"
 ls $j.[0-9]* > /dev/null 2>&1 && bad "crash: segments left"
 echo "snapshot: crash: ok"
 
 # No journal: .snapshot is refused (and isn't an input line); nor is a line
 # starting with a NUL byte (the host's commands to the program).
-printf 'width : 7\n.snapshot\n\000dump\nheight : 1\n' | node host/run.mjs --changes $RUNFLAGS $src > $d/nojournal.out 2> $d/nojournal.err
-grep -q '^run.mjs: .snapshot needs a journal' $d/nojournal.err || bad "no journal: .snapshot not refused"
-grep -q '^run.mjs: a line of standard input starting with a NUL byte: ignored' $d/nojournal.err || bad "no journal: NUL line not refused"
+printf 'width : 7\n.snapshot\n\000dump\nheight : 1\n' | $RAISIN --changes $RUNFLAGS $src > $d/nojournal.out 2> $d/nojournal.err
+grep -q '^\(run.mjs\|raisin\): .snapshot needs a journal' $d/nojournal.err || bad "no journal: .snapshot not refused"
+grep -q '^\(run.mjs\|raisin\): a line of standard input starting with a NUL byte: ignored' $d/nojournal.err || bad "no journal: NUL line not refused"
 grep -qa 'snapshot' $d/nojournal.out && bad "no journal: the program got a command"
 grep -q '^%shown1 = "size: 7"$' $d/nojournal.out || bad "no journal: the lines around .snapshot not applied"
 echo "snapshot: no journal: ok"

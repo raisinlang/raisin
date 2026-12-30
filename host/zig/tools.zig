@@ -111,7 +111,7 @@ const Run = struct {
         try r.deps.put(r.a, full, s);
         return data;
     }
-    fn save(c: *host.Client, a: Allocator, all: []const files.Output) anyerror!?[]const u8 {
+    fn save(c: *host.Client, a: Allocator, all: []const files.Output, _: host.Client.Writer) anyerror!?[]const u8 {
         const r = of(c);
         if (r.annotations) return files.writeAll(a, all); // (its --hints=FILE)
         r.result = try r.a.dupe(u8, all[0].data);
@@ -189,7 +189,14 @@ pub const Tools = struct {
         return bytes;
     }
 
-    // Runs the compiler (or compiler/native.ray): what it makes is r.result.
+    /// raisin's own program in dir, whose functions are called by name
+    /// (system/host.ray). In raisin's own dialect, with --test for
+    /// test_catch, which gives them.
+    pub fn system(t: *Tools, dir: []const u8) !*engine.Module {
+        return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/main.ray", .{ t.root, dir }), &.{ "--test", "--recursion" }));
+    }
+
+    /// Runs the compiler (or compiler/native.ray): what it makes is r.result.
     fn compileWith(t: *Tools, compiler: *engine.Module, r: *Run, src: []const u8, flags: Flags) !void {
         const status = try engine.Program.run(compiler, &r.client, try std.mem.concat(t.a, []const u8, &.{ flags, &.{ src, "<output>" } }), "main", &.{});
         if (status != 0 or r.result == null) {
@@ -212,7 +219,7 @@ pub const Tools = struct {
         return r.result.?;
     }
 
-    fn load(t: *Tools, bytes: []const u8) !*engine.Module {
+    pub fn load(t: *Tools, bytes: []const u8) !*engine.Module {
         var why: []const u8 = "";
         return t.engine.load(bytes, &why) catch return t.failed("raisin: {s}", .{why});
     }

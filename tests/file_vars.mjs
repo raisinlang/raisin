@@ -1,10 +1,11 @@
 // Files as reactive variables (EXTENSIONS.md, "Files"; #287): what the
-// programs of tests/file_vars/ write, run by host/run.mjs in a directory of
+// programs of tests/file_vars/ write, run by host/run.mjs (or what RAISIN says) in a directory of
 // their own, also with a journal, after a restart and from a snapshot.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { join, resolve } from "node:path";
+import { RAISIN } from "./raisin.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const dir = join(ROOT, "out", "file_vars");
@@ -13,7 +14,7 @@ fs.mkdirSync(dir, { recursive: true });
 const at = (p) => join(dir, p);
 const read = (p) => fs.readFileSync(at(p), "utf8");
 const run = (prog, input, ...opts) => {
-  const r = spawnSync("node", [join(ROOT, "host", "run.mjs"), ...opts, join(ROOT, "tests", "file_vars", prog)], { cwd: dir, input, encoding: "utf8" });
+  const r = spawnSync(RAISIN[0], [...RAISIN.slice(1), ...opts, join(ROOT, "tests", "file_vars", prog)], { cwd: dir, input, encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${prog}: exit status ${r.status}\n${r.stderr}`);
   return r;
 };
@@ -47,7 +48,7 @@ n++;
 // one that can't be written: startup fails, and nothing is written
 fs.rmSync(at("out"), { recursive: true });
 fs.rmSync(at("report.txt"));
-const r = spawnSync("node", [join(ROOT, "host", "run.mjs"), "--journal=j", join(ROOT, "tests", "file_vars", "whole.ray")], { cwd: dir, input: "", encoding: "utf8" });
+const r = spawnSync(RAISIN[0], [...RAISIN.slice(1), "--journal=j", join(ROOT, "tests", "file_vars", "whole.ray")], { cwd: dir, input: "", encoding: "utf8" });
 assert.equal(r.status, 1);
 assert.match(r.stderr, /startup failed: files not written: cannot write out\/count/);
 assert.ok(!fs.existsSync(at("report.txt")));
@@ -80,7 +81,7 @@ n++;
 
 // one that is shorter than the state says: the program doesn't go on
 fs.writeFileSync(at("orders.log"), "1 3\n");
-const short = spawnSync("node", [join(ROOT, "host", "run.mjs"), "--journal=j", join(ROOT, "tests", "file_vars", "lines.ray")], { cwd: dir, input: "", encoding: "utf8" });
+const short = spawnSync(RAISIN[0], [...RAISIN.slice(1), "--journal=j", join(ROOT, "tests", "file_vars", "lines.ray")], { cwd: dir, input: "", encoding: "utf8" });
 assert.equal(short.status, 1);
 assert.match(short.stderr, /restore failed: files not written: cannot write orders.log: it has 4 bytes, fewer than the 16 that it had/);
 assert.equal(read("orders.log"), "1 3\n");

@@ -90,6 +90,10 @@ pub const Program = struct {
         return names;
     }
 
+    pub fn hold(_: *Program, f: Ref) Ref {
+        return f; // (the collector doesn't move it, but nor does it see it here: no program is kept yet)
+    }
+
     pub fn call(p: *Program, comptime name: []const u8, f: Ref) host.Stop!?*const host.Raised {
         if (!@hasDecl(prog.exports, name)) return p.host.broken("this program has no " ++ name);
         const S = struct {
@@ -102,7 +106,7 @@ pub const Program = struct {
         };
         var given = f;
         if (rt.raisin_guard(&given, &S.go) == 0) return null;
-        if (p.passing == .raised and p.passing.raised.exit == null) return p.passing.raised;
+        if (p.passing == .raised and host.caught(p.passing.raised)) return p.passing.raised;
         return error.Passing;
     }
 
