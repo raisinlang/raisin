@@ -27,6 +27,7 @@ const ALONE = 2_500; // ms: until a server that is the only one that its file na
 const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
 const NEAR = 100; // entries
 const LEAP = 1 << 20; // terms, by which one that --failover has lead goes on (cluster/raft.ray)
+const EVERY = 1000; // backups: more than there are servers
 const READING = 250; // ms: ... a page, for what counts
 
 fn say(comptime f: []const u8, args: anytype) void {
@@ -50,6 +51,11 @@ pub const Options = struct {
     failover: ?[]const u8 = null, // "", or the one that is to lead no more
     accept_loss: bool = false, // only says which there are
     remove: []const u8 = "",
+    // of the server in front of groups, and theirs (fronts.zig)
+    every: bool = false, // is each of the servers to have a copy, however many there are?
+    group: u16 = 0,
+    founds: bool = false, // is this group's copy the first?
+    peers: []const u8 = "", // the socket where a group is handed connections
 };
 
 const addressOf = copies.addressOf;
@@ -152,10 +158,13 @@ fn syncDir(a: Allocator, path: []const u8) void {
 
 // ---- what servers ask each other
 
-const Question = struct {
-    op: enum { about, join, remove, backups, read, leaves, hand_over, force },
+pub const Head = struct { status: u16, headers: []const web.Header };
+
+pub const Question = struct {
+    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report },
     name: []const u8 = "",
     n: u32 = 0,
+    text: []const u8 = "", // of a report
 };
 
 pub const About = struct {
@@ -166,6 +175,10 @@ pub const About = struct {
     read: ?u64 = null, // what counted when that was asked
     given: ?u64 = null, // up to which entry its program was given all, once that runs
     last: [2]u64 = .{ 0, 0 }, // the term and the number of the last entry that the one asked has
+    split: []const u8 = "", // how the events are split, if they are
+    groups: u32 = 0,
+    text: []const u8 = "", // what is said of the servers then, or the answer to a report
+    why: []const u8 = "", // ... it isn't done
 };
 
 // Lengths before texts, of which there may be any bytes.
@@ -189,33 +202,33 @@ fn get(l: *Link, a: Allocator) ![]const u8 {
 }
 
 /// Connections to other servers that wait for another request.
-const Pool = struct {
+pub const Pool = struct {
     mutex: std.Io.Mutex = .init,
-    idle: std.ArrayList(struct { to: []const u8, what: copies.For, l: *Link }) = .empty,
+    idle: std.ArrayList(struct { to: []const u8, group: u16, what: copies.For, l: *Link }) = .empty,
 
     const Got = struct { l: *Link, used: bool };
 
-    fn take(p: *Pool, to: []const u8, key: links.Key, what: copies.For, fresh: bool) !Got {
+    fn take(p: *Pool, to: []const u8, group: u16, key: links.Key, what: copies.For, fresh: bool) !Got {
         if (!fresh) {
             p.mutex.lockUncancelable(files.io);
             defer p.mutex.unlock(files.io);
             var i = p.idle.items.len;
             while (i > 0) {
                 i -= 1;
-                if (p.idle.items[i].what == what and eql(u8, p.idle.items[i].to, to)) return .{ .l = p.idle.swapRemove(i).l, .used = true };
+                if (p.idle.items[i].what == what and p.idle.items[i].group == group and eql(u8, p.idle.items[i].to, to)) return .{ .l = p.idle.swapRemove(i).l, .used = true };
             }
         }
         const l = try gpa.create(Link);
         errdefer gpa.destroy(l);
-        try copies.connect(l, to, key, what);
+        try copies.connectTo(l, to, key, what, group);
         return .{ .l = l, .used = false };
     }
 
-    fn giveBack(p: *Pool, to: []const u8, what: copies.For, l: *Link) void {
+    fn giveBack(p: *Pool, to: []const u8, group: u16, what: copies.For, l: *Link) void {
         p.mutex.lockUncancelable(files.io);
         defer p.mutex.unlock(files.io);
         if (p.idle.items.len < 256) if (gpa.dupe(u8, to)) |own| {
-            if (p.idle.append(gpa, .{ .to = own, .what = what, .l = l })) |_| return else |_| {}
+            if (p.idle.append(gpa, .{ .to = own, .group = group, .what = what, .l = l })) |_| return else |_| {}
         } else |_| {};
         drop(l);
     }
@@ -226,11 +239,11 @@ const Pool = struct {
     }
 
     // The answer to texts. taken: may the other have acted on them, though it failed?
-    fn ask(p: *Pool, a: Allocator, to: []const u8, key: links.Key, what: copies.For, texts: []const []const u8, answers: usize, taken: *bool) ![]const []const u8 {
+    pub fn ask(p: *Pool, a: Allocator, to: []const u8, group: u16, key: links.Key, what: copies.For, texts: []const []const u8, answers: usize, taken: *bool) ![]const []const u8 {
         taken.* = false;
         var fresh = false;
         while (true) {
-            const got = try p.take(to, key, what, fresh);
+            const got = try p.take(to, group, key, what, fresh);
             copies.within(got.l.fd, 60);
             const out = blk: {
                 put(got.l, a, texts) catch |e| break :blk e;
@@ -247,15 +260,19 @@ const Pool = struct {
                 fresh = true;
                 continue;
             };
-            p.giveBack(to, what, got.l);
+            p.giveBack(to, group, what, got.l);
             return out;
         }
     }
 };
 
 fn question(p: *Pool, a: Allocator, to: []const u8, key: links.Key, q: Question) !About {
+    return questionTo(p, a, to, copies.own_group, key, q);
+}
+
+pub fn questionTo(p: *Pool, a: Allocator, to: []const u8, group: u16, key: links.Key, q: Question) !About {
     var taken = false;
-    const got = try p.ask(a, to, key, .ask, &.{try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(q, .{})})}, 1, &taken);
+    const got = try p.ask(a, to, group, key, .ask, &.{try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(q, .{})})}, 1, &taken);
     return std.json.parseFromSliceLeaky(About, a, got[0], .{ .ignore_unknown_fields = true });
 }
 
@@ -291,10 +308,10 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
     };
     var at = if (o.join.len > 0) try addresses(a, o.join) else f.join;
     // (the one beside which this is run knows the others)
-    if (files.read(a, try with(a, journal, ".copies/id"))) |id| {
+    for ([_][]const u8{ ".copies/id", ".servers.copies/id" }) |ext| if (files.read(a, try with(a, journal, ext))) |id| {
         const own = addressOf(std.mem.trim(u8, id, " \n"));
         if (!isIn(at, own)) at = try std.mem.concat(a, []const u8, &.{ at, &.{own} });
-    } else |_| {}
+    } else |_| {};
     if (o.failover) |from| return failover(a, at, f, from, o.accept_loss);
     if (at.len == 0 or f.key == null) {
         say("{s}: there is none, or it says too little: it is made when the first server is started, with --join=HOST:PORT", .{f.path});
@@ -302,7 +319,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
     }
     var pool = Pool{};
     var other = false;
-    const q: Question = if (o.remove.len > 0) .{ .op = .remove, .name = o.remove } else .{ .op = .about };
+    const q: Question = if (o.remove.len > 0) .{ .op = .remove, .name = o.remove } else .{ .op = .about, .text = "servers" };
     var x = try askLeader(&pool, a, at, f.key.?, q, 10_000, &other) orelse {
         if (other) say("{s}: it has another secret than the servers", .{f.path}) else {
             // (one of them may know who they were)
@@ -317,7 +334,11 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         return 1;
     };
     if (o.remove.len > 0) {
-        const until = clock() + 20_000;
+        if (x.why.len > 0) {
+            say("--remove={s}: {s}", .{ o.remove, x.why });
+            return 1;
+        }
+        const until = clock() + @as(i64, if (x.split.len > 0) 300_000 else 20_000);
         while (isIn(x.plan.servers, o.remove) or isIn(x.plan.copies.map.keys(), o.remove)) {
             if (clock() > until) {
                 say("--remove: the servers haven't agreed on it (is it the only one, or are too few there?)", .{});
@@ -328,10 +349,10 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         }
         var rest: std.ArrayList([]const u8) = .empty;
         for (x.plan.servers) |s| try rest.append(a, addressOf(s));
-        files.put(1, try std.fmt.allocPrint(a, "{s} is removed: {s} go on\n", .{ o.remove, try std.mem.join(a, ", ", rest.items) }));
+        files.put(1, try std.fmt.allocPrint(a, "{s} is removed: {s} {s}\n", .{ o.remove, try std.mem.join(a, ", ", rest.items), if (x.split.len > 0) "have its groups" else "go on" }));
         return 0;
     }
-    try list(a, x, false);
+    if (x.text.len > 0) files.put(1, x.text) else try list(a, x, false);
     return 0;
 }
 
@@ -675,6 +696,10 @@ pub const Work = struct {
     removed: *const fn (*Work) void, // from the servers
     spare: *const fn (*Work) void, // it is to have no copy any more
     hands: *const fn (*Work) void, // to have another lead, and wait for that
+    // of the server in front of groups:
+    asked: ?*const fn (*Work, Allocator, Question, *About) anyerror!bool = null, // whether that answers it
+    calls: ?*const fn (*Work, *Link) void = null, // clients' gRPC requests that another front passes on
+    group: ?*const fn (*Work, u16, c.fd_t) void = null, // a connection for one of them
 };
 
 pub const Packing = struct { a: Allocator, pack: ?Pack = null, done: std.Io.Event = .unset };
@@ -709,6 +734,7 @@ pub const Cluster = struct {
     unlike: bool = false, // ... as it went on without what this one has
     other_secret: bool = false,
     runs: std.atomic.Value(bool) = .init(false), // has its program started?
+    prefers: []const u8 = "", // the address of the one that is to lead (with mutex)
     next_lead: []const u8 = "", // which copy is to lead instead of this one
     owes: bool = false, // is the journal to get lines of the log yet, as it starts?
     guest: std.atomic.Value(bool) = .init(false), // has it no copy (yet)?
@@ -760,6 +786,7 @@ pub const Cluster = struct {
         if (seeds.len == 0) return k.failed("{s} doesn't say where the servers are: join = HOST:PORT", .{k.file.path});
         k.address = if (k.o.address.len > 0) k.o.address else ownOf(seeds) orelse
             return k.failed("none of {s} is this machine's: say where the other servers reach this one, with --address=HOST:PORT", .{try std.mem.join(a, ", ", seeds)});
+        if (k.o.group > 0) copies.own_group = k.o.group;
         try k.listen();
         try makeDir(a, k.dir);
         try install(a, k);
@@ -778,7 +805,10 @@ pub const Cluster = struct {
                 if (eql(u8, x, k.address)) break true;
             } else false;
             if (k.file.key) |key| k.key = key;
-            if (k.file.key == null) {
+            if (k.o.group > 0) {
+                if (k.file.key == null) return k.failed("{s} has no secret", .{k.file.path});
+                if (k.o.founds) try k.first(path) else try k.join(seeds);
+            } else if (k.file.key == null) {
                 if (!mine) return k.failed("{s} has no secret: copy the file from a server that is there", .{k.file.path});
                 try k.file.found(a);
                 k.key = k.file.key.?;
@@ -824,10 +854,10 @@ pub const Cluster = struct {
         const a = k.a;
         const text = files.read(a, k.journal) catch |e| if (e == error.FileNotFound) "" else return e;
         const at = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else 0;
-        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), k.o.backups orelse 2, std.json.fmt(k.name, .{}) });
+        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, std.json.fmt(k.name, .{}) });
         const log = try Log.create(path, .{ .at = at, .members = plan });
         log.close();
-        say("servers: one of them takes all events, and another takes its place if it fails", .{});
+        if (!k.o.every and k.o.group == 0) say("servers: one of them takes all events, and another takes its place if it fails", .{});
     }
 
     // Has the others take this one in, and gets their journal.
@@ -844,6 +874,7 @@ pub const Cluster = struct {
                 told = true;
                 continue;
             };
+            if ((x.split.len > 0) != k.o.every and k.o.group == 0) return k.failed("the events of the servers at {s} are {s}in groups: --independent-by and the like {s}", .{ try std.mem.join(a, ", ", others.items), if (x.split.len > 0) "" else "not ", if (x.split.len > 0) "are to be given, or left to them with an empty journal" else "aren't for them" });
             if (x.plan.copies.map.contains(k.name)) {
                 try k.putAside();
                 fetch(a, k, x.leader, null) catch |e| {
@@ -879,6 +910,12 @@ pub const Cluster = struct {
     // ---- the network
 
     fn listen(k: *Cluster) !void {
+        if (k.o.peers.len > 0) {
+            const server = try web.Server.listen(k.a, try with(k.a, "unix:", k.o.peers), undefined, &k.why);
+            k.fd = server.fd;
+            const t = try std.Thread.spawn(.{ .stack_size = 1 << 20 }, accept, .{k});
+            return t.detach();
+        }
         const colon = std.mem.lastIndexOfScalar(u8, k.address, ':').?;
         const host = k.address[0..colon];
         const local = eql(u8, host, "localhost") or starts(u8, host, "127.") or eql(u8, host, "[::1]");
@@ -896,15 +933,50 @@ pub const Cluster = struct {
                 continue;
             }
             _ = c.fcntl(fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+            if (k.o.peers.len > 0) {
+                const given = handed(fd);
+                _ = c.close(fd);
+                if (given) |x| k.arrived(x);
+                continue;
+            }
             const on: c_int = 1;
             _ = c.setsockopt(fd, c.IPPROTO.TCP, c.TCP.NODELAY, &on, @sizeOf(c_int));
-            if (k.copies) |x| x.accepted(fd) else if (k.isGuest()) {
-                (std.Thread.spawn(.{ .stack_size = 1 << 20 }, visited, .{ k, fd }) catch {
-                    _ = c.close(fd);
-                    continue;
-                }).detach();
-            } else if (k.listens.load(.acquire)) k.heard(fd) else _ = c.close(fd); // (it only joins yet)
+            (std.Thread.spawn(.{ .stack_size = 1 << 20 }, sorts, .{ k, fd }) catch {
+                _ = c.close(fd);
+                continue;
+            }).detach();
         }
+    }
+
+    // Which group is it for?
+    fn sorts(k: *Cluster, fd: c.fd_t) void {
+        copies.within(fd, 10);
+        var to: [2]u8 = undefined;
+        if (c.recv(fd, &to, 2, c.MSG.WAITALL) != 2) {
+            _ = c.close(fd);
+            return;
+        }
+        const group = std.mem.readInt(u16, &to, .big);
+        if (group == 0) return k.arrived(fd);
+        if (k.work.group) |f| f(k.work, group, fd);
+        _ = c.close(fd);
+    }
+
+    fn arrived(k: *Cluster, fd: c.fd_t) void {
+        if (k.copies) |x| return x.accepted(fd);
+        // (it only joins yet, or has no copy)
+        const does: *const fn (*Cluster, c.fd_t) void = if (k.isGuest()) visited else if (k.listens.load(.acquire)) heard else {
+            _ = c.close(fd);
+            return;
+        };
+        (std.Thread.spawn(.{ .stack_size = 1 << 20 }, run_, .{ does, k, fd }) catch {
+            _ = c.close(fd);
+            return;
+        }).detach();
+    }
+
+    fn run_(does: *const fn (*Cluster, c.fd_t) void, k: *Cluster, fd: c.fd_t) void {
+        does(k, fd);
     }
 
     // Another server that knows the secret and says something to this one, within that many ms.
@@ -980,6 +1052,10 @@ pub const Cluster = struct {
                     if (k.passer) |p| p.serve(l);
                     return;
                 },
+                .front => {
+                    if (k.passer) |p| p.front(l) else if (k.work.calls) |f| f(k.work, l);
+                    return;
+                },
                 .files => {
                     k.sendFiles(a, l) catch {};
                     return;
@@ -1014,12 +1090,18 @@ pub const Cluster = struct {
             out.read = if (k.takes()) x.read() else null;
             return out;
         }
+        if (k.work.asked) |f| if (try f(k.work, a, q, &out)) return out;
         if (q.op == .force) {
             say("copies: {s} is to lead from now on, as --failover said", .{k.address});
             try x.force();
         }
         if (out.leads) switch (q.op) {
             .hand_over => k.work.hands(k.work),
+            .lead => {
+                k.setPrefers(q.name);
+                k.work.hands(k.work);
+                k.setPrefers("");
+            },
             .join, .remove, .backups, .leaves => {
                 try x.ask(switch (q.op) {
                     .join => .join,
@@ -1098,6 +1180,9 @@ pub const Cluster = struct {
     /// Which copy is to lead instead of this one: one whose program has nearly all by now, for clients not to
     /// wait long. (One that was just started may still have to work through what came meanwhile.)
     pub fn successor(k: *Cluster) void {
+        k.mutex.lockUncancelable(files.io);
+        const prefers = k.prefers;
+        k.mutex.unlock(files.io);
         const until = clock() + READY;
         while (true) : (pause(20)) {
             var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -1106,7 +1191,7 @@ pub const Cluster = struct {
             var best: ?u64 = null;
             const x = k.copies.?.servers(a) catch return;
             for (x.plan.copies.map.keys(), x.plan.copies.map.values()) |name, is| {
-                if (is == .hears or eql(u8, name, k.name) or away(x.away, name)) continue;
+                if (is == .hears or eql(u8, name, k.name) or away(x.away, name) or prefers.len > 0 and !eql(u8, addressOf(name), prefers)) continue;
                 const y = question(&k.pool, a, addressOf(name), k.key, .{ .op = .about }) catch continue;
                 // (those with a vote needn't get one first)
                 const given = y.given orelse 0;
@@ -1117,6 +1202,12 @@ pub const Cluster = struct {
             const has = best orelse return;
             if (has > 0 and has + NEAR >= k.copies.?.now().agreed or clock() > until) return;
         }
+    }
+
+    fn setPrefers(k: *Cluster, address: []const u8) void {
+        k.mutex.lockUncancelable(files.io);
+        defer k.mutex.unlock(files.io);
+        k.prefers = k.a.dupe(u8, address) catch "";
     }
 
     fn away(all: []const []const u8, name: []const u8) bool {
@@ -1518,8 +1609,6 @@ pub const Cluster = struct {
         return true;
     }
 
-    const Head = struct { status: u16, headers: []const web.Header };
-
     /// Has the one that leads answer a request; null: this one does now.
     pub fn pass(k: *Cluster, a: Allocator, r: *const web.Request) !?web.Answer {
         const until = clock() + HOLDING;
@@ -1530,7 +1619,7 @@ pub const Cluster = struct {
             if (to.len > 0 and !eql(u8, to, k.address)) {
                 var taken = false;
                 const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .method = r.method, .path = r.path, .query = r.query, .headers = r.headers }, .{})});
-                if (k.pool.ask(a, to, k.key, .page, &.{ text, r.body }, 2, &taken)) |got| {
+                if (k.pool.ask(a, to, copies.own_group, k.key, .page, &.{ text, r.body }, 2, &taken)) |got| {
                     const h = try std.json.parseFromSliceLeaky(Head, a, got[0], .{});
                     if (h.status != 0) return .{ .status = h.status, .headers = h.headers, .body = got[1] };
                 } else |e| {
@@ -1622,8 +1711,30 @@ pub const Cluster = struct {
     }
 };
 
+/// Hands a connection to the process that listens at path.
+pub fn hand(path: []const u8, fd: c.fd_t) !void {
+    const to = web.reach(path) orelse return error.Closed;
+    defer _ = c.close(to);
+    var b = [1]u8{0};
+    var v = [1]std.posix.iovec_const{.{ .base = &b, .len = 1 }};
+    var control: Control = .{ .fd = fd };
+    const m = c.msghdr_const{ .name = null, .namelen = 0, .iov = &v, .iovlen = 1, .control = &control, .controllen = @sizeOf(Control), .flags = 0 };
+    if (c.sendmsg(to, &m, c.MSG.NOSIGNAL) != 1) return error.Closed;
+}
+
+const Control = extern struct { len: usize = 16 + @sizeOf(c.fd_t), level: c_int = c.SOL.SOCKET, type: c_int = 1, fd: c.fd_t, pad: c_int = 0 }; // (SCM_RIGHTS)
+
+fn handed(from: c.fd_t) ?c.fd_t {
+    var b: [1]u8 = undefined;
+    var v = [1]std.posix.iovec{.{ .base = &b, .len = 1 }};
+    var control: Control = .{ .fd = -1 };
+    var m = c.msghdr{ .name = null, .namelen = 0, .iov = &v, .iovlen = 1, .control = &control, .controllen = @sizeOf(Control), .flags = 0 };
+    if (c.recvmsg(from, &m, c.MSG.CMSG_CLOEXEC) != 1 or m.controllen < 16 + @sizeOf(c.fd_t)) return null;
+    return control.fd;
+}
+
 // Which of them is this machine's: an address that one can listen at.
-fn ownOf(all: []const []const u8) ?[]const u8 {
+pub fn ownOf(all: []const []const u8) ?[]const u8 {
     for (all) |x| {
         const colon = std.mem.lastIndexOfScalar(u8, x, ':') orelse continue;
         var buf: [256]u8 = undefined;

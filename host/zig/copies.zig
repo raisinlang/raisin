@@ -28,6 +28,7 @@ pub const For = enum(u8) {
     back = 'B', // a request for a rollback, or an upgrade, passed on
     page = 'W', // a request for a page, passed on
     grpc = 'G', // ... for gRPC
+    front = 'F', // ... of a client's that a server without a copy has (fronts.zig)
     _,
 };
 
@@ -797,12 +798,24 @@ pub fn addressOf(name: []const u8) []const u8 {
     return name[0 .. std.mem.indexOfScalar(u8, name, '#') orelse name.len];
 }
 
+/// Which copies this process is one of: a server's, a group's (its number), or, for the server in front of
+/// groups, those of the list of the servers.
+pub var own_group: u16 = 0;
+
 /// Connects to the server at name (HOST:PORT), and says what for.
 pub fn connect(l: *Link, name: []const u8, key: links.Key, what: For) !void {
+    return connectTo(l, name, key, what, own_group);
+}
+
+/// ... at another group than this one's. (Which one is said first, for all to see: the server in front
+/// hands the connection on.)
+pub fn connectTo(l: *Link, name: []const u8, key: links.Key, what: For, group: u16) !void {
     if (isCut()) return error.Closed;
     const fd = try dial(name, 2000);
     errdefer _ = c.close(fd);
     within(fd, 10);
+    const to = [2]u8{ @intCast(group >> 8), @intCast(group & 255) };
+    if (c.send(fd, &to, 2, c.MSG.NOSIGNAL) != 2) return error.Closed;
     try l.init(fd, key, true);
     try l.write(&.{@backingInt(what)});
 }

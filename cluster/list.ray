@@ -1,0 +1,111 @@
+# list.ray — what the servers of groups agree on (design/clusters.md, "Groups on
+# several servers"): which there are, and which groups each has a copy of. The one that leads the
+# list decides, with what the others say of themselves. A list is a dict:
+#
+#   split     how the events are split (host/zig/keys.zig)
+#   backups   of each group, if there are as many other servers
+#   servers   [{"address": HOST:PORT, "cores": how many, or 0: not known, "leaving": whether it is to go}],
+#             in the order that they came
+#   groups    [{"copies": addresses, the first is to lead, "founded": whether its first copy was there}]
+#
+# reports: {address: {"cores": n, "has": {group's number, as text: the addresses of those that have it by
+# now, the one that leads first}}}, of those that are there: "has" is of the groups that this server leads.
+
+load("placing.ray", "next_place")
+
+def _of(reports, k):
+    """Who has group k by now, the one that leads first, or []."""
+    for r in reports.values():
+        if str(k + 1) in r["has"]:
+            return r["has"][str(k + 1)]
+    return []
+
+def _is_settled(group, has):
+    return group["founded"] and has[:1] == group["copies"][:1] and sorted(has) == sorted(group["copies"])
+
+def copies_wanted(state):
+    return max(1, min(len([s for s in state["servers"] if not s["leaving"]]), state["backups"] + 1))
+
+def _with_group(state, k, group):
+    return dict(state, groups = [group if i == k else g for i, g in enumerate(state["groups"])])
+
+def next_list(state, members, reports, calm):
+    """(the list that is to follow, or None: it stays; the server that is gone for good, or "").
+    members: the addresses of those that take part in the list. calm: has nobody come or gone lately?"""
+    known = [s["address"] for s in state["servers"]]
+    for m in members:
+        if m not in known:
+            return dict(state, servers = state["servers"] + [{"address": m, "cores": 0, "leaving": False}]), ""
+    for m in known:
+        if m not in members:
+            return dict(state, servers = [s for s in state["servers"] if s["address"] != m]), ""
+    servers = [dict(s, cores = reports[s["address"]]["cores"]) if s["address"] in reports else s for s in state["servers"]]
+    if servers != state["servers"]:
+        return dict(state, servers = servers), ""
+    has = [_of(reports, k) for k in range(len(state["groups"]))]
+    for k, g in enumerate(state["groups"]):
+        if not g["founded"] and has[k]:
+            return _with_group(state, k, dict(g, founded = True)), ""
+    stay = [s["address"] for s in servers if not s["leaving"]]
+    if calm and stay:
+        settled, stuck = [], []
+        for k, g in enumerate(state["groups"]):
+            # (one that loses a server that goes needn't be settled first; and one whose copies are away can't be)
+            goes = g["founded"] and has[k] != [] and [s for s in g["copies"] if s not in stay] != []
+            settled.append(goes or _is_settled(g, has[k]))
+            stuck.append([s for s in g["copies"] if s not in reports] != [])
+        cores = {s["address"]: s["cores"] or 1 for s in servers}
+        alive = [s for s in stay if s in reports]
+        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores)
+        if to is not None:
+            k, copies = to
+            return _with_group(state, k, dict(state["groups"][k], copies = copies)), ""
+    for s in servers:
+        if s["leaving"] and len(servers) > 1:
+            needed = [g for k, g in enumerate(state["groups"]) if s["address"] in g["copies"] or s["address"] in has[k] or not has[k]]
+            if not needed:
+                return None, s["address"]
+    return None, ""
+
+def asked_list(state, reports, what, value, n):
+    """The list once somebody asked for that, and why not, or ""."""
+    known = [s["address"] for s in state["servers"]]
+    if what == "backups":
+        return dict(state, backups = n), ""
+    if value not in known:
+        return state, "the servers are " + ", ".join(known)
+    if len([s for s in state["servers"] if not s["leaving"] and s["address"] != value]) == 0:
+        return state, "it is the only one"
+    if value not in reports:
+        for k, g in enumerate(state["groups"]):
+            if value in g["copies"] and not _of(reports, k):
+                return state, "%s is away, and so nobody leads group %d: have the backup lead first (--failover=%s)" % (value, k + 1, value)
+    return dict(state, servers = [dict(s, leaving = True) if s["address"] == value else s for s in state["servers"]]), ""
+
+def _said(numbers):
+    return ",".join([str(k + 1) for k in numbers]) or "-"
+
+def list_text(state, reports, options, since):
+    """What --servers says. options: how the events are split, as it is given; since: {server that is away: text}."""
+    groups = state["groups"]
+    has = [_of(reports, k) for k in range(len(groups))]
+    of = range(len(groups))
+    n = copies_wanted(state) - 1
+    lines = ["%d servers, %s, %d groups, --backups=%d%s" % (
+        len(state["servers"]), options, len(groups), state["backups"],
+        " (%d until there are more servers)" % n if n < state["backups"] else "",
+    )]
+    for s in state["servers"]:
+        a = s["address"]
+        leads = [k for k in of if has[k][:1] == [a]]
+        backs = [k for k in of if a in (has[k] or groups[k]["copies"]) and k not in leads]
+        how = ("  away" + since.get(a, "") if a not in reports else "") + ("  leaving" if s["leaving"] else "")
+        # (each copy runs the program: there are none yet that only keep the journal)
+        lines.append("%s  leads %s  backs up %s  keeps the journal of -%s" % (a, _said(leads), _said(backs), how))
+    moving = [k for k in of if has[k] and ([s for s in groups[k]["copies"] if s in reports and s not in has[k]] or [s for s in has[k] if s not in groups[k]["copies"]])]
+    if moving:
+        lines.append("on the way to other servers: groups " + _said(moving))
+    nobody = [k for k in of if groups[k]["founded"] and not has[k]]
+    if nobody:
+        lines.append("nobody leads groups " + _said(nobody))
+    return "\n".join(lines) + "\n"

@@ -46,7 +46,7 @@ def _towards(groups, free, n, cores, servers):
     best, steps = None, len(servers) + 1
     for lo in servers:
         # {server that lo can get a lead from: (how many steps away, the last step, which is lo's)}
-        ways = {lo: (0, None)}
+        ways = {lo: (0, (-1, lo))}
         at = [lo]
         for far in range(1, len(servers)):
             further = []
@@ -61,13 +61,14 @@ def _towards(groups, free, n, cores, servers):
             at = further
     return best
 
-def next_place(groups, settled, servers, alive, want, cores):
+def next_place(groups, settled, stuck, servers, alive, want, cores):
     """(which group, its copies from now on), or None: all are where they should be, or can't be yet.
 
-    groups: the copies of each; settled: whether each has them by now. servers: those that
-    stay, in the order that they came; alive: those of them that are there. want: how
-    many copies each group is to have. cores: of each server."""
-    if len([s for s in settled if not s]) >= AT_ONCE:
+    groups: the copies of each; settled: whether each has them by now; stuck: whether it can't, as a
+    server is away: then it isn't in the way of others. servers: those that stay, in the order that
+    they came; alive: those of them that are there. want: how many copies each group is to have.
+    cores: of each server."""
+    if len([k for k in range(len(groups)) if not settled[k] and not stuck[k]]) >= AT_ONCE:
         return None
     free = [k for k in range(len(groups)) if settled[k]]
     n = _counts(servers, [s for copies in groups for s in copies])

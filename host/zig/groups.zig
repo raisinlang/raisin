@@ -24,6 +24,7 @@ const keys_ = @import("keys.zig");
 const Keys = keys_.Keys;
 const grpc = @import("grpc.zig");
 const serve = @import("serve.zig");
+const Fronts = @import("fronts.zig").Fronts;
 const command = @import("command.zig");
 const asks = @import("readers.zig").asks;
 const writeSynced = @import("cluster.zig").writeSynced;
@@ -50,6 +51,8 @@ const MOST = 1000;
 const MEMORY = 700;
 /// How long a server that stops still takes what comes, in ms: clients take a moment to hear of it.
 const LEAVING = 200;
+/// How long a request waits for a group that is on its way between servers, in ms.
+const HOLDING = 2000;
 
 const Said = struct {
     split: []const u8 = "",
@@ -64,6 +67,17 @@ const OPTIONS = [_][]const u8{ "--independent-by", "--related-by", "--spread", "
 pub fn wanted(args: []const [:0]const u8) bool {
     for (args) |x| for (OPTIONS) |o| if (starts(u8, x, o) and (x.len == o.len or x[o.len] == '=')) return true;
     return false;
+}
+
+/// Do other servers say so, or this one's journal?
+pub fn joins(a: Allocator, args: []const [:0]const u8) !bool {
+    var o = serve.Options{};
+    for (args) |x| if (!starts(u8, x, "--")) {
+        o.program = x;
+    } else if (!(o.take(a, x) catch false)) return false;
+    if (o.program.len == 0 or o.group.len > 0 or o.alone or o.play or o.upgrade != .no or o.rollback.len > 0 or o.backup.items.len > 0) return false;
+    if (o.among.servers or o.among.remove.len > 0 or o.among.failover != null) return false;
+    return @import("fronts.zig").joins(a, o.among, o.program, try serve.journalOf(a, &o));
 }
 
 fn say(comptime f: []const u8, args: anytype) void {
@@ -98,15 +112,13 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         } else {
             for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} can't be used with --independent-by yet", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
-            if (o.among.join.len > 0 or o.among.address.len > 0 or o.among.cluster.len > 0 or o.among.backups != null or o.among.servers or o.among.failover != null or o.among.remove.len > 0)
-                return wrong("{s}: groups on several servers aren't in this server yet (design/clusters.md)", .{name});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }
     }
     if (o.program.len == 0) return wrong("want one program", .{});
-    if (x.split.len == 0) return wrong("--related-by, --spread and --groups need --independent-by=FIELD", .{});
+    if (x.split.len == 0 and wanted(args)) return wrong("--related-by, --spread and --groups need --independent-by=FIELD", .{}); // (else other servers know it)
     if (x.spread.len > 0 and x.related.len == 0) return wrong("--spread=N needs --related-by=FIELD", .{});
     const checks = after(x.split, "check:");
     var split: std.ArrayList(u8) = .empty;
@@ -118,7 +130,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     }
     const f = try gpa.create(Front);
     f.* = .{ .a = a, .o = o };
-    return f.run(try keys_.textOf(a, split.items), x.groups, pass.items, checks != null) catch |e| {
+    return f.run(if (split.items.len > 0) try keys_.textOf(a, split.items) else "", x.groups, pass.items, checks != null) catch |e| {
         if (e != error.Failed) return e;
         say("{s}", .{std.mem.trimEnd(u8, f.why, "\n")});
         f.end(.KILL);
@@ -172,13 +184,15 @@ fn freeMemory(a: Allocator) u64 {
     return free;
 }
 
-/// One of the groups.
-const Group = struct {
+/// One of the groups. (0, which isn't one, stands for the server that leads the others: fronts.zig)
+pub const Group = struct {
     f: *Front,
     number: u32, // from 1
     near: web.Near, // for pages
     grpc: h2.Target,
     grpc_path: []const u8,
+    peers: []const u8 = "", // where it is handed other servers' connections
+    arranges: std.atomic.Value(bool) = .init(false), // (fronts.zig)
     child: ?std.process.Child = null,
     waits: usize = 0, // for how many addresses to be said
     up: bool = false,
@@ -201,11 +215,16 @@ const Group = struct {
             std.mem.copyForwards(u8, have.items, have.items[at..]);
             have.shrinkRetainingCapacity(have.items.len - at);
         }
-        _ = g.child.?.wait(files.io) catch {};
+        const how: ?std.process.Child.Term = g.child.?.wait(files.io) catch null;
         f.lock();
-        g.over = true;
+        // (another server has it instead, or it is started here again)
+        const moved = f.among != null and how != null and how.? == .exited and how.?.exited == 0;
+        if (moved) {
+            g.child = null;
+            g.up = false;
+        } else g.over = true;
         f.change.broadcast(files.io);
-        const alone = !f.stopping;
+        const alone = !f.stopping and !moved;
         f.unlock();
         if (alone) f.notes('g');
     }
@@ -252,6 +271,8 @@ const Part = struct {
     x: *Passing,
     g: *Group,
     first: bool,
+    tries: usize = 0,
+    until: i64 = 0, // it isn't tried any more
     taken: bool = false,
     far: ?*h2.Stream = null, // held
 };
@@ -272,13 +293,16 @@ const State = struct {
     said: std.StringArrayHashMapUnmanaged([]const u8) = .empty, // for a component that was asked
 };
 
-const Front = struct {
+pub const Front = struct {
     a: Allocator, // for as long as it runs
     o: serve.Options,
     why: []const u8 = "", // of error.Failed
     handler: web.Handler = .{ .answer = answerWeb },
     client: h2.Handler = .{ .event = clientEvent },
     far: h2.Handler = .{ .event = farEvent },
+    among: ?*Fronts = null, // of several servers
+    begun: bool = false, // did a group start here?
+    leader: Group = undefined, // (group 0)
     keys: *const Keys = undefined,
     methods: []const proto.Method = &.{},
     groups: []Group = &.{},
@@ -294,6 +318,10 @@ const Front = struct {
     change: std.Io.Condition = .init,
     stopping: bool = false,
     serves: []const u8 = "", // the services that the program has
+    secret: []const u8 = "",
+    journal: []const u8 = "",
+    web: bool = false, // is there an --addr, and a --grpc?
+    calls: bool = false,
     relating: std.Io.Mutex = .init, // held while groups are given a request that several take
 
     fn lock(f: *Front) void {
@@ -322,16 +350,18 @@ const Front = struct {
             const set = files.read(a, descriptor) catch |e| return f.failed("{s}: {s}", .{ descriptor, files.why(e) });
             f.methods = (proto.Pool.init(a, set) catch return f.failed("{s}: not a descriptor set", .{descriptor})).methods;
         }
-        var keys: *const Keys = try .of(a, want, f.methods, &f.why);
+        var keys: *const Keys = if (want.len > 0) try .of(a, want, f.methods, &f.why) else undefined;
         var n: u32 = n_said orelse 0;
-        if (!o.alone and !o.play and files.exists(try @import("cluster.zig").fileOf(a, o.among, o.program)))
-            return f.failed("groups on several servers aren't in this server yet (design/clusters.md): --join=none runs them on this one", .{});
+        const several = !o.alone and !o.play and (o.among.join.len > 0 or files.exists(try @import("cluster.zig").fileOf(a, o.among, o.program)));
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
+        if (several and journal.len == 0) return f.failed("several servers need a journal", .{});
+        if (several and o.secret.len > 0) return f.failed("--secret isn't for several servers: the secret is in their {s}", .{@import("cluster.zig").FILE});
         if (checks) return f.check(keys, if (n == 0) 8 else n, journal);
         var was: ?*const Keys = null;
         if (journal.len > 0) {
             if (try f.noted(journal)) |is| {
+                if (several and want.len == 0) return f.failed("the events of {s} are in groups: give --independent-by and the like, as before", .{journal});
                 if (n != 0 and n != is.groups) return f.failed("the events of {s} were split with {s} --groups={d}, and the number of groups can't be changed (yet)", .{ journal, try keys_.optionsOf(a, is.split), is.groups });
                 n = is.groups;
                 if (!eql(u8, is.split, want)) {
@@ -343,12 +373,25 @@ const Front = struct {
             const mine = if (o.play and !std.mem.endsWith(u8, journal, ".play")) try with(a, journal, ".play") else journal;
             _ = try serve.lockFile(a, try with(a, mine, ".lock"), &f.why);
         }
+        var split = want;
+        if (several) {
+            // (by itself it begins with all groups, if it is the first of the servers; else they say which it has)
+            try h2.init();
+            f.among = Fronts.enter(f, journal, want, if (n == 0) best(a) else n, try command.root(a), &f.why) catch |e| return e;
+            const l = f.among.?.wait();
+            split = l.split;
+            if (want.len > 0 and !eql(u8, split, want)) return f.failed("the servers split the events with {s}, and that can't be changed while there are several (yet)", .{try keys_.optionsOf(a, split)});
+            if (n_said orelse 0 != 0 and n_said.? != l.groups.len) return f.failed("the servers have {d} groups, and that can't be changed (yet)", .{l.groups.len});
+            n = @intCast(l.groups.len);
+            keys = try .of(a, split, f.methods, &f.why);
+        } else if (files.exists(try with(a, journal, ".servers.copies")) and !o.play)
+            return f.failed("{s} was one of several servers', which may have gone on without it: give --join, or their {s}", .{ journal, @import("cluster.zig").FILE });
         if (n == 0) n = best(a);
         f.keys = keys;
         const dir = try std.fmt.allocPrintSentinel(a, "/tmp/raisinXXXXXX", .{}, 0); // (short, as the paths of sockets must be)
         if (mkdtemp(dir) == null) return f.failed("{s} can't be made", .{dir});
         f.dir = dir;
-        const secret = if (o.secret.len > 0) o.secret else if (journal.len > 0) try with(a, journal, ".secret") else try with(a, f.dir, "/secret"); // (this run's)
+        const secret = if (f.among) |x| x.k.secret else if (o.secret.len > 0) o.secret else if (journal.len > 0) try with(a, journal, ".secret") else try with(a, f.dir, "/secret"); // (this run's)
         f.signer = try .init(a, secret, &f.why); // (made once, before the groups read it)
 
         // (an address in use is found before the groups start)
@@ -363,7 +406,7 @@ const Front = struct {
         }
         try h2.init();
         // (the groups may play: they have their own copies of their journals, or none that lasts)
-        if (journal.len > 0 and !o.play and was == null) try f.note(journal, want, n);
+        if (journal.len > 0 and !o.play and was == null and !several) try f.note(journal, want, n);
         try f.watch();
 
         f.groups = try a.alloc(Group, n);
@@ -371,23 +414,25 @@ const Front = struct {
             const path = try std.fmt.allocPrint(a, "{s}/{d}.grpc", .{ f.dir, k });
             g.* = .{ .f = f, .number = @intCast(k), .grpc_path = path, .grpc = .{ .address = path, .handler = &f.far, .dials = Group.dials }, .near = .{ .path = try std.fmt.allocPrint(a, "{s}/{d}.web", .{ f.dir, k }) } };
         }
-        for (f.groups) |*g| {
-            var argv: std.ArrayList([]const u8) = .empty;
-            try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}/{d}", .{ GROUP, g.number, n }), try with(a, "--secret=", secret), "--join=none" });
-            try argv.appendSlice(a, pass);
-            try argv.append(a, if (server == null) "--addr=none" else try with(a, "--addr=unix:", g.near.path));
-            if (calls != null) try argv.append(a, try with(a, "--grpc=unix:", g.grpc_path));
-            try argv.append(a, if (journal.len > 0) try std.fmt.allocPrint(a, "--journal={s}.group{d}", .{ journal, g.number }) else "--journal=none");
-            try argv.append(a, o.program);
-            g.waits = @as(usize, @intFromBool(server != null)) + @intFromBool(calls != null);
-            g.up = g.waits == 0;
-            g.child = std.process.spawn(files.io, .{ .argv = argv.items, .stdin = .pipe, .stderr = .pipe, .pgid = 0 }) catch |e| return f.failed("group {d} can't be started: {s}", .{ g.number, files.why(e) });
-            (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, Group.hears, .{g})).detach();
-            // (the first alone, which may compile the program: the others find it done)
-            if (g.number == 1) try f.waitFor(f.groups[0..1]);
+        f.leader = .{ .f = f, .number = 0, .grpc_path = "", .near = undefined, .grpc = undefined };
+        f.secret = secret;
+        f.journal = journal;
+        f.web = server != null;
+        f.calls = calls != null;
+        if (f.among) |x| {
+            for (f.groups) |*g| g.peers = try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, g.number });
+            x.pass = pass;
+            (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, Fronts.starts, .{x})).detach();
+            while (!x.reaches() and !f.stopped()) pause(20);
+        } else {
+            for (f.groups) |*g| {
+                try f.startGroup(a, g, &.{ try with(a, "--secret=", secret), "--join=none" }, pass);
+                // (the first alone, which may compile the program: the others find it done)
+                if (g.number == 1) try f.waitFor(f.groups[0..1]);
+            }
+            try f.waitFor(f.groups);
         }
-        try f.waitFor(f.groups);
-        if (server != null) try f.startPages(was) else if (keys.unknown.len > 0) return f.failed("{s}: there is no method {s}", .{ try keys_.optionsOf(a, want), keys.unknown[0] });
+        if (server != null) try f.startPages(was) else if (keys.unknown.len > 0) return f.failed("{s}: there is no method {s}", .{ try keys_.optionsOf(a, split), keys.unknown[0] });
         if (was != null) {
             if (journal.len > 0 and !o.play) try f.note(journal, want, n);
             say("the events are split with {s} from now on", .{try keys_.optionsOf(a, want)});
@@ -395,7 +440,15 @@ const Front = struct {
         var services: std.ArrayList([]const u8) = .empty;
         var it = std.mem.tokenizeScalar(u8, f.serves, ' ');
         while (it.next()) |s| try services.append(a, s);
+        if (services.items.len == 0) for (f.methods) |m| {
+            // (none of the groups is here)
+            const name = m.path[1 .. std.mem.lastIndexOfScalar(u8, m.path, '/') orelse continue];
+            for (services.items) |y| {
+                if (eql(u8, y, name)) break;
+            } else try services.append(a, name);
+        };
         f.health.knows(services.items, true);
+        if (f.among) |x| x.opened.store(true, .release);
         if (calls) |*x| {
             say("grpc://{s}", .{grpc_name});
             _ = try std.Thread.spawn(.{}, h2.Server.work, .{x});
@@ -413,6 +466,11 @@ const Front = struct {
                 if (g.over) break g;
             } else unreachable;
             return f.failed("group {d} has ended", .{g.number});
+        }
+        if (b == 'x') return f.failed("this server can't go on", .{});
+        if (b == 'r') {
+            f.end(.TERM);
+            return 0;
         }
         if (b == 't') {
             (try std.Thread.spawn(.{}, drain, .{ f, if (server) |*x| x else null, if (calls) |*x| x else null })).detach();
@@ -433,11 +491,61 @@ const Front = struct {
         while (f.busy.load(.acquire) > 0 and h2.clock() < until) pause(2);
         if (server) |x| x.close(5000);
         f.end(.TERM);
+        if (f.among) |x| x.leaves();
         // (what the groups said last is on its way to the clients)
         f.health.end();
         const last = h2.clock() + 1000;
         if (calls) |x| while (x.open() > 0 and h2.clock() < last) pause(2);
         f.notes('d');
+    }
+
+    /// Starts a group's process. more: what it is told of other servers.
+    pub fn startGroup(f: *Front, a: Allocator, g: *Group, more: []const []const u8, pass: []const []const u8) !void {
+        var argv: std.ArrayList([]const u8) = .empty;
+        try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}/{d}", .{ GROUP, g.number, f.groups.len }) });
+        try argv.appendSlice(a, more);
+        try argv.appendSlice(a, pass);
+        try argv.append(a, if (!f.web) "--addr=none" else try with(a, "--addr=unix:", g.near.path));
+        if (f.calls) try argv.append(a, try with(a, "--grpc=unix:", g.grpc_path));
+        try argv.append(a, if (f.journal.len > 0) try std.fmt.allocPrint(a, "--journal={s}.group{d}", .{ f.journal, g.number }) else "--journal=none");
+        try argv.append(a, f.o.program);
+        // (one that was here before may have left them)
+        for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
+        const child = std.process.spawn(files.io, .{ .argv = argv.items, .stdin = .pipe, .stderr = .pipe, .pgid = 0 }) catch |e| return f.failed("group {d} can't be started: {s}", .{ g.number, files.why(e) });
+        f.lock();
+        defer f.unlock();
+        g.waits = @as(usize, @intFromBool(f.web)) + @intFromBool(f.calls);
+        g.up = g.waits == 0;
+        g.child = child;
+        if (f.stopping) _ = c.kill(child.id.?, .TERM);
+        (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, Group.hears, .{g})).detach();
+    }
+
+    /// Does a group's process take requests here?
+    pub fn isHere(f: *Front, g: *const Group) bool {
+        if (g.number == 0) return false;
+        f.lock();
+        defer f.unlock();
+        return g.up and !g.over;
+    }
+
+    pub fn hasChild(f: *Front, g: *const Group) bool {
+        f.lock();
+        defer f.unlock();
+        return g.child != null or f.stopping;
+    }
+
+    fn stopped(f: *Front) bool {
+        f.lock();
+        defer f.unlock();
+        return f.stopping;
+    }
+
+    /// Returns once it does, or it ended.
+    pub fn waitUp(f: *Front, g: *const Group) void {
+        f.lock();
+        defer f.unlock();
+        while (!g.up and !g.over and g.child != null and !f.stopping) f.change.waitUncancelable(files.io, &f.mutex);
     }
 
     fn waitFor(f: *Front, some: []Group) !void {
@@ -458,14 +566,14 @@ const Front = struct {
         for (f.groups) |*g| if (g.child) |x| {
             if (!g.over) _ = c.kill(x.id.?, sig);
         };
-        for (f.groups) |*g| if (g.child != null) while (!g.over) f.change.waitUncancelable(files.io, &f.mutex);
+        for (f.groups) |*g| while (g.child != null and !g.over) f.change.waitUncancelable(files.io, &f.mutex);
         f.unlock();
         f.tidy();
     }
 
     fn tidy(f: *Front) void {
         if (f.dir.len == 0) return;
-        for (f.groups) |g| for ([_][]const u8{ g.near.path, g.grpc_path }) |x| files.remove(x);
+        for (f.groups) |g| for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
         files.remove(with(f.a, f.dir, "/secret") catch return);
         _ = c.rmdir(f.a.dupeSentinel(u8, f.dir, 0) catch return);
         f.dir = "";
@@ -530,7 +638,7 @@ const Front = struct {
         _ = c.write(signals[1], &b, 1);
     }
 
-    fn notes(_: *Front, b: u8) void {
+    pub fn notes(_: *Front, b: u8) void {
         _ = c.write(signals[1], &[_]u8{b}, 1);
     }
 
@@ -597,34 +705,55 @@ const Front = struct {
 
     fn passOn(f: *Front, s: *h2.Stream, m: *const proto.Method, data: []const u8, to: Keys.Some) !void {
         const x = try gpa.create(Passing);
-        const parts = try gpa.alloc(Part, to.count);
-        for (parts, 0..) |*p, i| p.* = .{ .x = x, .g = &f.groups[to.at(@intCast(i))], .first = i == 0 };
+        // (of several servers, the one that leads says in which order the groups take what several of them do)
+        const elsewhere = to.count > 1 and !m.streaming and f.among != null and !f.among.?.leads();
+        const parts = try gpa.alloc(Part, if (elsewhere) 1 else to.count);
+        for (parts, 0..) |*p, i| p.* = .{ .x = x, .g = if (elsewhere) &f.leader else &f.groups[to.at(@intCast(i))], .first = i == 0, .until = h2.clock() + HOLDING };
         x.* = .{ .f = f, .s = s.keep(), .path = m.path, .data = try gpa.dupe(u8, data), .streaming = m.streaming, .parts = parts, .left = parts.len, .waits = parts.len };
         if (!m.streaming) _ = f.busy.fetchAdd(1, .acq_rel);
         s.owner = x;
         const several = parts.len > 1 and !m.streaming;
         if (several) f.relating.lockUncancelable(files.io);
         defer if (several) f.relating.unlock(files.io);
-        for (parts) |*p| p.g.grpc.call(.{ .path = m.path, .data = x.data, .timeout = s.timeout, .owner = p, .made = made }) catch f.over(p, .{ .code = .UNAVAILABLE, .message = "no memory" });
+        for (parts) |*p| f.calls_(p);
+    }
+
+    fn calls_(f: *Front, p: *Part) void {
+        const x = p.x;
+        const to = if (f.among == null or f.isHere(p.g)) &p.g.grpc else f.among.?.target(p.g.number, p.tries) orelse return made(p, error.Unavailable, "");
+        to.call(.{ .path = x.path, .data = x.data, .timeout = x.s.timeout, .owner = p, .made = made }) catch f.over(p, .{ .code = .UNAVAILABLE, .message = "no memory" });
     }
 
     // (with locks of the connection's)
     fn made(owner: *anyopaque, stream: error{Unavailable}!*h2.Stream, _: []const u8) void {
         const p: *Part = @ptrCast(@alignCast(owner));
         const f = p.x.f;
-        const s = stream catch {
-            // (not here, where a connection of the client's could be waited for)
-            const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, unreached, .{p}) catch return;
-            return t.detach();
-        };
+        const s = stream catch return again_(p);
         f.lock();
+        if (p.far) |had| had.drop();
         p.far = s;
         const gone = p.x.gone;
         f.unlock();
         if (gone) if (std.Thread.spawn(.{ .stack_size = 1 << 20 }, cancels, .{s.keep()})) |t| t.detach() else |_| {};
     }
 
+    // (not by this thread, where a connection of the client's could be waited for)
+    fn again_(p: *Part) void {
+        const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, unreached, .{p}) catch return;
+        t.detach();
+    }
+
     fn unreached(p: *Part) void {
+        const f = p.x.f;
+        if (f.among != null and h2.clock() < p.until) {
+            // (the group is on its way to another server, or another is to lead it)
+            pause(20);
+            p.tries += 1;
+            f.lock();
+            const gone = p.x.gone;
+            f.unlock();
+            if (!gone) return f.calls_(p);
+        }
         p.x.f.over(p, .{ .code = .UNAVAILABLE, .message = "the group can't be reached" });
     }
 
@@ -652,7 +781,7 @@ const Front = struct {
                     if (!(x.s.send(data) catch false)) f.fails(x, .{ .code = .RESOURCE_EXHAUSTED, .message = "too many messages behind" });
                 } else if (p.first and x.reply == null) x.reply = gpa.dupe(u8, data) catch null;
             },
-            .closed => |how| f.over(p, how.status),
+            .closed => |how| if (how.retry and !p.taken and f.among != null) again_(p) else f.over(p, how.status),
         }
     }
 
@@ -741,7 +870,10 @@ const Front = struct {
             }
         } else null;
         const related = if (reads or k.related.len == 0) null else posted.get(k.related);
-        if (v == null) if (related) |b| return f.toAll(a, r, k.withData(b, n));
+        if (v == null) if (related) |b| {
+            if (f.among) |x| if (try x.k.pass(a, r)) |got| return got; // (see passOn)
+            return f.toAll(a, r, k.withData(b, n));
+        };
         const field = if (said) |x| x.field else k.keys[of].field;
         if (v == null) return web.Answer.text(a, 400, try std.fmt.allocPrint(a, "This server is split by {s}: say which, as in {s}?{s}=...", .{ try k.names(a), r.path, field }));
         if (k.needsRelated(of) and (related orelse @as([]const u8, "")).len == 0)
@@ -780,7 +912,13 @@ const Front = struct {
     };
 
     fn toOne(a: Allocator, r: *const web.Request, g: *Group) !web.Answer {
-        return g.near.ask(a, r) catch |e| if (e == error.Gone) unavailable(a, try std.fmt.allocPrint(a, "group {d} can't be reached", .{g.number})) else e;
+        const f = g.f;
+        if (f.among == null or f.isHere(g)) if (g.near.ask(a, r)) |got| return got else |e| if (e != error.Gone or f.among == null) return if (e == error.Gone) gone_(a, g) else e;
+        return (try f.among.?.page(a, r, g.number)) orelse gone_(a, g);
+    }
+
+    fn gone_(a: Allocator, g: *Group) !web.Answer {
+        return unavailable(a, try std.fmt.allocPrint(a, "group {d} can't be reached", .{g.number}));
     }
 
     /// Has each of n done at the same time.
@@ -824,7 +962,7 @@ const Front = struct {
     fn startPages(f: *Front, was: ?*const Keys) !void {
         const a = f.a;
         const n = @max(f.o.readers, 1);
-        const got = f.groups[0].near.ask(a, &.{ .method = "GET", .path = "", .target = "/%25group/config", .headers = &.{} }) catch return f.failed("group 1 can't be reached", .{});
+        const got = toOne(a, &.{ .method = "GET", .path = INSIDE ++ "config", .target = "/%25group/config", .headers = &.{} }, &f.groups[0]) catch return f.failed("group 1 can't be reached", .{});
         var conf = try std.json.parseFromSliceLeaky(Value, a, got.body, .{ .parse_numbers = false });
         // (as a group's, but that it runs nothing)
         for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes" }) |k| _ = conf.object.orderedRemove(k);
@@ -930,7 +1068,10 @@ const Front = struct {
 
         fn does(x: Needs, i: usize) void {
             if (x.body[i].len == 0) return;
-            x.got[i] = x.of[i].near.ask(x.arenas[i].allocator(), &.{ .method = "POST", .path = "", .target = "/%25group/state", .headers = &.{}, .body = x.body[i] }) catch null;
+            x.got[i] = toOne(x.arenas[i].allocator(), &.{ .method = "POST", .path = INSIDE ++ "state", .target = "/%25group/state", .headers = &.{}, .body = x.body[i] }, &x.of[i]) catch null;
+            if (x.got[i]) |y| if (y.status == 503) {
+                x.got[i] = null; // (it can't be reached)
+            };
         }
     };
 

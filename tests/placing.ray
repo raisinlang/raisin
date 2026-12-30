@@ -21,7 +21,7 @@ def settle(seed, random, w, servers, alive, want):
     """Moves until there is nothing to move: how many copies were made for it."""
     moved = 0
     for i in range(3000):
-        to = next_place(w["groups"], w["settled"], servers, alive, want, w["cores"])
+        to = next_place(w["groups"], w["settled"], [False for _ in w["groups"]], servers, alive, want, w["cores"])
         if to is not None:
             k, copies = to
             if not w["settled"][k]:

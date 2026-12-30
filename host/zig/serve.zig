@@ -135,9 +135,14 @@ pub const Options = struct {
             if (native) return false;
             o.readers = std.fmt.parseInt(u32, v, 10) catch return false;
             if (o.readers > 1000) return false;
+        } else if (after(x, "--%peers=")) |v| {
+            o.among.peers = v;
+        } else if (eql(u8, x, "--%founds")) {
+            o.among.founds = true;
         } else if (after(x, groups.GROUP)) |v| {
             if (native) return false;
             o.group = v;
+            o.among.group = std.fmt.parseInt(u16, v[0 .. std.mem.indexOfScalar(u8, v, '/') orelse v.len], 10) catch return false;
             try o.run.append(a, try with(a, "--keys=", v));
         } else if (!native and try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
@@ -219,7 +224,7 @@ const LACKS = [_][]const u8{ "--replace-after", "--balance", "--load", "--divide
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = Options{};
     var site: ?*const sites.Site = null;
-    if (!native and groups.wanted(args)) return groups.run(a, args);
+    if (!native and (groups.wanted(args) or try groups.joins(a, args))) return groups.run(a, args);
     if (native) {
         const about = try a.create(abouts.About);
         about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
