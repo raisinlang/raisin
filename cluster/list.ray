@@ -42,7 +42,7 @@ def next_list(state, members, reports, calm):
     servers = []
     for s in state["servers"]:
         r = reports.get(s["address"])
-        servers.append(s if r is None else dict(s, cores = r["cores"], rests = s["rests"] if s["rests"] == r["run"] else 0))
+        servers.append(s if r is None else dict(s, cores = r["cores"], rests = s["rests"] if (s["rests"] == r["run"]) == True else 0))
     if servers != state["servers"]:
         return dict(state, servers = servers), ""
     has = [_of(reports, k) for k in range(len(state["groups"]))]
@@ -70,11 +70,15 @@ def next_list(state, members, reports, calm):
                 return None, s["address"]
     return None, ""
 
-def asked_list(state, reports, what, value, n):
+def asked_list(state, reports, what, value, n, was = ""):
     """The list once somebody asked for that, and why not, or ""."""
     known = [s["address"] for s in state["servers"]]
     if what == "backups":
         return dict(state, backups = n), ""
+    if what == "split":
+        if state["split"] not in (was, value):
+            return state, "the events are split with other keys by now: " + state["split"]
+        return dict(state, split = value), ""
     if value not in known:
         return state, "the servers are " + ", ".join(known)
     if what == "rest":
@@ -99,8 +103,8 @@ def list_text(state, reports, options, since):
     has = [_of(reports, k) for k in range(len(groups))]
     of = range(len(groups))
     n = copies_wanted(state) - 1
-    lines = ["%d servers, %s, %d groups, --backups=%d%s" % (
-        len(state["servers"]), options, len(groups), state["backups"],
+    lines = ["%d server%s, %s, %d groups, --backups=%d%s" % (
+        len(state["servers"]), "" if len(state["servers"]) == 1 else "s", options, len(groups), state["backups"],
         " (%d until there are more servers)" % n if n < state["backups"] else "",
     )]
     for s in state["servers"]:
@@ -108,8 +112,7 @@ def list_text(state, reports, options, since):
         leads = [k for k in of if has[k][:1] == [a]]
         backs = [k for k in of if a in (has[k] or groups[k]["copies"]) and k not in leads]
         how = ("  away" + since.get(a, "") if a not in reports else "") + ("  leads nothing until it is started again" if s["rests"] else "") + ("  leaving" if s["leaving"] else "")
-        # (each copy runs the program: there are none yet that only keep the journal)
-        lines.append("%s  leads %s  backs up %s  keeps the journal of -%s" % (a, _said(leads), _said(backs), how))
+        lines.append("%s  leads %s  backs up %s%s" % (a, _said(leads), _said(backs), how))
     moving = [k for k in of if has[k] and ([s for s in groups[k]["copies"] if s in reports and s not in has[k]] or [s for s in has[k] if s not in groups[k]["copies"]])]
     if moving:
         lines.append("on the way to other servers: groups " + _said(moving))

@@ -5723,7 +5723,7 @@ event to the group of its FIELD:
   the events were split, which can't be changed afterwards but for keys that are added, nor can the journal
   of a server without `--independent-by` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
-- Not with it yet: several servers, and what changes a server while it runs or goes back (`--upgrade`, `--rollback`, `--backup`,
+- Not with it yet: what changes a server while it runs or goes back (`--upgrade`, `--rollback`, `--backup`,
   `--restore`): [design/clusters.md](design/clusters.md). For a new version of the program, stop the server and start it with that one.
 - Speed, on 4 cores that the 12 clients share: the exchange takes 900 orders a second whole, 1390 in 2 groups and 1400 in 3.
   Pages gain nothing from groups: 160 a second with 200 rows of 3 groups, and 267 whole; 877 that ask a component, and 1799 whole. With `--readers=2`: 288 and 1766.
@@ -5734,6 +5734,70 @@ event to the group of its FIELD:
   in which the exchange gives each symbol the same reports whole and split, and is
   then stopped and killed under load, and a shop shows the same
   pages. Where it is going: [design/load.md](design/load.md).
+
+### Groups on several servers
+
+Servers share the groups when they know of each other, as in "Backups" (`--join`, and the file `raisin-cluster`). Start the first:
+
+    raisin serve --independent-by=symbol --join=a.example:7000 --grpc=:50071 \
+      --descriptor_set=fix.binpb exchange.ray
+
+Copy its file `raisin-cluster` to each other server, and leave out `--independent-by` and `--join` there, and
+from then on on the first too:
+
+    raisin serve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
+
+A server that joins takes over its share of the groups, two at a time, while
+they go on taking events. Any server takes any request, and passes
+it on to the group's. A client may use one, or all.
+
+- `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be
+  changed, and no more servers can lead than there are groups. `--independent-by` too is known to those that join.
+- **Each group has backups of its own** (`--backups=N`, 2 by default), on different servers, and works as
+  in "Backups": one server leads it, the others that have it run the program too, and an event is answered once two of
+  three have it on disk. So any one server can fail: others lead its groups within a second or so, and when it is back,
+  and has what it missed, it leads its share again.
+- **Two servers** share the work, and each backs up the other's groups. If one
+  fails, its groups wait until it is back, or until you have the other lead them ("Failing over by hand": `--failover` is
+  for the list of the servers and for every group that nobody leads).
+- `--failover=HOST:PORT`, for a server that is there, has it hand over all that it leads. It leads nothing until it is started again.
+- **When servers come or go,** each gets as many groups to lead as the others, give or take one, and as many
+  backups, or, if they have more or fewer cores, as many for each core. As few as possible move for it. How busy
+  a group is doesn't count yet.
+- **Which servers there are,** and which groups each has:
+
+      $ raisin serve --servers exchange.ray
+      3 servers, --independent-by=symbol, 8 groups, --backups=2
+      a.example:7000  leads 1,4,5  backs up 2,3,6,7,8
+      10.0.0.6:7000  leads 2,3,6  backs up 1,4,5,7,8
+      10.0.0.7:7000  leads 7,8  backs up 1,2,3,4,5,6
+
+  It also says which are `away`, which groups are `on the way to other servers`, and which ones nobody leads.
+- **Removing a server** (`--remove=HOST:PORT`) has the others take over what it has, and then it ends, with status 0. One that is away can be removed too, unless
+  nobody leads one of its groups. One that is only stopped (SIGTERM) hands over the groups that it leads, and keeps its place.
+  The files of a group that has gone to other servers are put aside, in FILE.groupK.left. Nothing reads them.
+- A server that stays away isn't replaced by itself: remove it, and the others get the copies that are missing.
+- A group with two backups goes on while two of its three servers are there. When two servers
+  fail, the groups that are on both take no events, and their
+  requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
+- Servers join, are removed, and get groups while most of all servers are there (`--servers` says which are away). What is
+  answered doesn't need them.
+- A stream that comes from a group ends with `UNAVAILABLE` when another
+  server leads that group, also when that is because a server has joined. The
+  client asks again.
+- An event that several groups take (`--related-by`) goes by the server that leads the list, which gives all of them one order.
+- **Keys are added** by starting one of the servers with the longer list, while the others go on: they take it over.
+- A server that ran alone with `--independent-by` can be the first of several: start it with
+  `--join`, and the same `--journal`, and it goes on from there. One that lost its disk is started with the same command, and
+  gets its files from the others. If it is the first one of `--join` and all others are away, it
+  begins anew, without events. So start the others first.
+- Each copy runs the program, so a server needs the memory of all the groups that it leads or backs up. With three
+  servers and two backups, each has them all: that shares the answers and the pages, but not the work of the programs. From four servers on, that is shared too.
+- Code: host/zig/fronts.zig (the list of the servers, which is one more log), cluster/list.ray and cluster/placing.ray (who gets what), host/zig/cluster.zig (the connections, each of which says
+  its group first). Tests: tests/groups_servers.mjs, in which one server becomes four and then three
+  under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
+  raisin-cluster; tests/groups_related_servers.mjs; tests/groups_keys.mjs; tests/placing.ray. It hasn't
+  been run on several machines.
 
 ### A disk that is nearly full
 

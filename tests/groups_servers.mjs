@@ -54,8 +54,8 @@ const command = (...args) => new Promise((done) => execFile("bin/raisin", ["serv
 const about = async () => {
   const { text } = await command("--servers");
   const out = { moving: text.includes("on the way") };
-  for (const [, name, leads, backs, keeps, how] of text.matchAll(/^(\S+)  leads (\S+)  backs up (\S+)  keeps the journal of (\S+)(.*)$/gm)) {
-    out[names.indexOf(name)] = { of: [leads, backs, keeps].map((t) => (t === "-" ? [] : t.split(",").map(Number))), how: how.trim() };
+  for (const [, name, leads, backs, keeps, how] of text.matchAll(/^(\S+)  leads (\S+)  backs up (\S+)(?:  keeps the journal of (\S+))?(.*)$/gm)) {
+    out[names.indexOf(name)] = { of: [leads, backs, keeps ?? "-"].map((t) => (t === "-" ? [] : t.split(",").map(Number))), how: how.trim() };
   }
   return out;
 };

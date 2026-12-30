@@ -48,7 +48,8 @@ const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
 const Asked = struct {
-    what: enum { text, remove, backups, rest },
+    what: enum { text, remove, backups, rest, split },
+    was: []const u8 = "", // of split: how it was until now
     name: []const u8 = "",
     n: u32 = 0,
     a: Allocator,
@@ -361,7 +362,7 @@ pub const Fronts = struct {
                     q.text = try q.a.dupe(u8, got.text);
                     continue;
                 }
-                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n }) catch |e| return x.failed(r, e);
+                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n, q.was }) catch |e| return x.failed(r, e);
                 q.why = try q.a.dupe(u8, got.why);
                 if (got.why.len == 0 and !try x.agrees(a, got.list.?)) q.why = "this server doesn't lead the others any more";
             }
@@ -464,7 +465,7 @@ pub const Fronts = struct {
                 if (x.leads()) out.text = try x.hears(a, q.name, q.text);
                 return true;
             },
-            .remove, .backups, .rest => {
+            .remove, .backups, .rest, .split => {
                 if (!x.leads()) {
                     out.leads = false;
                     return true;
@@ -478,8 +479,9 @@ pub const Fronts = struct {
                 var y = Asked{ .what = switch (q.op) {
                     .remove => .remove,
                     .rest => .rest,
+                    .split => .split,
                     else => .backups,
-                }, .name = q.name, .n = q.n, .a = a };
+                }, .name = q.name, .was = q.text, .n = q.n, .a = a };
                 x.asks_(&y);
                 out.why = y.why;
                 return true;
@@ -606,6 +608,7 @@ pub const Fronts = struct {
     pub fn starts(x: *Fronts) void {
         while (true) : (pause(50)) {
             const l = x.now().?;
+            if (x.opened.load(.acquire)) x.f.takesKeys(gpa, l.split) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
             for (x.f.groups) |*g| {
                 const p = l.groups[g.number - 1];
                 if (!isIn(p.copies, x.k.address) or x.f.hasChild(g)) continue;
@@ -634,6 +637,27 @@ pub const Fronts = struct {
             x.f.waitUp(g);
             x.f.begun = true;
         }
+    }
+
+    /// Has all servers split the events so from now on: with more keys than until now.
+    pub fn splits(x: *Fronts, was: []const u8, split: []const u8) !void {
+        const until = clock() + 60_000;
+        while (clock() < until) : (pause(100)) {
+            const to = x.k.leader();
+            if (to.len == 0) continue;
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const got = clusters.questionTo(&x.k.pool, arena.allocator(), to, 0, x.k.key, .{ .op = .split, .name = split, .text = was }) catch continue;
+            if (!got.leads) continue;
+            if (got.why.len > 0) {
+                x.f.why = try gpa.dupe(u8, got.why);
+                return error.Failed;
+            }
+            while (!eql(u8, x.now().?.split, split)) pause(10);
+            return;
+        }
+        x.f.why = "no server leads the others, to add a key to how the events are split";
+        return error.Failed;
     }
 
     /// Can each group be reached by now?

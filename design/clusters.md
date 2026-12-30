@@ -96,7 +96,7 @@ A copy that comes to that entry without the files gets another's whole journal.
 
 ## Groups on several servers
 
-(Not built yet.) **Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
+**Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
 as for the groups of a server alone. So all that is said above, from the lead given by hand to a copy that lacks too much, is there for each group already. What is new is in the process in front:
 
 - **The list.** The fronts agree on one more log, without a program: which servers there are, `--backups`, the keys, how many groups, and for each group which servers are to have a copy, the one that

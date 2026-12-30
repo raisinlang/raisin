@@ -1,7 +1,7 @@
 // Test of a server split by two independent keys (--independent-by=order_id,account;
 // EXTENSIONS.md, "Groups"; host/zig/keys.zig): tests/groups/positions, whose orders are
 // taken by their own groups, and the positions of their accounts by the
-// accounts'. A key is added to a server that has events; what
+// accounts'. A key is added to a server, and to a cluster, that have events; what
 // would have events go elsewhere than before is refused.
 //
 //   node tests/groups_keys.mjs
@@ -126,5 +126,31 @@ same("an account's page, after a restart", await get(again, "/account?account=bo
 await again.stop("SIGTERM");
 await refused("the keys of before", "keys can only be added", "--independent-by=order_id", "--related-by=symbol");
 
-if (!failed) console.log("groups_keys: ok (orders and accounts, each by a key of its own; a key added to a server)");
+// ---- a key that is added to a cluster, by starting one of its servers with it
+const names = [0, 1].map((i) => `localhost:${base + 20 + i}`);
+const member = (i, ...keys) => make(`s${i + 1}`, base + 8 + 2 * i, `--join=${names[0]}`, `--address=${names[i]}`, `--cluster=${dir}/cluster`, ...keys);
+const [s1, s2] = [member(0, "--independent-by=order_id", "--related-by=symbol", "--groups=2"), member(1)];
+await start(s1);
+await start(s2);
+await trade(s2, "A");
+await s1.stop("SIGTERM");
+const more = member(0, "--independent-by=order_id,account", "--related-by=symbol");
+await start(more);
+const taken = async () => {
+  for (let k = 0; k < 100; k++) {
+    if ((await get(s2, "/account?account=bob"))[0] === 200) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+};
+if (!(await taken())) bad(`the other server doesn't take in the key: ${readFileSync(s2.log, "utf8").slice(-600)}`);
+await trade(s2, "B");
+await until("positions, in the cluster, once they have a key", more, once);
+await trade(more, "C");
+await until("positions, by way of either server", s2, twice);
+const servers = spawnSync("bin/raisin", ["serve", "--servers", `--cluster=${dir}/cluster`, `--join=${names[0]}`, program.program], { encoding: "utf8" });
+if (!servers.stdout.startsWith("2 servers, --independent-by=order_id,account --related-by=symbol, 2 groups, --backups=2 (1 until there are more servers)\n")) bad(`--servers: ${servers.stdout}${servers.stderr}`);
+await Promise.all([more, s2].map((s) => s.stop("SIGTERM")));
+
+if (!failed) console.log("groups_keys: ok (orders and accounts, each by a key of its own; a key added to a server, and to a cluster of two)");
 process.exit(failed ? 1 : 0);

@@ -161,10 +161,10 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report, rest },
+    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report, rest, split },
     name: []const u8 = "",
     n: u32 = 0,
-    text: []const u8 = "", // of a report
+    text: []const u8 = "", // of a report; or how the events were split until now
 };
 
 pub const About = struct {
