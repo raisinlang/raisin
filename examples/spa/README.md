@@ -1,8 +1,8 @@
 # Spa appointments
 
-A port of spa, a spa's booking site, to bin/raisinserve (without its text messages):
+A port of spa, a spa's booking site, to bin/raisin serve (without its text messages):
 
-    bin/raisinserve examples/spa/spa.ray
+    bin/raisin serve examples/spa/spa.ray
 
 - calendar.ray: dates, New York local time (with DST) and the NOAA
   sunset calculation the zmanim library does, in plain Raisin.

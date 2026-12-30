@@ -5,7 +5,7 @@
 //! same V8. This answers what serve/host.ray asks. Connections have threads of
 //! their own (web.zig), whose requests wait for that one.
 //!
-//! What host/serve/main.go does, for one server: no groups, copies or readers.
+//! What host/zig/serve.zig does, for one server: no groups, copies or readers.
 const std = @import("std");
 const files = @import("files.zig");
 const command = @import("command.zig");
@@ -220,7 +220,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
             }
             const name = x[0 .. std.mem.indexOfScalar(u8, x, '=') orelse x.len];
             for (LACKS) |y| if (eql(u8, name, y)) {
-                say("{s} is not in this server yet: bin/raisinserve has it", .{name});
+                say("{s} is not in this server yet (design/clusters.md)", .{name});
                 return 2;
             };
             say("unknown option {s}", .{x});
@@ -714,7 +714,7 @@ pub const Serve = struct {
         } else if (o.fresh) return s.failed("--fresh is for --mode=play with a --journal", .{});
         if (o.journal.len > 0) {
             if (files.exists(try with(a, o.journal, ".groups")))
-                return s.failed("the events of {s} are in groups: bin/raisinserve serves it, with the --independent-by that it was made with (--journal=none runs the program without them)", .{o.journal});
+                return s.failed("the events of {s} are in groups, which this server has none of yet (design/clusters.md; --journal=none runs the program without them)", .{o.journal});
             if (!given and !try s.begun(o.journal)) say("the events are kept in {s} (--journal=none: nowhere)", .{o.journal});
             try s.lock(try with(a, o.journal, ".lock"));
             // (a change of its files that was cut short is finished before

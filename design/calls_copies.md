@@ -11,7 +11,7 @@ three small questions between Node and Go.
 flowchart LR
     c["Clients"] <--> g
     o["Other copies"] <-- "agree on lines" --> g
-    g["Go<br>(raisinserve)"] <-- "calls" --> s["Node: serve.ray and<br>the program, one thread"]
+    g["Go<br>(raisin serve)"] <-- "calls" --> s["Node: serve.ray and<br>the program, one thread"]
     s -- "1. may these lines count?<br>2. what changed" --> g
     g -- "3. what do you have<br>of these relations?" --> s
     g -- "what changed" --> r["Readers"]

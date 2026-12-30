@@ -413,9 +413,9 @@ def _release_before(path, cur):
         fail("%s has no saved state to go back to" % _day(prev))
     if cur.get("site") is not None:
         if not is_callable({"file": program_file(path, prev)}):
-            fail("%s was compiled before December 25, 2026: bin/raisinserve can't serve it any more" % _day(prev))
+            fail("%s was compiled before December 25, 2026: bin/raisin serve can't serve it any more" % _day(prev))
         if prev.get("site") is None:
-            fail("%s was recorded without what bin/raisinserve serves it from" % _day(prev))
+            fail("%s was recorded without what bin/raisin serve serves it from" % _day(prev))
     return prev
 
 def _report(w, got, mode, going):

@@ -47,7 +47,7 @@ const ask = (parts, { path = "/shop.Prices/Quote", headers = {}, on = session } 
   r.on("trailers", (h) => (status = h["grpc-status"] ?? status));
   r.on("data", (d) => (data = Buffer.concat([data, d])));
   r.on("error", () => {});
-  // (Go's server writes a message's fields in any order)
+  // (a message's fields may come in any order)
   r.on("close", () => done(`${status} ${data.toString("hex")}`.trim().replace(/^(0 0{8}10)(11.{16})(0a.*)$/, "$1$3$2")));
   (async () => {
     for (const p of parts) {

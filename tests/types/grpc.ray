@@ -1,5 +1,5 @@
 # descriptor_set: examples/grpc/shop.binpb
-# gRPC (EXTENSIONS.md, "gRPC"): the relations bin/raisinserve gives the
+# gRPC (EXTENSIONS.md, "gRPC"): the relations bin/raisin serve gives the
 # program are typed from the messages of shop.proto, and what it defines
 # for them is checked against them.
 

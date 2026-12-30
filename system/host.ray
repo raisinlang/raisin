@@ -2,7 +2,7 @@
 # host for what a program can't do (NOTES.md, "Host code in raisin"), and
 # is called by it. It isn't part of the language: these functions need a
 # host that answers them, which only our own hosts do, for our own
-# programs (serve/main.ray: host/serve_node.mjs, host/serve_web.mjs;
+# programs (serve/main.ray: host/zig/serve.zig, host/serve_web.mjs;
 # session/main.ray: host/system.mjs). In a program that people write, or a
 # REPL session, a question is only a file that isn't there.
 #

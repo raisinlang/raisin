@@ -17,7 +17,7 @@ const CACHE_DIR = "__wasmcache__";
 const NAMES = "<names>"; // (as wasmcache.mjs's)
 
 /// The options of raisin's own programs: recursive, and plain Starlark
-/// (starlark-go runs them too, and they compare with None).
+/// (any Starlark interpreter runs them too, and they compare with None).
 const TOOL_FLAGS = [_][]const u8{ "--recursion", "--starlarkcompat" };
 
 pub const Flags = []const []const u8;

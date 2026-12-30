@@ -1,7 +1,7 @@
 # upgrade.ray — another program in place of the one that a journal was made
 # with (a start with --releases; EXTENSIONS.md, "Upgrading a server"), at a
 # start (at_start), or without a stop (upgrade: --upgrade --live, which
-# bin/raisinserve --upgrade has its server run: host/serve/rollback.go).
+# bin/raisin serve --upgrade has its server run: host/zig/live.zig).
 #
 # The new program goes on from the state that the old one ended with, as
 # it was: what the two define is compared (compare.ray), which gives a plan

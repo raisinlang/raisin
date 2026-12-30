@@ -1,11 +1,10 @@
-// The Linux machines that a trial runs on (tools/copies/trial.mjs,
-// tools/groups/trial.mjs): reached with ssh, and given Raisin, which needs
+// The Linux machines that a trial runs on (tools/copies/trial.mjs): reached with ssh, and given Raisin, which needs
 // nothing installed there. What is made here is in kind.out; there, everything
 // is in trial.dir, in the home directory.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -20,7 +19,7 @@ export const fail = (text) => {
 export const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
 
 // what the trial is: { out, script, dir (the default), most (machines), ports (how many
-// from the port on it may use), peers (which of them the servers use among themselves), clients: [[name, directory in host/]], files }
+// from the port on it may use), peers (which of them the servers use among themselves), files }
 let kind;
 export const kindIs = (k) => (kind = k);
 
@@ -93,8 +92,9 @@ export async function setup(args) {
     const said = await must(m, "ssh", `uname -sm; nproc; awk '/^MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; node --version 2>/dev/null || echo none; if [ -e ${quote(trial.dir)} ] && [ ! -e ${quote(`${trial.dir}/${marker}`)} ]; then echo taken; fi`);
     const [system, cores, memory, node, taken] = said.trim().split("\n");
     if (taken) fail(`${m.ssh}: ~/${trial.dir} is there already, and isn't a trial's: give another --dir=NAME`);
-    m.arch = { "Linux x86_64": "amd64", "Linux aarch64": "arm64" }[system];
+    m.arch = { "Linux x86_64": "x64", "Linux aarch64": "arm64" }[system];
     if (!m.arch) fail(`${m.ssh}: it runs ${system}; want Linux on x86_64 or aarch64`);
+    if (process.platform !== "linux" || m.arch !== process.arch) fail(`${m.ssh}: it runs ${system}, and the server is built here, for ${process.platform} on ${process.arch}`);
     Object.assign(m, { cores: Number(cores), memory: Number(memory), node: Number(node.match(/^v(\d+)/)?.[1] ?? 0) >= nodeMajor });
   });
   // (one that runs would keep its files)
@@ -102,28 +102,24 @@ export async function setup(args) {
   mkdirSync(out, { recursive: true });
 
   console.log("building the server");
-  for (const arch of new Set(trial.machines.map((m) => m.arch))) {
-    for (const [name, from] of [["raisinhost", "."], ["raisinserve", "./serve"], ["healthclient", "./serve/healthclient"], ...kind.clients]) {
-      execFileSync("go", ["build", "-o", join(root, out, arch, "bin", name), from], { cwd: "host", stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOOS: "linux", GOARCH: arch } });
-    }
-  }
+  execFileSync("host/zig/build.sh", { stdio: "inherit" });
   const tar = (...args) => execFileSync("tar", args, { stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } });
   const files = execFileSync("git", ["ls-files", ".", ...["design", "examples", "tests", "tools", "web"].map((d) => `:!${d}`)], { encoding: "utf8" }) +
-    execFileSync("git", ["ls-files", ...kind.files], { encoding: "utf8" });
+    execFileSync("git", ["ls-files", "tools/grpc", ...kind.files], { encoding: "utf8" });
   writeFileSync(`${out}/files`, files);
   tar("-czf", `${out}/raisin.tgz`, "-T", `${out}/files`);
   for (const arch of new Set(trial.machines.filter((m) => !m.node).map((m) => m.arch))) await fetchNode(arch);
 
-  // (raisinserve's --cluster: where the first server is, and what lets the others in)
+  // (raisin serve's --cluster: where the first server is, and what lets the others in)
   writeFileSync(`${out}/cluster`, `join = ${peer(trial.machines[0])}\nsecret = ${randomBytes(32).toString("hex")}\n`, { mode: 0o600 });
 
   console.log("copying it to the machines");
-  await all(async (m, i) => {
+  tar("-czf", `${out}/bin.tgz`, "bin/raisin");
+  await all(async (m) => {
     const dir = quote(trial.dir);
     await must(m, "making its directory", `rm -rf ${dir} && mkdir -m 700 ${dir} && touch ${dir}/${marker}`);
     await must(m, "copying Raisin", `tar -xzf - -C ${dir}`, { input: `${out}/raisin.tgz`, seconds: 600 });
-    tar("-czf", `${out}/${i}.tgz`, "-C", `${out}/${m.arch}`, "bin");
-    await must(m, "copying the server", `tar -xzf - -C ${dir}`, { input: `${out}/${i}.tgz`, seconds: 600 });
+    await must(m, "copying the server", `tar -xzf - -C ${dir}`, { input: `${out}/bin.tgz`, seconds: 600 });
     await must(m, "copying the secret", `umask 077; cat > ${dir}/cluster`, { input: `${out}/cluster` });
     if (!m.node) await must(m, "copying Node", `mkdir ${dir}/node && tar -xzf - -C ${dir}/node --strip-components=1`, { input: `${out}/node-${m.arch}.tgz`, seconds: 600 });
   });
@@ -139,7 +135,7 @@ async function fetchNode(arch) {
     return Buffer.from(await r.arrayBuffer());
   };
   const sums = (await get("SHASUMS256.txt")).toString();
-  const [, sum, name] = sums.match(new RegExp(`^(\\w+)  (node-\\S+-linux-${arch === "amd64" ? "x64" : arch}\\.tar\\.gz)$`, "m")) ?? fail(`${from}: no Node for ${arch}`);
+  const [, sum, name] = sums.match(new RegExp(`^(\\w+)  (node-\\S+-linux-${arch}\\.tar\\.gz)$`, "m")) ?? fail(`${from}: no Node for ${arch}`);
   console.log(`getting ${name}`);
   const data = await get(name);
   if (createHash("sha256").update(data).digest("hex") !== sum) fail(`${name} isn't what its checksum says`);
@@ -151,7 +147,7 @@ async function fetchNode(arch) {
 // ending ends the server, if it runs, and waits for it. (/proc/PID/exe: the
 // number may be another program's after a restart of the machine.) KILL ends every
 // process of it at once, as when its machine fails.
-const isOurs = (pid) => `case "$(readlink /proc/${pid}/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*)`;
+const isOurs = (pid) => `case "$(readlink /proc/${pid}/exe 2>/dev/null)" in "$PWD"/bin/raisin*)`;
 const processes = `$(for p in /proc/[0-9]*; do ${isOurs("${p#/proc/}")} echo \${p#/proc/};; esac; done)`;
 export const ending = (signal) =>
   signal === "KILL"

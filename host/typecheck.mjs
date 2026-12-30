@@ -16,13 +16,13 @@
 // after the errors (to standard error).
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
-// --host=serve: the programs are serve/main.ray's (bin/raisinserve's,
+// --host=serve: the programs are serve/main.ray's (bin/raisin serve's,
 // compiled with --test), which has test_catch.
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
 // run with (as for host/run.mjs): the proto module's values are then
 // typed from its schema.
 // --forms=DIR: the HTML templates the programs are served with
-// (bin/raisinserve's --templates; its default is the program's directory):
+// (bin/raisin serve's --templates; its default is the program's directory):
 // a reactive variable that their forms post to is typed from the forms'
 // fields (EXTENSIONS.md, "Serving reactive programs"). Given to the
 // checker as --form=FILE, one for each .html file of DIR.

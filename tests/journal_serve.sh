@@ -1,7 +1,7 @@
 #!/bin/bash
-# Where bin/raisinserve keeps the events if --journal doesn't say, for a start and for
+# Where bin/raisin serve keeps the events if --journal doesn't say, for a start and for
 # what is done to a journal; and that one server at a time can use it
-# (host/serve/journal.go).
+# (host/zig/serve.zig).
 cd "$(dirname "$0")/.."
 serve=${RAISIN_SERVE:-bin/raisin serve}
 command -v curl > /dev/null || { echo "journal_serve: skipped (no curl)"; exit 0; }

@@ -40,4 +40,5 @@ fi
 
 h2=$(ZIG="$ZIG" sh ./nghttp2.sh)
 mkdir -p ../../bin
-$ZIG build-exe main.zig "$lib" "$h2" -lc $([ "$(uname -s)" = Linux ] && echo -lunwind) -O"${OPT:-ReleaseSafe}" -fstrip --name raisin -femit-bin=../../bin/raisin "$@"
+$ZIG build-exe main.zig "$lib" "$h2" -lc $([ "$(uname -s)" = Linux ] && echo -lunwind) -O"${OPT:-ReleaseSafe}" -fstrip --name raisin -femit-bin=../../bin/raisin.new "$@"
+mv ../../bin/raisin.new ../../bin/raisin # (one that runs goes on with its own)

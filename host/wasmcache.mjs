@@ -163,7 +163,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 /**
  * The compiler options of raisin's own tools (the compiler, the type
- * checker): recursive, and plain Starlark (starlark-go runs the compiler too, and
+ * checker): recursive, and plain Starlark (any Starlark interpreter runs the compiler too, and
  * they compare with None), so without contagious None.
  */
 export const TOOL_FLAGS = ["--recursion", "--starlarkcompat"];
@@ -300,8 +300,8 @@ export function compileWith(id, compilerBytes, src, flags, readFile) {
 export const SYSTEM_FLAGS = ["--test", "--recursion"];
 const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_FLAGS);
 
-/** serve/serve.ray and serve/grpc.ray, which bin/raisinserve runs
- *  (host/serve_node.mjs), and a browser (host/serve_web.mjs). */
+/** serve/serve.ray and serve/grpc.ray, which bin/raisin serve runs
+ *  (host/zig/serve.zig's as its own), and a browser (host/serve_web.mjs). */
 export const compileServe = () => compileSystem("serve");
 
 /** The base for programs compiled with flags (compiler/link.ray): runModule's

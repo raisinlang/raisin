@@ -88,7 +88,7 @@ def _str(x):
     return cast(x, str) ?? ""
 
 def is_callable(program):
-    """Can bin/raisinserve's server run that program? (One compiled before
+    """Can bin/raisin serve's server run that program? (One compiled before
     December 25, 2026 it can't.)"""
     return ask_files("callable", {"program": program}) is not None
 

@@ -4,7 +4,7 @@
 //! Another process that the server starts works that out while the program goes
 //! on (release/back.ray, upgrade.ray), then asks for it to be paused, and
 //! stopped, and makes the switch. The server then serves the release that is
-//! current. As host/serve/rollback.go, whose servers can be asked in the same way.
+//! current. As host/zig/live.zig, whose servers can be asked in the same way.
 const std = @import("std");
 const files = @import("files.zig");
 const c = std.c;

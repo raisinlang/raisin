@@ -22,7 +22,7 @@ typed. The cases below are about the defs, locals and parameters that
 run along the way.
 
 Every case was seen in a run: the types are the checker's output
-(`bin/raisinhost --recursion typecheck/main.ray --print`), and the None is
+(`bin/raisin --recursion typecheck/main.ray -- --print`), and the None is
 what `node host/run.mjs` printed, with an update on stdin where the case
 says "update".
 

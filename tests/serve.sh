@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"), or of
+# Test of bin/raisin serve (EXTENSIONS.md, "Serving reactive programs"), or of
 # $RAISIN_SERVE ("bin/raisin serve": tests/zig.sh): serves
 # examples/order/order.ray, sends it the requests below with curl, and
 # compares the responses (status line, Location, body) with

@@ -38,7 +38,7 @@
 #   --host=serve      for the programs that a host calls (serve/*, session/*, release/*, system/*, journal/*, tests/files/main.ray: test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
-#                     bin/raisinserve's default --templates)
+#                     bin/raisin serve's default --templates)
 # Each file's result, one line ("<file>: ok", "<file>: N type errors",
 # "<file>: <the syntax error>" or "<file>: exit S, <last line>"), must be exactly its line in
 # tests/typecheck_all.expected: so a file that now checks, or checks with

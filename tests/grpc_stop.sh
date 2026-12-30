@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test of gRPC health checks, and of stopping bin/raisinserve (EXTENSIONS.md,
+# Test of gRPC health checks, and of stopping bin/raisin serve (EXTENSIONS.md,
 # "gRPC"): tests/grpc_once/once.ray serves shop.Shop/Place, whose answers
 # wait for a form, and tests/grpc/caller.ray calls it. The server is told to
 # stop (SIGTERM) while a request waits: it says NOT_SERVING, takes no other,

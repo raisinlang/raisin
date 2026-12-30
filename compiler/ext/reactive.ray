@@ -4432,7 +4432,7 @@ def _r_unwritten(values, nodes, state, text):
 
 # ---- the change feed
 #
-# A host that asks ("\x00changes": host/run.mjs --changes, bin/raisinserve,
+# A host that asks ("\x00changes": host/run.mjs --changes, bin/raisin serve,
 # the REPL) is told, on its channel (_hprint), what each update that stood
 # changed, a line each:
 #   %x = <repr>      lone variable x's new value
@@ -6923,8 +6923,8 @@ def _r_key_text(v):
 
 def _r_key_of(says, name, v):
     """The independent key of v, a value (or a row) of the variable name, as
-    text, or None: that of the first field that it has (in host/serve/keys.go, keyField),
-    after the field's name and "=" if there are several."""
+    text, or None: that of the first field that it has (as
+    serve.ray's _key_for), after the field's name and "=" if there are several."""
     keys = says["keys"]
     base = name[:-len("_request")] if name.endswith("_request") else name
     for by in ([f for f, other in keys if name in other or base in other], [f for f, _ in keys]):
@@ -6985,7 +6985,7 @@ def _r_whose(values, at):
 
 def _r_half(spec, tag):
     """Which half a row with this tag goes to: 0, the one that is there, 1, the
-    new one, or None: both have it. (host/serve/divide.go says the same of an
+    new one, or None: both have it. (The server says the same of an
     event.)"""
     if tag == None:
         return None
@@ -6993,7 +6993,7 @@ def _r_half(spec, tag):
     if key == None:
         return 0 if spec["only"] != "" and related != spec["only"] else None
     # (what goes by another key than the first is in one group, whatever related
-    # value it has: host/serve/keys.go, needsRelated)
+    # value it has)
     if spec["only"] != "" and (related != spec["only"] or not key.startswith(spec["first"])):
         return 0
     if key in spec["goes"]:

@@ -1,7 +1,7 @@
 //! The room on the disk where a server's journal is, looked at every ten
 //! seconds (EXTENSIONS.md, "A disk that is nearly full"): when it is nearly
 //! full, events are refused before the program gets them, so that none fails
-//! halfway, until there is room again. As host/serve/room.go, for a server alone.
+//! halfway, until there is room again. As host/zig/room.zig, for a server alone.
 //!
 //!     low         full within three days at the rate of the week's fastest day, or under 10% of all
 //!     nearly full under 20 minutes of the fastest growth, or 200 MB

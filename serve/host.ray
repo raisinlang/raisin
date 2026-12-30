@@ -3,8 +3,7 @@
 # system/host.ray's.
 #
 # serve.ray is compiled to Wasm by raisin (serve/main.ray is the program),
-# and its host is bin/raisinserve (host/serve/main.go, through Node:
-# host/serve_node.mjs) or a browser (host/serve_web.mjs). These are the
+# and its host is bin/raisin serve (host/zig/serve.zig) or a browser (host/serve_web.mjs). These are the
 # questions that they answer.
 
 load("../system/host.ray", "ask", "ask_str", "json_encode")
@@ -35,8 +34,8 @@ def spawn(argv):
 
 def agree(lines):
     """Has the other copies of the server agree that lines are the journal's next
-    (host/serve/copies.go). It doesn't wait for that: the program may work on them, and
-    nothing leaves this process until they have (host/serve_node.mjs)."""
+    (host/zig/copies.zig). It doesn't wait for that: the program may work on them, and
+    nothing leaves this process until they have (host/zig/serve.zig)."""
     ask_str("agree", "\n".join(lines))
 
 def note_sent(record):
@@ -46,13 +45,13 @@ def note_sent(record):
 def answer_early(did):
     """Gives the host did, answers to requests as serve/grpc.ray's after()
     gives them, before the call ends: once what the program was given is on
-    disk, as anything that leaves (host/serve_node.mjs). The call's own value
+    disk, as anything that leaves (host/zig/serve.zig). The call's own value
     doesn't have them again."""
     ask_str("early", json_encode(did))
 
 def tell(n, more, lines):
     """What the program printed, lines, for its next n lines of input: for others
-    that follow it (host/serve/readers.go, copies.go). more: that isn't all, and
+    that follow it (host/zig/copies.zig). more: that isn't all, and
     the rest comes with an n of 0."""
     ask_str("told", "%d%s\n%s" % (n, "+" if more else "", "\n".join(lines)))
 

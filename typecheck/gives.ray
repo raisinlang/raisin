@@ -2,7 +2,7 @@
 # the program refers to it by its name, and it is an error if it doesn't fit
 # that (EXTENSIONS.md, "Names that something outside refers to").
 #
-#   give a Place_response:       what bin/raisinserve sends as the message that
+#   give a Place_response:       what bin/raisin serve sends as the message that
 #       ...                      method Place answers with (--descriptor_set)
 #   give open_count : ...        what a page shows as $open_count (--form)
 #   give def orders_of(who):     a component that a page asks,
@@ -150,11 +150,11 @@ def _unknown(st, name, at, reads, defined):
         why.append("the services aren't given (--descriptor_set=FILE)")
     report(st, at, "give " + name + ": " + ", and ".join(why) + hint(name, [n for n in names if n not in defined and n not in _OF_THE_SERVER]))
 
-# (what bin/raisinserve gives every page: serve/serve.ray)
+# (what bin/raisin serve gives every page: serve/serve.ray)
 _OF_THE_SERVER = ("me", "query", "error", "messages", "transaction")
 
 def _grpc_names(pool):
-    """The names of what a program gives bin/raisinserve."""
+    """The names of what a program gives bin/raisin serve."""
     return [m + suffix for m in pool["methods"] for suffix in GRPC_OUT if type(grpc_role(pool, m + suffix)) != "NoneType"]
 
 # ---- without `give`

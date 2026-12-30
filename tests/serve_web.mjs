@@ -1,4 +1,4 @@
-// serve_web.mjs — test of bin/raisinserve's web platform as a browser runs
+// serve_web.mjs — test of bin/raisin serve's web platform as a browser runs
 // it (host/serve_web.mjs, NOTES.md "Serving in a browser"), in Node: the
 // requests tests/serve.sh makes of examples/spa/, answered by serve.ray
 // compiled to Wasm, with the program compiled and run by the compiler's

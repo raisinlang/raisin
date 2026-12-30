@@ -7,7 +7,7 @@
 # and shows "Looking up..." meanwhile.
 #
 # The I/O is the host's: a call is a new member of Define_call (as
-# bin/raisinserve does for gRPC), its result a member of Define_reply or,
+# bin/raisin serve does for gRPC), its result a member of Define_reply or,
 # for an error, Define_failure (given here on standard input, as the
 # server would). The request is a definition with a trigger, `request on
 # look_up`: only a click computes it, with a snapshot of the word and of
@@ -39,7 +39,7 @@ NONE = struct(n = 0, word = "")
 sent : request ?? NONE
 busy : sent.n > answered
 
-a Define_call:                # each new member is a call (bin/raisinserve: gRPC)
+a Define_call:                # each new member is a call (bin/raisin: gRPC)
     word: sent.word
 shown1 : ("call", Define_call.id, repr(Define_call.word)) if Define_call else None
 

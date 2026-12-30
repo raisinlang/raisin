@@ -1,6 +1,6 @@
 //! Protocol buffers for the server's gRPC (grpc.zig): messages of the types in a
 //! descriptor set, from bytes to the program's values as its input has them,
-//! and from values as JSON to bytes. As host/serve/grpc.go's fields and
+//! and from values as JSON to bytes. As host/zig/grpc.zig's fields and
 //! toMessage. (A program's own `proto` module is lib/proto.ray.)
 const std = @import("std");
 

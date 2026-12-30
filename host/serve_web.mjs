@@ -1,11 +1,11 @@
-// serve_web.mjs — bin/raisinserve's web platform, in a browser (NOTES.md,
+// serve_web.mjs — bin/raisin serve's web platform, in a browser (NOTES.md,
 // "Serving in a browser"): serve/serve.ray, compiled to Wasm (serve/main.ray,
 // host/wasmcache.mjs's compileServe; web/build.mjs), answers requests that a
 // service worker (web/serve_sw.js) hands it, and the reactive program runs
 // here too, compiled by the compiler's Wasm. Nothing in it needs a server,
 // nor Node: tests/serve_web.mjs runs it in Node all the same.
 //
-// What host/serve/main.go gives serve.ray, this gives it through the
+// What host/zig/serve.zig gives serve.ray, this gives it through the
 // files of the module (serve/host.ray's /%host/ questions):
 //
 // - Files: a Map of absolute paths to bytes (the program, its templates,
@@ -27,7 +27,7 @@
 //   their Set-Cookie headers), so the cookies serve.ray sets are kept
 //   here, in a jar of its own (in the store, so a session outlasts the
 //   page), and sent with each request, as a browser would.
-// - Password hashes and cookie signatures (host/serve/auth.go's): PBKDF2
+// - Password hashes and cookie signatures (host/zig/auth.zig's): PBKDF2
 //   and HMAC with SHA-256, here in JavaScript, since the browser's
 //   (crypto.subtle) answer only asynchronously, and serve.ray asks in the
 //   middle of a request. The secret key is in the store.
@@ -144,13 +144,13 @@ const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).jo
 const random = (n) => crypto.getRandomValues(new Uint8Array(n));
 const sameBytes = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-export const PBKDF2_ITERATIONS = 200000; // (host/serve/auth.go's)
+export const PBKDF2_ITERATIONS = 200000; // (host/zig/auth.zig's)
 
 // ---- the path a site is served under
 
 /**
  * The site's paths are its own (`/`, `/pick_time?...`: a site of
- * bin/raisinserve's is at the root of its host); under base (a path, no
+ * bin/raisin serve's is at the root of its host); under base (a path, no
  * "/" at its end), a page's root-relative links, its forms' actions and a
  * redirect's Location get base in front.
  */
@@ -187,7 +187,7 @@ function parseSetCookie(line, now) {
  *             templates, /raisin/serve/admin.css and admin.js)
  *   store     {get(key), set(key, value)}: what is kept between visits,
  *             synchronously (web/serve_sw.js keeps it in IndexedDB)
- *   log(text) what serve.ray and the program print (bin/raisinserve's
+ *   log(text) what serve.ray and the program print (bin/raisin serve's
  *             standard output and error)
  *   now()     milliseconds since 1970 (default Date.now)
  */
@@ -209,7 +209,7 @@ export class WebServer {
   }
 
   /**
-   * Start the program, as host/serve/main.go does: config as main.go's
+   * Start the program, as host/zig/serve.zig does: config as main.go's
    * (program, templates, journal: the data directory's file, id), but run,
    * which defaults to run.mjs's path under /raisin. Throws an Error with
    * what went wrong (a type error, the program's failure).

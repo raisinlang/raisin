@@ -1,5 +1,5 @@
 //! What serve/serve.ray needs for users (EXTENSIONS.md, "Users"): password
-//! hashes, and signed session cookies. As host/serve/auth.go, whose hashes
+//! hashes, and signed session cookies. As host/zig/auth.zig, whose hashes
 //! and cookies these are.
 const std = @import("std");
 const files = @import("files.zig");

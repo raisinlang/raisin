@@ -1,5 +1,5 @@
 #!/bin/bash
-# Rolling back a server (bin/raisinserve --rollback; tests/rollback.sh: what
+# Rolling back a server (bin/raisin serve --rollback; tests/rollback.sh: what
 # it does in general): a client of examples/grpc's shop.Prices, and the
 # server it calls. The calls and answers that the new release sent stay as
 # they were sent, and none is made again; the old release's pages are

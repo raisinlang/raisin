@@ -46,7 +46,7 @@ const same = (what, got, want) => {
 };
 const [command, ...first_] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 const only = process.argv[2]; // (a part's name)
-const options = process.argv.slice(3); // (raisinserve's, for ledger)
+const options = process.argv.slice(3); // (raisin serve's, for ledger)
 const running = new Set();
 ["SIGINT", "SIGTERM"].forEach((s) => process.on(s, () => process.exit(1)));
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
@@ -152,7 +152,7 @@ class Copies {
     [0, 1, 2].forEach((i) => console.log(this.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
     process.exit(1);
   }
-  // runs raisinserve beside copy i, for a rollback or an upgrade
+  // runs raisin serve beside copy i, for a rollback or an upgrade
   ask(i, ...options) {
     return new Promise((done) => {
       const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
@@ -413,7 +413,7 @@ async function checks() {
 
 // The leader is cut off from the others at random moments, while clients
 // place orders: it may have worked on some that the others then never heard of
-// (host/serve/copies.go, mend), or that the next leader has too.
+// (host/zig/copies.zig, mend), or that the next leader has too.
 async function cut() {
   const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=20", "tests/copies/ledger.ray"]);
   const file = (i) => `${dir}/cut${i}`;

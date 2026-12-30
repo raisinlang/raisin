@@ -1472,7 +1472,7 @@ def first_leaf(mc, fc, e):
 
 def last_leaf(mc, fc, e):
     """Position of the last instruction with a source position that
-    starlark-go runs to evaluate e, or None."""
+    any Starlark interpreter runs to evaluate e, or None."""
     k = e["kind"]
     if k == "%code":
         orig = e["orig"]

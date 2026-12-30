@@ -43,7 +43,7 @@ function number(n) {
   return Buffer.from([...out, 0x40 + n]);
 }
 
-// What hash_password makes (host/serve/auth.go), wherever it was copied to.
+// What hash_password makes (host/zig/auth.zig), wherever it was copied to.
 const HASH = /pbkdf2_sha256\$\d+\$[\w+/=-]+\$[\w+/=-]+/g;
 
 // line (a Buffer), without the hashes of users' passwords in it.

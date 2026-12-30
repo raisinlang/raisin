@@ -1,4 +1,4 @@
-# tests/exchange.sh: raisinserve refuses it. Many reports go on one stream, so
+# tests/exchange.sh: raisin serve refuses it. Many reports go on one stream, so
 # what names the stream can't be an id field.
 fix = proto.file("fix.proto")
 

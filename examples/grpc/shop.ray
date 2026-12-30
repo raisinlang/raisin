@@ -2,7 +2,7 @@
 # asks shop.Prices/Quote (prices.ray) the price of the order's first item
 # before it answers. EXTENSIONS.md, "gRPC".
 #
-#   bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
+#   bin/raisin serve --addr=none --descriptor_set=examples/grpc/shop.binpb \
 #       --grpc=localhost:50062 --grpc_target=shop.Prices=localhost:50061 \
 #       examples/grpc/shop.ray
 #

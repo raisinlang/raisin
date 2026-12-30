@@ -1,7 +1,7 @@
 # starlark-go's own tests
 
 `node tests/upstream/run.mjs` runs the test scripts that ship with
-go.starlark.net (the version `host/go.mod` pins) against raisin. test.sh
+go.starlark.net (commit in recorded.json; the files are in starlark-go/, with their license) against raisin. test.sh
 runs it too.
 
     node tests/upstream/run.mjs              # all files
@@ -9,10 +9,8 @@ runs it too.
     node tests/upstream/run.mjs -v           # every verdict's details
     RUNFLAGS=--compiler=out/stage2.wasm node tests/upstream/run.mjs   # another compiler
 
-It needs `bin/raisinhost`, `bin/upstreamhost`
-(`cd host && go build -o ../bin/upstreamhost ./upstream`, which test.sh
-does) and the starlark-go source, found with `go list -m` in host/ (or set
-`STARLARK_GO_DIR`). Results: `out/upstream/report.txt`,
+How starlark-go itself does on each chunk is recorded in recorded.json, for those where it isn't what the chunk expects.
+Results: `out/upstream/report.txt`,
 `out/upstream/results.json`; each chunk's files are in
 `out/upstream/<file>-<chunk>/`.
 
@@ -24,8 +22,7 @@ As starlark-go's TestExecFile, TestResolve and TestParseErrors:
   function, int, list, misc, set, string, tuple, recursion, while: compiled
   with `--test` and run.
 - starlark/testdata/proto.star, with the descriptor pool starlark-go's test
-  gives it (starlark/testdata/proto/test.fds: `-descriptor_set` for
-  bin/upstreamhost, `--descriptor_set` for the compiler); raisin compiles
+  gives it (starlark/testdata/proto/test.fds: `--descriptor_set`); raisin compiles
   a copy without the Go test's `load("proto.star", "proto")` (proto is
   predeclared).
 - starlark/testdata/time.star: likewise a copy without its
@@ -50,13 +47,13 @@ chunk 34 is all about hasfields and shows as n/a.
 
 Files are split into chunks at `---` lines; `### "regexp"` on a line means
 that line must fail with a matching error (as
-go.starlark.net/internal/chunkedfile). Every chunk runs three ways:
+go.starlark.net/internal/chunkedfile). Every chunk runs in raisin, and two ways of running it in starlark-go are recorded:
 
-- **upstream**: `bin/upstreamhost -options=file`, starlark-go with only the
+- **upstream** (recorded): starlark-go with only the
   dialect options the chunk names (`option:set` etc.). This checks the
   harness: these all pass except the hasfields chunk.
-- **reference**: `bin/upstreamhost -options=raisin`, starlark-go with
-  raisin's dialect (as bin/raisinhost and the compiler: starlark-go's
+- **reference** (recorded): starlark-go with
+  raisin's dialect (starlark-go's
   defaults, set on; GlobalReassign, While and TopLevelControl together if
   the chunk names any of them, and Recursion if it names recursion;
   raisin then gets `--globalreassign` / `--recursion` too) and
@@ -67,8 +64,7 @@ go.starlark.net/internal/chunkedfile). Every chunk runs three ways:
 `load("assert.star", "assert", "freeze")` finds `tests/upstream/assert.star`,
 copied next to each chunk: starlark-go's starlarktest/assert.star on five
 test-only builtins that only `--test` programs see (TEST_BUILTINS in
-compiler/codegen.ray; add_test_builtins in lib/builtins.ray;
-bin/upstreamhost has the same):
+compiler/codegen.ray; add_test_builtins in lib/builtins.ray):
 
     test_catch(f)          f()'s error message, or None
     test_error(msg)        report an assertion failure and carry on

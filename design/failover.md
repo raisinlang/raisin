@@ -1,10 +1,12 @@
 # Failover for Raisin servers
 
+**This was built twice.** What is described here ran in a server written in Go, which is gone (its last version has the tag [go-server](https://github.com/raisinlang/raisin/tree/go-server)). `bin/raisin serve` has backups, upgrades and failover, built as [clusters.md](clusters.md) says; groups are still to come.
+
 **Status: built.** The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Backups", and "Groups on several servers" for
 a program whose flow is split into groups. This is all about copies: what each does, what they cost, and what happens when one
 fails. [load.md](load.md) is about taking more load, and how it uses those copies.
 
-Three copies of `raisinserve`, each on its own machine, keep the same journal. One of them, the leader, takes every
+Three copies of `raisin serve`, each on its own machine, keep the same journal. One of them, the leader, takes every
 event, and answers only once the event is on the disks of two copies. If the leader dies, another leads, which
 already has the program's state in memory.
 
@@ -114,7 +116,7 @@ goes on alone, and has it noted first that the backup is behind.**
 
 ## Failing over by hand
 
-`raisinserve --failover` has the backups lead for every server that is away.
+`raisin serve --failover` has the backups lead for every server that is away.
 
 - **What it goes by** is the note of which backups are in step. If the server that kept the list is lost too, as with two servers it always may be, nobody
   knows. Then, and if the backup was behind, it wants `--accept-loss`.
@@ -196,7 +198,7 @@ own process ([calls.md](calls.md)), so compare them only with each other.
 
 ## What is different with copies
 
-All of it is in `raisinserve`; the language and programs stay as they are.
+All of it is in `raisin serve`; the language and programs stay as they are.
 
 | Part | With copies |
 | --- | --- |

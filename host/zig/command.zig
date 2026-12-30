@@ -318,7 +318,7 @@ pub const Command = struct {
         }
         const recording = o.journal != null and o.releases;
         if (o.upgrade != .no and (!recording or !o.live or o.@"resume")) {
-            files.put(2, "raisin: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
+            files.put(2, "raisin: --upgrade is for bin/raisin serve --upgrade, whose server it asks\n");
             return 2;
         }
         if (o.@"resume" and (!recording or !native and file != null)) return c.wrong("--resume needs --journal=FILE and --releases, and no program", .{});

@@ -2,7 +2,7 @@
 #
 # Days are counted from 1970-01-01 (day 0, a Thursday); times of day are
 # minutes after midnight, local; instants are seconds since 1970 (UTC),
-# as raisinserve's `time` is.
+# as raisin serve's `time` is.
 
 DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
@@ -164,7 +164,7 @@ def hhmm(text):
     return (int(h) * 60 + int(m)) ?? -1
 
 def from_rfc3339(text):
-    """The instant of "2026-12-10T20:00:00Z" (UTC, as raisinserve gives a
+    """The instant of "2026-12-10T20:00:00Z" (UTC, as raisin serve gives a
     request's time), or 0."""
     date, t, rest = text.partition("T")
     day = from_iso(date)

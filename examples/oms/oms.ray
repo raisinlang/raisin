@@ -2,7 +2,7 @@
 # against the market's prices before they go out, and filled by its broker
 # (oms.proto).
 #
-#   bin/raisinserve --descriptor_set=examples/oms/oms.binpb \
+#   bin/raisin serve --descriptor_set=examples/oms/oms.binpb \
 #       --grpc=localhost:50081 examples/oms/oms.ray
 #
 # The market sends each symbol's latest price (Price); the firm's traders
@@ -16,7 +16,7 @@
 # the OMS can be split by the order, with a symbol's prices given to every
 # group (EXTENSIONS.md, "Groups"):
 #
-#   bin/raisinserve --independent-by=order_id --related-by=symbol --groups=4 ...
+#   bin/raisin serve --independent-by=order_id --related-by=symbol --groups=4 ...
 #
 # Then a busy symbol's orders are taken on several cores, and each group
 # keeps every symbol's prices and halts: that is the work that is done

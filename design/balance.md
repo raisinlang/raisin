@@ -1,5 +1,7 @@
 # Keeping the load even
 
+**This is the plan for `bin/raisin serve`, which has none of it yet** but the backups of one group: [clusters.md](clusters.md) says in which order it comes. "Built" below is about the server written in Go that had it, whose last version has the tag [go-server](https://github.com/raisinlang/raisin/tree/go-server).
+
 **Status: steps 1 to 5 and 7 are built, the rest is proposed** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
@@ -8,7 +10,7 @@ in the quietest hour of the week, one server looks at the busiest minutes and ch
 helps. If a server's disk or memory runs low, or a server is lost, it doesn't wait for the night. There is
 nothing to configure and nothing else to run.
 
-    $ raisinserve --load exchange.ray
+    $ raisin serve --load exchange.ray
     last 7 days, busiest hour Tuesday 9:00   3 servers, 8 groups by symbol, 2 backups each
     group  orders/s  busy  in bursts  half within  99% within  longest  busiest keys       led by
     3           182   52%        81%       4.1 ms       38 ms    2.1 s  ACME 44%, BOLT 9%  a.example:7000
@@ -22,8 +24,8 @@ nothing to configure and nothing else to run.
     ...
     next change: divide group 3 (tonight, 3:00): room for 1.9 times
 
-(Invented numbers, to show the form. All but dividing is built: [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is),
-[Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).)
+(Invented numbers, to show the form. All but dividing is built: [How busy a server is](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#how-busy-a-server-is),
+[Moving work by itself](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#moving-work-by-itself).)
 
 ## Words
 
@@ -154,7 +156,7 @@ a group and when to say that there is no room.
 
 ## Backups
 
-    raisinserve --backups=1 --independent-by=symbol --join=a.example:7000 exchange.ray
+    raisin serve --backups=1 --independent-by=symbol --join=a.example:7000 exchange.ray
 
 `--backups=N` says how many other servers have each group. It is given to any one server, holds for all of them, and can be changed later. The default is 2.
 
@@ -212,7 +214,7 @@ low. There are two levels:
 | Memory | Less is free than twice the week's biggest rise within ten minutes, or under 15% of all | Under 5% |
 | Disk | It would be full within three days, at the rate of the week's fastest day, or under 10% is free | Less is free than 20 minutes of the week's fastest growth, or under 200 MB |
 
-**Low memory.** The first of these that is enough (3 and 4 are built: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself)):
+**Low memory.** The first of these that is enough (3 and 4 are built: [Moving work by itself](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#moving-work-by-itself)):
 
 1. Fewer processes for pages on that server. Nothing moves.
 2. A [reader](#readers) there ends. No order needs it.
@@ -301,7 +303,7 @@ Of these the first two are built. A division needs a server that has room in bur
 **When servers come or go** each gets its share by its cores, by number and not by load: what a server joins for is to be used at once, and nobody has measured it.
 That undoes the moves of earlier nights where they are in the way, and the next nights find them again. In a simulation of 60 made-up clusters (three to five servers with 2, 4 or
 8 cores, 2 to 11 groups) the busiest server was 1.8 times less busy when shared by cores instead of by number, and another 1.07 times
-by the moves (host/serve/balance_test.go).
+by the moves.
 
 - **One change a night,** and one reader. Then the next day shows what that one did. Only low disk or memory and lost backups add more.
 - **It checks itself.** After a day it compares the bursts of that day with those of the same day a week before.
@@ -309,7 +311,7 @@ by the moves (host/serve/balance_test.go).
   and doesn't try it again for four weeks. A move that was for disk or memory isn't taken
   back, and a division stays, as two groups can't be joined.
 - **It is in the log,** and `--load` lists the changes of the last week with what they did.
-- **Off or by hand:** `--balance=off` for any server; `raisinserve --balance=now exchange.ray` doesn't wait for the night, and `--divide=3` divides a group
+- **Off or by hand:** `--balance=off` for any server; `raisin serve --balance=now exchange.ray` doesn't wait for the night, and `--divide=3` divides a group
   at once.
 - It needs two days of measurements before its first change, and looks at seven when there are.
 
@@ -442,7 +444,7 @@ flowchart LR
     a -- "a full copy, less ACME's rows" --> c["Group 9<br>BOLT, CORE"]
 ```
 
-This is built: [Dividing a group](../EXTENSIONS.md#dividing-a-group) says what it does, and which rows go where.
+This is built: [Dividing a group](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#dividing-a-group) says what it does, and which rows go where.
 
 - **The new group is a group from the start,** with its own journal, copies and leader. That leader pulls each line that the other's copies have agreed on, and proposes it to its own.
 - **The division is one line in the other group's journal.** The new one gets that line too, marked as its own half's. So every copy, replay and rollback does the same at the same event, and the
@@ -547,13 +549,13 @@ These are guesses that nobody has confirmed:
 Sizes are guesses.
 
 1. **Refusing in time** (built): the critical level for the disk, for a server alone and in a cluster.
-2. **Measuring,** and `--load` (built): [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).
+2. **Measuring,** and `--load` (built): [How busy a server is](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#how-busy-a-server-is).
 3. **`--backups=N` and `--failover`** (built): [failover.md](failover.md#with-one-backup).
 4. **Replacing lost backups,** and giving them to a server that joins (built): [above](#when-a-server-is-lost).
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
-7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).
-8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](../EXTENSIONS.md#dividing-a-group).
+7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#moving-work-by-itself).
+8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](https://github.com/raisinlang/raisin/blob/go-server/EXTENSIONS.md#dividing-a-group).
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.

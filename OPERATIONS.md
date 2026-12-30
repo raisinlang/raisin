@@ -8,28 +8,21 @@ what happens when you run the command.
 The commands run `order.ray`, the example in [examples/order](examples/order).
 For your own program, put its name in place of `order`.
 
-**One server or a cluster?** A cluster goes on when one of its machines fails. A cluster can share the load, so it can perform better than a single server.
+**One server or a cluster?** A cluster goes on when one of its machines fails.
 
 ## 1. The first time
 
 ### Install
 
-On each server, install Go and Node:
+On each server, install Zig, which builds Raisin's server (Linux or macOS, on x86-64 or ARM; it needs `git`, `curl` and `python3`):
 
-- **macOS:** `brew install go node`
-- **Ubuntu 26.04 or later:** `sudo apt install -y git golang nodejs`
-- **Any other Linux** (needs `git` and `curl`):
+    python3 -m venv ~/zig && ~/zig/bin/pip install ziglang==0.17.1
+    export ZIG="$HOME/zig/bin/python -m ziglang"
 
-      case $(uname -m) in x86_64) go=amd64 node=x64;; aarch64) go=arm64 node=arm64;; esac
-      curl -fsSL https://go.dev/dl/go1.27.5.linux-$go.tar.gz | sudo tar -xz -C /usr/local
-      curl -fsSL https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$node.tar.gz | sudo tar -xz -C /usr/local --strip-components=1
-      export PATH="$PATH:/usr/local/go/bin"
-
-Then get Raisin and build it, which takes about a minute:
+Then get Raisin and build it, which takes a minute or two:
 
     git clone https://github.com/raisinlang/raisin ~/raisin
-    cd ~/raisin/host
-    go build -o ../bin/raisinhost . && go build -o ../bin/raisinserve ./serve
+    ~/raisin/host/zig/build.sh
     export PATH="$PATH:$HOME/raisin/bin"
 
 Add the `export` lines to `~/.profile` to keep them.
@@ -40,7 +33,7 @@ Add the `export` lines to `~/.profile` to keep them.
 
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
-    raisinserve order.ray
+    raisin serve order.ray
 
 Open <http://localhost:8080/>. The first start takes about half a minute, later
 ones a few seconds.
@@ -51,12 +44,11 @@ Its data is kept in `order.journal`, beside the program, and is there again afte
 
 ### Start it: a cluster
 
-**On the first server**, give this server's own address, which the others can reach,
-and the field to split by, if there is one:
+**On the first server**, give this server's own address, which the others can reach:
 
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
-    raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray
+    raisin serve --join=10.0.0.1:7000 order.ray
 
 The server makes a file `raisin-cluster` beside the program. Go on once it has printed its address, `http://...`.
 
@@ -65,16 +57,16 @@ The server makes a file `raisin-cluster` beside the program. Go on once it has p
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
     scp 10.0.0.1:order/raisin-cluster .
-    raisinserve order.ray
+    raisin serve order.ray
 
-From now on, the first server is started with `raisinserve order.ray` too.
+From now on, the first server is started with `raisin serve order.ray` too.
 
 **See who is there**, from any of them:
 
-    raisinserve --servers order.ray
+    raisin serve --servers order.ray
 
 - With three servers or more, the others go on by themselves when one fails. With two, [you have them do so](#a-server-has-failed).
-- Each group of events has two backups. `--backups=1`, `0` or more changes that. [Details](OPERATIONS_DETAILS.md#starting-a-cluster)
+- The server that leads has two backups. `--backups=1`, `0` or more changes that. [Details](OPERATIONS_DETAILS.md#starting-a-cluster)
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
 - To make a server that you have the first of a cluster, stop it, and start it with `--join=10.0.0.1:7000` added.
 
@@ -104,9 +96,9 @@ that is there, or says why it can't.
 
 | | Use it | What happens to your data |
 | --- | --- | --- |
-| `raisinserve --mode=play order.ray` | while you try things out, and any change should run | It isn't touched. The program runs on a copy, and works out all events again after each change |
-| `raisinserve order.ray` | while you make changes that you mean to release | The changed program goes on from it. A change that can't is refused, with the reason and the line |
-| `raisinserve --mode=safe order.ray` | for a release that nobody should notice until they use what is new | As above, but a change that treats an old event in another way is refused too |
+| `raisin serve --mode=play order.ray` | while you try things out, and any change should run | It isn't touched. The program runs on a copy, and works out all events again after each change |
+| `raisin serve order.ray` | while you make changes that you mean to release | The changed program goes on from it. A change that can't is refused, with the reason and the line |
+| `raisin serve --mode=safe order.ray` | for a release that nobody should notice until they use what is new | As above, but a change that treats an old event in another way is refused too |
 
 - With `--mode=play`, what you enter goes to the copy, `order.journal.play`. For a new copy of the
   real data, add `--fresh`.
@@ -131,7 +123,7 @@ in the program's directory:
     User=$USER
     WorkingDirectory=$PWD
     Environment="PATH=$PATH"
-    ExecStart=$HOME/raisin/bin/raisinserve order.ray
+    ExecStart=$HOME/raisin/bin/raisin serve order.ray
     Restart=on-failure
     KillMode=mixed
 
@@ -148,7 +140,7 @@ In a cluster, start each server by hand once first, as above. Then:
     journalctl -u order -f          # its log
 
 **In a cluster,** restart one server at a time. Before the next, wait
-until `raisinserve --servers order.ray` shows no `away`, `on the way` or `behind`. Clients of the other servers notice
+until `raisin serve --servers order.ray` shows no `away` or `on the way`. Clients of the other servers notice
 nothing.
 
 [Details: starting, stopping and restarting](OPERATIONS_DETAILS.md#starting-stopping-and-restarting)
@@ -157,7 +149,7 @@ nothing.
 
 A stopped server keeps its place. To take one out for good, run this on any server:
 
-    raisinserve --remove=10.0.0.3:7000 order.ray
+    raisin serve --remove=10.0.0.3:7000 order.ray
 
 [Details: removing or replacing a server](OPERATIONS_DETAILS.md#removing-or-replacing-a-server)
 
@@ -166,7 +158,7 @@ A stopped server keeps its place. To take one out for good, run this on any serv
 **Your program.** Put the new version in place of the old one, on every server if there
 are several. Then, in that directory on any one of them, while they run:
 
-    raisinserve --upgrade order.ray
+    raisin serve --upgrade order.ray
 
 The server goes on with the new version and its data, after a pause of about a
 second. If the new version can't take over, the command says why, and the old one stays.
@@ -176,8 +168,7 @@ To only find out, use `--upgrade=check`.
 
 **Raisin itself.** On each server, one at a time:
 
-    cd ~/raisin && git pull && cd host
-    go build -o ../bin/raisinhost . && go build -o ../bin/raisinserve ./serve
+    cd ~/raisin && git pull && host/zig/build.sh
     sudo systemctl restart order
 
 [Details: upgrading Raisin](OPERATIONS_DETAILS.md#upgrading-raisin)
@@ -189,7 +180,7 @@ old files back first: Raisin kept the old version when you upgraded, and runs th
 
 1. On any one server, in the program's directory:
 
-       raisinserve --rollback order.ray
+       raisin serve --rollback order.ray
 
    The old version takes over, and is given the events that came since the upgrade. If it
    can't take one of them, the command says so and changes nothing. To only find out, use
@@ -205,18 +196,18 @@ old files back first: Raisin kept the old version when you upgraded, and runs th
 
 ### One server
 
-    raisinserve --backup=/backups/order order.ray
+    raisin serve --backup=/backups/order order.ray
 
 Run it as often as you like, while the server runs: each run adds only what is new. For
 every ten minutes, run `crontab -e` and add a line:
 
-    */10 * * * * cd ~/order && PATH=/usr/local/bin:$PATH ~/raisin/bin/raisinserve --backup=/backups/order order.ray
+    */10 * * * * cd ~/order && PATH=/usr/local/bin:$PATH ~/raisin/bin/raisin serve --backup=/backups/order order.ray
 
 `/backups` should be on another disk or machine.
 
 To restore, in a directory with the program but no journal:
 
-    raisinserve --restore=/backups/order order.ray
+    raisin serve --restore=/backups/order order.ray
 
 Then start the server as usual. To go back to a moment before something went wrong,
 add `--until="2026-12-24 14:05"` before the program.
@@ -228,18 +219,7 @@ add `--until="2026-12-24 14:05"` before the program.
 Several servers already keep each event on several machines, but that doesn't help
 against a mistake, or losing them all.
 
-**Without `--independent-by`,** back it up as [one server](#one-server), on any server that has a copy of the data.
-
-**With `--independent-by`,** there is no one command for a whole cluster yet: its events
-are in groups, which are backed up one by one. With two or three servers, run this on any
-one of them, once `raisinserve --servers order.ray` shows no `away`, `on the way` or `behind`. With
-more, run it on each:
-
-    for r in order.journal.group*.releases; do
-      j=${r%.releases}
-      raisinserve --journal=$j --backup=/backups/order/${j##*.}
-    done
-    cp order.journal.groups /backups/order/
+So back it up as [one server](#one-server), on any server that has a copy of the data.
 
 Restoring takes a few more steps:
 [Details: backing up and restoring a cluster](OPERATIONS_DETAILS.md#backing-up-and-restoring-a-cluster)
@@ -248,31 +228,23 @@ Restoring takes a few more steps:
 
 ### A server has failed
 
-On any other server, `raisinserve --servers order.ray` shows which one is `away`, and whether groups wait for it (`no server leads`).
+On any other server, `raisin serve --servers order.ray` shows which one is `away`, and which one `leads`.
 
-- **No group waits:** another leads already. Start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. If you have
-  four servers or more, the others take over its backups after five minutes, so there is no hurry. With three, a second failure would stop the groups.
-- **Groups wait** (with two servers, with `--backups=1`, or if several servers failed):
+- **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster.
+- **None leads** (with two servers, with `--backups=1`, or if several servers failed):
 
   1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.
-  2. Otherwise, **make sure that it is off, and stays off:** pull its plug, or stop the virtual machine. With only two servers it might
+  2. Otherwise, **make sure that it is off, and stays off:** pull its plug, or stop the virtual machine. It might
      still be running, and take events that nobody else sees.
-  3. `raisinserve --failover order.ray`. If it says that events would be lost, decide whether you can wait for the server
+  3. `raisin serve --failover order.ray`. If it says that the server may have answered what the others don't have, decide whether you can wait for the server
      after all. If not, add `--accept-loss`.
-  4. Check with `raisinserve --servers order.ray` that no group waits, and that your clients get through. If they name the
+  4. Check with `raisin serve --servers order.ray` that one leads, and that your clients get through. If they name the
      failed server, point them to another one.
-  5. Start the old server again when you can, or a new one as in [Start it: a cluster](#start-it-a-cluster). Until then these groups have no backup. It becomes one by itself.
+  5. Start the old server again when you can, or a new one as in [Start it: a cluster](#start-it-a-cluster). Until then there may be no backup. It becomes one by itself.
 
 Before you turn off a server on purpose, stop it as usual: it hands over first, and nobody notices.
 
 [Details: failing over by hand](OPERATIONS_DETAILS.md#failing-over-by-hand)
-
-### It is slow
-
-    raisinserve --load order.ray
-
-This says how busy the server was in the last week, or each server of a cluster, how long clients waited, and whether memory or the disk is low.
-If a group is near 100% `in bursts`, clients wait for it: [what helps](OPERATIONS_DETAILS.md#is-it-keeping-up).
 
 ### Messages
 
@@ -291,7 +263,7 @@ If a group is near 100% `in bursts`, clients wait for it: [what helps](OPERATION
 | `has no secret, or isn't there` | Copy `raisin-cluster` from the first server |
 | `this server was at 10.0.0.1:7000, and is now at ...` | Its address changed, or its files are another server's. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |
 | `--servers` shows `away` | That server is down, or can't be reached at port 7000. [A server has failed](#a-server-has-failed) |
-| `--servers` shows `the backup is away or behind` | If a server is `away`, start it. Otherwise the backup is catching up: wait |
+| `--servers` shows `backs up: on the way` | That server is catching up: wait |
 | Pages answer 503, gRPC `UNAVAILABLE` | Too few servers are there. [A server has failed](#a-server-has-failed) |
-| `the disk is nearly full`: events are refused, though pages still answer | Make room: the server takes events again by itself. One whose groups others can lead ends instead: start it again once there is room. Nothing that was answered is lost |
+| `the disk is nearly full`: events are refused, though pages still answer | Make room: the server takes events again by itself. Nothing that was answered is lost |
 | A server lost its disk | One server: restore the backup. A cluster: start it again as a new server, and it gets its data from the others. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |

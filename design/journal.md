@@ -156,9 +156,8 @@ Snapshots and saved states are made by threads of their own while the journal
 goes on. So `change` takes a name for whose change it is: `.snapshot`'s is in
 `FILE.snapshot.change/`, and can be made at the same time as another one.
 
-The files keep their names and forms. `bin/raisinserve`'s own code in Go
-(copies, groups) reads and writes the same files: it finishes a change that
-was cut short too, before it looks at them.
+The files keep their names and forms. `bin/raisin serve` and its
+copies read and write the same files.
 
 ### Processes
 
@@ -169,7 +168,7 @@ process is gone is taken over.
 
 `FILE.releases/running` only says which process runs the journal's program, or
 rolls it back (`note`), as a rollback takes over from a program that is paused.
-That two servers don't use one journal is up to `bin/raisinserve`, which locks it.
+That two servers don't use one journal is up to `bin/raisin serve`, which locks it.
 
 ## Testing it: a disk that loses things
 

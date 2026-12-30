@@ -1,7 +1,6 @@
 // called.mjs — a program with reactive variables run in this thread, called
 // for the lines it is given, in place of a process that reads them from a
-// pipe: host/run.mjs with all that it does for a journal (its main()), for
-// host/serve_node.mjs, in whose thread bin/raisinserve's serve.ray runs.
+// pipe: host/run.mjs with all that it does for a journal (its main()). (tests/called.mjs.)
 //
 // start(cli, told, reader) is `node host/run.mjs <cli>`, run as far as it goes without a
 // line of input: null if it can't be run so (it

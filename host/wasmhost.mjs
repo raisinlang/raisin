@@ -895,7 +895,7 @@ export function callable(module) {
  *                    test_catch(f) doesn't call f, but returns None and hands the host
  *                    call, which calls f (any number of times, after the
  *                    run too: the instance lives on) and returns an exit
- *                    status as below (bin/raisinserve's serve.ray, run in a
+ *                    status as below (bin/raisin serve's serve.ray, run in a
  *                    browser: web/serve_host.js)
  *   opts.readFile(path) -> Uint8Array, opts.writeFile(path, bytes): the
  *                    program's file access (read_file and the compiler's

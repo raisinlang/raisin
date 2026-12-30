@@ -1,7 +1,7 @@
 # Payments, made with one of two forms (EXTENSIONS.md, "Serving reactive
 # programs"):
 #
-#     bin/raisinserve examples/payment/payment.ray    # then open http://localhost:8080/
+#     bin/raisin serve examples/payment/payment.ray    # then open http://localhost:8080/
 #
 # card.html posts to /card, bank.html to /bank: two implicit relations
 # (nothing here defines them), typed by their forms (node host/typecheck.mjs

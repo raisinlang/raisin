@@ -278,7 +278,7 @@ PB = struct(
 
 # ---------------------------------------------------------------- gRPC
 #
-# bin/raisinserve gives a reactive program the requests and replies of gRPC
+# bin/raisin serve gives a reactive program the requests and replies of gRPC
 # methods as structs of the messages' fields (EXTENSIONS.md, "gRPC"): an enum
 # is a case, a oneof one field, a case or None, bytes a string, a map a list
 # of struct(key, value), a message a struct. infer.ray types the relations of

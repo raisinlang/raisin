@@ -10,7 +10,7 @@
 # name (a self-reference). The names are the fields that every reactive
 # variable the line reads as `x.f` has (x defined by a struct block, or
 # by struct(...) with named arguments, so its fields are known when
-# compiling; or an implicit relation whose fields bin/raisinserve's forms
+# compiling; or an implicit relation whose fields bin/raisin serve's forms
 # say: known), except id, del and the fields the block defines itself
 # (which win); or those listed, `*f in quantity, price: value`. So with
 # replace's fields clordid, quantity, acked and new's clordid, quantity,
@@ -32,7 +32,7 @@ def expand_field_templates(stmts, known = {}, listed = None):
     """Expand the field templates of the struct blocks in stmts (and in
     defs' bodies) in place. Returns the errors, as [(pos, message)].
     known: name -> its fields, for names the module doesn't define (an
-    implicit relation that bin/raisinserve's forms post to: their fields,
+    implicit relation that bin/raisin serve's forms post to: their fields,
     serve/serve.ray). listed (a list, optional): gets (varpos, var,
     names) for each template without a list of fields that read such a
     name, the fields it was expanded to."""

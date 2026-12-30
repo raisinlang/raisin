@@ -6,7 +6,7 @@
 # share: which names the program's `take` statements name, and what is
 # wrong with them. The statement (compiler/parser.ray) is {"kind": "take",
 # "name": "fill", "relation": True, "namepos": ..., ...}. At run time, a line of
-# standard input (which is also how bin/raisinserve gives a program what a
+# standard input (which is also how bin/raisin serve gives a program what a
 # form posts and what a gRPC method sends) may give a value only to a name
 # that is taken (reactive.ray, `_r_line`); what a form or a gRPC method
 # gives it, by its name and fields, is the type checker's to check

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Upgrading a server without a stop (bin/raisinserve --upgrade;
+# Upgrading a server without a stop (bin/raisin serve --upgrade;
 # release/upgrade.ray): the new version takes over with the state of the old one
 # (or, with --replay as this test's first argument, with the one that all
 # events give it), while orders come in, and the old one stays if it

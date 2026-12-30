@@ -13,7 +13,7 @@
 # at the next bounce (the earliest time a position signal reaches a wall
 # or the floor), and the runtime fires it at exactly that time, so each
 # bounce is an event of its own, at its time, as in the book. (Here the
-# input samples time like an animation loop; bin/raisinserve sends real
+# input samples time like an animation loop; bin/raisin serve sends real
 # time.)
 time : 0.0
 

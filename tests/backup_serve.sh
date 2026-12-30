@@ -1,5 +1,5 @@
 #!/bin/bash
-# A server's backup, made beside it (bin/raisinserve --backup, --restore;
+# A server's backup, made beside it (bin/raisin serve --backup, --restore;
 # tests/backup.sh: what is in one, and going back to a time).
 cd "$(dirname "$0")/.."
 serve=${RAISIN_SERVE:-bin/raisin serve}

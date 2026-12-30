@@ -37,7 +37,7 @@
 #                              removes them
 # FILE.releases/server         where the server that runs it can be asked for
 #                              a rollback: a Unix socket's path
-#                              (host/serve/rollback.go)
+#                              (host/zig/live.zig)
 # FILE.releases/running        the process that runs the journal's program,
 #                              or rolls it back, now (running.ray's
 #                              note_running)
@@ -70,7 +70,7 @@
 #   publishes      the variables whose members Raisin sends to other
 #                  systems: "M_call", and "M_response:FIELD", FIELD being
 #                  the one that names the request answered
-#   site           what bin/raisinserve serves it from: {program,
+#   site           what bin/raisin serve serves it from: {program,
 #                  templates, descriptor}, paths among files (or null)
 #   rolledBack     of a release that a rollback began: the release that was
 #                  rolled back, {number, id}, whose program isn't run again by
@@ -162,7 +162,7 @@ def is_sharded(rel):
 def made_of(sources, files, args):
     """Tells whether two programs were made of the same files, wherever those
     are: sources, or None, and files are as key_list's. Also those of two
-    groups of keys (--keys). (host/serve/groupupgrade.go's madeOf does it, too.)"""
+    groups of keys (--keys)."""
     return give(json_encode((_keys(sources) if sources is not None else None, _keys(files), [a for a in args if not a.startswith("%keys=")]), False))
 
 def _keys(files):
@@ -241,13 +241,13 @@ def as_it_ran(run, rel, is_copy, forced, resuming):
     if is_sharded(rel):
         fail("release %d ran with --shards, which there is no more: start a program with --replay" % int_of(rel["number"]))
     if other and run is not None and made_of_release(rel) != made_of_run(run):
-        return True, "the copies run release %d, not the program given: `raisinserve %s`, beside one of them, has all go over to it\n" % (int_of(rel["number"]), _upgrade_of(run))
+        return True, "the copies run release %d, not the program given: `raisin serve %s`, beside one of them, has all go over to it\n" % (int_of(rel["number"]), _upgrade_of(run))
     return True, ""
 
 def _upgrade_of(run):
-    """What to give bin/raisinserve to upgrade the server on the journal to the
+    """What to give bin/raisin serve to upgrade the server on the journal to the
     program: the journal too, if it isn't the program's own
-    (host/serve/journal.go)."""
+    (host/zig/serve.zig)."""
     path = str_of(run["path"])
     base, _, group = path.rpartition(".group")
     if [a for a in strings(run["args"]) if a.startswith("%keys=")] and group.isdigit():
@@ -294,7 +294,7 @@ def site_files(path, rel):
         if not under.startswith(".."):
             to.append(root + "/templates/" + under)
         for t in to:
-            # (another process may be reading it: raisinserve's groups are several)
+            # (another process may be reading it: raisin serve's groups are several)
             if (take_in(t) ?? "") == key:
                 continue
             make_dirs(dir_of(t))

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Serves a program as bin/raisinserve does, with the same arguments, but built to a native
+# Serves a program as bin/raisin serve does, with the same arguments, but built to a native
 # server first (raisin build --serve; without optimization, which takes longer):
 #   RAISIN_SERVE=tests/native_serve.sh tests/serve.sh
 # With NATIVE_KEEP=DIR, a program built before, with the same text (not what it loads),

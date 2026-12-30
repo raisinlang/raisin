@@ -7,13 +7,8 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Installing](#installing)
 - [Starting one server](#starting-one-server)
 - [Starting a cluster](#starting-a-cluster)
-  - [Choosing the field to split by](#choosing-the-field-to-split-by)
-  - [Adding a key](#adding-a-key)
-  - [Without a field to split by](#without-a-field-to-split-by)
 - [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
-- [Using more cores](#using-more-cores)
-- [Is it keeping up?](#is-it-keeping-up)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
 - [Failing over by hand](#failing-over-by-hand)
 - [Removing or replacing a server](#removing-or-replacing-a-server)
@@ -24,7 +19,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Backing up and restoring a cluster](#backing-up-and-restoring-a-cluster)
 - [The files beside a program](#the-files-beside-a-program)
 
-Options come before the program: `raisinserve --addr=:8080 order.ray`.
+Options come before the program: `raisin serve --addr=:8080 order.ray`.
 
 **The journal** is the file with a server's events. For `order.ray` it is `order.journal`, beside the program,
 for a start as for `--upgrade`, `--rollback`, `--backup` and `--restore`, and in a cluster too. If a server is started with
@@ -36,50 +31,41 @@ for a start as for `--upgrade`, `--rollback`, `--backup` and `--restore`, and in
 
 | | Version | What for |
 | --- | --- | --- |
-| Go | 1.25 or later | building the two programs in `bin/`. Not needed to run them |
-| Node | 22.19 or later of 22, 24.15 or later of 24, or 25 and later | running: `node` has to be in the `PATH` of the server |
-| git | any | getting Raisin, and new versions of it |
-
-Ubuntu before 26.04 has a Node that is too old in its own packages. For other versions than those
-in the commands, see [go.dev/dl](https://go.dev/dl/) and
-[nodejs.org](https://nodejs.org/en/download). If there is a `/usr/local/go`
-already, remove it before unpacking another there.
+| Zig | 0.17.1 | building `bin/raisin`. Not needed to run it. `build.sh` uses `$ZIG`, `zig` or Python's package `ziglang` |
+| git, curl | any | getting Raisin and what it is built with, and new versions of it |
 
 **What the build does**
 
-1. `go build` gets the Go packages that Raisin uses, which are listed in
-   [host/go.mod](host/go.mod), from proxy.golang.org.
-2. It makes `bin/raisinhost`, which compiles Raisin's compiler, and
-   `bin/raisinserve`, the server.
+1. It gets V8, which runs the programs, as a library (42 MB, for Linux or macOS, on x86-64 or ARM), and nghttp2's source. Both are
+   checked against what is noted in [host/zig](host/zig), and kept in `~/.cache/raisin` (`$RAISIN_CACHE`).
+2. It makes `bin/raisin`, which runs programs, and is the server.
 
-`raisinserve` finds the rest of Raisin in the directory above its own, so
-leave it in `bin/`. `--root=DIR` names another checkout.
+`raisin` finds the rest of Raisin in the directory above its own, so
+leave it in `bin/`.
 
 **Other ways**
 
-- *Servers without Go:* build on one machine, with `CGO_ENABLED=0` before each
-  `go build`, and copy all of `~/raisin` to the others. They need the same
-  system and kind of processor, and Node.
-- *To only run a program in the terminal,* `raisinhost` is enough:
-  `node host/run.mjs examples/hello.ray` ([README](README.md)).
+- *Servers without Zig:* build on one machine, and copy all of `~/raisin` to the others. They need the same
+  system and kind of processor.
+- *To only run a program in the terminal:* `bin/raisin examples/hello.ray` ([README](README.md)).
 
 ## Starting one server
 
-    raisinserve order.ray
+    raisin serve order.ray
 
 **What happens**
 
 1. The program is type checked, together with the forms in the pages beside it. If there is
    an error, the server doesn't start.
 2. It is compiled, and kept in `__wasmcache__/` beside it. The very first time,
-   Raisin's own compiler is compiled too, which takes most of the half minute.
+   Raisin's own programs are compiled too, which takes most of the half minute.
    Later starts compile only what has changed.
 3. If the program isn't the one that the journal was last used with, this start is
    an upgrade. It is checked and carried out as in [Upgrading the program](#upgrading-the-program), but
    with the server down meanwhile. If it is refused, the server doesn't start.
 4. The state is loaded from the last saved one, and the events since then are run
    again. That takes about ten seconds at most, usually far less.
-5. The server says where it is, and takes requests: `raisinserve: http://127.0.0.1:8080/`.
+5. The server says where it is, and takes requests: `raisin: http://127.0.0.1:8080/`.
 
 From then on, every event is written to the journal, and is on the disk before it is
 answered. The state is saved in the background after each ten seconds of the program's work.
@@ -107,21 +93,19 @@ More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
 
 ## Starting a cluster
 
-    raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray      # the first server
-    raisinserve order.ray                                          # any other, with raisin-cluster
+    raisin serve --join=10.0.0.1:7000 order.ray      # the first server
+    raisin serve order.ray                           # any other, with raisin-cluster
 
-**How the work is divided.** Each value of the field belongs to one group of several. For each group the whole program is run once, with that group's events only. The servers
-share the groups evenly.
+**Backups.** One server leads: it takes the events. Others back it up: `--backups=N` of them. Each
+runs the program along, answers pages, and is ready to lead. More servers have no copy, and pass requests on. So more servers take
+no more events than one.
 
-**Backups.** One server leads a group, and others back it up: `--backups=N` of them. The first
-backup runs the program along, and is ready to lead. The others only keep the journal.
-
-| `--backups=` | Servers with each group | If the one that leads fails |
+| `--backups=` | Servers with a copy | If the one that leads fails |
 | --- | --- | --- |
-| `0` | 1 | **There is no backup at all.** Its groups stop until it is back. If its disk is lost, so is everything since the last [`--backup`](#backing-up-and-restoring-a-cluster) |
-| `1` | 2 | **Failover is manual.** Its groups stop until it is back, or until you [have the backup lead](#failing-over-by-hand) |
+| `0` | 1 | **There is no backup at all.** The cluster stops until it is back. If its disk is lost, so is everything since the last [`--backup`](#backing-up-and-restoring-a-cluster) |
+| `1` | 2 | **Failover is manual.** The cluster stops until it is back, or until you [have the backup lead](#failing-over-by-hand) |
 | `2` (default) | 3 | **Failover is automatic.** Another leads within about a second |
-| `3` | 4 | The same as with 2: two failures at once stop the group |
+| `3` | 4 | The same as with 2: two failures at once stop the cluster |
 | `4` | 5 | The same, and two may fail at once |
 
 - From `2` on, an event is answered once more than half of those servers have it on disk. With `1`, once both do, or
@@ -129,30 +113,22 @@ backup runs the program along, and is ready to lead. The others only keep the jo
 - With fewer servers than that, there are as many backups as there can be. So two servers have one each, and failover is manual.
   `--servers` says so: `--backups=2 (1 until there are more servers)`.
 - To change it, start any one of the servers again with another `--backups=N`. The cluster adds or ends backups while it goes on.
-- **One server more than each group needs** (four, by default) lets the cluster heal by itself: when a server has been away for
-  five minutes, the others get the backups that it had. `--replace-after=1h` changes how long, for all servers, and `off` ends it. Choose more if
-  your servers are often away for longer, as copying large journals takes time and disk space.
-- **The cluster moves work by itself:** a server with more cores gets more of it, and each night it divides a group that is too busy for one core, or moves one thing if that relieves the busiest server.
-  `--load` says what moved and what is next, `--balance=now` does it at once, and starting any one server with `--balance=off` ends it for all.
-  ([Details](EXTENSIONS.md#moving-work-by-itself)) `raisinserve --divide=3 order.ray` divides group 3 now, while events come. ([Details](EXTENSIONS.md#dividing-a-group))
 
 **What happens on the first server**
 
 1. It finds its own address in `--join`, and sees that nobody else there is in a
    cluster yet.
 2. It makes `raisin-cluster` beside the program, with the addresses of `--join` and a new secret.
-3. It sets the number of groups to begin with: one for each of its cores, but at least 8.
-4. It starts each group as [one server](#starting-one-server), with the journal
-   `order.journal.group1` and so on.
+3. It goes on as [one server](#starting-one-server), from the journal that it has. So **a single server becomes a cluster** by
+   adding `--join`. People who were logged in log in again.
 
 **What happens on each other server**
 
 1. It reads `raisin-cluster`, and asks the servers there to let it in. All that they
    say to each other is encrypted with the secret (TLS 1.3).
 2. It finds its own address: the one from which it reaches the first server, with the same port.
-3. It is given its share of the groups, two at a time. For each, it gets the
-   journal and the saved state from the server that leads the group, catches up, and only then
-   takes over. Nothing is refused meanwhile.
+3. It gets the journal from the server that leads, and catches up. Nothing is refused meanwhile. If it had events of its own, in its
+   `order.journal`, those are put aside, in `order.journal.left`.
 
 Start the others only once the first has said where its pages are (`http://...`). One that joins before
 may stop, with `it can't be reached`. Start it again then, or let the
@@ -174,105 +150,34 @@ may stop, with `it can't be reached`. Start it again then, or let the
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--independent-by=FIELD` | what the cluster has | only on the first server, the first time, or to [add a key](#adding-a-key). Without it, [nothing is split](#without-a-field-to-split-by). `--independent-by=symbol,Cancel.instrument` if a gRPC method calls the field something else |
 | `--join=HOST:PORT,...` | the file's line `join` | where the servers are. The first server is the one that finds itself first in the list. `--join=none` runs without the others |
-| `--groups=N` | the first server's cores, at least 8 | only on the first server, the first time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be |
 | `--address=HOST:PORT` | found out | where the others reach this server, if it finds the wrong one, or for several on one machine |
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
-| `--backups=N` | `2` | how many servers back up each group, `0` to `4`. For all servers, from any one of them |
+| `--backups=N` | `2` | how many servers back up the one that leads, `0` to `4`. For all servers, from any one of them |
 | `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 | `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
 | `--backups_check=N` | `1000` | after how many events the copies compare their state. The same for each server |
 
-Those of [one server](#starting-one-server) work too, but for `--secret`, as
-does `--readers`. A program with users (a form that posts to `/user`) can't be split yet.
+Those of [one server](#starting-one-server) work too, but for `--secret`.
 
-**Memory:** each group that a server leads or runs along takes about as much as the program
-alone: about 500 MB for a busy one like
-[the exchange](examples/exchange). A server with backups runs about two
-for each that it leads.
+**To go back to a single server,** stop them all. On the one whose journal is the longest, remove
+`raisin-cluster`, `order.journal.copies` and `order.journal.cluster`, and start it.
 
-**`--independent-by` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server, too, can
-become the first of a cluster later: start it again with `--join` added. The events of a server without `--independent-by` can't be split later.
+`raisin serve --servers order.ray` shows who does what:
 
-More: [Groups](EXTENSIONS.md#groups), [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
-
-### Choosing the field to split by
-
-It has to be a field that requests have, such as `symbol` for an exchange or `customer_id` for a shop, and
-the program must be able to handle each of its values without looking at any other.
-
-- Totals over everything, and values that must be unique over everything, are then
-  worked out for each group on its own.
-- A page can list a relation of all groups. One that shows a single variable, such as
-  `$count`, is refused, as each group has its own.
-- A form or a gRPC request without the field is refused.
-- If only some events have to be taken one after another, such as each order's,
-  and others are data that every group can have, such as a symbol's prices,
-  split by the first and give the second to every group:
-  `--independent-by=order_id --related-by=symbol`. Then one busy symbol's orders are taken on
-  several cores, and each group keeps all of the prices. A form or request that
-  names only the symbol goes to every group, and a page shows the prices once.
-  `--spread=1,ACME=4` keeps a symbol's data in fewer groups: 4 for the busy
-  ACME, 1 for each other symbol. Each request then has to name the symbol too.
-
-If you have a journal of the program from a single server, this says what splitting would have changed. It
-changes nothing, and serves nothing:
-
-    raisinserve --independent-by=check:symbol order.ray
-
-### Adding a key
-
-Data about several orders, such as an account's positions, needs a key of its own beside the order's:
-`--independent-by=order_id,account`. [Groups](EXTENSIONS.md#groups) says how the program
-passes it on, and what a crash can lose.
-
-A server that has data can get such a key later. Stop it, and start it with the longer list. In a
-cluster, do so with one server, and the others take it in while they run:
-
-    raisinserve --independent-by=order_id,account order.ray
-
-- The keys that there are stay first, in the same order.
-- It is refused, with the reason, if events that may be there already would now belong to another group.
-- If a new version of the program needs the key, add the key first, and then upgrade.
-
-### Without a field to split by
-
-    raisinserve --join=10.0.0.1:7000 order.ray      # the first server
-    raisinserve order.ray                           # any other, with raisin-cluster
-
-Any program can run so. It is the same as above, but with one group, which has all events, so more
-servers take no more events than one.
-
-| Servers | What each does | If one fails |
-| --- | --- | --- |
-| 2 | one does everything, and the other passes requests on to it | if it is the first, the cluster stops until it is back |
-| 3 | one leads, one runs along and answers pages too, one only keeps the journal | another leads within about a second |
-| more | the others have no copy, and pass requests on | the same. One takes a place only when a server is removed |
-
-- The first server goes on from the journal that it has, `order.journal`. So **a single server becomes a cluster** by
-  adding `--join`. People who were logged in log in again.
-- What the other servers had in their own `order.journal` is put aside, in `order.journal.left`.
-- **To go back to a single server,** stop them all. On the one whose journal is the longest, remove
-  `raisin-cluster`, `order.journal.copies` and `order.journal.cluster`, and start it.
-- `--upgrade` has to be given on a server that runs the program, not the one that only keeps the journal. The
-  command says so there.
-
-`raisinserve --servers order.ray` shows who does what:
-
-    3 servers
+    3 servers, --backups=2
     10.0.0.1:7000  leads
     10.0.0.2:7000  backs up
-    10.0.0.3:7000  keeps the journal
+    10.0.0.3:7000  backs up
 
 More: [Backups](EXTENSIONS.md#backups).
 
 ## Modes
 
-    raisinserve --mode=play order.ray
-    raisinserve order.ray                 # --mode=releasable
-    raisinserve --mode=safe order.ray
+    raisin serve --mode=play order.ray
+    raisin serve order.ray                 # --mode=releasable
+    raisin serve --mode=safe order.ray
 
 A mode matters when the program isn't the one that the journal was last used with: at a start after you
 changed it, and for `--upgrade`.
@@ -331,7 +236,7 @@ stays, a changed program is still compared with it.
 
 Give them at every start: they aren't remembered. For example, the stock exchange:
 
-    raisinserve --descriptor_set=fix.binpb --grpc=:50071 exchange.ray
+    raisin serve --descriptor_set=fix.binpb --grpc=:50071 exchange.ray
 
 **Ports**
 
@@ -350,47 +255,15 @@ Give them at every start: they aren't remembered. For example, the stock exchang
 More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs), with examples for
 nginx and Caddy, and [gRPC](EXTENSIONS.md#grpc).
 
-## Using more cores
-
-One server uses little more than one core, unless told otherwise.
-
-| Option | For |
-| --- | --- |
-| `--readers=N` | pages: N more processes answer them. One less than the machine's cores is a good number if most requests are for pages |
-| `--independent-by=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by) |
-
-More: [Several cores](EXTENSIONS.md#several-cores).
-
-## Is it keeping up?
-
-    raisinserve --load order.ray
-
-It shows the last seven days, for one server or, asked on any of its machines, a cluster. It works at any time and disturbs nothing.
-([What each column means](EXTENSIONS.md#how-busy-a-server-is).)
-
-| What you see | What helps |
-| --- | --- |
-| One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
-| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. A cluster divides the busiest one each night, and `--divide=K` does it now ([details](EXTENSIONS.md#dividing-a-group)). A server without `--join` can be started again with it |
-| `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
-| One of the `busiest keys` has most of its group's events | Nothing divides one value of a key. A finer field would |
-| `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |
-| `for pages` is high | `--readers=N` |
-| `LOW: disk` | A cluster moves groups to servers that have none of their files. If there is no such server: add one, make room, or get a bigger disk before it is full, as events are refused then |
-| `LOW: memory` | A cluster moves programs to servers with more. If none has enough: more memory, or fewer readers on that machine |
-| `next change` | Nothing: a cluster does it in the coming night. `raisinserve --balance=now order.ray` does it at once |
-
-Its first numbers are there a minute after the start.
-
 ## Starting, stopping and restarting
 
 **Starting** is [as the first time](#starting-one-server), but faster. If the server
 was killed, or the machine lost power, the next start is the same. An
 event that was only half written, and so never answered, is dropped.
 
-A cluster's server takes its place again with `raisinserve order.ray`: it gets what it missed from
-the others, and leads its groups again after a few seconds. If all servers were stopped, start them
-in any order. A group with two backups works again once two of its three servers are there.
+A cluster's server takes its place again with `raisin serve order.ray`: it gets what it missed from
+the others, and is a backup from then on. If all servers were stopped, start them
+in any order. With two backups, the cluster works again once two of the three servers are there.
 
 **Stopping**
 
@@ -398,15 +271,11 @@ in any order. A group with two backups works again once two of its three servers
 | --- | --- |
 | `systemctl stop`, `kill PID` (SIGTERM) | it takes no new requests, answers those it has, waits up to `--grpc_timeout` (30 s) for calls to other servers, hands the lead over to the others if there are any, and ends with status 0 |
 | Ctrl-C, or a second SIGTERM | it stops at once. Clients that wait for an answer get an error, and can't tell whether their request was taken |
-| `kill -9`, a crash | the same, and with two backups the others need about a second to notice. With one, its groups wait: [Failing over by hand](#failing-over-by-hand) |
-
-Send the signal to the server itself, the process that you started. A server with groups has a
-`raisinserve` for each of them, so don't use `pkill raisinserve`.
+| `kill -9`, a crash | the same, and with two backups the others need about a second to notice. With one, the cluster waits: [Failing over by hand](#failing-over-by-hand) |
 
 **The service file** in OPERATIONS.md
 
 - `WorkingDirectory` is where the program and its journal are.
-- `PATH` is that of the shell in which you made it, so that the server finds `node`.
 - `Restart=on-failure` starts it again after a crash. It doesn't after `--remove`, which ends the server
   with status 0.
 - `KillMode=mixed` sends SIGTERM to the server only, which then ends its other processes in order. Without it, systemd
@@ -416,86 +285,66 @@ Send the signal to the server itself, the process that you started. A server wit
 - If you raise `--grpc_timeout`, set `TimeoutStopSec` to a little more. systemd's own is 90 s.
 
 **Restarting several servers** one after another, wait until each is fully back: of
-the three servers of a group, two have to be there. `raisinserve --servers order.ray` shows
-who is `away`, which groups are `on the way to other servers`, and whose `backup is away or behind`:
+three servers, two have to be there. `raisin serve --servers order.ray` shows
+who is `away`, and who is `on the way` to having all events.
 
-    3 servers, --independent-by=symbol, 8 groups, --backups=2
-    10.0.0.1:7000  leads 4,6,8  backs up 3,5,7  keeps the journal of 1,2
-    10.0.0.2:7000  leads 1,3,5  backs up 2,7  keeps the journal of 4,6,8
-    10.0.0.3:7000  leads 2  backs up 1,4,6,8  keeps the journal of 3,5,7
-
-With one backup, a server that is stopped in order (SIGTERM) hands its groups over first too, so this works with two
+With one backup, a server that is stopped in order (SIGTERM) hands the lead over first too, so this works with two
 servers as well.
 
 ## Failing over by hand
 
 With two or more backups, another server leads by itself when one fails. By hand it is with `--backups=1`, with
-two servers, and when so many servers are lost that the rest are no majority. Then the groups that the lost server led wait:
-
-    $ raisinserve --servers order.ray
-    3 servers, --independent-by=symbol, 3 groups, --backups=1
-    10.0.0.1:7000  leads -  backs up 3  keeps the journal of -  away since 14:05:31
-    10.0.0.2:7000  leads 2  backs up -  keeps the journal of -
-    10.0.0.3:7000  leads 3  backs up 1,2  keeps the journal of -
-    no server leads groups 1: if the one that did doesn't come back, --failover has their backups lead
-    the backup is away or behind: groups 3
+two servers, and when so many servers are lost that the rest are no majority. Then the cluster waits.
 
 1. If you can start the server again within the time that you can wait, do that, and nothing else. Nothing is lost.
-2. Otherwise **make sure that it is off, and stays off.** With only two servers it might still be running, and take events that nobody else sees.
-   With three or more it can't: a server that reaches neither its backup nor most of the others refuses events.
+2. Otherwise **make sure that it is off, and stays off.** It might still be running, and take events that nobody else sees.
 3. On any server that is left:
 
-       $ raisinserve --failover order.ray
-       group 1: 10.0.0.3:7000 leads now. It has every answered event
+       $ raisin serve --failover order.ray
 
 **What it says**
 
 | Message | What it means |
 | --- | --- |
-| `leads now. It has every answered event` | done, and nothing is lost |
-| `has the events up to 14:05:31, when it last heard from ...` | nobody knows whether the lost server answered more after that. This is always so with two servers, and when most are lost. Nothing was done yet |
-| `was behind when ... was last heard` | the leader had gone on without its backup, so events that it answered would be lost. Nothing was done yet |
-| `no server that is there has its events` | there is no backup to lead. Start one of the servers named, or [restore](#backing-up-and-restoring-a-cluster) |
-| `can't be reached from ..., but ... reaches it: it isn't off` | the network between servers is broken, not the server. Mend it, or turn that server off |
-| `are choosing which one leads` | enough servers are there. Ask again in a moment |
+| `leads now. Nothing is lost.` | the server that led was there, and handed over |
+| `can lead. ... can't be asked, and may have answered what ... doesn't have` | nobody knows whether the lost server answered more. Nothing was done yet |
+| `no server that can be reached has a copy` | start one of the servers named, or [restore](#backing-up-and-restoring-a-cluster) |
+| `leads, and is there` | nothing has failed. `--failover=10.0.0.1:7000` has another take that one's place |
 
-If events would be lost, decide whether you can wait for the server after all. If not:
+If events may be lost, decide whether you can wait for the server after all. If not:
 
-    raisinserve --failover --accept-loss order.ray
+    raisin serve --failover --accept-loss order.ray
 
 **When the lost server is back,** start it with the same command. It becomes a backup by itself. If it had events that nobody else has, they are put in
-`order.journal.group1.unconfirmed` there, one on each line as in the journal, and its log says how many. Nothing reads that
-file. Look at them, and enter again by hand what is missing. (If other servers have [taken its place](#starting-a-cluster) meanwhile, all that it had
-of the group is in `order.journal.group1.given-up` instead, until it gets the group again.) If the server never comes back,
+`order.journal.unconfirmed` there, one on each line as in the journal, and its log says how many. Nothing reads that
+file. Look at them, and enter again by hand what is missing. If the server never comes back,
 [remove it](#removing-or-replacing-a-server).
 
-**Before you turn a server off on purpose,** stopping it with SIGTERM is enough: it hands over first. `raisinserve --failover=10.0.0.1:7000 order.ray`
-does so while it goes on running. It then leads nothing until it is started again.
+**Before you turn a server off on purpose,** stopping it with SIGTERM is enough: it hands over first. `raisin serve --failover=10.0.0.1:7000 order.ray`
+does so while it goes on running.
 
 **To try it out,** start three servers on one machine as in [Starting a cluster](#starting-a-cluster), each in a directory of its own, with `--backups=1` for the first,
-and `--address=localhost:7001` (7002, 7003), `--addr=:8081` (...) for each. Kill one with the processes of its groups, look at `--servers`, give `--failover`, and start it again:
+and `--address=localhost:7001` (7002, 7003), `--addr=:8081` (...) for each. Kill one, look at `--servers`, give `--failover`, and start it again:
 
-    P=$(pgrep -o -f address=localhost:7001); kill -9 $P $(pgrep -P $P)
+    kill -9 $(pgrep -f address=localhost:7001)
 
 ## Removing or replacing a server
 
-    raisinserve --remove=10.0.0.3:7000 order.ray
+    raisin serve --remove=10.0.0.3:7000 order.ray
 
 **What happens**
 
-1. The other servers take over its groups, two at a time, while all go on.
-2. The command says how many are left, and ends when there are none.
-3. The removed server ends by itself. It keeps its old files under names with `.left`, which nothing reads.
+1. If it leads, another takes over. If there is a server without a copy, it gets one.
+2. The removed server ends by itself. It keeps its old files.
 
-- A server that is away can be removed too, unless it has the only copy of a group (with
-  `--backups=0`, or if its backup is behind).
-- Going from three servers to two leaves one backup of each group, so failover is manual then.
+- A server that is away can be removed too, unless it has the only copy (with `--backups=0`).
+- Going from three servers to two leaves one backup, so failover is manual then.
 - Started again, a removed server joins as a new one.
 
 **A server lost its disk.** Install Raisin, put the program and `raisin-cluster` there, and start it with
 the same address. It gets its data from the others. If it is the only one that the line
 `join` names, make sure that the others run first, or it would begin an empty cluster.
-In a cluster of two, [have the other lead](#failing-over-by-hand) before you start it. With `--backups=0`, its groups have to come from a [backup](#backing-up-and-restoring-a-cluster).
+In a cluster of two, [have the other lead](#failing-over-by-hand) before you start it. With `--backups=0`, the data has to come from a [backup](#backing-up-and-restoring-a-cluster).
 
 **A server's address changed.** `--remove` the old address, move away all files that begin with `order.journal` on that server, and
 start it again: it joins as a new one, and gets its data from the others. If `raisin-cluster` names the old address, change its line `join` on every server.
@@ -505,7 +354,7 @@ program, its pages and `raisin-cluster`.
 
 ## Upgrading the program
 
-    raisinserve --upgrade order.ray
+    raisin serve --upgrade order.ray
 
 **What happens**
 
@@ -549,13 +398,11 @@ All other options need a restart.
 
 **In a cluster**
 
-1. Every server needs the new files first, pages included. If a leading server has others, nothing is
-   changed, and the command says which.
-2. All groups are checked. If one can't go over, none does.
-3. Then each goes over, those of one server one after another, so for a while some run the old version and some the new. In a small
-   test, 8 groups on three servers took about 20 s, and none was paused for longer than 0.7 s.
-4. If a group fails in this last step, the command says which. Give it again to finish, or
-   `--rollback` to go back.
+1. Give the command on any server that has a copy, with the new files beside it. The one that leads works out the new version's data, while it goes on
+   answering, and sends it to the others.
+2. All go over at the same event, once most of them have it. If too few get it, nothing is changed, and the command says so. One that is away
+   gets it when it is back.
+3. Then put the new files on the other servers too. A server that is started with others runs what the cluster runs, and says so.
 
 **By a restart.** On one server, you can also stop it, replace the program and start it. That is the same
 upgrade, with the server down meanwhile. In a cluster it isn't: a server that finds other files runs what the others do,
@@ -563,21 +410,20 @@ and says so, until `--upgrade`.
 
 **Trying a version first,** on a copy of the real data, beside the server that runs:
 
-    raisinserve --addr=localhost:8081 --journal=order.journal --mode=play new/order.ray
+    raisin serve --addr=localhost:8081 --journal=order.journal --mode=play new/order.ray
 
 Here `--journal` is needed, as the new version is in another directory. More: [modes](#modes).
 
 ## Upgrading Raisin
 
-    cd ~/raisin && git pull && cd host
-    go build -o ../bin/raisinhost . && go build -o ../bin/raisinserve ./serve
+    cd ~/raisin && git pull && host/zig/build.sh
     sudo systemctl restart order
 
 **What happens**
 
 1. The new Raisin is built in place of the old one. Restart soon afterwards: a running server
    reads some of Raisin's files only when it needs them.
-2. The next start compiles Raisin's compiler and your program again, about half a minute.
+2. The next start compiles Raisin's own programs and yours again, about half a minute.
 3. If your program compiles to something else than before, this counts as a new version of it. One
    server goes over at the restart. A cluster goes on with the old one, until you give `--upgrade` once all servers
    have the new Raisin.
@@ -589,7 +435,7 @@ To choose the version, in place of `git pull`: `git fetch && git checkout COMMIT
 
 ## Rolling back
 
-    raisinserve --rollback order.ray
+    raisin serve --rollback order.ray
 
 **What happens**
 
@@ -620,14 +466,13 @@ To choose the version, in place of `git pull`: `git fetch && git checkout COMMIT
 **If the server is stopped,** the same command works for one server. Start it afterwards. A
 cluster has to run.
 
-**In a cluster,** give it once, on any server. All groups are checked first, and if one has a
-problem, none goes back.
+**In a cluster,** give it once, on any server that has a copy. All go back at the same event.
 
 More: "Rolling back" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring one server
 
-    raisinserve --backup=/backups/order order.ray
+    raisin serve --backup=/backups/order order.ray
 
 **What happens**
 
@@ -647,11 +492,11 @@ backup is being made. The command ends with status 0 if it worked, so have cron 
 
 **Check a backup** now and then. This runs all its events again, and compares the result:
 
-    raisinserve --backup=check:/backups/order
+    raisin serve --backup=check:/backups/order
 
 **Restore**
 
-    raisinserve --restore=/backups/order order.ray
+    raisin serve --restore=/backups/order order.ray
 
 - It never overwrites anything: if there is a journal, move it away, with all files that begin with its name.
 - Then start the server as usual.
@@ -671,55 +516,13 @@ More: "Backup and restore" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring a cluster
 
-**Without `--independent-by`,** a server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
+A server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
 To restore, stop all servers, and move away `raisin-cluster` and all files that begin with `order.journal` on each. Restore the
 backup on the first, start it with `--join`, and have the others join it as [the first time](#starting-a-cluster).
 
-**With `--independent-by`,** `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
-`--backup=DIR order.ray` finds none. So each group is backed up on its own, as in
-[one server's](#backing-up-and-restoring-one-server).
-
-**Back up**
-
-    for r in order.journal.group*.releases; do
-      j=${r%.releases}
-      raisinserve --journal=$j --backup=/backups/order/${j##*.}
-    done
-    cp order.journal.groups /backups/order/
-
-- With no more servers than `--backups` and one, each has every group, so any one will do. With
-  more, each has only some: run it on each, to a directory of its own.
-- `order.journal.groups` says how the events were split. It is needed to restore.
-- The groups are copied one after another, so not all at the same moment.
-- A server that is away has old copies, and one that groups are `on the way to` lacks some. Check
-  `--servers` first, and that there is a backup for each group.
-
-**Restore,** to a new cluster
-
-1. Stop all servers. On each, move away `raisin-cluster` and all files that begin with
-   `order.journal`.
-2. On the first server, beside the program:
-
-       cp /backups/order/order.journal.groups .
-       for b in /backups/order/group*; do
-         raisinserve --journal=order.journal.${b##*/} --restore=$b
-       done
-
-   If the servers were backed up to several directories, restore each group once, from the newest
-   backup of it. `--until="2026-12-24 14:05"` works here too: give the same time for all.
-3. Start it as [the first server](#starting-a-cluster), with the same `--independent-by` as before:
-
-       raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray
-
-4. Copy the new `raisin-cluster` to the other servers, and start them. They get their data from
-   the first.
-
-Every group has to be there: one that is missing would begin empty.
-
 ## The files beside a program
 
-For `order.ray` with the journal `order.journal`. With `--independent-by`, each group has its own, beginning with
-`order.journal.group1` and so on.
+For `order.ray` with the journal `order.journal`.
 
 | File | What it is |
 | --- | --- |
@@ -732,10 +535,8 @@ For `order.ray` with the journal `order.journal`. With `--independent-by`, each 
 | `order.journal.calls` | calls to other servers |
 | `order.journal.secret` | the key that signs logins |
 | `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
-| `order.journal.load`, `order.journal.load.now` | how busy the server was, for `--load`. They can be deleted |
 | `order.journal.lock` | keeps a second server away. It is empty |
-| `order.journal.copies/` | what several copies agreed on |
-| `order.journal.groups`, `order.journal.cluster/` | how a cluster's events are split, and which servers it has |
+| `order.journal.copies/` | what the servers of a cluster agreed on |
 | `raisin-cluster` | where the servers are, and their secret |
 | `order.release` | what the last version was like. Commit it |
 | `order.serve.ray`, `order.ray_it`, `__wasmcache__/` | made again when needed. They can be deleted while the server is stopped |

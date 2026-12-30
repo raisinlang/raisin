@@ -843,7 +843,7 @@ undefined name, or one that is called, is still "undefined".
 `take x`, or `take an x` for a relation (`take a fill`, `take an order`),
 a statement of its own at top level, says that something outside the
 program gives `x` values: standard input,
-and through it bin/raisinserve's forms and gRPC requests. An implicit
+and through it bin/raisin serve's forms and gRPC requests. An implicit
 relation must be taken (a compile error otherwise), and a
 line of input for a name that isn't taken fails. A taken lone variable has
 its value until a line gives one on its take line, `take qty : 1` (or a
@@ -1223,7 +1223,7 @@ member of a relation that was added, changed or removed. Relations of
 errors are relations like any other, so a failed update shows as its
 `x_error` member. After a restore from a snapshot, every variable is
 listed again. A line the program prints that starts with `%` is printed
-with another `%` before it. bin/raisinserve and the REPL
+with another `%` before it. bin/raisin serve and the REPL
 read the feed (EXTENSIONS.md, "The change feed").
 
 ### The `transaction` variable
@@ -1267,7 +1267,7 @@ to an event that failed and was undone. If the update that assigns
 keeps its old value. A program that defines `transaction` itself has an
 ordinary variable of that name.
 
-bin/raisinserve gives each page the `transaction` of the POST it answers,
+bin/raisin serve gives each page the `transaction` of the POST it answers,
 and can answer a gRPC request whose update failed with a response made
 from `transaction` ([EXTENSIONS.md](EXTENSIONS.md), "Serving reactive
 programs" and "gRPC").

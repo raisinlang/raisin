@@ -1,7 +1,7 @@
 # A gRPC server: shop.Prices/Quote (shop.proto), answered in the update
 # that the request makes. EXTENSIONS.md, "gRPC".
 #
-#   bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
+#   bin/raisin serve --addr=none --descriptor_set=examples/grpc/shop.binpb \
 #       --grpc=localhost:50061 examples/grpc/prices.ray
 #
 # Each request is a new member of Quote_request (a struct of the

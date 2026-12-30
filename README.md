@@ -11,7 +11,7 @@ Also: an attempt to make programming better overall!
 * full type inference with row polymorphism
 * type safe contagious None with provenance
 * transparent persistence and event sourcing
-* easy failover and load balancing
+* easy failover
 * a light django-esque web framework
 
 The web repl has amenities:
@@ -39,28 +39,24 @@ compiler, compiled to Wasm by itself, runs in the page and compiles each
 input you type. (Needs a browser with WebAssembly GC and exceptions:
 Chrome/Edge 137+, Firefox 131+, Safari 18.4+.)
 
-From a checkout, with Go ≥ 1.25 and Node 22.19+, 24.15+ or 25+ (and curl, for
-the tests), at the top of the checkout:
+From a checkout, on Linux or macOS, with Zig 0.17.1 (`pip install ziglang==0.17.1`) and curl, at the top of the checkout:
 
-    (cd host && go build -o ../bin/raisinhost .)         # build the compiler
- 
-    node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
-    node host/run.mjs examples/hello.ray                 # run a program (--whole: slower to compile, faster to run)
-    node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
-    printf 'qty: 3\n' | node host/run.mjs --changes examples/total.ray   # a reactive program: what each line changes
+    host/zig/build.sh                                    # build bin/raisin
 
-    pip install ziglang==0.17.1 && host/zig/build.sh     # optional: the same without Node (design/native.md)
-    bin/raisin examples/hello.ray
-    bin/raisin serve examples/order/order.ray            # ... a web site, or gRPC, as with raisinserve below
+    bin/raisin examples/hello.ray                        # run a program (--whole: slower to compile, faster to run)
+    printf 'qty: 3\n' | bin/raisin --changes examples/total.ray   # a reactive program: what each line changes
+    bin/raisin serve examples/order/order.ray            # a reactive program as a web site: http://localhost:8080/
+    bin/raisin serve --addr=none --descriptor_set=examples/grpc/shop.binpb \
+        --grpc=localhost:50061 examples/grpc/prices.ray  # ... or a gRPC client and server
+    bin/raisin serve --descriptor_set=examples/exchange/fix.binpb \
+        --grpc=localhost:50071 examples/exchange/exchange.ray  # a stock exchange: FIX's messages over gRPC, and its book as a web page
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
     bin/raisin build --serve examples/order/order.ray -o orders && ./orders    # ... and a web site, with its pages in it
 
-    (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
-    bin/raisinserve examples/order/order.ray             # a reactive program as a web site: http://localhost:8080/
-    bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
-        --grpc=localhost:50061 examples/grpc/prices.ray  # ... or a gRPC client and server
-    bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
-        --grpc=localhost:50071 examples/exchange/exchange.ray  # a stock exchange: FIX's messages over gRPC, and its book as a web page
+With Node 22.19+, 24.15+ or 25+ too:
+
+    node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
+    node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
 
     ./test.sh                                            # build and test everything, several parts at a time
     ./test.sh serve grpc                                 # ... or only some parts (./test.sh --list names them)

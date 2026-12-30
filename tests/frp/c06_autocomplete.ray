@@ -8,14 +8,14 @@
 # What carries over:
 #   - calm is free: a computed variable changes only if its value
 #     differs, so query below never repeats a lookup.
-#   - Lookups are outgoing events. With bin/raisinserve they would be gRPC
+#   - Lookups are outgoing events. With bin/raisin serve they would be gRPC
 #     calls: a relation Lookup_call (each new member is a call) and the
 #     reply relation Lookup_reply (here given on standard input, as the
 #     server would).
 #   - debounce: the program declares `time` and asks for an alarm 100 ms
 #     after the last key (alarm); idle fires when that time comes with
 #     no other key in between. The runtime fires the alarm at exactly its
-#     time (here the input gives the times; bin/raisinserve sends real
+#     time (here the input gives the times; bin/raisin serve sends real
 #     time).
 
 take key:                          # a key press, and the field's text after it

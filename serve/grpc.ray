@@ -1,7 +1,7 @@
 # grpc.ray — a reactive program's gRPC server and client (EXTENSIONS.md,
 # "gRPC"), on top of serve.ray.
 #
-# bin/raisinserve (host/serve/main.go) does the transport, with grpc-go, and
+# bin/raisin serve (host/zig/serve.zig) does the transport, with grpc-go, and
 # converts messages to the program's values and back, from the descriptor
 # set; everything about the program is here. For each method M of a
 # service in the descriptor set (but one with a stream of requests):
@@ -46,7 +46,7 @@
 #   reply(server, m, id, fields, failure)   the answer to a call
 #   after(server)                  what the updates since the last look did:
 #                                  answers to requests, and new calls
-# fields: the message as [(name, source)] (host/serve/main.go writes them).
+# fields: the message as [(name, source)] (host/zig/serve.zig writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
 load("../template/template.ray", "page_reads")
@@ -152,7 +152,7 @@ def setup(server, plan, waiting = {}):
     a journal's replay) aren't made again. waiting: the requests that wait
     for an answer already (waiting()), when the program was rolled back
     while it served. Returns those calls, [(method, call id, value)]
-    (host/serve/calls.go knows which were cut off)."""
+    (host/zig/calls.zig knows which were cut off)."""
     sent = {}
     made = []
     for m in plan["called"]:

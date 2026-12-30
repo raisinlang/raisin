@@ -7487,7 +7487,7 @@ def _pb_assign(st, fc, m, target, t, value):
         _fails(st, fc)
     flow_report(st, t, mk_opt(setter(st, g, fc["scope"]["level"], ctx)), ctx)
 
-# ---- gRPC (EXTENSIONS.md, "gRPC"): bin/raisinserve gives a reactive program
+# ---- gRPC (EXTENSIONS.md, "gRPC"): bin/raisin serve gives a reactive program
 # the requests and replies of a method M as members of relations named
 # M_request, M_reply, M_failure, and takes M_response and M_call's members
 # as answers and calls; with a descriptor set they are typed from the
@@ -7508,7 +7508,7 @@ def _grpc_inputs(st, fc, scope):
         if type(r) == "NoneType" or r[1] in GRPC_OUT or b["kind"] not in ("relation", "var"):
             continue
         m, suffix, msg = r
-        at = _ctx(fc, b["pos"], "what bin/raisinserve gives " + name + " (" + m["service"] + "/" + m["name"] + ")")
+        at = _ctx(fc, b["pos"], "what bin/raisin serve gives " + name + " (" + m["service"] + "/" + m["name"] + ")")
         level = scope["level"]
         ids = [field(lit("id"), con("int"), at)]
         if suffix == "_request":
@@ -7524,7 +7524,7 @@ def _grpc_inputs(st, fc, scope):
         unify_report(st, b["type"], t, at)
 
 def _grpc_fits(st, t, f, ctx, what):
-    """Can a value of type t be field f of a message, as bin/raisinserve
+    """Can a value of type t be field f of a message, as bin/raisin serve
     converts it (a case for an enum, one with the member's value for a
     oneof, a string for bytes, a
     struct for a message, a list for a repeated field, a list of
@@ -7628,7 +7628,7 @@ def _grpc_oneof_fits(st, t, m, name, ctx, what):
         _grpc_fits(st, held[0], m["by_name"][case], ctx, what + "." + name)
 
 def _grpc_outputs(st, fc, scope):
-    """The relations a program gives bin/raisinserve: their members fit the
+    """The relations a program gives bin/raisin: their members fit the
     messages."""
     pool = st["pb"]
     if type(pool) == "NoneType":
@@ -7670,7 +7670,7 @@ def _grpc_outputs(st, fc, scope):
                                ", and " + name + "'s" + hint(n, list(call.keys()) + list(given.keys())))
 
 # ---- forms (EXTENSIONS.md, "Serving reactive programs"): with --form=FILE
-# (the HTML templates bin/raisinserve serves), a reactive variable that forms
+# (the HTML templates bin/raisin serve serves), a reactive variable that forms
 # post to is typed from their fields (template.ray's form_types): an
 # input's type, step and min say int, float, bool or str, and one that may
 # send nothing (a number that isn't required) makes it T | None.
@@ -7681,7 +7681,7 @@ def _forms(st):
     return st["forms"] if type(st["forms"]) != "NoneType" else {}
 
 def _form_fields(st):
-    """The fields of the members that bin/raisinserve gives a name the
+    """The fields of the members that bin/raisin serve gives a name the
     forms post to, if it is an implicit relation (for field templates)."""
     out = {}
     forms = _forms(st)
@@ -7716,7 +7716,7 @@ def _unguarded_read(x, name, f):
 
 def _form_inputs(st, scope, stmts, path):
     """Before inference: an implicit relation that forms post to has
-    members with exactly what bin/raisinserve sends: its key (id),
+    members with exactly what bin/raisin serve sends: its key (id),
     the forms' fields and, unless a form has one, time (the request's)."""
     defined = {}
     for s in stmts:
@@ -7841,7 +7841,7 @@ def _form_outputs(st, scope, stmts, fc_file):
             elif lk == "case":
                 _form_cases(st, t, f, have[f], fat, role, fc_file, values[f]["pos"])
             elif kind != lk and not (kind == "int" and lk == "float"):
-                # (bin/raisinserve converts the text to the type of the
+                # (bin/raisin serve converts the text to the type of the
                 # block's literal: an int is a float, but not the other way)
                 report(st, fat, role + ": expected " + lk + ", got " + kind,
                        [{"file": fc_file, "pos": values[f]["pos"], "msg": lk + " is expected because of this (the value in the definition of '" + name + "')"}])

@@ -2,14 +2,14 @@
 
 **Status: the server is built this way; Go as the only host was measured, and isn't built: Zig is to be the host instead ([native.md](native.md)).**
 A reactive program is something that its host calls for each line of input, not
-only a process that reads them. So `bin/raisinserve` runs it in the same Node
+only a process that reads them. So `bin/raisin serve` runs it in the same Node
 thread as `serve.ray`, and gets an answer with one call. How to use a server is in
 [EXTENSIONS.md](../EXTENSIONS.md), and what this replaced, with what each step
 gained, in [NOTES.md](../NOTES.md) ("Calls instead of processes").
 
 ```mermaid
 flowchart LR
-    c["Client"] <--> g["Go<br>(raisinserve)"]
+    c["Client"] <--> g["Go<br>(raisin serve)"]
     g <-- "a call: text, JSON" --> s["Node<br>(serve.ray)"]
     s <-- "calls, and values" --> p["the program,<br>in the same thread"]
 ```

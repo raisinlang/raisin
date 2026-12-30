@@ -1,8 +1,8 @@
 # main.ray — the program a host of serve/serve.ray runs (compiled with
 # --test --recursion: host/wasmcache.mjs's compileServe): serve.ray's
 # functions, and serve/grpc.ray's, called by name through host.ray's
-# entry() (bin/raisinserve's host/serve/main.go and grpc.go, through Node:
-# host/serve_node.mjs; a browser: host/serve_web.mjs). Each takes the state
+# entry() (bin/raisin serve's host/zig/serve.zig and grpc.zig; a
+# browser: host/serve_web.mjs). Each takes the state
 # kept from call to call (state["server"]: start()'s), and the call's
 # arguments, as JSON gave them, and returns (its value, as JSON will give
 # it, and the text of an answer's body).
@@ -42,7 +42,7 @@ def _follow(state, lines):
 
 def _hear(state, texts):
     """Takes in what the program printed for another process that has this
-    state too (host/serve/readers.go)."""
+    state too."""
     server = state["server"]
     for text in texts:
         taken(server, [l for l in text.split("\n") if not l.startswith("%serve sync ")])
@@ -61,8 +61,7 @@ def _said(state, line):
     return None, said_text(state["server"], line)
 
 def _line(state, line):
-    """An event that is the server's own: that the group is divided, say
-    (host/serve/divide.go)."""
+    """An event that is the server's own: that the group is divided, say."""
     exchange(state["server"], [line], whole = True)
     return None, ""
 

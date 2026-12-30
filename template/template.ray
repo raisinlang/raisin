@@ -848,7 +848,7 @@ def _included(tok):
 #
 # What the HTML forms of templates post: for each form with method="post"
 # and action="/name", the fields it sends and their types, as an input
-# element says them. bin/raisinserve converts a posted form with these
+# element says them. bin/raisin serve converts a posted form with these
 # (serve/serve.ray), and the type checker types the reactive variable a
 # form posts to from them (typecheck/, --form=FILE).
 
@@ -1359,12 +1359,12 @@ def form_types(files):
                        "edits": [(f["file"], f["pos"]) for f in forms if f["edits"]]}
     return out, errors
 
-# The names that sign up, log in and out (bin/raisinserve): a form posting to
+# The names that sign up, log in and out (bin/raisin serve): a form posting to
 # /user makes the program one with users.
 USERS = "user"
 
 def server_fields(targets):
-    """The fields bin/raisinserve adds to what forms post (targets:
+    """The fields bin/raisin serve adds to what forms post (targets:
     form_types'), by target: a list of (field, kind). `time`, the
     request's, unless the forms send one; and, when a form posts to /user
     (a program with users), `user`, the name of the user who posted it

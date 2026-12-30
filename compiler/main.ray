@@ -26,14 +26,14 @@
 # None knows where it comes from; on in every program without this
 # option), so no reactive variables, and expression statements with no
 # effect (no call in them, not a docstring) allowed, which are otherwise
-# an error. The compiler and the other tools, which starlark-go runs too,
+# an error. The compiler and the other tools, which any Starlark interpreter runs too,
 # are compiled with it.
 # --descriptor_set=FILE: the binary FileDescriptorSet (as written by
 # `protoc --include_imports --descriptor_set_out`) whose files the proto
 # module finds; it is compiled into programs that use proto.
 #
 # --form=FILE (any number of times): an HTML template that the program is
-# served with (bin/raisinserve's): a variable with `give` that no page reads
+# served with (bin/raisin serve's): a variable with `give` that no page reads
 # (and that is no gRPC method's message) is a file that the program writes
 # (EXTENSIONS.md, "Files").
 #
