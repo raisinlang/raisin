@@ -95,7 +95,7 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 - **The host** is host/zig/host.zig, as with V8; host/zig/engine_native.zig is what differs. What the program itself calls is in
   host/zig/native/rt.zig: objects, arithmetic, exceptions.
 - **Several Raisin programs are in one file**: the one that is built, and the four that keep its journal and its releases
-  (journal/main.ray, parts.ray and releases.ray, release/main.ray), if it has reactive variables. They make it 40 MB larger, most of it
+  (journal/main.ray, parts.ray and releases.ray, release/main.ray), if it has reactive variables. They make it about 30 MB larger (the exchange is 37 MB), most of it
   release/main.ray. Each is a *unit*, with names and type
   numbers of its own (host/zig/native/common.zig). They share a thread, a stack and the collector, and call each other through
   the host. A unit that runs twice at once (journal/parts.ray) has its variables swapped.
