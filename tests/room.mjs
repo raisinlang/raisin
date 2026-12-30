@@ -4,7 +4,7 @@
 //
 //   node tests/room.mjs
 //
-// A server alone, and one with groups (--split), refuse events while there
+// A server alone, and one with groups (--independent-by), refuse events while there
 // are under 200 MB, with RESOURCE_EXHAUSTED (gRPC) or 503, before the program
 // gets them; pages go on; and once there is room they take events again by
 // themselves. Of three servers that share the groups, the one whose disk is
@@ -46,7 +46,7 @@ const post = async (s) => {
 };
 
 // one server, and one that has groups
-for (const [name, args] of [["alone", []], ["groups", ["--split=symbol", "--groups=2"]]]) {
+for (const [name, args] of [["alone", []], ["groups", ["--independent-by=symbol", "--groups=2"]]]) {
   const s = make(name, base + (name === "alone" ? 0 : 2), ...args);
   if (!(await s.start())) {
     bad(`${name} doesn't start: ${log(s).slice(-600)}`);
@@ -72,7 +72,7 @@ for (const [name, args] of [["alone", []], ["groups", ["--split=symbol", "--grou
 
 // three that share the groups
 const names = [0, 1, 2].map((i) => `localhost:${base + 20 + i}`);
-const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--split=symbol", "--groups=3", `--join=${names[0]}`] : []), `--address=${address}`, `--cluster=${dir}/cluster`, "--copies_timeout=1s"));
+const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--independent-by=symbol", "--groups=3", `--join=${names[0]}`] : []), `--address=${address}`, `--cluster=${dir}/cluster`, "--copies_timeout=1s"));
 for (const s of servers) if (!(await s.start())) bad(`${s.name} doesn't start: ${log(s).slice(-600)}`);
 const spread = async () => {
   const { execFile } = await import("node:child_process");

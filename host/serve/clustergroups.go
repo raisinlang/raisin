@@ -295,7 +295,7 @@ func serversText(a *response) string {
 	if one {
 		fmt.Fprintf(&out, "%d servers\n", len(a.State.Servers))
 	} else {
-		fmt.Fprintf(&out, "%d servers, --split=%s, %d groups\n", len(a.State.Servers), a.State.Split, len(a.State.Groups))
+		fmt.Fprintf(&out, "%d servers, %s, %d groups\n", len(a.State.Servers), keysOptions(a.State.Split), len(a.State.Groups))
 	}
 	groups := func(is func(k int, g place) bool) string {
 		var ks []string

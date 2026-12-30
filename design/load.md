@@ -15,7 +15,7 @@ take more events than one core can work out.
 | No option: [several requests in one call](#several-requests-in-one-call) | 1.7 times the simple requests, and 3.2 times with three copies | All, but those with a source `time` |
 | `--readers=N`: [pages on every core](#pages-on-every-core) | 2.4 times the pages, and twice the events while pages are asked for | All |
 | `--join`: [pages from every copy](failover.md#pages-from-every-copy) | 2.5 times the pages where three copies ran the program; now two of the three do, so less | All |
-| `--split=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
+| `--independent-by=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
 
 With one machine of three down, the other two do its share. So plan for what
 two can do.
@@ -67,7 +67,7 @@ orders got less.
 
 ## Groups
 
-`raisinserve --split=symbol --groups=12` runs the program once for
+`raisinserve --independent-by=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
 group of its symbol. A group is like a server without groups: one program, with one
 journal and, on three servers or more, [copies](failover.md#which-copies-there-are). The groups are
@@ -81,7 +81,7 @@ spread over the servers, so each server leads some.
 - **It fits only a program that can handle each symbol on its own,** without looking at
   any other. The exchange can: an order for ACME only ever trades with other orders
   for ACME. A program that moves money between two accounts couldn't be split by account, as
-  the two may be in different groups. `--split=check:symbol` tests a
+  the two may be in different groups. `--independent-by=check:symbol` tests a
   program on an existing journal before you rely on it.
 - **A page over several groups** shows each at its own moment. When that can be
   seen, and when it can't, is [below](#pages).
@@ -137,12 +137,34 @@ groups is a process that passes each request on to its group.
   every server knows it without asking.
 - Any server takes any request, and passes it on to the group's leader. That is
   one more hop between machines for most requests.
-- A field with another name in some message: `--split=symbol,Cancel.instrument`.
+- A field with another name in some message: `--independent-by=symbol,Cancel.instrument`.
+- The key says which events are *independent* of each other. With a *related* key as well, `--related-by=symbol`,
+  a request that has only that goes to every group: see [a busy symbol](#how-many-servers).
 
 **What a client sees change.** Two orders that one client sends at once, for
 symbols of different groups, may be taken in either order. One that waits for
 the answer to the first sees no difference. The reports for one symbol
 come in order; those for two symbols may not.
+
+### Several independent keys
+
+`--independent-by=order_id,account` has two: orders are taken by the order's group, and what
+names only an account by the account's. An event goes by the first key that it has. All keys share the same groups, and the
+whole program runs in each, so nothing else is new: a page lists the rows of all groups, and ids are no other group's.
+
+What orders tell accounts, such as each fill, is a request like any other, which the program makes to its own
+server. That costs an event of its own, with its own sync, and an account is a call behind its orders.
+
+- **A crash can lose such a request,** between the event that it comes of and the call. It should be sent again until the
+  other group has it, and be taken once. That is still to be built
+  ([#316](https://github.com/raisinlang/raisin/issues/316)). Until then this isn't for what has to be exact.
+- **What has to be sure before an answer,** such as an account's limit, takes a round trip to the account's group first.
+- **Restoring groups to a time** can leave a request in one group and not in the other, if their machines' clocks differ.
+
+**A key can be added later,** as long as nothing that was taken would belong elsewhere: only events that were
+refused before are routed by it. The servers of a cluster needn't change over at the same moment, as those that haven't yet
+refuse what the others take. Any other change would need the events to be given out anew
+([#225](https://github.com/raisinlang/raisin/issues/225)).
 
 ### What the program sees change
 
@@ -162,7 +184,7 @@ everything does it for its group:
   at all.
 - **Totals** over all keys (`sum(...)` of every order) are for one group.
 
-**`--split=check:symbol`** runs an existing journal twice, whole and split, and
+**`--independent-by=check:symbol`** runs an existing journal twice, whole and split, and
 shows each field that an event changed differently, with the first such event, and
 rows that only one of the two has. Ids, and what is made of them, are listed
 apart, as are the lone variables, which no page can show then (the exchange's
@@ -233,11 +255,11 @@ groups, can take about six times the orders of one group (worked out, not measur
   servers: two or three for each server that there may one day be. For one server
   alone, one for each core is best. Each full copy
   takes memory: about 550 MB for the exchange under full load.
-- **A busy symbol** can't be split by `--split=symbol`. If ACME is half of all
+- **A busy symbol** can't be split by `--independent-by=symbol`. If ACME is half of all
   orders, its group's leader is the limit. A group can be moved to a bigger
   machine. Where only the events of one order have to be taken one after
-  another, as in an order management system, `--split=order_id
-  --affinity=symbol` splits by the order and gives a symbol's prices to every
+  another, as in an order management system, `--independent-by=order_id
+  --related-by=symbol` splits by the order and gives a symbol's prices to every
   group, which then each keep them ([#259](https://github.com/raisinlang/raisin/issues/259)):
   if prices are a fifth of a symbol's work, four groups give it room for about
   2.5 times as much (`1 / (p + (1 - p) / 4)`, worked out, not measured).
@@ -351,12 +373,13 @@ tools/groups/trial.mjs does that, on machines that it is given.
 ## What is left
 
 1. **[Slower servers for reading](#slower-servers-for-reading).**
-2. **Backup** of all groups with one command, and making groups from a journal.
-3. **gRPC methods that only read,** answered by any copy without being journaled. Each request
+2. **Requests between groups that a crash can't lose** ([several independent keys](#several-independent-keys)).
+3. **Backup** of all groups with one command, and making groups from a journal.
+4. **gRPC methods that only read,** answered by any copy without being journaled. Each request
    is an event now, even one that only asks. A `.proto` can mark such a method
    (`idempotency_level = NO_SIDE_EFFECTS`), but the program would have to
    work out an answer without taking an event.
-4. **Starting a reader again** that failed. The server goes on without it.
+5. **Starting a reader again** that failed. The server goes on without it.
 
 ## How it was measured
 

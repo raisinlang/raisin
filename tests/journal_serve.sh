@@ -75,17 +75,17 @@ for what in --rollback --backup=$d/b --restore=$d/b; do
 done
 does --backup=check:$d/b
 # split, it can't go on from that one, but has another by the same rule
-bin/raisinserve --addr=$A --split=symbol $p > $d/out.txt 2>&1; [ $? = 2 ] || bad "split, on the journal of one that wasn't: $(cat $d/out.txt)"
-has "was made by a server without --split"
+bin/raisinserve --addr=$A --independent-by=symbol $p > $d/out.txt 2>&1; [ $? = 2 ] || bad "split, on the journal of one that wasn't: $(cat $d/out.txt)"
+has "was made by a server without --independent-by"
 mkdir $d/old2; mv $j* $d/old2
-up --split=symbol --groups=2; add TEA
+up --independent-by=symbol --groups=2; add TEA
 [ -e $j.group2 ] || bad "split, it has no journal"
-refused --addr=localhost:$((port + 1)) --split=symbol $p
+refused --addr=localhost:$((port + 1)) --independent-by=symbol $p
 has "another server runs with this journal"
 down
-up --split=symbol; shows "TEA " "split, after a restart"; down
+up --independent-by=symbol; shows "TEA " "split, after a restart"; down
 rm -rf $j*
-up --split=symbol --groups=2 --journal=none; add TEA; down
+up --independent-by=symbol --groups=2 --journal=none; add TEA; down
 [ -z "$(ls $d/shop | grep 'journal[^.]*$\|group')" ] || bad "split, --journal=none left $(ls $d/shop | grep journal)"
 [ $fail = 0 ] && echo "journal_serve: ok"
 exit $fail

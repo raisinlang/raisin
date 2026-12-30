@@ -81,8 +81,8 @@
 //	--addr=none        serve no HTTP (gRPC only)
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
-//	--split=FIELD      run the program once for each of --groups=N groups
-//	                   of the values of FIELD (groups.go; EXTENSIONS.md, "Groups").
+//	--independent-by=FIELD  run the program once for each of --groups=N groups
+//	                   of the values of FIELD (groups.go, keys.go; EXTENSIONS.md, "Groups").
 //	                   Default, --groups=auto: one for each core, as far as the
 //	                   memory goes, and at least 8 with --join
 //	--join=HOST:PORT,...  share the groups with the servers that are there
@@ -96,10 +96,10 @@
 //	--servers          with that file: say which servers there are, and end
 //	--remove=HOST:PORT  with that file: have the others take over what that
 //	                   server has, and end
-//	--split=check:FIELD  serve nothing: say what of the journal would have
+//	--independent-by=check:FIELD  serve nothing: say what of the journal would have
 //	                   been different, split
 //	--group=K/N, --copies_socket=PATH, --copies_founds, --copies_keep
-//	                   (the server that has --split gives each group's)
+//	                   (the server that has --independent-by gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 //	--optimize         compile the program with the type checker's hints:
@@ -166,7 +166,10 @@ func main() {
 	copyName, copySocket, copyFounds, copyKeeps := "", "", false, false // of a cluster's group
 	args := os.Args[1:]
 	for _, a := range args {
-		if name, _, _ := strings.Cut(a, "="); slices.Contains([]string{"--copies", "--copies_cert", "--copies_key", "--copies_ca"}, name) {
+		if name, _, _ := strings.Cut(a, "="); name == "--split" || name == "--affinity" {
+			fmt.Fprintf(os.Stderr, "raisinserve: %s is now %s (EXTENSIONS.md, \"Groups\")\n", name, map[string]string{"--split": "--independent-by", "--affinity": "--related-by"}[name])
+			os.Exit(2)
+		} else if slices.Contains([]string{"--copies", "--copies_cert", "--copies_key", "--copies_ca"}, name) {
 			fmt.Fprintf(os.Stderr, "raisinserve: there is no %s any more: --join=HOST:PORT has several servers keep copies (EXTENSIONS.md, \"Several copies\")\n", name)
 			os.Exit(2)
 		}
@@ -175,7 +178,7 @@ func main() {
 	for _, a := range args {
 		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
 			alone = true
-		} else if slices.Contains([]string{"--split", "--groups", "--join", "--cluster", "--address", "--servers", "--remove"}, name) {
+		} else if slices.Contains([]string{"--independent-by", "--related-by", "--groups", "--join", "--cluster", "--address", "--servers", "--remove"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
@@ -372,7 +375,7 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--readers=N] [--independent-by=FIELD [--related-by=FIELD] [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --mode=play [--fresh] [--calls] ... <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
@@ -406,7 +409,7 @@ func main() {
 		os.Exit(2)
 	}
 	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
-		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split that it was made with (--journal=none runs the program without them)\n", journal)
+		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --independent-by that it was made with (--journal=none runs the program without them)\n", journal)
 		os.Exit(1)
 	}
 	if journal != "" && group == "" {

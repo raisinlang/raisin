@@ -1,5 +1,5 @@
 // Test of a server that runs its program once for each group of keys
-// (--split; EXTENSIONS.md, "Groups"; host/serve/groups.go):
+// (--independent-by; EXTENSIONS.md, "Groups"; host/serve/groups.go):
 //
 //   node tests/groups.mjs
 //
@@ -10,7 +10,7 @@
 // every order that was answered is there when it starts again.
 //
 // And a small shop, for the pages: a split server's show what a whole one's do,
-// or are refused; and --split=check, which finds what splitting would change.
+// or are refused; and --independent-by=check, which finds what splitting would change.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
@@ -33,7 +33,7 @@ const same = (what, got, want) => {
 };
 
 const whole = new Server(dir, "whole", base);
-const split = new Server(dir, "split", base + 2, "--split=symbol", "--groups=3");
+const split = new Server(dir, "split", base + 2, "--independent-by=symbol", "--groups=3");
 if (!(await whole.start()) || !(await split.start())) {
   console.log(`groups: a server didn't start: ${readFileSync(split.log, "utf8").slice(-1000)}`);
   process.exit(1);
@@ -102,9 +102,9 @@ same("groups", children.length, 3);
 process.kill(Number(children[1]), "SIGKILL");
 same("the exit status without a group", await split.ended, 1);
 // a journal's events stay in the groups that they are in
-same("starting with another number of groups", await new Server(dir, "split", base + 2, "--split=symbol", "--groups=4").start(), false);
+same("starting with another number of groups", await new Server(dir, "split", base + 2, "--independent-by=symbol", "--groups=4").start(), false);
 same("starting whole", await new Server(dir, "split", base + 2).start(), false);
-same("splitting a journal that is whole", await new Server(dir, "whole", base, "--split=symbol", "--groups=3").start(), false);
+same("splitting a journal that is whole", await new Server(dir, "whole", base, "--independent-by=symbol", "--groups=3").start(), false);
 
 // ---- pages over the groups
 mkdirSync(`${dir}/shop`);
@@ -142,7 +142,7 @@ class Shop extends Server {
   }
 }
 const one = new Shop("one", base + 4);
-const three = new Shop("three", base + 6, "--split=symbol", "--groups=3", "--readers=2");
+const three = new Shop("three", base + 6, "--independent-by=symbol", "--groups=3", "--readers=2");
 if (!(await one.start()) || !(await three.start())) bad(`the shop doesn't start: ${readFileSync(three.log, "utf8").slice(-1000)}`);
 else {
   for (const s of [one, three]) for (let k = 0; k < 40; k++) await s.order(symbols[(k * k) % 11], k + 1, k % 3 === 0);
@@ -184,9 +184,9 @@ else {
   same("the shop's exit status", await three.stop("SIGTERM"), 0);
 }
 
-// ---- --split=check
+// ---- --independent-by=check
 const check = (journal, ...args) => {
-  const { status, stdout, stderr } = spawnSync("bin/raisinserve", ["--split=check:symbol", "--groups=3", `--journal=${dir}/${journal}`, ...args], { encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync("bin/raisinserve", ["--independent-by=check:symbol", "--groups=3", `--journal=${dir}/${journal}`, ...args], { encoding: "utf8" });
   return [status, stdout + stderr];
 };
 const [exchangeSame, exchangeSaid] = check("whole.journal", "--descriptor_set=examples/exchange/fix.binpb", "examples/exchange/exchange.ray");

@@ -145,7 +145,7 @@ const releases = (s, n) => [...Array(n).keys()].map((k) => {
 });
 
 // ---- one server
-const one = new Shop("one", base, "--split=symbol", "--groups=3", "--readers=2");
+const one = new Shop("one", base, "--independent-by=symbol", "--groups=3", "--readers=2");
 if (!(await one.start())) {
   console.log(`upgrading groups: it doesn't start: ${readFileSync(one.log, "utf8").slice(-1000)}`);
   process.exit(1);
@@ -214,7 +214,7 @@ taken.clear();
 charged.clear();
 const N = 4; // groups
 const names = [20, 21, 22, 23].map((i) => `localhost:${base + i}`);
-const servers = names.map((n, i) => new Shop(`s${i + 1}`, base + 2 + i * 2, ...(i === 0 ? ["--split=symbol", `--groups=${N}`] : []), "--copies_timeout=1s", `--join=${names[0]}`, `--address=${n}`, `--cluster=${dir}/cluster`));
+const servers = names.map((n, i) => new Shop(`s${i + 1}`, base + 2 + i * 2, ...(i === 0 ? ["--independent-by=symbol", `--groups=${N}`] : []), "--copies_timeout=1s", `--join=${names[0]}`, `--address=${n}`, `--cluster=${dir}/cluster`));
 const about = () => new Promise((done) => execFile("bin/raisinserve", [`--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
 const settled = async (many) => {
   const text = await about();

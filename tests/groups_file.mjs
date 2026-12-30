@@ -47,7 +47,7 @@ const log = (s) => readFileSync(s.log, "utf8").slice(-1000);
 const addresses = [`localhost:${base + 10}`, `localhost:${base + 11}`];
 
 // the first: the file, and the journal's name
-const a = new Shop("a", base, "--split=symbol", "--groups=2", `--join=${addresses[0]}`);
+const a = new Shop("a", base, "--independent-by=symbol", "--groups=2", `--join=${addresses[0]}`);
 if (!(await a.start())) {
   bad(`the first doesn't start: ${log(a)}`);
   process.exit(1);
@@ -72,7 +72,7 @@ for (let i = 0; i < 100 && !(/ leads \d /.test(servers?.text.split("\n")[2] ?? "
   servers = run("--servers", `${b.dir}/shop.ray`);
   await new Promise((r) => setTimeout(r, 200));
 }
-if (servers.status !== 0 || !/^2 servers, --split=symbol, 2 groups\n(\S+  leads \d .*\n){2}$/.test(servers.text)) bad(`--servers: ${servers.text}`);
+if (servers.status !== 0 || !/^2 servers, --independent-by=symbol, 2 groups\n(\S+  leads \d .*\n){2}$/.test(servers.text)) bad(`--servers: ${servers.text}`);
 const symbols = ["ACME", "BOLT", "CORE", "DYNE", "EDGE"];
 for (const [i, symbol] of symbols.entries()) {
   const r = await fetch(`${[a, b][i % 2].web}/order`, { method: "POST", redirect: "manual", body: new URLSearchParams({ symbol, qty: "1" }) });
@@ -112,7 +112,7 @@ if (typo.status !== 2 || !typo.text.includes("raisin-cluster:1: ")) bad(`a wrong
 await Promise.all([a, b, ...alone].map((s) => s.stop("SIGTERM")));
 
 // a server alone: a group for each core (with less memory, fewer)
-const cores = new Shop("e", base + 4, "--split=symbol", `--journal=${dir}/e/j`);
+const cores = new Shop("e", base + 4, "--independent-by=symbol", `--journal=${dir}/e/j`);
 if (!(await cores.start())) bad(`split without --groups: ${log(cores)}`);
 const { groups } = JSON.parse(readFileSync(`${dir}/e/j.groups`, "utf8"));
 if (groups < 1 || groups > availableParallelism()) bad(`${groups} groups on ${availableParallelism()} cores`);

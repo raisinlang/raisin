@@ -306,11 +306,16 @@ def start(config):
     the server itself (_untold).
     config["keys"] (optional): "k/n" if the server is group k of n, which
     gives the keys k, k + n, k + 2n...;
-    config["split"] (optional): the server is in front of groups, split by
-    this field (host/serve/groups.go): it runs no program, and its pages
-    show what the groups have (_from_groups); config["affinity"] (optional),
-    its --affinity field, and config["broadcast"], the gRPC requests that
-    go to every group, as they name only that field (_copies);
+    config["split"] (optional): the server is in front of groups
+    (host/serve/groups.go): it runs no program, and its pages show what the
+    groups have (_from_groups). The keys that they are split by (_keys_of;
+    host/serve/keys.go's conf): "independent", the fields; "other", for
+    each of those, "NAME.FIELD,...": the methods, forms and components that have
+    it in another field; "related", the --related-by field, or ""; "spread", is there
+    --spread; "unknown", the names in other that are no method's; "broadcast",
+    the gRPC requests that go to every group, as they name only the related
+    key (_copies); and "was" (optional), the keys before some were added: it
+    fails if a form's events went elsewhere with those;
     config["options"] (optional): the options that the program is run with,
     of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
@@ -326,7 +331,8 @@ def start(config):
             print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
     releases = config.get("releases")
-    split = config.get("split", "") ?? ""
+    keys = _keys_of(config.get("split"))
+    split = " or ".join(keys["independent"])
     if split != "" and USERS in forms:
         fail("a server with users can't be split (yet): each would be in one group, which the others don't know")
     lazy = config.get("lazy", []) if split == "" else []
@@ -334,6 +340,8 @@ def start(config):
     if split == "":
         called = spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
     prog = program(src, path)
+    if split != "":
+        _check_keys(prog, forms, keys, _keys_of((config["split"] ?? {}).get("was")))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
@@ -370,7 +378,8 @@ def start(config):
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
         "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
-        "split": split,
+        "split": split,  # the independent keys, to be read, or ""
+        "split_by": keys,
         # what the program printed that others are to be told of (_untold): not if
         # this is one of those (host/serve/readers.go), whose host doesn't call it
         "tells": called and config.get("tells", False),
@@ -379,10 +388,9 @@ def start(config):
         # on one that they did (follow)
         "agrees": called and config.get("follows", False),
         "given": {},  # relation -> its members, of all groups, for the page being made
-        # in front of groups with --affinity: the relations that each group
+        # in front of groups with --related-by: the relations that each group
         # has a copy of, of which a page shows the first group's (_from_groups)
-        "copied": _copies(prog, forms, split, config.get("affinity", "") ?? "", config.get("broadcast", []) ?? [], config.get("extra", []) ?? [], config.get("spread", False) == True),
-        "affinity": config.get("affinity", "") ?? "",
+        "copied": _copies(prog, forms, keys, config.get("extra", []) ?? []),
         "seq": 0,
         "events": 0,  # how often the program was given lines that may change something (part)
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
@@ -685,11 +693,14 @@ def _ask(server, me, name, given):
         if not default and type(given.get(k)) == "NoneType":
             return None, "%s is required" % k, 400
     if server["split"] != "":
-        key = _text(given.get(server["split"]))
+        keys = _split_by(server)
+        which, field = _key_for(keys, name, list(params.keys()))
+        key = _text(given.get(field)) if field != "" else ""
         if key == "":
-            return None, "%s can be asked for one %s only, since this server is split by it: its %s is empty" % (name, server["split"], server["split"]), 400
-        affinity = _affinity(server)
-        ask_group(key, [_text(given[affinity])] if affinity != "" and type(given.get(affinity)) != "NoneType" else [])
+            by = field if field != "" else server["split"]
+            return None, "%s can be asked for one %s only, since this server is split by it: its %s is empty" % (name, by, by), 400
+        related = keys["related"]
+        ask_group(which, key, [_text(given[related])] if related != "" and type(given.get(related)) != "NoneType" else [])
     # (with users, only the members that are this one's: as _members_seen)
     whose = ""
     if server["users"] and not _admin_allowed(server, me):
@@ -853,11 +864,11 @@ def _from_groups(server, name):
         return None
     copied, by = _copied(server).get(name, ("", ""))
     if copied == "own":
-        server["refusal"].append(("%s is copied in the groups of each %s, with ids of their own (--spread), so that no page can show each member once" % (name, _affinity(server)), 400))
+        server["refusal"].append(("%s is copied in the groups of each %s, with ids of their own (--spread), so that no page can show each member once" % (name, _split_by(server)["related"]), 400))
         return None
     out = []
     # (each group has the same copy: the first one's is shown; with --spread,
-    # those of a value of the --affinity field, each member once)
+    # those of a value of the related key, each member once)
     seen = {}
     for text in members_of(name, copied == "first"):
         x = read(text)
@@ -875,33 +886,86 @@ def _from_groups(server, name):
     server["given"][name] = out
     return out
 
-def _copies(prog, forms, split, affinity, broadcast, extra, spread):
+def _keys_of(conf):
+    """config["split"], or its "was", of its type (serve.ray_t); None: no keys."""
+    c = conf ?? {}
+    other = {}
+    for i, names in enumerate([_text(x) for x in c.get("other") ?? []]):
+        for part in names.split(","):
+            name, dot, field = part.partition(".")
+            if dot != "":
+                other[name] = (i, field)
+    return {
+        "independent": [_text(f) for f in c.get("independent") ?? []],
+        "other": other,
+        "related": _text(c.get("related") ?? ""),
+        "spread": c.get("spread") == True,
+        "unknown": [_text(n) for n in c.get("unknown") ?? []],
+        "broadcast": [_text(n) for n in c.get("broadcast") ?? []],
+    }
+
+def _key_for(keys, name, fields):
+    """Which independent key the method, form or component name goes by, that
+    has these fields, and in which field it has it: (0, "") if in none. As
+    host/serve/keys.go's posted."""
+    other = keys["other"].get(name) ?? keys["other"].get(name.removesuffix("_request"))
+    if other is not None:
+        return other
+    for i, f in enumerate(keys["independent"]):
+        if f in fields:
+            return i, f
+    return 0, ""
+
+def _check_keys(prog, forms, keys, was):
+    """Fails if keys has another name for what isn't there, or if a form's events
+    would go elsewhere than with the keys was, which there were before."""
+    there = {c.name: True for c in prog.components}
+    for name in forms:
+        there[_text(name)] = True
+    for v in prog.vars:
+        there[v.name] = True
+    for name in keys["unknown"]:
+        if name not in there:
+            fail("--independent-by: %s is no method, form or component" % name)
+    if not was["independent"]:
+        return
+    for name, t in forms.items():
+        posted = [_text(f) for f, _, _ in t["fields"]]
+        goes = []
+        for k in [was, keys]:
+            by = _key_for(k, _text(name), posted)[1]
+            goes.append(by if by in posted else k["related"] if k["related"] in posted else "")
+        if goes[0] != "" and goes[0] != goes[1]:
+            fail("the form that posts to /%s goes to the group of its %s, which can't become its %s, as there may be events of it already" % (_text(name), goes[0], goes[1]))
+
+def _copies(prog, forms, keys, extra):
     """The relations that each group has a copy of, when the server is split by
-    split, with --affinity=affinity: {name: (how a page shows it, its id
+    keys, with --related-by: {name: (how a page shows it, its id
     field)}, "first": the first group's; with --spread (each group has the
     data of only some values of the field), "each": of all groups, each
     member once, by its id field; or "own": not at all, as its keys are made
     by each group (no id field, or one of an event's own id). Such a relation is made of
     events that go to every group and of nothing else, read through the
-    program's variables: gRPC requests that name only the affinity field
-    (broadcast), and forms that have that field but not split's (host/serve/
-    groups.go's page). The events: what forms post to, and extra, the gRPC
+    program's variables: gRPC requests that name only the related key
+    ("broadcast"), and forms that have that field but no independent key
+    (host/serve/groups.go's page). The events: what forms post to, and extra, the gRPC
     relations (serve/grpc.ray's plan). A relation that is made of no event
     isn't one."""
-    if affinity == "":
+    related = keys["related"]
+    spread = keys["spread"]
+    if related == "":
         return {}
     every = {}
     events = {}
-    for name in broadcast:
-        if type(name) == "string":
-            every[name] = True
+    for name in keys["broadcast"]:
+        every[name] = True
     for name in extra:
         if type(name) == "string":
             events[name] = True
     for name, t in forms.items():
         events[_text(name)] = True
         posted = [_text(f) for f, _, _ in t["fields"]]
-        if affinity in posted and split not in posted:
+        if related in posted and _key_for(keys, _text(name), posted)[1] == "":
             every[_text(name)] = True
     defs = {v.name: v for v in prog.vars}
     out = {}
@@ -923,9 +987,9 @@ def _copies(prog, forms, split, affinity, broadcast, extra, spread):
                     seen[r] = True
                     todo.append(r)
         if made_of and not [e for e in made_of if e not in every]:
-            keys = [f for f in v.fields if f.key]
-            by = keys[0].name if keys else ""
-            out[v.name] = ("first", by) if not spread else ("each", by) if keys and keys[0].ref == "" else ("own", by)
+            ids = [f for f in v.fields if f.key]
+            by = ids[0].name if ids else ""
+            out[v.name] = ("first", by) if not spread else ("each", by) if ids and ids[0].ref == "" else ("own", by)
     return out
 
 def _no_one_value(server, name):
@@ -1039,10 +1103,10 @@ def _copied(server):
     found."""
     return server["copied"]
 
-def _affinity(server):
-    """server["affinity"], of its type (serve.ray_t): the --affinity field of
-    the groups that this server is in front of, or ""."""
-    return server["affinity"]
+def _split_by(server):
+    """server["split_by"], of its type (serve.ray_t): the keys of the groups
+    that this server is in front of (_keys_of)."""
+    return server["split_by"]
 
 def _reactives(server):
     """server["reactives"], of its type (serve.ray_t): what start's analyze

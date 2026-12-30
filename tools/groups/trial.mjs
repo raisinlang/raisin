@@ -68,7 +68,7 @@ async function journals(s) {
 const startOne = (m, { machines, groups, copies }) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
     nohup setsid bin/raisinserve --addr=none --grpc=:${trial.port} --descriptor_set=examples/exchange/fix.binpb --journal=trial.journal \
-      ${groups > 0 ? `--split=symbol --groups=${groups}` : ""} \
+      ${groups > 0 ? `--independent-by=symbol --groups=${groups}` : ""} \
       ${copies ? `--cluster=cluster --address=${peer(m)}` : ""} \
       examples/exchange/exchange.ray > server.log 2>&1 < /dev/null &
     echo $! > pid

@@ -56,7 +56,7 @@ and the field to split by, if there is one:
 
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
-    raisinserve --split=symbol --join=10.0.0.1:7000 order.ray
+    raisinserve --independent-by=symbol --join=10.0.0.1:7000 order.ray
 
 The server makes a file `raisin-cluster` beside the program. Go on once it has printed its address, `http://...`.
 
@@ -227,9 +227,9 @@ add `--until="2026-12-24 14:05"` before the program.
 Three or more servers already keep each event on several machines, but that doesn't help
 against a mistake, or losing them all.
 
-**Without `--split`,** back it up as [one server](#one-server), on any server that has a copy of the data.
+**Without `--independent-by`,** back it up as [one server](#one-server), on any server that has a copy of the data.
 
-**With `--split`,** there is no one command for a whole cluster yet: its events
+**With `--independent-by`,** there is no one command for a whole cluster yet: its events
 are in groups, which are backed up one by one. With up to three servers, run this on any
 one of them, once `raisinserve --servers order.ray` shows no `away` and no `on the way`. With
 more, run it on each:
