@@ -428,6 +428,7 @@ pub const Serve = struct {
 
     fn yields(s: *Serve) void {
         const k = s.cluster.?;
+        k.successor();
         k.handing.store(true, .release);
         if (s.grpc) |g| g.idle(h2.clock() + 250);
         var j = Job{ .kind = .hand };

@@ -24,6 +24,8 @@ const pause = copies.pause;
 pub const FILE = "raisin-cluster"; // beside the program
 const HOLDING = 2000; // ms: how long a request waits for one that leads
 const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
+const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
+const NEAR = 100; // entries
 const LEAP = 1 << 20; // terms, by which one that --failover has lead goes on (cluster/raft.ray)
 const READING = 250; // ms: ... a page, for what counts
 
@@ -162,6 +164,7 @@ pub const About = struct {
     plan: copies.Plan = .{ .servers = &.{}, .backups = 0, .copies = .{} },
     away: []const []const u8 = &.{},
     read: ?u64 = null, // what counted when that was asked
+    given: ?u64 = null, // up to which entry its program was given all, once that runs
     last: [2]u64 = .{ 0, 0 }, // the term and the number of the last entry that the one asked has
 };
 
@@ -705,6 +708,8 @@ pub const Cluster = struct {
     from: []const u8 = "", // whose
     unlike: bool = false, // ... as it went on without what this one has
     other_secret: bool = false,
+    runs: std.atomic.Value(bool) = .init(false), // has its program started?
+    next_lead: []const u8 = "", // which copy is to lead instead of this one
     owes: bool = false, // is the journal to get lines of the log yet, as it starts?
     guest: std.atomic.Value(bool) = .init(false), // has it no copy (yet)?
     seeds: []const []const u8 = &.{}, // whom a guest asks
@@ -1004,7 +1009,7 @@ pub const Cluster = struct {
         }
         const x = k.copies.?;
         const now = x.now();
-        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .last = .{ now.last_term, now.last } };
+        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .last = .{ now.last_term, now.last }, .given = if (k.runs.load(.acquire)) k.given.load(.acquire) else null };
         if (q.op == .read) {
             out.read = if (k.takes()) x.read() else null;
             return out;
@@ -1090,20 +1095,40 @@ pub const Cluster = struct {
         }
     }
 
-    /// The program's thread doesn't lead any more: another copy that has all is to. Whether there is one.
+    /// Which copy is to lead instead of this one: one whose program has nearly all by now, for clients not to
+    /// wait long. (One that was just started may still have to work through what came meanwhile.)
+    pub fn successor(k: *Cluster) void {
+        const until = clock() + READY;
+        while (true) : (pause(20)) {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            const a = arena.allocator();
+            var best: ?u64 = null;
+            const x = k.copies.?.servers(a) catch return;
+            for (x.plan.copies.map.keys(), x.plan.copies.map.values()) |name, is| {
+                if (is == .hears or eql(u8, name, k.name) or away(x.away, name)) continue;
+                const y = question(&k.pool, a, addressOf(name), k.key, .{ .op = .about }) catch continue;
+                // (those with a vote needn't get one first)
+                const given = y.given orelse 0;
+                if (best != null and given <= best.?) continue;
+                best = given;
+                k.next_lead = gpa.dupe(u8, name) catch return;
+            }
+            const has = best orelse return;
+            if (has > 0 and has + NEAR >= k.copies.?.now().agreed or clock() > until) return;
+        }
+    }
+
+    fn away(all: []const []const u8, name: []const u8) bool {
+        for (all) |w| if (eql(u8, w, name)) return true;
+        return false;
+    }
+
+    /// The program's thread doesn't lead any more: that copy is to. Whether there is one.
     pub fn handOver(k: *Cluster) bool {
-        var arena: std.heap.ArenaAllocator = .init(gpa);
-        defer arena.deinit();
-        const x = k.copies.?.servers(arena.allocator()) catch return false;
-        const to = for ([_]copies.Is{ .votes, .step }) |want| {
-            const found = for (x.plan.copies.map.keys(), x.plan.copies.map.values()) |name, is| {
-                if (is != want or eql(u8, name, k.name)) continue;
-                for (x.away) |w| {
-                    if (eql(u8, w, name)) break;
-                } else break name;
-            } else continue;
-            break found;
-        } else return false;
+        const to = k.next_lead;
+        k.next_lead = "";
+        if (to.len == 0) return false;
         k.copies.?.ask(.lead, to, 0) catch return false;
         return true;
     }
@@ -1183,6 +1208,7 @@ pub const Cluster = struct {
     /// The program runs: it takes part from now on.
     pub fn takesPart(k: *Cluster) void {
         k.guest.store(false, .release);
+        k.runs.store(true, .release);
     }
 
     /// It isn't one of the servers any more. (If it is started again, it joins as a new one.)
