@@ -133,7 +133,7 @@ pub const Module = struct {
 
     fn program(m: *Module, client: *host.Client, args: []const []const u8) !*Program {
         const p = try gpa.create(Program);
-        p.* = .{ .engine = m.engine, .debug = m.debug, .host = .{ .engine = p, .client = client, .args = args } };
+        p.* = .{ .engine = m.engine, .debug = &m.debug, .host = .{ .engine = p, .client = client, .args = args } };
         return p;
     }
 };
@@ -142,7 +142,7 @@ pub const Program = struct {
     pub const Ref = *const Value;
 
     engine: *Engine,
-    debug: wasm.Debug,
+    debug: *const wasm.Debug,
     exports: ?*const Value = null, // (a global, as mem is, and what host.zig holds)
     mem: ?*const Value = null,
     host: Host,

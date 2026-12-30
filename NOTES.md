@@ -2131,7 +2131,7 @@ Then it was built: the translator in Raisin (lib/zig.ray), `bin/raisin build`. W
   `comptimePrint`: Zig's own evaluation at compile time was most of it. The translation takes 3 s.
 - The section needs the flag "aR", or the linker drops it.
 - A struct in a generic Zig function is one type for all arguments that it doesn't mention, and so are its variables.
-- `zig build-obj` leaves out the code that starts a program: the parts are linked with one that has it (native/start.zig).
+- `zig build-obj` leaves out the code that starts a program: the host has a C `main` of its own instead (native_main.zig).
 - Through pipes, with the program's start and all the output, an order takes 0.43 to 0.47 ms, in V8 0.62.
 
 ## V8 in a Zig program (December 2026)
@@ -2160,6 +2160,12 @@ output, and as fast as Node, ms an event:
 - `bin/raisin` with `--releases`, against Node (10,000 orders and 10,000 fills): the first run 5.8 s (7.1),
   a restart 1.25-1.35 s (the same), a rollback 4.5 s (4.2). Most of these is the program itself, in the same V8.
 - /proc/PID/stat says that it is empty: a reader that goes by a file's size gets nothing.
+- A native program with a journal (the same 20,000 lines; ms, native / V8 in Zig / Node): without a journal 750 / 2000 / 1230,
+  first run 3980 / 5010 / 6100, restart 770 / 1130 / 1200, restart from a snapshot 17 / 100 / 180. Its file is 15 MB, of which the journal's
+  programs are 13. Most of a first run is the disk: two syncs for each line.
+- Zig's errors are numbers that each compilation gives out by itself. An `Io` made in one object and used in another gave errors with
+  the wrong names ("switch on corrupt value" at best). So nothing that can fail may be called across objects compiled apart, but
+  through C functions; that is also why the host has its own `main`, not Zig's.
 
 ## Hints: faster code from the checker's types (December 2026)
 

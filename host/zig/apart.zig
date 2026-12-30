@@ -4,10 +4,10 @@
 const std = @import("std");
 const files = @import("files.zig");
 const host = @import("host.zig");
-const engine = @import("engine_v8.zig");
+const engine = @import("engine.zig").own;
 const disk = @import("disk.zig");
 const wasm = @import("wasm.zig");
-const Tools = @import("tools.zig").Tools;
+const Tools = @import("engine.zig").Tools;
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;

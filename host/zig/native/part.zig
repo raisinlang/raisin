@@ -1,5 +1,5 @@
-//! One of the parts that a program is compiled in, other than the first,
-//! which has the host (../native_main.zig).
+//! One of the parts that a unit (common.zig) is compiled in.
 comptime {
+    _ = @import("rt");
     _ = @import("prog");
 }

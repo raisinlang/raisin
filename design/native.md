@@ -1,6 +1,6 @@
 # Zig and Raisin alone on the server
 
-**Status: being built. The command line works in Zig, with a journal and releases (steps 1 and 2 below), and so do native programs without one; the other steps are to come.** Today a server is a Go program
+**Status: being built. The command line works in Zig, with a journal and releases (steps 1 and 2 below), and so do native programs, with a journal but no releases yet; the other steps are to come.** Today a server is a Go program
 (`bin/raisinserve`) with a Node process, and the command line is Node. Both are to become one
 program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
@@ -55,8 +55,9 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
      either can go on with the other's. host/zig/system.zig runs raisin's own programs (journal/, release/), host/zig/disk.zig
      answers their questions, host/zig/apart.zig runs a program apart, host/zig/journal.zig keeps a program's journal.
      A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
-   - *Next*: the journal in native programs, for which the
-     journal's own Raisin programs are translated too, and built in.
+   - *Done*: the journal in native programs: `--journal`, `.snapshot`, `--savestate`.
+   - *Next*: releases of native programs. A release then keeps the program's own file, which is run apart
+     by starting it, in place of its WebAssembly.
 3. **Pages**: HTTP and server-sent events, around the same `serve.ray`.
 4. **gRPC**: HTTP/2, through nghttp2, a C library, since Zig's own library has HTTP/1 only. The messages
    themselves could be read and written by lib/proto.ray, which does both already, in place of
@@ -68,14 +69,21 @@ Zig program instead. What it can't do yet, it says; Node and Go stay until it ca
 ## Native programs
 
 `bin/raisin build [options] prog.ray [-o PROGRAM]` checks a program and makes one file of it:
-the program, the host and its collector, without V8. That is run as `PROGRAM [--changes] [arguments]`, and gives the
-same output, errors and tracebacks as in V8. It has no journal yet: that comes with step 2. For now
+the program, the host and its collector, without V8. That is run as
+`PROGRAM [--changes] [--journal=FILE [--savestate]] [arguments]`, and gives the
+same output, errors and tracebacks as in V8. For now
 it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code).
 
 - **The translator** (lib/zig.ray, run by compiler/native.ray) is written in Raisin, beside the encoder that it takes the place
   of, and gets the same instructions. It gives Zig source.
 - **The host** is host/zig/host.zig, as with V8; host/zig/engine_native.zig is what differs. What the program itself calls is in
   host/zig/native/rt.zig: objects, arithmetic, exceptions.
+- **Several Raisin programs are in one file**: the one that is built, and the two that keep its journal
+  (journal/main.ray, journal/parts.ray), if it has reactive variables. Each is a *unit*, with names and type
+  numbers of its own (host/zig/native/common.zig). They share a thread, a stack and the collector, and call each other through
+  the host. A unit that runs twice at once (journal/parts.ray) has its variables swapped.
+- **Snapshots and saved states are made by another process of the same file**, where V8 has a thread with a collector of its own. It
+  ends with the program that waits for it, so it never changes a journal that another start uses.
 - **The collector is Whippet**, a C library: it collects new objects by themselves, and needs to be
   told of references stored in old ones, which the translator knows. Its source is downloaded once, and checked against a
   hash (host/zig/native/build.sh). Its pauses are 1 ms
@@ -90,7 +98,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
   assembly code that a throw returns to.
 - **Too deep recursion** is found by the runtime, as in V8, at 100,000 calls. If the stack is used up before that, a
   page after it can't be used, and a signal handler turns the fault into the same error as in V8.
-- **Building**: the exchange takes 45 seconds on 4 cores. The source is compiled in as many parts as there are cores:
+- **Building**: the exchange takes 45 seconds on 4 cores. The host, Whippet and the journal's programs are compiled
+  once (a minute and a half) and kept in `~/.cache/raisin`, until their source changes. The source is compiled in as many parts as there are cores:
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
 
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what

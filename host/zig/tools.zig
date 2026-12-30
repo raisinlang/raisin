@@ -142,7 +142,7 @@ pub const Tools = struct {
         t.compiler_id = try hash(t.a, bytes);
     }
 
-    fn hash(a: Allocator, bytes: []const u8) ![]const u8 {
+    pub fn hash(a: Allocator, bytes: []const u8) ![]const u8 {
         var h: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(bytes, &h, .{});
         return std.fmt.allocPrint(a, "{x}", .{h[0..8]});
@@ -196,9 +196,18 @@ pub const Tools = struct {
         return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/main.ray", .{ t.root, dir }), &.{ "--test", "--recursion" }));
     }
 
+    /// The one of the journal's programs with reactive variables that has this name.
+    pub fn reactive(t: *Tools, name: []const u8) !*engine.Module {
+        return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/journal/{s}.ray", .{ t.root, name }), &.{}));
+    }
+
     /// Runs the compiler (or compiler/native.ray): what it makes is r.result.
     fn compileWith(t: *Tools, compiler: *engine.Module, r: *Run, src: []const u8, flags: Flags) !void {
-        const status = try engine.Program.run(compiler, &r.client, try std.mem.concat(t.a, []const u8, &.{ flags, &.{ src, "<output>" } }), "main", &.{});
+        return t.compileTo(compiler, r, src, flags, "<output>");
+    }
+
+    fn compileTo(t: *Tools, compiler: *engine.Module, r: *Run, src: []const u8, flags: Flags, output: []const u8) !void {
+        const status = try engine.Program.run(compiler, &r.client, try std.mem.concat(t.a, []const u8, &.{ flags, &.{ src, output } }), "main", &.{});
         if (status != 0 or r.result == null) {
             // "Error in fail: fail: <file>:L:C: msg" after a traceback through the
             // compiler's own source: keep just the message
@@ -210,12 +219,12 @@ pub const Tools = struct {
         }
     }
 
-    /// src as Zig, for native.zig.
-    pub fn translate(t: *Tools, src: []const u8, flags: Flags) ![]const u8 {
+    /// src as Zig, for native.zig, as the unit of that name.
+    pub fn translate(t: *Tools, src: []const u8, flags: Flags, unit: []const u8) ![]const u8 {
         const own = try std.fmt.allocPrint(t.a, "{s}/compiler/native.ray", .{t.root});
         const translator = try t.load(try t.compile(own, &TOOL_FLAGS));
         var r = Run{ .a = t.a };
-        try t.compileWith(translator, &r, src, flags);
+        try t.compileTo(translator, &r, src, flags, try std.fmt.allocPrint(t.a, "{s}.zig", .{unit}));
         return r.result.?;
     }
 

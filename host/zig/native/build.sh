@@ -1,10 +1,50 @@
 #!/bin/sh
-# native/build.sh DIR: compiles DIR/prog.zig (lib/zig.ray's) with the host
-# and Whippet, to DIR/program. For "raisin build" (../native.zig). It needs what ../build.sh does,
-# and gets Whippet's source once, into $RAISIN_CACHE.
+# The compiling that "raisin build" does (../native.zig). It needs what ../build.sh does.
+#   build.sh units DIR              each DIR/UNIT.zig (lib/zig.ray's) to DIR/UNIT.N.o
+#   build.sh program DIR [MORE]     those in DIR and MORE, with the host and Whippet, to DIR/program
+# The host is only compiled again when it changed, and so is Whippet, whose source it gets
+# once: both are kept in $RAISIN_CACHE.
 set -eu
-dir=$(cd "$1" && pwd)
+what=$1
+dir=$(cd "$2" && pwd)
+more=${3:-}
 cd "$(dirname "$0")/.."
+
+if [ -z "${ZIG:-}" ]; then
+  if command -v zig > /dev/null; then ZIG=zig
+  elif python3 -c 'import ziglang' 2> /dev/null; then ZIG="python3 -m ziglang"
+  else echo "raisin build: no Zig: pip install ziglang==0.17.1" >&2; exit 1
+  fi
+fi
+flags="-fllvm -fno-omit-frame-pointer -fstrip -lc"
+
+# A unit, in as many parts as there are processors, but none tiny.
+if [ "$what" = units ]; then
+  pids=
+  for f in "$dir"/*.zig; do
+    unit=$(basename "$f" .zig)
+    case $unit in journal) k=0 ;; parts) k=1 ;; releases) k=2 ;; main) k=3 ;; esac # (common.zig's TYPES)
+    opt=${OPT:-ReleaseFast}
+    [ $unit = main ] || opt=ReleaseFast # (they are kept)
+    n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+    most=$(($(wc -c < "$f") / 1000000 + 1))
+    [ "$n" -le "$most" ] || n=$most
+    n=${PARTS:-$n}
+    [ "$n" -le 32 ] || n=32
+    i=0
+    while [ $i -lt "$n" ]; do
+      mkdir -p "$dir/$unit-$i"
+      echo "pub const part = $i; pub const count = $n; pub const unit = \"$unit\"; pub const base = $((k * 16384));" > "$dir/$unit-$i/opt.zig"
+      $ZIG build-obj $flags -O$opt --dep rt --dep prog -Mroot=native/part.zig --dep prog --dep opt -Mrt=native/rt.zig \
+        --dep rt "-Mprog=$f" "-Mopt=$dir/$unit-$i/opt.zig" --name "$unit$i" -femit-bin="$dir/$unit.$i.o" &
+      pids="$pids $!"
+      i=$((i + 1))
+    done
+  done
+  failed=0
+  for p in $pids; do wait "$p" || failed=1; done
+  exit $failed
+fi
 
 COMMIT=0a8c9125a3ff4bd4aa0838ff5018936bb05b2fec
 HASH=cadc3d371a813873e9cce47a37fb8750ce391168a5c5e13f8471ad3c8eeb704e # of the tar file
@@ -27,13 +67,6 @@ if [ ! -d "$whippet" ]; then
   rm -rf "$temp"
 fi
 
-if [ -z "${ZIG:-}" ]; then
-  if command -v zig > /dev/null; then ZIG=zig
-  elif python3 -c 'import ziglang' 2> /dev/null; then ZIG="python3 -m ziglang"
-  else echo "raisin build: no Zig: pip install ziglang==0.17.1" >&2; exit 1
-  fi
-fi
-
 # The collector: compiled again when what connects it changes.
 own=$(cat native/build.sh native/raisin-embedder.h native/whippet.c | cksum | tr -d ' ')
 lib="$cache/whippet-$own"
@@ -52,26 +85,13 @@ if [ ! -d "$lib" ]; then
   mv "$temp" "$lib" 2>/dev/null || true
 fi
 
-# The program, in as many parts as there are processors, but none tiny.
-n=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-most=$(($(wc -c < "$dir/prog.zig") / 1000000 + 1))
-[ "$n" -le "$most" ] || n=$most
-n=${PARTS:-$n}
-[ "$n" -le 32 ] || n=32
-flags="-fllvm -O${OPT:-ReleaseFast} -fno-omit-frame-pointer -fstrip -lc"
-modules="--dep prog --dep opt -Mrt=native/rt.zig --dep rt --dep host=root -Mprog=$dir/prog.zig"
-pids=
-objects=
-i=0
-while [ $i -lt "$n" ]; do
-  echo "pub const part = $i; pub const count = $n;" > "$dir/opt$i.zig"
-  if [ $i -gt 0 ]; then
-    $ZIG build-obj $flags --dep prog -Mroot=native/part.zig $modules "-Mopt=$dir/opt$i.zig" --name "part$i" -femit-bin="$dir/part$i.o" &
-    pids="$pids $!"
-    objects="$objects $dir/part$i.o"
-  fi
-  i=$((i + 1))
-done
-$ZIG build-obj $flags --dep rt --dep prog -Mroot=native_main.zig $modules "-Mopt=$dir/opt0.zig" --name part0 -femit-bin="$dir/part0.o" || { wait; exit 1; }
-for p in $pids; do wait "$p" || exit 1; done
-$ZIG build-exe $flags native/start.zig "$dir/part0.o" $objects "$lib"/*.o --name program -femit-bin="$dir/program"
+# The host.
+own=$(cat *.zig native/*.zig native/build.sh | cksum | tr -d ' ')
+host="$cache/host-$own.o"
+if [ ! -f "$host" ]; then
+  mkdir "$temp"
+  $ZIG build-obj $flags -OReleaseSafe native_main.zig --name host -femit-bin="$temp/host.o"
+  mv "$temp/host.o" "$host"
+fi
+
+$ZIG build-exe $flags "$host" "$dir"/*.o ${more:+"$more"/*.o} "$lib"/*.o --name program -femit-bin="$dir/program"

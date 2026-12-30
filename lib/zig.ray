@@ -111,9 +111,8 @@ def _type_table(lay):
         else:
             row = "    .{ .size = %d, .array = 1, .refs = %d }" % (_SIZE[comp["elem"][0]], 1 if _is_object(lay, comp["elem"]) else 0)
         rows[lay["first"][n] // 2] = row + ", // " + n
-    return ("const types = [_]extern struct { size: u32, array: u32, refs: u64 }{\n" +
-            "\n".join([r if ", //" in r else r + "," for r in rows]) +
-            "\n};\ncomptime {\n    if (rt.part == 0) @export(&types, .{ .name = \"raisin_types\" });\n}\n")
+    return ("pub const types = [_]extern struct { size: u32, array: u32, refs: u64 }{\n" +
+            "\n".join([r if ", //" in r else r + "," for r in rows]) + "\n};\n")
 
 # ---------------------------------------------------------------- functions
 
@@ -428,7 +427,7 @@ def _called(e, f, sig, more):
         _line(e, text + ";", _uses(args) + more)
     if e["frame"] >= 0:
         # (rt.zig's MARK, its numbers and END; as one text, since Zig takes long to make it)
-        _line(e, "asm volatile (\"661: .pushsection raisin_marks,\\\"aR\\\",@progbits\\n .long 661b - ., %d, %d\\n .popsection\");" % (e["frame"], e["tag"]))
+        _line(e, "asm volatile (\"661: .pushsection raisin_marks_%s,\\\"aR\\\",@progbits\\n .long 661b - ., %d, %d\\n .popsection\");" % (e["z"]["unit"], e["frame"], e["tag"]))
     e["tag"] = 0
 
 def _call(e, ins):
@@ -839,11 +838,11 @@ _SMALL = 60  # instructions of a function that is in each part that calls it
 
 def _piece(slot, name):
     """Function name, whose code is b<name>'s, which is in one part only."""
-    return ("const %s = rt.piece(%d, \"%s\", b%s);\ncomptime {\n    if (rt.mine(%d)) @export(&b%s, .{ .name = \"%s\" });\n}\n" %
+    return ("const %s = rt.piece(%d, \"%s\", b%s);\ncomptime {\n    rt.publish(%d, \"%s\", &b%s);\n}\n" %
             (name, slot, name, name, slot, name, name))
 
-def zig_source(m):
-    """The Zig source of module m: a list of strings.
+def zig_source(m, unit):
+    """The Zig source of module m: a list of strings. unit: its name (rt.zig).
 
     It can be compiled in parts, at the same time (native/build.sh): each is
     all of it, but of the functions that aren't small, each has some, and
@@ -851,11 +850,11 @@ def zig_source(m):
     can be built into its callers."""
     lay = _layout(m)
     funcs = {}  # name -> (Zig's name, its signature, a pointer to it)
-    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\nconst h = @import(\"host\");\n"]
+    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\n"]
     for f in m["imports"]:
         sig = m["types"][f["type"]]["comp"]
         zname = "h_" + f["field"]
-        out.append("const %s = if (rt.part == 0) &h.imports.@\"%s\" else @extern(*const %s, .{ .name = \"raisin_%s\" });\n" % (zname, f["field"], _fn_type(sig), zname))
+        out.append("const %s = @extern(*const %s, .{ .name = \"raisin_%s\" });\n" % (zname, _fn_type(sig), zname))
         funcs[f["name"]] = (zname, sig, zname)
     n = len(m["imports"])
     total = 0
@@ -876,7 +875,7 @@ def zig_source(m):
     data = {}
     for i, (dname, _) in enumerate(m["data"]):
         data[dname] = "d%d" % i
-    z = {"funcs": funcs, "globals": globals_, "data": data}
+    z = {"funcs": funcs, "globals": globals_, "data": data, "unit": unit}
     for dname, bytes in m["data"]:
         out.append("const %s = %s.*;\n" % (data[dname], _string(bytes)))
     memory = m["memory"]
