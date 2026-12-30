@@ -3254,6 +3254,19 @@ def _r_lines(values, nodes, state, before):
 #                         relation of errors)
 #   "\x00keys <k> <n>"   from now on, this copy, one of n, gives new members
 #                         only the keys k, k + n, k + 2n... (_r_free)
+#   "\x00owns <text>"    the program is one group of several, which the events
+#                         are split among: text is repr of {"keys": [[field,
+#                         {input: its name there}], ...], "related": field or
+#                         ""}, the keys by which. It is a line of the journal
+#                         (a replay notes the same): _r_owns
+#   "\x00divide <text>"  from now on, this program is one half of its group,
+#                         and what is the other's goes (_r_divided); a line of
+#                         the journal, too
+#   "\x00divides <text>" could it, for both halves? A line "answer divides ",
+#                         and for each half, how many rows it would lose, or
+#                         "answer undivided " and why not
+#   "\x00tops"           the largest keys of relations of which some members are
+#                         gone: a line "answer tops NAME=KEY ..."
 #   "\x00results"        from now on, say what became of each line's event:
 #                         a NUL byte and "key ", a relation's name, and the
 #                         key that its member was given (it had none); then
@@ -3331,7 +3344,25 @@ def _r_command(values, nodes, state, cmd):
         _r_baseline(values, state)
     elif cmd.startswith("keys "):
         k, n = cmd[len("keys "):].split(" ")
-        state["every"] = (int(k), int(n))
+        state["every"] = values.get(_R_EVERY, (int(k), int(n)))
+    elif cmd.startswith("owns "):
+        _r_owns(values, state, unrepr(cmd[len("owns "):]))
+    elif cmd.startswith("divide "):
+        spec = unrepr(cmd[len("divide "):])
+        why, _ = _r_divided(values, nodes, state, spec, False)
+        for x in why:
+            _eprint("dividing the group: " + x)
+    elif cmd.startswith("divides "):
+        spec = unrepr(cmd[len("divides "):])
+        whys = []
+        gone = []
+        for mine in (0, 1):
+            why, n = _r_divided(values, nodes, state, dict(spec, mine = mine), True)
+            whys += [x for x in why if x not in whys]
+            gone.append(n)
+        _hprint("answer " + ("undivided " + "; ".join(whys) if whys else "divides " + " ".join([str(n) for n in gone])))
+    elif cmd == "tops":
+        _hprint("answer tops " + " ".join([n + "=" + str(_r_most(values, state, n)) for n in state["relations"] if values.get(n + "~top[]", 0) > 0]))
     elif cmd == "results":
         state["results"] = True
     elif cmd == "inputs":
@@ -3641,8 +3672,10 @@ def _r_restore(values, state, text):
         _exit(1)
     _r_lists(values, state)  # (it may lack some)
     for k, v in vs.items():
-        if not k.endswith("{}") and (k in values or "~" not in k or k == _R_PLACE or k.endswith("~since[]") or k.endswith("~top[]")):
+        if not k.endswith("{}") and (k in values or "~" not in k or k in _R_OF_ALL or k.endswith("~since[]") or k.endswith("~top[]")):
             values[k] = v
+    if _R_EVERY in values:
+        state["every"] = values[_R_EVERY]
     _r_reindex(state)
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
@@ -3698,8 +3731,10 @@ def _r_upgrade(values, nodes, state, text):
     _r_lists(values, state)
     starts = {op[1]: values[op[1]] for op in plan["ops"] if op[0] == "more"}
     for k, v in vs.items():
-        if k == _R_PLACE or _r_entry_of(k) in take and (k in values or k.endswith("~since[]") or k.endswith("~top[]")) or (k.endswith(_R_SIZE) and k in values):
+        if k in _R_OF_ALL or _r_entry_of(k) in take and (k in values or k.endswith("~since[]") or k.endswith("~top[]")) or (k.endswith(_R_SIZE) and k in values):
             values[k] = v
+    if _R_EVERY in values:
+        state["every"] = values[_R_EVERY]
     _r_reindex(state)
     if _R_PLACE not in vs:
         _r_came_old(values, state, vs)
@@ -4115,7 +4150,7 @@ def _r_up_again(values, state, name, pins, fn):
     up["keys"] = keys
     up["olds"] = {_r_k(name, m): m for m in olds}
     up["pins"] = pins
-    up["top"] = _r_top(_r_ix(values, state, name))
+    up["top"] = _r_most(values, state, name)
     current = _r_k(name, values[name]) if not _is_unset(values[name]) else None
     values[name + "[]"] = []
     values[name] = _unset
@@ -4279,7 +4314,8 @@ def _r_transact(values, nodes, state, assigns, depth):
             _eprint("<stdin>:" + str(state["lineno"]) + ": update not applied: " + _r_shown(given[0][0]) + ": elements that make elements " +
                     str(_R_LOOP_DEPTH) + " deep (does one make itself again?)")
         else:
-            ok = _try(lambda: _reactive_update(values, nodes, state, given))
+            divide = state.get("divide")
+            ok = _try(lambda: _reactive_update(values, nodes, state, given) if divide == None else _r_divide(values, nodes, state, divide))
         splits = state["split"]  # (the updates this one makes: _r_spread)
         state["split"] = []
         aborted = [(_r_shown(name), mid, _r_cause(state, trigger), f, x) for name, mid, trigger, f, x in state["abort"]]
@@ -4300,7 +4336,7 @@ def _r_transact(values, nodes, state, assigns, depth):
         effects = state["effect_nones"]
         state["effect_nones"] = []
         state["line"] = True  # (the next update is this event's too)
-        if not ok or aborted or effects:
+        if not ok or aborted or effects or divide != None and divide["trial"]:
             failed = (aborted, effects)
         else:
             told = [(name, m, how) for name, m, how in state["placed"]] if state["left"] else []
@@ -4548,6 +4584,8 @@ def _r_event(values, nodes, state, assigns):
     state["txn_errors"] = []
     state["event"] = None
     state["event_due"] = True  # (_reactive_update notes the event)
+    if _R_OWNS in values:
+        _r_whose_event(values, state, assigns)
     ok = _r_transact(values, nodes, state, assigns, 0)
     state["event_due"] = False
     state["keys"] = {}
@@ -5607,6 +5645,7 @@ def _r_prev(values, state, name, file, line, col):
     """previous(name): name's value from before this update (name "x[]":
     relation x's members)."""
     before = state["before"]
+    state["looked_back"] = True
     if name.endswith("[]"):
         return _r_list_before(values, state, name[:-2])
     v = before[name] if name in before else values[name]
@@ -6735,7 +6774,7 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
             continue
         made.append((k, prev, r[0], r[1]))
         notes.append(state["notes"])
-    top = _r_top(ix) if new else 0
+    top = _r_most(values, state, name) if new else 0
     if up != None:
         top = max(top or 0, up["top"])
     for came, hit in new:
@@ -6837,6 +6876,10 @@ def _r_rel_commit(values, state, name, made):
 # upgrade added, and that has no members for the rows that came until that
 # place, even if they are corrected later.
 _R_PLACE = "~place[]"
+_R_OWNS = "~owns[]"  # (these: _r_owns)
+_R_WHOSE = "~whose[]"
+_R_EVERY = "~every[]"
+_R_OF_ALL = {_R_PLACE: True, _R_OWNS: True, _R_WHOSE: True, _R_EVERY: True}
 
 def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, quick, adds):
     """Of relation name: own, the fields that read their own earlier value;
@@ -6853,6 +6896,246 @@ def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, 
         values[name + "~rows[]"] = {}
     if adds and name + _R_EXACT not in values:
         values[name + _R_EXACT] = {}
+
+# ---- whose row it is (EXTENSIONS.md, "Dividing a group"; design/balance.md)
+#
+# A program may be one group of several, each of which gets the events of some
+# of the values of an independent key ("\x00owns"). Such a group can be divided:
+# another begins with the same state, and at one event each of the two drops
+# what is the other's ("\x00divide"). For that, what each row came of is noted:
+#
+# values["~owns[]"]: what "\x00owns" said.
+# values["~whose[]"]: place -> whose the rows are that came at that place, or
+# after it, until the next: those of an event. That is (the event's independent key as
+# text, or None; its related key, or None); "time", if time only moved; None, if it came to
+# every group; or "old": it came before that was noted. place 0: those before
+# the first; -1: at how many entries those that no row needs go.
+# values["~every[]"]: of which keys this half gives new members one (state["every"]).
+
+def _r_owns(values, state, says):
+    if _R_WHOSE not in values:
+        values[_R_WHOSE] = {-1: 1000, 0: "old" if state["lineno"] > 0 else None}
+    values[_R_OWNS] = says
+
+def _r_key_text(v):
+    return v if type(v) == "string" else str(v).lower() if type(v) == "bool" else str(v)
+
+def _r_key_of(says, name, v):
+    """The independent key of v, a value (or a row) of the variable name, as
+    text, or None: that of the first field that it has (in host/serve/keys.go, keyField),
+    after the field's name and "=" if there are several."""
+    keys = says["keys"]
+    base = name[:-len("_request")] if name.endswith("_request") else name
+    for by in ([f for f, other in keys if name in other or base in other], [f for f, _ in keys]):
+        for f, other in keys:
+            x = getattr(v, other.get(name, other.get(base, f)) if by and f in by else f, None) if f in by else None
+            if x != None and not _n_none(x) and type(x) in ("string", "int", "bool"):
+                return (f + "=" if len(keys) > 1 else "") + _r_key_text(x)
+        if by:
+            return None
+    return None
+
+def _r_whose_event(values, state, assigns):
+    """Note whose the rows are that come of this event: at the place of the
+    first (_r_rows_place)."""
+    whose = values[_R_WHOSE]
+    says = values[_R_OWNS]
+    tag = "time"
+    for name, v in assigns:
+        if name == "time":
+            continue
+        tag = None
+        if type(v) != "struct":
+            continue
+        k = _r_key_of(says, name, v)
+        a = getattr(v, says["related"], None) if says["related"] else None
+        a = None if a == None or _n_none(a) else _r_key_text(a)
+        if k != None or a != None:
+            tag = (k, a)
+            break
+        # (a reply, say: it is whose the row is that it names)
+        for f in dir(v):
+            t = f[:-len("_id")]
+            if f.endswith("_id") and t in state["relations"] and getattr(v, f) in values.get(t + "~came[]", {}):
+                tag = _r_whose(values, values[t + "~came[]"][getattr(v, f)])
+    state["whose"] = tag
+    if len(whose) > whose[-1]:
+        # (those that no row came of go; that is seldom, however many rows there are)
+        used = {}
+        n = 0
+        starts = sorted(whose)
+        i = 0
+        came = [at for t in state["relations"] for at in values.get(t + "~came[]", {}).values()]
+        for at in sorted(came):
+            while i + 1 < len(starts) and starts[i + 1] <= at:
+                i += 1
+            used[starts[i]] = True
+        for p in starts[1:]:
+            if p > 0 and p not in used:
+                # (what was after it isn't taken for the one's before)
+                whose.pop(p)
+        whose[-1] = 2 * len(whose) + len(came) + 1000
+
+def _r_whose(values, at):
+    whose = values[_R_WHOSE]
+    while at > 0 and at not in whose:
+        at -= 1
+    return whose[at]
+
+def _r_half(spec, tag):
+    """Which half a row with this tag goes to: 0, the one that is there, 1, the
+    new one, or None: both have it. (host/serve/divide.go says the same of an
+    event.)"""
+    if tag == None:
+        return None
+    key, related = tag
+    if key == None:
+        return 0 if spec["only"] != "" and related != spec["only"] else None
+    # (what goes by another key than the first is in one group, whatever related
+    # value it has: host/serve/keys.go, needsRelated)
+    if spec["only"] != "" and (related != spec["only"] or not key.startswith(spec["first"])):
+        return 0
+    if key in spec["goes"]:
+        return 1
+    if key in spec["stays"]:
+        return 0
+    text = key[key.find("=") + 1:] if spec["named"] else key
+    h = 2166136261
+    for b in bytes(text).elems():
+        h = ((h ^ b) * 16777619) & 0xffffffff
+    h ^= (spec["new"] * 0x1e3779b1) & 0xffffffff
+    h ^= h >> 15
+    h = (h * 0x2c1b3c6d) & 0xffffffff
+    h ^= h >> 12
+    h = (h * 0x297a2d39) & 0xffffffff
+    return (h >> 15) & 1
+
+def _r_divided(values, nodes, state, spec, trial):
+    """Drop what is the other half's: spec is {"new": the new group's number,
+    "goes": [keys, as _r_key_of gives them, that go there], "stays": [those that don't],
+    "only": a value of the related key, if only what has that goes, or "",
+    "named": 1 if there are several keys, "mine": 1 in the new group, else 0}. The
+    other keys go by a bit of their hash. trial: only find out whether
+    that can be. Returns [why not], and how many rows went."""
+    if _R_OWNS not in values:
+        return ["the group has had no event since raisin notes whose rows are whose"], 0
+    says = values[_R_OWNS]
+    spec = dict(spec, first = says["keys"][0][0] + "=" if spec["named"] else "", goes = {k: True for k in spec["goes"]}, stays = {k: True for k in spec["stays"]}, trial = trial, why = [], went = 0)
+    state["divide"] = spec
+    state["line_time"] = None
+    state["txn_errors"] = []
+    _r_lists(values, state)
+    kept = {k: dict(v) for k, v in values.items() if type(v) == "dict"} if trial else {}
+    _r_transact(values, nodes, state, [], 1)
+    state["divide"] = None
+    # (what was undone is there again, but not in its order: other copies of the
+    # program, which weren't asked, have that)
+    for k, v in kept.items():
+        values[k].clear()
+        values[k].update(v)
+    if trial:
+        _r_reindex(state)
+    else:
+        k, n = state.get("every", (0, 1))
+        values[_R_EVERY] = (k + n if spec["mine"] else k, 2 * n)
+        state["every"] = values[_R_EVERY]
+    return spec["why"], spec["went"]
+
+def _r_divide(values, nodes, state, spec):
+    """_r_divided's update."""
+    rels = state["relations"]
+    changed = {}
+    for x in ("changed", "touched", "removed", "lapsed", "undo"):
+        state[x] = {}
+    state["rowlog"] = []
+    says = values[_R_OWNS]
+    whose = values[_R_WHOSE]
+    starts = sorted(whose)
+    tops = {}
+    # First the rows that events made: whose they are, their events say. One that came of other
+    # rows is there as long as those are (_r_rework).
+    for name in rels:
+        came = values.get(name + "~came[]")
+        if came == None or name.endswith("~for") or _r_only_new(state, name):
+            continue
+        log = values.get(name + "~rows[]", {})
+        ix = _r_ix(values, state, name)
+        tops[name] = max(_r_top(ix), values.get(name + "~top[]", 0))
+        drop = []
+        unknown = 0
+        i = 0
+        for at, _, k in sorted([(at, j, k) for j, (k, at) in enumerate(came.items())], key = lambda x: x[:2]):
+            while i + 1 < len(starts) and starts[i + 1] <= at:
+                i += 1
+            tag = whose[starts[i]] if starts[i] >= 0 else None
+            steps = [s for s in log.get(k) or [] if s[4]]
+            sure = type(tag) == "tuple" and tag[0] != None
+            if steps and not (sure and steps[0][2]) and [1 for s in steps for t, rk in s[1].items() if rk in _r_ix(values, state, t)["have"]]:
+                continue  # (it came of rows)
+            if not sure:
+                own = _r_key_of(says, name, ix["have"][k])
+                if own != None:
+                    a = getattr(ix["have"][k], says["related"], None) if says["related"] else None
+                    tag = (own, _r_key_text(a) if type(a) in ("string", "int", "bool") else None)
+                elif type(tag) == "string":
+                    if not name.endswith("_error"):
+                        unknown += 1
+                    elif spec["mine"]:
+                        drop.append(k)
+                    continue
+            half = _r_half(spec, tag)
+            if half != None and half != spec["mine"]:
+                drop.append(k)
+        if unknown:
+            spec["why"].append(str(unknown) + " rows of " + name + " came of no event with " + " or ".join([f for f, _ in says["keys"]]) + ", nor of rows that did, so nothing says which half they are of (a field " + says["keys"][0][0] + " would)")
+        if drop:
+            removed = [ix["have"][k] for k in drop]
+            values[name + "[]"] = None  # (_r_all)
+            for k in drop:
+                _r_ix_drop(state, name, ix, k)
+                _r_row_went(values, state, name, k)
+                if log.get(k):
+                    _r_rows_put(values, state, name, k, [])
+            values[name] = _r_last(state, name, ix)
+            _r_touch(state, name, [], removed)
+            changed[name] = True
+    # Then what came of them, and lone values, in the order of the definitions
+    for name, f, deps, required in nodes[:]:
+        on = state["asks"].get(name) or state["on"].get(name)
+        state["computing"] = name
+        aborts = len(state["abort"])
+        if name in rels:
+            hit = [t for t in (on or deps) if changed.get(t, False) and t in rels]
+            if not hit:
+                continue
+            state["changed"] = {t: True for t in hit}
+            state["trigger"] = hit[0]
+            if _n_try(f):
+                changed[name] = True
+        elif name != None and not name.endswith("~for") and name not in state["on"] and name not in state["guarded"] and name not in deps:
+            hit = [d for d in deps if changed.get(d, False)]
+            if not hit or [d for d in deps if d in rels and _r_only_new(state, d) or d == "transaction"]:
+                continue
+            state["changed"] = {d: True for d in deps}
+            state["trigger"] = hit[0]
+            state["looked_back"] = False
+            v = _n_try(f)
+            if state["looked_back"] or _r_bad(values, state, name, v):
+                state["abort"] = state["abort"][:aborts]
+                continue
+            if _r_differs(state, name, values[name], v):
+                changed[name] = True
+            values[name] = v
+        for n, _, _, fld, x in state["abort"][aborts:]:
+            o = _n_origin(x) if _n_none(x) else ()
+            spec["why"].append(_r_shown(n) + ("." + fld if fld else "") + " can't be worked out again without the other half's rows" + (": " + str(o[1]) if o and o[0] == "error" else ""))
+        state["abort"] = state["abort"][:aborts]
+    state["changed"] = changed
+    spec["went"] = sum([len(ms) for ms in state["removed"].values()])
+    if not spec["trial"]:
+        # (no key is given twice, though the row that has the largest may have gone)
+        for name, top in tops.items():
+            values[name + "~top[]"] = top
 
 def _r_stored(state, t):
     return t in state["relations"] and not _r_only_new(state, t)
@@ -6930,8 +7213,11 @@ def _r_rows_place(values, state):
     up = state["up"]
     if up != None and up["at"] != None:
         return up["at"]
-    values[_R_PLACE] = values.get(_R_PLACE, 0) + 1
-    return values[_R_PLACE]
+    at = values.get(_R_PLACE, 0) + 1
+    values[_R_PLACE] = at
+    if "whose" in state:
+        values[_R_WHOSE][at] = state.pop("whose")
+    return at
 
 def _r_row_came(values, state, name, k):
     """The member of relation name with key k is there, and wasn't before."""
@@ -7560,7 +7846,7 @@ def _r_rows_changed(state, name, t):
         if n == 0:
             if k in have:
                 new.append(k)
-        elif k in have and have[k] != m or k not in have and t not in state["forget"] and k not in state["lapsed"].get(t, ()):
+        elif k in have and have[k] != m or k not in have and (t not in state["forget"] or state.get("divide") != None) and k not in state["lapsed"].get(t, ()):
             was[k] = m  # (an input's row that is too old to keep isn't deleted)
     return was, new
 
@@ -7635,7 +7921,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
     quickly = {}  # member's key -> how its steps change (_r_rows_quick)
     bad = False  # (every member that fails is reported)
     lost = {}   # rows that a member has no more
-    top = _r_top(ix) if homeless else 0
+    top = _r_most(values, state, name) if homeless else 0
     work = list(todo.items())
     at = 0
     for _ in range(len(work) + len(homeless)):
@@ -8227,7 +8513,7 @@ def _r_with_id(values, state, name, v, relation):
     if relation:
         id = state.get("keys", {}).get(name)  # ("\x00given": the one it was given)
         if id == None:
-            id = _r_free(state, max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0)))
+            id = _r_free(state, _r_most(values, state, name))
     elif hasattr(values[name], f) and type(getattr(values[name], f)) == "int":
         id = state.get("keys", {}).get(name)
         if id == None:
@@ -8302,13 +8588,18 @@ def _r_tid(values, state, name, deps, relation):
                     return getattr(v, "id")
     return None
 
+def _r_most(values, state, name):
+    """The largest int key that relation name has, or had when what was
+    forgotten, or is the other half's (_r_divide), went."""
+    return max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0))
+
 def _r_rel_id(values, state, name):
     """The implicit key of a relation's member: that of the member the
     event found (_r_rel), or, without one, one more than the largest key
     in the relation (1 if it is empty), so a new member."""
     if state["tid"] != None:
         return state["tid"]
-    return _r_free(state, _r_top(_r_ix(values, state, name)))
+    return _r_free(state, _r_most(values, state, name))
 
 def _r_free(state, top):
     """The key of a new member, top being the largest so far: top + 1; in

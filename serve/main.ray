@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("../system/host.ray", "entry")
-load("serve.ray", "answered", "follow", "handle", "lead", "part", "release_args", "said_text", "start", "taken", "tell_all", "tick")
+load("serve.ray", "answered", "exchange", "follow", "handle", "lead", "part", "release_args", "said_text", "start", "taken", "tell_all", "tick")
 load("grpc.ray", "after", "forget", "many", "now", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
@@ -59,6 +59,12 @@ def _part(state, names, asks):
 def _said(state, line):
     """What the program prints for a line that only asks a component: the body."""
     return None, said_text(state["server"], line)
+
+def _line(state, line):
+    """An event that is the server's own: that the group is divided, say
+    (host/serve/divide.go)."""
+    exchange(state["server"], [line], whole = True)
+    return None, ""
 
 def _lead(state):
     lead(state["server"])
@@ -111,6 +117,7 @@ FUNCTIONS = {
     "hear": _hear,
     "part": _part,
     "said": _said,
+    "line": _line,
     "lead": _lead,
     "grpc.plan": _plan,
     "grpc.setup": _setup,
