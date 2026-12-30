@@ -31,6 +31,8 @@ runtime              together  tests/parts.sh runtime
 # Compiler: differential tests of compiled programs vs starlark-go
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
+# The interpreter (compiler/interp.ray) prints what compiled programs do.
+interp               together  tests/interp.sh
 compile_errors       together  tests/compile_errors.sh
 # The type checker's hints make compiled code faster, never different, even
 # when they are wrong; and the prelude's (lib/hints.ray) are up to date.

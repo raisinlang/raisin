@@ -180,7 +180,7 @@ def _scheme(st, d, file):
 # the modules typed as Any, and their members that aren't functions
 MODULES = {"proto": [], "time": []}
 
-# the builtins a host adds (--host=NAME): serve/main.ray, which
+# the builtins a host adds (--host=NAME), or a compiler option: serve/main.ray, which
 # bin/raisinserve and a browser run (compiled with --test: test_catch hands
 # the host system/host.ray's entry, test_literal and test_data read
 # what the program's variables hold; the rest of what serve.ray has of its host is host.ray's)
@@ -191,6 +191,14 @@ def test_literal(s: str) -> Any | None
 def test_value(i: int) -> list[Any]
 def test_data(l: list[Any]) -> list[Any] | None
 def test_text(l: list[Any]) -> str
+""", []),
+    # (the interpreter, compiler/interp.ray: lib/natives.ray)
+    "interp": ("""
+def test_natives() -> str
+def test_native(i: int, args: list[Any]) -> Any
+def test_try(f: Any) -> Any
+def test_identical(a: Any, b: Any) -> bool
+def test_set_interpreter(f: Any) -> None
 """, []),
 }
 

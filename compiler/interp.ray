@@ -209,8 +209,8 @@ def translate(vm, params, locals, body):
             const(_place(vm, a))
         elif o == "struct.new" and a == "Func":
             native("func", 5)
-            f, k = stack.pop(), stack.pop()
-            code.extend([FUNC, temp(), f, k])
+            fn, place = stack.pop(), stack.pop()
+            code.extend([FUNC, temp(), fn, place])
         elif o in ("ref.test",):
             native("ref.test " + t[2], 1)
         elif o == "ref.eq":
@@ -232,10 +232,10 @@ def translate(vm, params, locals, body):
             code.extend([FLOAT, temp(), x])
         elif o == "try_table":
             own(-1)
-            c = [bl for bl in blocks if bl[0] == b][-1]
-            high[0] = max(high[0], c[1] + 1)
-            code.extend([TRY, base + c[1], 0, 0])
-            c[5].append(len(code) - 2)
+            caught = [bl for bl in blocks if bl[0] == b][-1]
+            high[0] = max(high[0], caught[1] + 1)
+            code.extend([TRY, base + caught[1], 0, 0])
+            caught[5].append(len(code) - 2)
             blocks.append(("%try", len(stack), t != NO_TYPE, False, 0, [len(code) - 1], []))
         elif o == "block" or o == "loop":
             own(-1)

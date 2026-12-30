@@ -8,7 +8,7 @@
 cd "$(dirname "$0")/.."
 if [ $# = 0 ]; then
   mkdir -p out/interp
-  node host/run.mjs compiler/main.ray -- --test --recursion --starlarkcompat compiler/interp.ray out/interp.wasm || exit 1
+  bin/raisinhost --recursion compiler/main.ray --test --natives --recursion --starlarkcompat compiler/interp.ray out/interp.wasm || exit 1
   ls tests/compile/*.ray tests/extensions/*.ray | xargs -P "$(nproc)" -n 1 sh tests/interp.sh > out/interp/results.txt
   grep -v '^ok' out/interp/results.txt && exit 1
   echo "interp: $(grep -c '^ok' out/interp/results.txt) programs print what they do compiled"

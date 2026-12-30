@@ -7,6 +7,8 @@
 #
 # --test makes the test-only builtins visible (see TEST_BUILTINS in
 # codegen.ray); tests/upstream/ uses it to run starlark-go's test files.
+# --natives (with --test): add the runtime's functions, callable by name
+# (lib/natives.ray), for the interpreter (compiler/interp.ray).
 # --globalreassign: starlark-go's AllowGlobalReassign, off by default as in
 # starlark-go: allow a top-level name to be bound more than once (and
 # resolve top-level uses in source order; see compiler/resolve.ray), while

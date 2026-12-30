@@ -84,6 +84,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           each case value created in one place; none.ray:
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
+    compiler/interp.ray   an interpreter: runs the code generator's instructions
+                          (an experiment; with lib/natives.ray)
     compiler/specialize.ray  partial evaluation of the runtime's functions:
                           rt_add for two floats, from rt_add ("Partial
                           evaluation")

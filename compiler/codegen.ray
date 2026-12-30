@@ -2534,7 +2534,7 @@ def add_prelude(mc):
     return mod
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    starlarkcompat = False, hints = "", pages = {}):
+                    starlarkcompat = False, hints = "", pages = {}, natives = False):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to a Wasm module (lib/wasm.ray, whose
     encode() gives its bytes). test: make the test-only
@@ -2606,7 +2606,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     m = mc["m"]
     add_value_types(m)  # (before any other)
     was = mc["ext"].get("reactive", False)
-    if test:
+    if natives:  # (the interpreter's runtime has the extensions' parts, for the programs that it runs)
         mc["ext"]["reactive"] = True
     ext_imports(mc, m)  # host imports come first
     add_runtime(m, test)
@@ -2618,7 +2618,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     pre = add_prelude(mc)  # (mc["prelude"] too)
     # _pb_descriptor_set(): the FileDescriptorSet given to the compiler, as bytes
     add_func(m, "rt_pb_fds", [], [V], new("Bytes", i32(0), field("Str", "b", S(m, descriptor_set if type(descriptor_set) != "NoneType" else ""))))
-    if test:
+    if natives:
         add_natives(m)
     mc["funcinfo"].append(("rt_obj_calldyn", "hidden", "%dyn", -1))  # see rt_obj_call
     for mod in mc["order"]:

@@ -8,7 +8,7 @@
 #   test_try(f)              calls f(): what it threw, or NULL
 #   test_identical(a, b)     are they one object?
 #
-# (Builtins of programs compiled with --test only.)
+# (Builtins of programs compiled with --test --natives only.)
 #
 # There is one for each function of the runtime, and one for each instruction
 # below that code of the code generator's uses on objects. An argument or
