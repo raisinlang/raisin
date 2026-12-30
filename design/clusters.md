@@ -1,0 +1,74 @@
+# Clusters without Go
+
+**Status: proposed, nothing is built.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+work) goes from `bin/raisinserve`, in Go, to `bin/raisin serve` and native servers. What a cluster does doesn't change:
+[failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it. After it, Go is only needed for starlark-go.
+
+## What there is in Go
+
+| Part | Lines of Go | Where it goes |
+| --- | --- | --- |
+| Agreeing on events: hashicorp/raft, and its storage in bbolt | (libraries) | Raisin, new |
+| A group's copies: joining, following, snapshots, reads, failover by hand (copies, copysnap, reads, instep, keeper, failover) | 4,000 | Raisin decides, Zig does |
+| Upgrades and rollbacks of all copies (copyback, groupupgrade, grouprollback) | 1,400 | Raisin decides, Zig does |
+| Groups on one server: keys, passing requests on, pages made of all groups' rows (groups, keys, related, forward) | 3,400 | Zig, and Raisin for the pages |
+| Groups on several servers: the list, placing, balancing, dividing (cluster, clustergroups, placing, balance, divide, load) | 5,900 | Raisin decides, Zig does |
+| `--readers` | 330 | Zig |
+
+## Raft in Raisin
+
+I found no Raft library for Zig that is widely used. The choice is between a C library ([cowsql/raft](https://github.com/cowsql/raft) calls itself production grade, and does the disk and the network too), one of our own in Zig, and one of our own in Raisin. **In Raisin is the proposal:**
+
+- Raft is all decisions: given a message, a clock tick, or "this is on the disk", what to send, what to write, and what counts now. The journal is written
+  this way already ([journal.md](journal.md)): Raisin decides, and the host reads, writes and syncs.
+- **It can be tested in a simulation,** where one process runs five copies with a made-up network, clock and disk. Messages get lost, late and
+  doubled, copies stop at any point and lose what wasn't synced, all from one random number, so that a failure can be repeated. Thousands of
+  cluster-hours fit in a minute. This is how one gets to trust a Raft of one's own, and it is hard to do around a library with its own threads.
+- It is the same in V8 and in native programs.
+
+[Raft's paper](https://raft.github.io/raft.pdf) is followed as it is, with the additions that the Go library has now and we use: a vote asked beforehand (a copy that was
+cut off doesn't disturb the others), copies without a vote, one change of the members at a time, handing the lead over, and making sure that
+one still leads before a page is answered.
+
+**An entry's text never goes through it.** It only gets each entry's number, term and size. The host keeps the text and sends it, so a large event costs as much as a small one.
+
+**The log is a plain file,** as each copy's journal is, not a database: a line for an entry, and a small file for the term and the vote, each synced before
+anything is said that depends on it. failover.md measured a third less time for an event with a plain file than with the library's storage.
+
+**The risk is speed.** An event passes through Raft about four times at the leader (proposed, written, and an answer of each other copy). At 25 µs each, as the
+journal's own calls cost, that is a tenth of a millisecond, where an exchange order takes 1.6 to 2. If a reactive program does it for that, it is one; if not, plain functions, as the journal's.
+So this is measured first, with only what an event needs, before the rest is written.
+
+## Between servers
+
+- **Encryption.** Go uses TLS with a certificate made from the cluster's secret. Zig's library has TLS for clients only. The proposal is the
+  [Noise protocol](https://noiseprotocol.org/noise.html) with a shared key (`NNpsk0`), which WireGuard's is related to: 150 lines on top of the
+  ciphers in Zig's library, with published test vectors. The other choice is to link OpenSSL or BoringSSL, 3 to 5 MB, for one connection that only our own servers make.
+- **What is said** stays as it is now: a connection's first byte says what it is for.
+- **Processes.** A server starts one process for each of its groups, as now. Native ones start themselves.
+- **Not with Go's servers.** A cluster is either all Go or all Zig. Going over needs a stop: the journal's files are the same, so the server with the newest journal is started
+  first with the new program, and the others join it. The Go library's own log isn't read.
+
+## In which order
+
+Each step is a pull request, and ends with the tests that Go's server passes for the same thing.
+
+| Step | What works then | Tests | Size |
+| --- | --- | --- | --- |
+| 1. Raft, and its simulation | Nothing to use yet. It says what an event will cost | new | medium |
+| 2. One group with backups: `--join`, `--backups`, `--failover`, pages from every copy | A program that isn't split survives the loss of a server | copies, join, backups | large |
+| 3. Its upgrades and rollbacks | The above, without a stop | upgrade and rollback with copies | medium |
+| 4. Groups on one server, `--readers` | More cores for one program | groups, groups_keys, groups_related, groups_file, called | large |
+| 5. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_upgrade | large |
+| 6. Balancing, dividing, `--load`, lost servers | All that Go does | balance, load, room, groups_divide | large |
+| 7. Without Go's server | host/serve goes, 21,000 lines, and tests/ run once instead of twice | all | small |
+
+Step 2 is what most servers would want. Steps 4 to 6 are only for programs that need more than one core or one machine, so the order can stop after 3 for as long as that is
+enough, with Go kept for the rest.
+
+## Guesses that can be changed
+
+- Raft of our own, in Raisin, not a C library. If step 1 finds it too slow or can't make the simulation pass, cowsql/raft is the way back, with nothing else lost.
+- Noise between servers, not TLS.
+- A cluster is stopped once to go over from Go.
+- Backups before groups.
