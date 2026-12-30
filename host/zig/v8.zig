@@ -85,6 +85,8 @@ pub extern fn v8__StackTrace__CurrentStackTrace(i: *Isolate, limit: c_int) *cons
 pub extern fn v8__StackTrace__GetFrameCount(t: *const Trace) c_int;
 pub extern fn v8__StackTrace__GetFrame(t: *const Trace, i: *Isolate, n: u32) *const Frame;
 pub extern fn v8__StackFrame__IsWasm(f: *const Frame) bool;
+pub extern fn v8__StackFrame__GetScriptId(f: *const Frame) c_int;
+pub extern fn v8__StackFrame__GetScriptNameOrSourceURL(f: *const Frame) ?*const Value;
 pub extern fn v8__StackFrame__GetColumn(f: *const Frame) c_int;
 pub extern fn v8__RegExp__New(c: *const Value, pattern: *const Value, flags: c_int) ?*const Value;
 pub extern fn v8__RegExp__Exec(r: *const Value, c: *const Value, s: *const Value) ?*const Value;

@@ -18,6 +18,7 @@ pub fn frames(a: std.mem.Allocator, d: anytype, stack: []const u32, plain: bool,
     for (stack) |at| {
         const index = d.indexAt(at);
         const inner = callee;
+        if (@hasDecl(std.meta.Child(@TypeOf(d)), "misplaced")) if (inner) |c| if (d.func(index).kind != .star and d.misplaced(index, at, c)) continue;
         callee = index;
         const f = d.func(index);
         if (f.kind == .none) continue;
