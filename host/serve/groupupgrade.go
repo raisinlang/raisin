@@ -427,7 +427,7 @@ func sayRelease(journal string) {
 }
 
 // madeOf tells the journal's release n from others by what it was made
-// of, as host/recording.mjs's contentsKey does, since the program of each group
+// of, as journal/recording.ray's made_of does, since the program of each group
 // is another one (--keys). "": there is none.
 func madeOf(journal string, n int) string {
 	var rec struct {

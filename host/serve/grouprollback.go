@@ -154,7 +154,7 @@ func (g *groups) rollback(option string, gaveUp chan struct{}, out io.Writer) in
 
 var (
 	problemsList = regexp.MustCompile(`(?m)^Check failed: .* \(list ([0-9a-f]+)\)\.$`)
-	// what a check says of how many events, and of what it comes to (host/rollback.mjs's report)
+	// what a check says of how many events, and of what it comes to (release/rollback.ray's report)
 	rollsBack = regexp.MustCompile(`^Roll back (release \d+) \(.*?\) to (release \d+) .* ([0-9,]+) events? since then\.$`)
 	counted   = regexp.MustCompile(`^  ([0-9,]+) (appl|refused|repeated|set aside)`)
 	sentAway  = regexp.MustCompile(`^Sent to other systems: ([0-9,]+) different, ([0-9,]+) extra, ([0-9,]+) missing$`)

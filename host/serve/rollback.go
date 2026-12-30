@@ -1,7 +1,7 @@
 // Rolling back the program while it is served (EXTENSIONS.md, "Rolling
 // back"): `raisinserve --journal=FILE --rollback`, run beside the server,
 // asks it to, over a Unix socket; and so does `--upgrade PROGRAM`, for another
-// program in its place (host/upgrade.mjs). The work is host/rollback.mjs's: a
+// program in its place (release/upgrade.ray). The work is release/back.ray's: a
 // process that this one starts, which works out the rollback while the
 // program goes on, then asks for it to be paused, and stopped, and makes
 // the switch. This process then serves the release that is current.
@@ -380,7 +380,7 @@ type upgradeAsk struct {
 	Mode       string `json:"mode"`       // --mode's, or ""
 	Replay     bool   `json:"replay"`
 	Check      bool   `json:"check"` // only say whether it could
-	// Of several copies: the program's key (host/recording.mjs's contentsKey)
+	// Of several copies: the program's key (journal/recording.ray's made_of)
 	// at the copy that was asked, if that isn't the one that leads
 	Key   string `json:"key,omitempty"`
 	Asked string `json:"asked,omitempty"`

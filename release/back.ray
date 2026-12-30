@@ -1,0 +1,455 @@
+# back.ray — going back to the release before the current one
+# (--journal=FILE --rollback; EXTENSIONS.md, "Rolling back").
+#
+# The old release goes on from its own state, as it was when the current
+# one began, and is given the events that the current one accepted since,
+# with the keys it gave them. That is worked out apart, from what
+# journal/recording.ray says is kept, with nothing printed, written or sent:
+#
+# 1. The current release's program is run again on its events, which gives
+#    what became of each ("\0results": compiler/ext/reactive.ray,
+#    "snapshots", says what these commands are), and which of them produced
+#    each value that was sent to another system (FILE.releases/<n>/sent).
+# 2. The old release's program is run from its state on the accepted ones.
+#    A value that was sent takes the place of its own, in the update that
+#    computes it.
+#
+# What the old release can't take, or would have sent otherwise, is a
+# problem: with one, nothing is changed, unless the caller accepts the very
+# list of them. What else differs is listed. Then the switch: a release
+# that begins with the old one's program and that state (record.ray's
+# switch_to does the rest).
+#
+# This runs the programs, and reads and writes the files; rollback.ray
+# works out from what they said what it comes to.
+
+load("../journal/journal.ray", "current_release", "int_of", "last_segment", "record", "str_of")
+load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "file_of", "finish_pending", "is_sharded", "key_list", "read_replaced", "release_at", "source_files", "strings")
+load("../journal/running.ray", "note_running", "running", "stop_running")
+load("../journal/states.ray", "read_snapshot")
+load("../system/apart.ray", "absolute", "give", "is_callable", "line", "lines_here", "lines_of", "say", "take_in", "tell_server")
+load("../system/clock.ray", "utc", "wait")
+load("../system/files.ray", "info", "read")
+load("../system/host.ray", "json_decode", "json_encode")
+load("again.ray", "ran_whole", "reason", "restore", "run_release", "why_not")
+load("file.ray", "write_release")
+load("record.ray", "switch_to")
+load("rollback.ray", "compared", "day", "event", "rehearsal", "report", "result", "took")
+
+_MAX_CRASHES = 20
+_MAX_STEPS = 5  # while the program runs
+_HELD_BACK = 20  # what was sent is known to be complete for all events but the last few, of a program that runs: those are left for later
+
+# ---- the journal's lines
+
+def _events_of(path, rel):
+    """The journal's lines since the release began: struct(before: the parts
+    that give the state it began with, events: [struct(line, segment,
+    offset)], where each ends (as _sent_by counts), last: the journal's last
+    segment)."""
+    for _ in range(1000):
+        got = _events_now(path, rel)
+        if got is not None:
+            return got
+    fail("%s changes all the time" % path)
+
+def _events_now(path, rel):
+    start, through = dict_of(rel["start"]), int_of(rel["through"])
+    segment, offset = int_of(start["segment"]), int_of(start["offset"])
+    before = []
+    if through > 0:
+        file = dir_of_release(path, rel) + "/start"
+        s = read_snapshot(file)
+        if s is None:
+            fail("%s is missing" % file)
+        before.append(restore({"file": file, "start": s["start"], "end": s["end"]}))
+    events = []
+    last = _last(path, through)
+    for k in range(through + 1, last + 2):
+        file = "%s.%d" % (path, k) if k <= last else path
+        if k <= segment:
+            before.append(lines_of({"file": file}, quiet = True))
+            continue
+        text = read(file)
+        if text is None:
+            # (it isn't there for a moment while it is moved)
+            if info(path + ".change") is not None:
+                wait(5)
+            elif _last(path, through) == last and info(file) is None:
+                fail("%s is missing: the events since the release aren't all there" % file)
+            return None
+        at = 0
+        for l in text.split("\n")[:-1]:
+            at += len(l) + 1
+            if k > segment + 1 or at > offset:
+                events.append(struct(line = l, segment = k - 1, offset = at))
+        if k == segment + 1 and offset > 0:
+            before.append(lines_of({"file": file, "start": 0, "end": offset}, quiet = True))
+    # (a program that runs took a snapshot meanwhile: FILE isn't what it was)
+    return struct(before = before, events = events, last = last) if _last(path, through) == last else None
+
+def _last(path, through):
+    return max(through, last_segment(path))
+
+def _sent_by(path, rel, events, upto):
+    """What was sent for the events up to upto: [(the last event that it can
+    be of, name, value as text)]."""
+    text = read(dir_of_release(path, rel) + "/sent") ?? ""
+    out = []
+    i = -1
+    for l in text.split("\n")[:-1]:  # (without one cut short by a crash)
+        r = record(l)
+        segment, offset = int_of(r["segment"]), int_of(r["offset"])
+        for _ in range(len(events) + 1):
+            if i < 0 or _is_by(events[i], segment, offset):
+                break
+            i -= 1
+        for _ in range(len(events) + 1):
+            if i + 1 >= len(events) or not _is_by(events[i + 1], segment, offset):
+                break
+            i += 1
+        if i < upto:
+            for name, texts in dict_of(r["sent"]).items():
+                out += [(i, str_of(name), t) for t in strings(texts)]
+    return out
+
+def _is_by(e, segment, offset):
+    return e.segment < segment or (e.segment == segment and e.offset <= offset)
+
+# ---- running a release on them
+
+def _run_steps(path, rel, before, steps, own):
+    """Runs the release on before (parts), then on steps: for each, the lines
+    that its program is given. own: before begins with a state of its own.
+    struct(said: for each step, what the program told its host, errors: what
+    it wrote on standard error, values: the variables at the start of the
+    steps, and end: at their end (name -> text), state: the hash of that,
+    writes: path -> hash, of all files written, crash: the number of the step
+    that the program didn't get through, or -1, and why)."""
+    lines = []
+    for s in steps:
+        lines += s
+    ran = run_release(path, rel, before + [line("\0results"), line("\0changes"), lines_here(len(lines)), line("\0changes"), line("\0dump")],
+                      "".join([l + "\n" for l in lines]))
+    first = len(before)
+    number = int_of(rel["number"])
+    if "unknown command from the host" in ran.why:
+        fail("release %d was recorded by a raisin that couldn't roll back yet" % number)
+    crash = -1
+    if not ran_whole(ran):
+        if ran.part == first + 2:
+            n = ran.n
+            for k, s in enumerate(steps):
+                if n < len(s):
+                    crash = k
+                    break
+                n -= len(s)
+        if crash < 0:
+            fail("release %d's program can't be run on its own state: %s" % (number, why_not(ran)))
+    elif ran.state is None:
+        fail("release %d's state can't be written: %s" % (number, why_not(ran)))
+    said, errors = [], []
+    at = 2
+    for s in steps:
+        rows = ran.rows[at:at + len(s)]
+        at += len(s)
+        said.append([l for row, _ in rows for l in row])
+        errors.append("".join([e for _, e in rows]))
+    return struct(said = said, errors = errors, values = _variables(ran.rows[:2]), end = _variables(ran.rows[at:]), state = ran.state,
+                  writes = {p: key for p, key, when in ran.writes if not (own and when == "startup")}, crash = crash, why = _one_line(why_not(ran)))
+
+def _variables(rows):
+    out = {}
+    for said, _ in rows:
+        for l in said:
+            name, sep, value = l.partition(" = ")
+            if l.startswith("%") and sep != "" and " " not in name:
+                out[name[1:]] = value
+    return out
+
+def _one_line(text):
+    return text.replace("\0", " ").replace("\t", " ").replace("\n", " ")
+
+def _messages(s, events, sent):
+    """What the old release's program is sent for step s of took's: the event,
+    and commands that say what became of it in the other release, and what
+    was sent to other systems of its variables."""
+    own = []
+    if s.given == "refused":
+        own.append('\0given {"refused": True}')
+    elif s.given != "":
+        what = []
+        if s.keys:
+            what.append('"keys": {%s}' % ", ".join(['"%s": %s' % (n, k) for n, k in s.keys.items()]))
+        if s.repeated != "":
+            what.append('"repeated": %s' % s.repeated)
+        if what:
+            own.append("\0given {%s}" % ", ".join(what))
+    if s.line:
+        own.append(events[s.event].line)
+    if not s.sent:
+        return own
+    return ["\0sent {%s}" % ", ".join(['"%s": [%s]' % (n, ", ".join([sent[i][2] for i in ns])) for n, ns in s.sent.items()])] + own + ["\0settle"]
+
+# ---- working out the rollback of release cur to release prev, a part of the
+# events at a time: _step takes in those that came since the last one, each
+# program going on from the state it had then. _result says what it comes
+# to so far.
+
+def _rehearse(path, cur, prev):
+    w = {"path": path, "cur": cur, "prev": prev}
+    _begin(w)
+    return w
+
+def _begin(w):
+    publishes = list({p: True for p in strings(w["cur"].get("publishes")) + strings(w["prev"].get("publishes"))})
+    w.update({
+        "r": rehearsal(publishes),
+        "events": [],  # all those taken in
+        "last": 0,  # the journal's last segment
+        "dead": False,  # did an event end the current release's program?
+        "ran": False,  # did the programs run?
+        "now": "", "old": "",  # the hashes of the states that they have now,
+        "now_end": {}, "old_end": {},  # their variables then,
+        "now_writes": {}, "old_writes": {},  # and what they wrote: path -> hash
+    })
+
+def _step(w, hold = 0):
+    """Takes in the events that came since, but the last `hold`. Returns how
+    many."""
+    for _ in range(1000):
+        got = _events_of(w["path"], w["cur"])
+        start = len(w["events"])
+        end = max(start, len(got.events) - hold)
+        w["last"] = got.last
+        if w["ran"] and end == start and hold > 0:
+            return 0
+        if _take(w, got, start, end):
+            return end - start
+        _begin(w)  # (something was sent since for an event taken in before)
+    fail("what was sent changes all the time")
+
+def _take(w, got, start, end):
+    """Takes in the events from start up to end: both programs run on them.
+    False if that must begin again."""
+    path, cur, prev, r = w["path"], w["cur"], w["prev"], w["r"]
+    w["events"] = got.events[:end]
+    fresh = got.events[start:end]
+    ended, why = -1, ""
+    said, errors = [], []
+    if w["dead"]:
+        ended = 0
+    else:
+        own = w["ran"] or cur.get("rolledBack") is not None or cur.get("upgraded") is not None
+        now = _run_steps(path, cur, [restore({"given": w["now"]})] if w["ran"] else got.before, [[e.line] for e in fresh], own)
+        ended, why, said, errors = now.crash, now.why, now.said, now.errors
+        w["dead"] = ended >= 0
+        w["now"], w["now_end"] = now.state ?? "", now.end
+        w["now_writes"].update(now.writes)
+    sent = _sent_by(path, cur, got.events, end)
+    known = len(fresh) if ended < 0 else ended
+    rows = [(e.line, k < known and errors[k] != "", said[k] if k < known else []) for k, e in enumerate(fresh)]
+    steps = took(r, rows, ended, why, sent)
+    if steps is None:
+        return False
+
+    # (an event that ends the old release's program is left out, and it is
+    # run again without it)
+    given = [_messages(s, got.events, sent) for s in steps]
+    base = restore({"given": w["old"]} if w["ran"] else {"file": dir_of_release(path, prev) + "/state"})
+    ends = {}  # step -> why
+    old = _run_steps(path, prev, [base], given, True)
+    for _ in range(_MAX_CRASHES + 1):
+        k = old.crash
+        if k < 0:
+            break
+        if k in ends or len(ends) == _MAX_CRASHES:
+            fail("release %d's program ends at %s: %s" % (int_of(prev["number"]), event(r, steps[k].event), old.why))
+        ends[k] = old.why
+        s = steps[k]
+        given[k] = _messages(struct(event = s.event, line = False, given = "", keys = {}, repeated = "", sent = s.sent), got.events, sent)
+        old = _run_steps(path, prev, [base], given, True)
+    if not w["ran"]:
+        r["values"] = old.values
+    w["ran"] = True
+    w["old"], w["old_end"] = old.state ?? "", old.end
+    w["old_writes"].update(old.writes)
+    compared(r, [(_one_line(reason(old.errors[k])), s) for k, s in enumerate(old.said)], ends)
+    return True
+
+def _result(w):
+    """struct(r: rollback.ray's result, notes: what became of files, writes:
+    [(path, hash)], aside: [line])."""
+    now, old = w["now_end"], {}
+    for name, text in w["old_end"].items():
+        if name.endswith("_response") or (name in now and now[name] != text):
+            old[name] = text
+    r = result(w["r"], {n: t for n, t in now.items() if n in old}, old)
+    notes, writes = _files_of(w)
+    return struct(r = r, notes = notes, writes = writes, aside = [w["events"][i].line for i in r.aside])
+
+def _files_of(w):
+    """The files the old release is to have written: what it wrote since, else
+    what they held before the current one first wrote them. One that holds
+    something else than the current release wrote is left alone."""
+    path, cur = w["path"], w["cur"]
+    now, old = w["now_writes"], w["old_writes"]
+    replaced = read_replaced(path, cur)
+    cwd = cwd_of(cur)
+    notes, writes = [], []
+    for p in {p: True for p in list(old) + list(replaced) + list(now)}:
+        want = old.get(p) ?? (replaced.get(p) ?? None)
+        there, have = contents_now(absolute(p, cwd))
+        if want is None:
+            if have is not None:
+                notes.append("%s, which only release %d wrote, stays" % (p, int_of(cur["number"])))
+            continue
+        if not there or (have ?? "") == want:
+            continue  # (not there: no file, but a device, say)
+        if have is not None and (now.get(p) ?? have) != have:
+            notes.append("%s was changed by something else, and stays as it is" % p)
+            continue
+        if p not in old:
+            take_in(file_of(path, cur, want))
+        writes.append((p, want))
+    return notes, writes
+
+# ---- doing it
+
+def _day(rel):
+    return day(int_of(rel["number"]), str_of(rel["date"]))
+
+def roll_back(path, mode, live, into):
+    """Rolls the journal at path back, or (mode "check") only says what that
+    comes to; mode "accept:ID": though it has that list of problems. live: a
+    server runs the program, which pauses and stops it when asked. into: the
+    switch is made in the journal at that path instead, a copy of this one
+    which the server made as it stopped the program, and whose files it
+    writes. True if all is well."""
+    cur = current_release(path)
+    if cur is None:
+        fail("%s.releases has no release: only what ran with --releases can be rolled back" % path)
+    if (cur.get("pending") ?? False) == True:
+        back = cur.get("rolledBack") is not None
+        what = "rollback" if back else "upgrade"
+        if mode == "check":
+            fail("the last %s was cut short: start the program%s to finish it" % (what, ", or run --rollback again," if back else ""))
+        why = finish_pending(path, cur)
+        say("The last %s was cut short, and is finished now: %s is current.%s" % (what, _day(cur), "" if why is None else " Files not written: " + why))
+        if why is not None or back:
+            return why is None
+        cur = current_release(path) ?? {}
+    return _go_back(path, cur, mode, live, into)
+
+def _go_back(path, cur, mode, live, into):
+    other = running(path)
+    w = _rehearse(path, cur, _release_before(path, cur))
+    if mode == "check":
+        _step(w)
+        return _report(w, _result(w), mode, "" if other is None else "the program is still running")
+    if other is not None and (other["what"] ?? "") == "rollback":
+        fail("it is being rolled back already (process %d)" % int_of(other["pid"]))
+    if not live:
+        if other is not None:
+            fail("the program is running (process %d): stop it first, then roll back (--rollback=check works while it runs)" % int_of(other["pid"]))
+
+        def back_now():
+            _step(w)
+            got = _result(w)
+            return _report(w, got, mode, "") and _change(w, got, path, cur, True)
+
+        return _alone(path, back_now)
+    # Most of the work is done while the program goes on taking events; it
+    # is paused for the last of them only.
+    _step(w, _HELD_BACK)
+    for _ in range(_MAX_STEPS):
+        if _step(w, _HELD_BACK) <= _HELD_BACK:
+            break
+    # (with a list to accept, all the events are needed to know)
+    if not mode.startswith("accept:"):
+        got = _result(w)
+        if got.r.problems:
+            _report(w, got, mode, "the program goes on")
+            return False
+    tell_server("pause")
+    _step(w)
+    got = _result(w)
+    if not _report(w, got, mode, "the program goes on"):
+        return False
+    tell_server("stop")
+    if into is not None:
+        copy = current_release(into)
+        if copy is None or int_of(copy["number"]) != int_of(cur["number"]) or len(_events_of(into, copy).events) != got.r.events:
+            fail("%s isn't a copy of %s" % (into, path))
+        return _change(w, got, into, copy, False)
+
+    def switch():
+        if len(_events_of(path, cur).events) != got.r.events:
+            fail("the program took an event while it was paused")
+        return _change(w, got, path, cur, True)
+
+    return _alone(path, switch)
+
+def _alone(path, what):
+    """what(), while no program may start on the journal."""
+    note_running(path, "rollback")
+    done = {}
+    why = test_catch(lambda: done.update({"well": what()}))
+    stop_running(path)
+    if why is not None:
+        fail(why.removeprefix("fail: "))
+    return done["well"]
+
+def _release_before(path, cur):
+    """The release before cur, which it can be rolled back to."""
+    prev = release_at(path, int_of(cur["number"]) - 1)
+    if prev is None:
+        fail("%s is the first one kept: there is none to go back to" % _day(cur))
+    for rel in (cur, prev):
+        if is_sharded(rel):
+            fail("%s ran with --shards, which there is no more" % _day(rel))
+    dir = dir_of_release(path, prev)
+    if info(dir + "/state") is None:
+        fail("%s has no saved state to go back to" % _day(prev))
+    if cur.get("site") is not None:
+        if not is_callable({"file": dir + "/program.wasm"}):
+            fail("%s was compiled before December 25, 2026: bin/raisinserve can't serve it any more" % _day(prev))
+        if prev.get("site") is None:
+            fail("%s was recorded without what bin/raisinserve serves it from" % _day(prev))
+    return prev
+
+def _report(w, got, mode, going):
+    """Says what the rollback comes to. going: what the program does, if it
+    runs. Does it go ahead (or, for mode "check", could it)?"""
+    cur, prev = w["cur"], w["prev"]
+    list_id = give(json_encode((str_of(cur["id"]), int_of(cur["number"]), got.r.problems)))[:8]
+    said = report(got.r, {"number": int_of(cur["number"]), "date": str_of(cur["date"])},
+                  {"number": int_of(prev["number"]), "date": str_of(prev["date"]), "of": int_of(dict_of(prev.get("rolledBack")).get("of"))},
+                  got.notes, [p for p, _ in got.writes], mode, going, list_id)
+    say(said.text.removesuffix("\n"))
+    return said.passed
+
+def _change(w, got, path, cur, write):
+    """The switch, to the state that the rehearsal ended with. The state of
+    the release that goes is kept, so that the rollback can be rolled back.
+    write: also write files as it says. Were they?"""
+    prev = w["prev"]
+    for _, key in key_list(prev["files"]) + key_list(prev["reads"]) + source_files(prev):
+        if key is not None:
+            take_in(file_of(w["path"], prev, key))
+    program = take_in(dir_of_release(w["path"], prev) + "/program.wasm") ?? ""
+    was = cur.get("number")
+    of = dict_of(prev.get("rolledBack")).get("of")
+    rec = {k: v for k, v in prev.items() if k not in ("number", "start", "through", "rolledBack", "upgraded", "pending")} | {
+        "date": utc(), "cwd": cur.get("cwd"), "rolledBack": {"number": was, "id": cur.get("id"), "of": of ?? prev["number"]},
+    }
+    rel, why = switch_to(path, cur, rec, program, w["last"], w["old"], w["now"], got.writes, got.aside, write)
+    say("Rolled back: %s is release %d's program. Starting release %d's runs this one instead, until the program is changed (--release runs it as it is)." % (
+        _day(rel), int_of(dict_of(rel["rolledBack"])["of"]), int_of(was)))
+    if got.aside:
+        say("The events set aside are in %s/aside" % dir_of_release(path, rel))
+    if why is not None:
+        say("Files not written: " + why)
+    if why is None and write and info(path + ".mode") is None:  # (no program played on it)
+        write_release(path, rel)
+    return why is None

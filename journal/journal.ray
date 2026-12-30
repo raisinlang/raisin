@@ -1,5 +1,5 @@
 # journal.ray — what a journal's files are (run.mjs's journaled(), and
-# release.mjs, have their forms).
+# recording.ray, have their forms).
 #
 #   FILE            the lines since the last segment
 #   FILE.<n>        its segments, that FILE.snapshot doesn't hold yet

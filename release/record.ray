@@ -1,0 +1,83 @@
+# record.ray — a release that begins (journal/recording.ray says what is kept
+# of it): of another program, once the journal was replayed, or as a rollback
+# or an upgrade has the journal go on from a state.
+
+load("../journal/journal.ray", "int_of", "snapshot_through", "str_of")
+load("../journal/recording.ray", "contents_now", "cwd_of", "dict_of", "dir_of_release", "fields_of", "finish_pending", "hash_files", "id_of", "is_sharded", "key_list", "keys_of", "replaced_line", "source_files", "strings", "text_of")
+load("../journal/release.ray", "begin_release", "check_at")
+load("../system/apart.ray", "absolute", "give", "say")
+load("../system/clock.ray", "utc")
+load("../system/host.ray", "json_encode")
+load("again.ray", "end_state", "would_lose")
+load("file.ray", "write_release")
+
+def new_record(run, reads, clock):
+    """What the release.json of a release that is the program of run has,
+    but for where it begins."""
+    files = hash_files(strings(run["files"]))
+    program = str_of(run["program"])
+    return {"date": utc(), "id": id_of(program, files), "program": program, "args": run["args"], "files": files} | fields_of(run, reads, clock)
+
+def _begin(path, before, rec, program, more = {}, state = "", ended = ""):
+    """Has a release begin: rec, its release.json but the number; program, the
+    hash of its compiled program; more: other files of it, name -> hash;
+    state: the journal goes on empty from that; ended: the state of the release
+    before it, or ""."""
+    number = int_of(before["number"]) + 1 if before is not None else 1
+    dir = ".releases/%d/" % number
+    contents = {dir + "files/" + k: k for k in keys_of(key_list(rec["files"]), key_list(rec["reads"]), source_files(rec))}
+    contents[dir + "program.wasm"] = program
+    contents.update({dir + name: key for name, key in more.items()})
+    if ended != "":
+        contents[".releases/%d/state" % (number - 1)] = ended
+    rel = {"number": number} | rec
+    begin_release(path, number, text_of(rel), contents, int_of(rec["through"]), str_of(rec["date"]), state)
+    return rel
+
+def begin(run, before, reads, clock, segment, size, ended = None):
+    """The program of run, which the journal was replayed to, size bytes into
+    the file after that segment, is another release than `before`, the
+    current one (or None): it begins there. ended: the hash of the state that
+    `before` has there, if that is known."""
+    path = str_of(run["path"])
+    state = ended ?? ""
+    if state == "" and before is not None and not is_sharded(before):
+        kept = {}
+        why = test_catch(lambda: kept.update({"state": end_state(path, before ?? {}, segment, size)}))
+        if why is not None:
+            fail("journal %s: this program is another release, which couldn't be rolled back: the state of the one before it can't be saved: %s (to run it all the same, remove %s.releases)" % (path, why.removeprefix("fail: "), path))
+        state = kept["state"]
+    rel = _begin(path, before, new_record(run, reads, clock) | {
+        "start": {"segment": segment, "offset": size, "check": check_at(path, size)}, "through": snapshot_through(path),
+    }, str_of(run["bytes"]), ended = state)  # (this removes the segments that only the release before it needed)
+    announce(path, run, before, rel)
+    return rel
+
+def announce(path, run, before, rel):
+    """Release rel of the journal at path has begun: what there is to say, and PROGRAM.release."""
+    lost = would_lose(path, before, rel) if before is not None else []
+    if lost:
+        say("release %d takes events that release %d wouldn't take whole, if it were rolled back:\n%s" % (int_of(rel["number"]), int_of((before ?? {})["number"]), "".join(["  %s\n" % l for l in lost])) +
+            "(to be able to roll back safely: release a program that takes them, then another, and only then send them)")
+    if str_of(run["mode"]) != "play":
+        write_release(path, rel)
+
+def switch_to(path, before, rec, program, last, state, ended, writes, aside = None, write = True):
+    """Has the journal at path go on, empty, from a state worked out apart,
+    with another release than its current one, `before`. rec, program: as
+    _begin's (but where it starts); last: the journal's last segment before
+    FILE; state, ended: the hashes of that state, and of the one that `before`
+    ended with ("": it has none); writes: the files to write then, [(path,
+    hash)]; aside: events that it couldn't take. Returns the release, and why
+    files couldn't be written, or None. write: False leaves the files to the
+    next start."""
+    cwd = cwd_of(rec)
+    held = [(p, contents_now(absolute(p, cwd))[1]) for p, _ in writes]
+    more = {"files/" + k: k for k in keys_of(held)} | {"files/" + k: k for _, k in writes}
+    more["writes"] = give(json_encode(writes))
+    more["replaced"] = give("".join([replaced_line(p, key) + "\n" for p, key in held]))
+    if aside is not None:
+        more["aside"] = give("".join([l + "\n" for l in aside]))
+    through = last + 1
+    rel = _begin(path, before, rec | {"start": {"segment": through, "offset": 0, "check": give("")}, "through": through, "pending": True}, program, more, state, ended)
+    return rel, finish_pending(path, rel) if write else None

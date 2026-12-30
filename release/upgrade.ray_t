@@ -1,0 +1,28 @@
+# Type annotations for upgrade.ray.
+type Files = list[tuple[str, str | None]]
+type Release = dict[Any, Any | None]
+type Run = dict[str, Any | None]
+type Part = dict[str, Any]
+type Row = tuple[list[str], str]
+type Apart = struct[status: int, ended: bool, part: int, n: int, why: str, rows: list[Row], counts: list[int], state: str | None,
+                    writes: list[tuple[str, str, str]], reads: list[list[str | None]], clock: list[str], out: str]
+type Upgrade = dict[path: str, run: Run, cur: Release, segment: int, size: int, state: str, how: str, plan: str, defaults: dict[str, str], said: list[str], counts: list[str],
+                    next: str, writes: dict[str, str], reads: Files | None, upto: int]
+
+def refused(text: str) -> None
+def _plan(up: Upgrade) -> str
+def _upgrade_of(run: Run, cur: Release) -> Upgrade
+def _follow(up: Upgrade) -> int
+def _lines(path: str, start: int, end: int) -> int
+def _step(up: Upgrade) -> int
+def _run(up: Upgrade, parts: list[Part], text: str) -> tuple[Apart, bool]
+def _carry(up: Upgrade) -> None
+def _replay(up: Upgrade) -> int
+def _check(up: Upgrade) -> None
+def _finish(up: Upgrade, into: str | None) -> Release
+def _settle(up: Upgrade, rel: Release) -> None
+def _write_files(up: Upgrade, rel: Release) -> None
+def _tell(up: Upgrade) -> None
+def upgrade(run: Run, checking: bool, into: str | None) -> None
+def _alone(path: str, what: () -> None) -> str | None
+def at_start(run: Run, cur: Release) -> None

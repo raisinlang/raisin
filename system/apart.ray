@@ -1,0 +1,133 @@
+# apart.ray — running a program again apart from all that it does, for
+# raisin's own programs (as separate from the language as host.ray, whose
+# channel it uses: host/apart.mjs and host/diskfiles.mjs answer).
+#
+# Its state, and what it writes, may be many MB: they stay with the host, which
+# names them by their SHA-256. A ref says where contents are, as a dict: in a
+# file, {"file": path}, with "start" and "end" for a part of it; or with the
+# host, {"given": hash}.
+
+load("files.ray", "ask_files", "dir_of")
+load("host.ray", "json_decode", "json_encode")
+
+# ---- contents
+
+def take_in(path):
+    """Has the host keep what the file at path has now: its hash, or None if
+    it can't be read."""
+    return ask_files("take_in", {"path": path})
+
+def take_part(ref):
+    """The hash of what ref is, a part of a file, which the host keeps."""
+    return ask_files("take_part", ref) ?? ""
+
+def give(text):
+    """... keep text."""
+    return ask_files("give", {}, text) ?? ""
+
+def put_out(files):
+    """Writes files, [(path, ref)], all or none, as those that a program
+    writes: None, or why it couldn't."""
+    return ask_files("put_out", {"files": files})
+
+# ---- what a run is given: each of these is a part of it
+
+def line(text):
+    """A line; a command to the program begins with "\\0"."""
+    return {"text": text}
+
+def lines_of(ref, quiet = False):
+    """The whole lines of ref. quiet: what comes of them isn't told."""
+    return {"lines": ref, "quiet": quiet}
+
+def lines_here(n):
+    """The next n lines of run_apart's text."""
+    return {"rest": n}
+
+def state_of(text, ref):
+    """A line: text, and then ref, a state (without its "\\n")."""
+    return {"text": text, "then": ref, "quiet": True}
+
+def run_apart(program, args, parts, text = "", reads = {}, disk = False, capture = False, optional = [], clock = []):
+    """Runs program, a ref or {"named": one of raisin's own}, on what parts
+    are. reads: path -> ref, the files that it can read, or None for one that
+    isn't there; disk: the others are read from the disk; optional: endings of
+    names that read as empty if they aren't there. capture: tell what it read
+    (and keep that). clock: what the clock says, one time after the other ([]:
+    the time). Returns struct(
+      status  its exit status
+      ended   did it take all that it was given?
+      part    if not, of which part its last line was (-1: it took none),
+      n       and which line of that
+      why     what it wrote on standard error since then
+      rows    for each line, but of quiet parts, (what it told its host: [line],
+              what it wrote on standard error)
+      counts  how many lines each part was
+      state   the hash of the state it was asked for ("\\0dump"), or None
+      writes  [(path, hash, when)]: "before" startup, at "startup", or "later"
+      reads   [[path, hash or None]]
+      clock   what the clock said
+      out     what it printed, of one of raisin's own)"""
+    answer = ask_files("apart", {"program": program, "args": args, "parts": parts, "reads": reads, "disk": disk,
+                                 "capture": capture, "optional": optional, "clock": clock}, text) ?? ""
+    head, _, rest = answer.partition("\0")
+    a = cast(json_decode(head), dict) ?? {}
+    size = cast(a["out"], int) ?? 0
+    said = rest[size:]
+    rows = []
+    for row in said.split("\0") if said != "" else []:
+        host, _, err = row.partition("\x01")
+        rows.append((host.split("\n") if host != "" else [], err))
+    return struct(status = cast(a["status"], int) ?? 3, ended = (a["ended"] ?? False) == True, part = cast(a["part"], int) ?? -1, n = cast(a["n"], int) ?? 0,
+                  why = cast(a["why"], str) ?? "", rows = rows, counts = [cast(n, int) ?? 0 for n in cast(a["counts"], list) ?? []], state = cast(a["state"], str),
+                  writes = [(_str(p), _str(key), _str(when)) for p, key, when in [cast(w, list) ?? ["", "", ""] for w in cast(a["writes"], list) ?? []]],
+                  reads = [[_str(p), cast(key, str)] for p, key in [cast(r, list) ?? ["", None] for r in cast(a["reads"], list) ?? []]],
+                  clock = [_str(t) for t in cast(a["clock"], list) ?? []], out = rest[:size])
+
+def _str(x):
+    return cast(x, str) ?? ""
+
+def is_callable(program):
+    """Can bin/raisinserve's server run that program? (One compiled before
+    December 25, 2026 it can't.)"""
+    return ask_files("callable", {"program": program}) is not None
+
+# ---- paths
+
+def current_dir():
+    return ask_files("cwd", {}) ?? "/"
+
+def absolute(path, dir):
+    """path, which is from the directory dir, without "." and ".."."""
+    out = []
+    for p in (path if path.startswith("/") else dir + "/" + path).split("/"):
+        if p == ".." and out:
+            out.pop()
+        elif p not in ("", ".", ".."):
+            out.append(p)
+    return "/" + "/".join(out)
+
+def relative(path, dir):
+    """path from dir, both absolute."""
+    to, at = path.split("/")[1:], dir.split("/")[1:] if dir != "/" else []
+    n = 0
+    for a, b in zip(to[:-1], at):
+        if a != b:
+            break
+        n += 1
+    return "/".join([".." for _ in at[n:]] + to[n:])
+
+# ---- the caller
+
+def milliseconds():
+    """A clock that only goes on."""
+    return int(ask_files("ms", {}) ?? "0")
+
+def say(text):
+    """Tells who called the program, now, a line."""
+    ask_files("say", {}, text + "\n")
+
+def tell_server(what):
+    """Has what runs the journal's program "pause" or "stop"; returns when it
+    did."""
+    ask_files("server", {"what": what})

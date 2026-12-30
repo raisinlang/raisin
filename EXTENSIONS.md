@@ -2163,7 +2163,8 @@ diagnostics.
   - What each file held before the release first wrote it is recorded too.
   - The current release and the one before it are kept. If FILE is replaced
     by another journal, or removed, they are forgotten, with a message.
-  Code: "Releases" in host/run.mjs, host/recording.mjs, host/release.mjs,
+  Code: "Releases" in host/run.mjs, journal/recording.ray (whose header has
+  the layout of FILE.releases), release/record.ray,
   `sending` in serve/serve.ray; tests: tests/releases.sh,
   tests/grpc_refire.sh.
 - Rolling back: `bin/raisinserve --rollback shop.ray` (or node
@@ -2253,10 +2254,9 @@ diagnostics.
   - After an upgrade, it is the state that the release before ended with, and
     the events since the upgrade, as ever. The values that the upgrade worked
     out again are the old ones then.
-  Code: host/rollback.mjs, release/rollback.ray (what it comes to, and the
-  report), host/apart.mjs (which runs a release again),
-  `wouldLose` in host/recording.mjs (the warning),
-  `finishSwitch` in host/release.mjs,
+  Code: release/back.ray, release/rollback.ray (what it comes to, and the
+  report), release/again.ray (which runs a release again, and has the
+  warning), `finish_pending` in journal/recording.ray,
   host/serve/rollback.go (a server that runs), copyback.go (several copies),
   grouprollback.go (groups),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
@@ -2316,7 +2316,7 @@ diagnostics.
     else.
   - Of several copies ("Backups"), any one can be backed up. To go on
     from a backup, restore it for one of them, and have the others join that one.
-  Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
+  Code: journal/backup.ray, whose header has the layout of DIR, release/backup.ray
   (the check) and journal/times.ray;
   tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
 - Upgrading a server: `bin/raisinserve --upgrade shop.ray`,
@@ -2433,10 +2433,10 @@ diagnostics.
     a while some groups run the new version, and others the old. If one fails
     then (most of its servers are away, say), the command says which, and can be given
     again. A server shows the new version's pages once its groups have all gone over.
-  Code: release/compare.ray (the rule, as a plan; host/compare.mjs calls it),
+  Code: release/compare.ray (the rule, as a plan),
   `_r_upgrade` in
   compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
-  host/upgrade.mjs, `switchTo` in host/release.mjs, host/serve/rollback.go
+  release/upgrade.ray, `switch_to` in release/record.ray, host/serve/rollback.go
   (the server's part), copyback.go (several copies), groupupgrade.go (groups),
   and `upgradeArgs` in main.go (the checks);
   tests: tests/upgrade_state.mjs (against replays), tests/upgrade.sh,
@@ -2525,8 +2525,8 @@ diagnostics.
     shown: in `/api`, the change feed and `.print`ed rows. They may not be in what is
     sent by gRPC. The pages themselves (.html) aren't compared.
   Code: release/ (compare.ray; safe.ray, on what facts.ray can tell of a
-  program's values; host/compare.mjs calls it), typecheck/definitions.ray (what
-  a program defines, as data), host/releasefile.mjs; tests: tests/safe.mjs (which
+  program's values; file.ray, which keeps PROGRAM.release), typecheck/definitions.ray (what
+  a program defines, as data); tests: tests/safe.mjs (which
   changes are safe, and that those are, on random events),
   tests/upgrade_state.mjs, tests/play.sh.
 - Trying things out: with `--mode=play` any program runs on any journal, also
@@ -2545,7 +2545,7 @@ diagnostics.
     release can be made from it. The same is true of one that began in
     play mode: begin the first release with a new journal.
   - It writes no `shop.release`, and isn't for several copies.
-  Code: host/play.mjs, journal/copy.ray, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
+  Code: journal/copy.ray, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program

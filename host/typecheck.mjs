@@ -42,7 +42,7 @@
 import { existsSync, writeSync } from "node:fs";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { checker, formOptions, runChecker } from "./check.mjs";
-import { checkRelease, releaseFile, writeReleaseFileOf } from "./releasefile.mjs";
+import { askJournal, askRelease } from "./askjournal.mjs";
 import { CompileError } from "./wasmcache.mjs";
 
 // Write all of data to fd: a pipe that is full makes writeSync fail with
@@ -101,16 +101,16 @@ function main() {
     if (res.status !== 0 || !(mode || releasing)) continue;
     const own = options.filter((a) => /^--(starlarkcompat|form=.*|descriptor_set=.*)$/s.test(a));
     try {
-      const { errors, warnings } = mode ? checkRelease(file, own, mode) : { errors: null, warnings: "" };
+      const { errors, warnings } = mode ? askRelease(null, "check_release", file, own, mode, []) : { errors: null, warnings: "" };
       if (errors) {
         write(2, warnings + errors);
         status = Math.max(status, 1);
       } else {
         write(1, warnings);
-        if (releasing) writeReleaseFileOf(file, own);
+        if (releasing) askRelease(null, "write_release_of", file, own);
       }
     } catch (e) {
-      write(2, `typecheck.mjs: ${releaseFile(file)}: ${e.message}\n`);
+      write(2, `typecheck.mjs: ${askJournal("release_file", file)}: ${e.message}\n`);
       status = 3;
     }
   }

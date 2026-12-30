@@ -213,7 +213,7 @@ func (k *keeper) note(second int64) {
 // ---- what is beside the journal
 
 // beside adds what e says of calls and of what was sent, when the journal had
-// size bytes, as the program's server (calls.go) and host/release.mjs's sentLog
+// size bytes, as the program's server (calls.go) and release/back.ray's _sent_by
 // do. Under mu.
 func (k *keeper) beside(e entry, size int64) {
 	add := func(path string, recs ...any) {
@@ -239,7 +239,7 @@ func (k *keeper) beside(e entry, size int64) {
 	}
 }
 
-// sentRecord is a line of a release's `sent` (host/release.mjs).
+// sentRecord is a line of a release's `sent` (journal/recording.ray).
 type sentRecord struct {
 	Segment int             `json:"segment"`
 	Offset  int64           `json:"offset"`

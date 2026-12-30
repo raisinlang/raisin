@@ -1,0 +1,2 @@
+# Type annotations for backup.ray.
+def check_backup(dir: str, tmp: str) -> bool

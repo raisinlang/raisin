@@ -1,0 +1,10 @@
+# Type annotations for record.ray.
+type Release = dict[Any, Any | None]
+type Run = dict[str, Any | None]
+type Files = list[tuple[str, str | None]]
+
+def new_record(run: Run, reads: Files, clock: list[str]) -> Release
+def _begin(path: str, before: Release | None, rec: Release, program: str, more: dict[str, str], state: str, ended: str) -> Release
+def begin(run: Run, before: Release | None, reads: Files, clock: list[str], segment: int, size: int, ended: str | None) -> Release
+def announce(path: str, run: Run, before: Release | None, rel: Release) -> None
+def switch_to(path: str, before: Release, rec: Release, program: str, last: int, state: str, ended: str, writes: list[tuple[str, str]], aside: list[str] | None, write: bool) -> tuple[Release, str | None]

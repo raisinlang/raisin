@@ -195,11 +195,14 @@ every host has to pass, on a real disk.
 ## What stays outside Raisin
 
 - **Running programs.** `host/run.mjs` hands a program its lines, and
-  decides when a snapshot or a saved state is due. For those, and to rehearse a
-  rollback or an upgrade, `host/apart.mjs` runs a program apart: from a given
-  state, on given lines, with recorded reads. They work with states of many
-  megabytes, which the journal's program only names.
-- **The answers to the questions**, about 300 lines in each host. In Node
+  decides when a snapshot or a saved state is due.
+- **Running a program apart** is one question (`run_apart` in
+  `system/apart.ray`): from a given state, on given lines, with recorded reads.
+  The answer says what the program said, wrote and read. A rollback, an upgrade
+  and the check of a backup (`release/`) are made of it.
+- **Contents.** States and files can have many megabytes. The host keeps
+  them by their hash, and Raisin only names them.
+- **The answers to the questions**, about 450 lines in each host. In Node
   that is JavaScript, but it holds no order of steps, and nothing about
   journals. If servers run in Go alone (NOTES.md, "Wasmtime's speed"), Go
   answers the same questions, and nothing above changes.

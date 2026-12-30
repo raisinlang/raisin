@@ -1,23 +1,14 @@
 // journal.mjs — reading a journal's files (host/run.mjs --journal: see
 // journaled() there), and running a program apart on its lines.
 import { createHash } from "node:crypto";
-import { closeSync, fstatSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { askJournal } from "./askjournal.mjs";
+import { readFrom, validLines } from "./lines.mjs";
 import { runModule } from "./wasmhost.mjs";
 
-const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+export { readFrom, validLines };
 
-// The valid lines (each ended by "\n") of data, without their "\n"s.
-export function validLines(data) {
-  const lines = [];
-  const end = data.lastIndexOf(10) + 1;
-  for (let at = 0; at < end; ) {
-    const nl = data.indexOf(10, at);
-    lines.push(Buffer.from(data.subarray(at, nl)));
-    at = nl + 1;
-  }
-  return lines;
-}
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 // The file at path, a snapshot: {through, text: the state (a
 // Buffer): what the program's "\0dump" printed}, or null if there is none.
@@ -86,23 +77,6 @@ export function wholeSize(path) {
     const nl = readFrom(path, from, size).lastIndexOf(10);
     if (nl >= 0) return from + nl + 1;
     if (from === 0) return 0;
-  }
-}
-
-// The file at path from offset on (a Buffer), up to the offset `to`, or its
-// end.
-export function readFrom(path, offset, to = Infinity) {
-  const fd = openSync(path, "r");
-  try {
-    const data = Buffer.alloc(Math.max(0, Math.min(to, fstatSync(fd).size) - offset));
-    for (let off = 0; off < data.length; ) {
-      const n = readSync(fd, data, off, data.length - off, offset + off);
-      if (n === 0) throw new Error(`${path} is shorter than it was`);
-      off += n;
-    }
-    return data;
-  } finally {
-    closeSync(fd);
   }
 }
 

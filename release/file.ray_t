@@ -1,0 +1,19 @@
+# Type annotations for file.ray.
+type Release = dict[Any, Any | None]
+type Ref = dict[str, Any]
+type Message = struct[at: Any | None, text: str]
+
+def definitions(file: str, options: list[str], reads: dict[str, Any | None]) -> dict[Any, Any]
+def definitions_of(path: str, rel: Release) -> dict[Any, Any]
+def _from(option: str, cwd: str) -> str
+def located(file: str, m: Message) -> str
+def _plain(x: Any | None) -> Any | None
+def _text(data: dict[Any, Any], sent: list[str]) -> str
+def names_of(publishes: list[str]) -> list[str]
+def _put(file: str, text: str) -> None
+def write_release(path: str, rel: Release) -> None
+def _defined(data: dict[Any, Any]) -> list[str]
+def _methods(options: list[str], names: list[str]) -> list[str]
+def write_release_of(file: str, options: list[str]) -> None
+def read_release(file: str) -> struct[data: dict[Any, Any], sent: list[str]] | None
+def check_release(file: str, options: list[str], mode: str, publishes: list[str]) -> dict[str, str | None]

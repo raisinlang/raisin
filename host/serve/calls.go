@@ -15,7 +15,7 @@ import (
 )
 
 // callRecord is a line of FILE.calls. The first says which release of the
-// program (host/release.mjs) made the calls.
+// program (journal/recording.ray) made the calls.
 type callRecord struct {
 	Release *string `json:"release,omitempty"`
 	Call    string  `json:"call,omitempty"` // the method called
@@ -281,7 +281,7 @@ func (c *callLog) write(r callRecord) {
 	}
 }
 
-// currentRelease reads the record (host/release.mjs) of the journal's current
+// currentRelease reads the record (journal/recording.ray) of the journal's current
 // release into rec, and returns its number; "" if there is none.
 func currentRelease(journal string, rec any) string {
 	n, err := os.ReadFile(filepath.Join(journal+".releases", "current"))

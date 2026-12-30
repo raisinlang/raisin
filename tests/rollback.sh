@@ -1,10 +1,11 @@
 #!/bin/bash
 # Rolling back to the release before (host/run.mjs --rollback;
-# host/rollback.mjs): the old program goes on from its own state, with the
+# release/back.ray): the old program goes on from its own state, with the
 # events that the new one accepted since, and what the new one sent to
 # other systems as it was sent. (tests/rollback_grpc.sh: bin/raisinserve's.)
 cd "$(dirname "$0")/.."
-run=$PWD/host/run.mjs
+run="node $PWD/host/run.mjs"
+[ -n "${RAISIN:-}" ] && run=$PWD/$RAISIN
 d=out/rollback
 rm -rf $d; mkdir -p $d
 cd $d || exit 1
@@ -38,8 +39,8 @@ sed -e 's/^    fee: .*/    fee: ask.qty * FEE + (1 if ask.qty >= 100 else 0)/' \
     -e 's/ask.qty \* /(ask.qty ?? 1) * /; s/ask.qty >= 100/(ask.qty ?? 1) >= 100/' \
     -e 's/^    return text/    write_file("new.txt", text)\n    return text/' old.ray > new.ray
 echo 10 > fee
-start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --replay --publishes=Pay_call "$@" p.ray; }
-back() { node "$run" --journal=j "--rollback$1" 2>&1; }
+start() { p=$1; shift; cp $p.ray p.ray; $run --journal=j --releases --replay --publishes=Pay_call "$@" p.ray; }
+back() { $run --journal=j "--rollback$1" 2>&1; }
 ask() { echo "ask : struct(id = $1${2:+, qty = $2})"; }
 sent() { echo ".sent {\"Pay_call\": [\"struct(id = $1, amount = $2)\"]}"; }
 has() { grep -qF -- "$1" out.txt || { bad "$2: no \"$1\""; sed 's/^/    /' out.txt; }; }

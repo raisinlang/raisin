@@ -1,0 +1,47 @@
+# Type annotations for recording.ray.
+type Release = dict[Any, Any | None]
+type Run = dict[str, Any | None]
+type Files = list[tuple[str, str | None]]
+type Recording = dict[path: str, held: dict[str, str | None], noted: dict[str, bool] | None]
+
+def release_at(path: str, n: int) -> Release | None
+def dir_of_release(path: str, rel: Release) -> str
+def file_of(path: str, rel: Release, key: str) -> str
+def text_of(rel: Release) -> str
+def key_list(x: Any | None) -> Files
+def strings(x: Any | None) -> list[str]
+def dict_of(x: Any | None) -> dict[Any, Any]
+def cwd_of(rel: Release) -> str
+def source_files(rel: Release) -> Files
+def same_journal(path: str, rel: Release) -> bool
+def hash_files(paths: list[str]) -> Files
+def id_of(program: str, files: Files) -> str
+def is_program(rel: Release, program: str) -> bool
+def is_sharded(rel: Release) -> bool
+def made_of(sources: Files | None, files: Files, args: list[str]) -> str
+def _keys(files: Files) -> list[str]
+def _whole(files: Files, cwd: str) -> list[tuple[str, str]]
+def made_of_run(run: Run) -> str
+def made_of_release(rel: Release) -> str
+def read_sources(file: str, options: list[str], deps: list[str]) -> dict[str, Any]
+def their_release(path: str) -> tuple[Release | None, str]
+def finish_pending(path: str, rel: Release) -> str | None
+def update(path: str, rel: Release, fields: dict[str, Any | None], keys: dict[str, bool]) -> None
+def as_it_ran(run: Run | None, rel: Release, is_copy: bool, forced: bool, resuming: bool) -> tuple[bool, str]
+def _upgrade_of(run: Run) -> str
+def release_file(file: str) -> str
+def written_as(file: str) -> str
+def site_files(path: str, rel: Release) -> dict[str, str | None]
+def open_recording(state: Recording, path: str) -> tuple[Release | None, str]
+def is_current(rel: Release | None, run: Run, files: Files) -> bool
+def goes_on(run: Run) -> bool
+def fields_of(run: Run, reads: Files, clock: list[str]) -> dict[str, Any | None]
+def keys_of(*lists: Files) -> dict[str, bool]
+def start_again(run: Run, reads: list[Any], clock: list[str]) -> bool
+def begun(state: Recording) -> Release
+def before_write(state: Recording, paths: list[str]) -> None
+def contents_now(path: str) -> tuple[bool, str | None]
+def _note_replaced(path: str, rel: Release, files: Files) -> None
+def replaced_line(path: str, key: str | None) -> str
+def read_replaced(path: str, rel: Release) -> dict[str, str | None]
+def close_recording(state: Recording) -> None

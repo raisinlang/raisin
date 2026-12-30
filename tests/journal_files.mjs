@@ -4,6 +4,7 @@
 // what they do on a real one.
 // node tests/journal_files.mjs
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -32,6 +33,7 @@ const stopped = (disk) => {
   next.process = ++process; // (another process from here on)
   return next;
 };
+const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const WAYS = Number(globalThis.process.env.WAYS ?? 3);
 const of = (disk, dir) => Object.fromEntries(Object.entries(disk.tree()).filter(([p, text]) => p.startsWith(`${dir}/`) && text !== null).map(([p, text]) => [p.slice(dir.length + 1), text]));
 
@@ -160,8 +162,10 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
     "j.releases/3/program.wasm": "wasm", "j.releases/3/files/g": "g",
   };
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+  // (the host has contents by their hashes: here these are called by their own names)
+  const HASHES = Object.fromEntries(Object.keys(GIVEN).map((name) => [name, name]));
   const giving = (more) => (disk) => Object.assign(disk, { given: { ...GIVEN, ...more } });
-  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, false), sorted({
+  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", HASHES, 2, DATE), sorted({
     ...common, "j.releases/3/start": BEGUN["d/j.snapshot"], "j.releases/2/release.json": "two",
   }), giving({}));
   const START = "raisin snapshot 1 3\nnew\n";
@@ -171,7 +175,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
     ...others, j: "", "j.snapshot": START, "j.releases/3/start": START,
     [`${aside}/1`]: "a\n", [`${aside}/2`]: "b\n", [`${aside}/3`]: "c\n", [`${aside}/times`]: times,
   });
-  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 3, DATE, true), switched, giving({ state: "new\n" }));
+  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", HASHES, 3, DATE, "state"), switched, giving({ state: "new\n" }));
 
   // An older raisin's release began, and then its switch was cut short, after
   // any of its steps.
@@ -197,7 +201,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
 {
   const parts = { "d/j": "c\n", "d/j.1": "a\n", "d/j.2": "b\n", "d/j.snapshot": "raisin snapshot 1 1\na\n", "d/j.state": "old" };
   const there = files(parts);
-  const giving = (disk) => Object.assign(disk, { given: { state: "abc\n" } });
+  const giving = (disk) => Object.assign(disk, { given: { state: "abc\n", [sha256("abc\n")]: "abc\n" } });
   const running = (disk) => {
     const j = on(disk);
     j.call("open", "d/j", false);
@@ -207,14 +211,12 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   cutEverywhere("a segment", () => new Disk(unheld), (disk) => running(disk).call("rotate"), { j: "", "j.2": "b\n", "j.3": "c\n", "j.snapshot": there["j.snapshot"], "j.state": "old" });
   const snapshot = "raisin snapshot 1 2\nabc\n";
   const { "j.1": _1, "j.2": _2, ...rest } = there;
-  cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, false), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
+  cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, false, "state"), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
   const release = { "d/j.releases/current": "2\n", "d/j.releases/2/release.json": '{"number":2,"through":1}' };
-  cutEverywhere("a snapshot, with a release since segment 1", () => new Disk({ ...parts, ...release }), (disk) => on(disk).call("take_snapshot", "d/j", 2, true),
+  cutEverywhere("a snapshot, with a release since segment 1", () => new Disk({ ...parts, ...release }), (disk) => on(disk).call("take_snapshot", "d/j", 2, true, "state"),
     { j: "c\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }, giving,
     [{ j: "c\n", "j.1": "a\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }]);
 
-  const { createHash } = await import("node:crypto");
-  const sha256 = (text) => createHash("sha256").update(text).digest("hex");
   const save = (disk) => on(disk).call("save_state", "d/j", 2, 2, "program", [["f", null]], sha256("abc\n"));
   const saved = giving(new Disk(parts));
   save(saved);
@@ -238,7 +240,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   for (let k = 1; !later?.at.has("d/j.snapshot.change"); k++) {
     const cut = giving(new Disk(parts));
     cut.cutAt = k;
-    assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, false));
+    assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, false, "state"));
     later = giving(cut.afterKill());
   }
   save(later);
@@ -277,7 +279,7 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
       if (i % 3 === 1) {
         const segment = j.call("rotate");
         disk.given = { state: text(LINES.slice(0, i + 1)) };
-        if (i > 1) j.call("take_snapshot", "d/j", segment, false);
+        if (i > 1) j.call("take_snapshot", "d/j", segment, false, "state");
       }
     }
     j.call("close");
@@ -340,11 +342,11 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
 {
   const parts = { "d/j": "c\n", "d/j.2": "b\n", "d/j.releases/events-1-x/1": "a\n", "d/j.releases/current": "1\n", "d/j.releases/1/release.json": "{}", "d/j.play": "old\n", "d/j.play.state": "old", "d/j.play.mode": "play j\n" };
   const disk = new Disk(parts);
-  on(disk).call("copy_journal", "d/j", "d/j.play");
+  on(disk).call("play_on", "d/j", true);
   const got = of(disk, "d");
   assert.deepEqual(Object.fromEntries(Object.entries(got).filter(([p]) => p.startsWith("j.play"))), { "j.play": "a\nb\nc\n", "j.play.mode": "play j\n" });
   const snapshot = new Disk({ "d/j": "c\n", "d/j.2": "b\n", "d/j.snapshot": "raisin snapshot 1 1\ns\n" });
-  on(snapshot).call("copy_journal", "d/j", "d/j.play");
+  on(snapshot).call("play_on", "d/j", true);
   assert.deepEqual([of(snapshot, "d")["j.play"], of(snapshot, "d")["j.play.snapshot"]], ["b\nc\n", "raisin snapshot 1 1\ns\n"]);
 }
 // ---- a program that starts after a restore was cut short isn't given an empty

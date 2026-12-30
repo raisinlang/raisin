@@ -1,13 +1,15 @@
 # Type annotations for release.ray.
-type Began = struct[release: int, record: str, contents: list[str], start: str, through: int, is_new: bool, head: str, aside: str]
+type Began = struct[release: int, record: str, contents: list[struct[name: str, key: str]], state: str, start: str, through: int, is_new: bool, head: str, aside: str]
+type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .given(str, str) | .there | .gone
 
-def begin_release(path: str, number: int, record: str, contents: list[str], through: int, date: str, anew: bool) -> None
+def begin_release(path: str, number: int, record: str, contents: dict[str, str], through: int, date: str, state: str) -> None
 def finish_switch(path: str, number: int, record: str, through: int, date: str) -> None
 def _aside(number: int, date: str) -> str
 def _began(path: str, began: Began) -> None
-def update_release(path: str, number: int, record: str, contents: list[str]) -> None
-def _missing(path: str, contents: list[str]) -> list[str]
-def add_replaced(path: str, number: int, contents: list[str], lines: list[str]) -> None
+def update_release(path: str, number: int, record: str, contents: dict[str, str]) -> None
+def _contents(contents: dict[str, str]) -> list[struct[name: str, key: str]]
+def _missing(path: str, contents: dict[str, str]) -> list[tuple[str, Holds]]
+def add_replaced(path: str, number: int, contents: dict[str, str], lines: list[str]) -> None
 def check_at(path: str, offset: int) -> str | None
 def is_same_journal(path: str, segment: int, offset: int, check: str) -> bool
 def forget_releases(path: str) -> None

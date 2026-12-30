@@ -51,7 +51,7 @@
 //	                   other copies, and all servers that share its groups
 //	--upgrade          with a program (and --journal=FILE, --templates,
 //	                   --descriptor_set): have the server that runs on its journal go
-//	                   on with that one, and end (host/upgrade.mjs;
+//	                   on with that one, and end (release/upgrade.ray;
 //	                   EXTENSIONS.md, "Upgrading a server"), as do
 //	                   its other copies, and all servers that share its groups;
 //	                   --upgrade=check only says whether it could
@@ -406,7 +406,7 @@ func main() {
 	}
 	quiet := false // are calls to other systems off
 	if mode == "play" && journal != "" {
-		// (the journal of a real server isn't touched: host/play.mjs)
+		// (the journal of a real server isn't touched: journal/copy.ray)
 		argv := []string{runMjs, "--journal=" + journal, "--mode=play", "--play_on"}
 		if fresh {
 			argv = append(argv, "--fresh")
@@ -1217,7 +1217,7 @@ func optionsOf(run []any, templates, descriptorSet string) []any {
 
 // upgradeArgs checks a program that is to take the place of the one served,
 // with a serve.ray of its own (the server's goes on answering), and is the
-// arguments of host/run.mjs that have it do so (host/upgrade.mjs). run: the
+// arguments of host/run.mjs that have it do so (release/upgrade.ray). run: the
 // options that the server runs its program with; g: its gRPC, or nil.
 func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string, run []any, g *grpcHost, pageless bool, asked upgradeAsk,
 	ask func(q, arg string) (*string, error), out io.Writer) ([]string, error) {
@@ -1269,7 +1269,7 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 }
 
 // rolledBack says whether the current release of the journal is one that a
-// rollback began (host/release.mjs).
+// rollback began (journal/recording.ray).
 func rolledBack(journal string) bool {
 	var rec struct{ RolledBack *struct{ ID string } }
 	return currentRelease(journal, &rec) != "" && rec.RolledBack != nil
