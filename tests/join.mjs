@@ -175,7 +175,7 @@ if (names.length < 50) bad(`only ${names.length} orders`);
 
 // an upgrade and a rollback, asked beside one that doesn't lead
 const back = does("backs up"), keeps = does("keeps") ?? at.find((s) => s !== back && s !== does("leads"));
-if (!zig || process.env.COPIES_ALL) {
+{
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page.replace("<h1>", "<b>new</b><h1>"));
 const up = run(...["--upgrade", back.program]);
 if (up.status !== 0) bad(`the upgrade: ${up.status} ${up.text}`);
@@ -183,7 +183,7 @@ const isNew = async (s) => (await (await fetch(s.web)).text()).includes("<b>new<
 same("the new version's pages", await Promise.all(at.map(isNew)), [true, true, true]);
 await orders(back, "upgraded");
 const no = run("--upgrade", keeps.program);
-if (!zig && no.status !== 1 || !no.text.includes("only keeps the journal")) bad(`an upgrade beside the keeper: ${no.status} ${no.text}`);
+if (zig ? !no.text.includes("Nothing was changed") : no.status !== 1 || !no.text.includes("only keeps the journal")) bad(`an upgrade beside the keeper: ${no.status} ${no.text}`);
 const check = run("--rollback=check", keeps.program);
 if (check.status !== 0) bad(`the check: ${check.status} ${check.text}`);
 const undone = run("--rollback", keeps.program);

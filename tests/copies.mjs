@@ -987,6 +987,85 @@ async function two() {
   return `${had.length} orders, ${lost.length} unconfirmed; ${said}`;
 }
 
+// A server that has no backup yet is upgraded, also by a start with another program, and then together with one
+async function alone() {
+  const src = `${dir}/alone`;
+  mkdirSync(src);
+  const write = (v) => {
+    writeFileSync(`${src}/p.ray`, `take a Place_request
+
+give an order:
+    id Place_request_id: Place_request.id
+    customer: Place_request.customer
+    after: ${v}
+
+give a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is 1" % Place_request.customer
+    total_qty: 1
+    skus: []
+`);
+    writeFileSync(`${src}/index.html`, `<h1>${v}</h1><p $for="order">$order.customer $order.after</p>`);
+  };
+  const c = new Copies("alone", base + 270, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=50", `${src}/p.ray`]);
+  let had = [];
+  const like = async (what, v, of) => {
+    for (const i of of) {
+      const { status, text } = await c.page(i);
+      const rows = new Map([...text.matchAll(/<p>(\S+) (\d+)/g)].map((m) => [m[1], Number(m[2])]));
+      same(`alone: ${what}: copy ${i}`, [status, text.match(/<h1>(\d+)/)?.[1], had.filter((l) => rows.get(l.split(":")[0]) !== v).slice(0, 3)], [200, `${v}`, []]);
+    }
+  };
+  const more = async (name, of) => (had = had.concat((await client(c, name, 2, 0.5, of)).answers));
+  const again = async (signal) => {
+    await c.stop(0, signal);
+    c.start(0);
+    await c.up([0]);
+  };
+  write(1);
+  c.start(0);
+  await c.up([0]);
+  await more("a", [0]);
+  write(2);
+  const live = await c.ask(0, "--upgrade", `${src}/p.ray`);
+  if (live.status !== 0) bad(`alone: the upgrade: ${live.status} ${live.text}`);
+  await like("upgraded", 2, [0]);
+  await more("b", [0]);
+  await again("SIGKILL");
+  await like("killed", 2, [0]);
+  await more("c", [0]);
+  write(3);
+  await again("SIGTERM");
+  await like("started with another program", 3, [0]);
+  await again("SIGKILL"); // (with nothing new)
+  await like("killed again", 3, [0]);
+  await more("d", [0]);
+  await again("SIGKILL");
+  await like("and again", 3, [0]);
+  c.start(1);
+  await c.up([1]);
+  await doing("alone: two", c, ["leads", "backs up", undefined]);
+  await like("two", 3, [0, 1]);
+  await more("e", [0, 1]);
+  write(4);
+  const both = await c.ask(1, "--upgrade", `${src}/p.ray`);
+  if (both.status !== 0) bad(`alone: the upgrade of two: ${both.status} ${both.text}`);
+  await like("two upgraded", 4, [0, 1]);
+  await more("f", [1]);
+  await c.stop(1);
+  await more("g", [0]);
+  const back = await c.ask(0, "--rollback");
+  if (back.status !== 0) bad(`alone: the rollback: ${back.status} ${back.text}`);
+  c.start(1); // (which was away)
+  await doing("alone: two again", c, ["leads", "backs up", undefined]);
+  await like("rolled back", 3, [0, 1]);
+  await more("h", [1, 0]);
+  await like("at the end", 3, [0, 1]);
+  same("alone: the exit statuses", await Promise.all([0, 1].map((i) => c.stop(i, "SIGTERM"))), [0, 0]);
+  if ([0, 1].some((i) => c.log(i).includes("only this server had"))) bad(`alone: events of one copy only: ${c.log(1)}`);
+  return `${had.length} orders`;
+}
+
 // More servers than are to have a copy: the rest passes on what it is asked
 async function spare() {
   const c = new Copies("spare", base + 260, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_check=100", "tests/copies/ledger.ray"]);
@@ -1031,7 +1110,7 @@ async function spare() {
   return `${had.length} orders; ${said}`;
 }
 
-const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare } : {}), upgrade, rollback };
+const parts = { ledger, caller, ...(zig ? {} : { keeper }), checks, cut, pages, ...(zig ? { two, spare, alone } : {}), upgrade, rollback };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);
