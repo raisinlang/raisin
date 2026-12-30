@@ -21,7 +21,7 @@
 // it was asked for. Last, a
 // program that is rolled back while clients place orders; and one that is upgraded, also while a copy is away or killed.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
@@ -174,7 +174,8 @@ class Copies {
     await until(() => this.places(), `${this.name}: three copies with a vote`);
     let texts;
     for (const end = Date.now() + patience; Date.now() < end; ) {
-      texts = [0, 1, 2].map((i) => readFileSync(this.journal(i), "utf8"));
+      // (there is none for a moment, while another's is put in its place)
+      texts = [0, 1, 2].map((i) => (existsSync(this.journal(i)) ? readFileSync(this.journal(i), "utf8") : `none ${i}`));
       if (texts[0] === texts[1] && texts[1] === texts[2]) return texts[0];
       await sleep(100);
     }
@@ -828,10 +829,11 @@ async function two() {
   if (no.status !== 1 || !no.text.includes("--accept-loss")) bad(`--failover without the one that led: ${no.status} ${no.text}`);
   const yes = await failover(c, 1, "--failover", "--accept-loss");
   if (yes.status !== 0) bad(`--failover --accept-loss: ${yes.status} ${yes.text}`);
-  const has = readFileSync(c.journal(1), "utf8");
+  const more = await orders(c, "c", [1]);
+  const has = readFileSync(c.journal(1), "utf8"); // (after those: it may have had some in its log alone)
   const lost = had.filter((l) => !has.includes(`"${l.split(":")[0]}"`));
   if (lost.length === 0) bad("two: the one that led had nothing that the other hasn't");
-  const kept = had.filter((l) => !lost.includes(l)).concat(await orders(c, "c", [1]));
+  const kept = had.filter((l) => !lost.includes(l)).concat(more);
   c.start(0);
   await c.up([0, 1]);
   await doing("both again", c, ["backs up", "leads", undefined]);
