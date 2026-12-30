@@ -83,6 +83,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           each case value created in one place; none.ray:
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
+    compiler/specialize.ray  partial evaluation of the runtime's functions:
+                          rt_add for two floats, from rt_add ("Partial
+                          evaluation")
     compiler/main.ray    driver: raisinhost compiler/main.ray in.ray out.wasm
     typecheck/            static type checking and inference, in Starlark (an
                           extension: EXTENSIONS.md, "Static types"); main.ray
@@ -2139,22 +2142,13 @@ operands are. The type checker knows most of them. Now it tells the compiler
 (typecheck/hints.ray): for each expression whose type it knows to be int,
 float, str, dict, list or a struct, a hint, in a line `line:col kind hint`
 under a line `@file` (`node host/typecheck.mjs --hints=FILE prog.ray`
-writes them). Where an operation's operands have hints, the compiled code
-tests that they are of those types (a ref.test each) and does the operation
-itself, else calls the runtime's function, as before (compiler/codegen.ray,
-"Hints"):
-
-- `==` `!=` `<` `<=` `>` `>=` of two small ints (i31), of two floats
-  (rt_cmp_ff: NaN as rt_num_cmp orders it) or of two strings (rt_str_eq,
-  rt_str_lt);
-- `+` `-` of two small ints, if the result is one too; `+` `-` `*` of two
-  floats;
-- `k in d` and `d[k]` of a dict and a string or small int; `x in l` of a
-  list, and `l[i]` of an index from 0 to its length;
-- `s.startswith(p)` and `s.endswith(p)` of two strings, natively
-  (rt_str_affix): the prelude's _affix sliced both;
-- `x.f` of a struct: the place among its entries where f was found the last
-  time is kept in a global of its own, and looked at first (an inline cache).
+writes them). Where all operands of an operator (binary, unary, a comparison,
+`in`, `x[i]`) have hints, the compiled code tests that they are of those types
+(a ref.test each) and calls a version of the runtime's function made for them
+("Partial evaluation"), else the function itself, as before
+(compiler/codegen.ray, "Hints"). An int's hint means a small one (i31) there.
+For `x.f` of a struct, the place among its entries where f was found the last
+time is kept in a global of its own, and looked at first (an inline cache).
 
 A hint is never trusted: a wrong one costs a test, not a wrong result. So
 hints can come from code that doesn't type-check, and what a compiled
@@ -2289,6 +2283,64 @@ ends. With --optimize, 3 runs of 1,000 orders each, rests / trades: orders
 3.17 ms (20% and 14% less); one right after another the same as before,
 2.71 / 3.68 -> 2.77 / 3.81 (the next order waits for that rest of the
 call again: 0.7 to 0.85 ms).
+
+## Partial evaluation (December 2026)
+
+Can partial evaluation make the compiler simpler? A trial on two parts.
+
+**Operators whose operands have hints.** Each had its fast code written by hand
+in codegen.ray (small ints, floats, strings, dicts, lists: 165 lines), beside
+the general one in the runtime, which had to do the same. Now
+compiler/specialize.ray (280 lines) makes the fast one from the general one:
+given a function's instructions and the types of its arguments, it goes through
+them once, decides the tests whose outcome is known, leaves out the code that
+is then never reached, and does the same to the functions called with what is
+known. rt_lt for two small ints ends as `i31.get_s a, i31.get_s b, i32.lt_s`,
+rt_add for two floats as a call of rt_fadd's three lines. Short results are
+written in place of their call. What an operation does is in one place, and
+every operator has fast versions, `%`, `//`, `-x` or `"a" * 3` too, which had none.
+
+- Such versions are small (the exchange has 163, 8 KB in all): it isn't
+  the copies that make --optimize's code larger, but the test and the two calls at each place.
+  Versions for operations of which only some operands are known made it another
+  100 KB larger and nothing faster: there are none.
+- A function that assigns to a parameter isn't specialized (rt_sorted), nor one with an
+  instruction that _EFFECT doesn't list. The general code is then
+  called, so what is missing there costs speed, not correctness.
+- Fast paths in the general functions pay twice: rt_lt and rt_in got theirs
+  for small ints, which every program uses, and the versions are made of them.
+- startswith and endswith had a fast version too. The prelude calls
+  rt_str_affix (_str_affix) for all now, without hints.
+
+**Builtins.** Those with optional arguments (`range`, `sorted`, `print`, ...)
+were written twice: for a direct call, where the compiler sees which arguments
+there are, and for the function that the builtin is as a value, which finds
+out when it runs. builtin_def (codegen.ray) has each once: an argument is
+PRESENT, MISSING or DYNAMIC, and `given(a, present, missing)` is one of its two
+codes if that is known now, else a test. Nothing is evaluated from
+instructions there: where the code is generated anyway, asking what is known as it is generated
+is enough, and simpler.
+
+@@TABLE@@
+
+codegen.ray went from 2,847 lines to 2,677; with specialize.ray, there are 110 more.
+So the gain isn't fewer lines yet, but that semantics are written once.
+
+What else it could do was looked at:
+
+- The reactive extension (compiler/ext/reactive.ray, 9,000 lines) wouldn't
+  get simpler. Its run time is already general code that goes by descriptions of the
+  definitions (_r_rel's events, ways and fields), and the compiler's half works out those
+  descriptions; nothing is written twice for speed, but for _r_rows_quick,
+  a different algorithm from _r_rows_run's, which no evaluation
+  of the one gives. Specializing it would make programs larger, for speed only.
+- The same for the proto module: one general encoder and decoder.
+- Binding a call's arguments is written twice (match_args for a direct call,
+  rt_bind at run time), but most of rt_bind is starlark-go's messages, which the
+  direct call leaves to it. An evaluator for it would have to unroll loops and follow
+  arrays that are partly known: much more than these.
+- Which None a builtin only stores (ext/none.ray: TOLERANT) is asked twice,
+  as builtins were: _builtin_guards and rt_none_skip.
 
 ## Known deviations / not yet done
 

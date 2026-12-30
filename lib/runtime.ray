@@ -1754,24 +1754,24 @@ def _strings(m):
         op("i32.lt_s", arr_len(get("x")), arr_len(get("y"))),
     ))
 
-    # Does a start with p (at_end: end with it)? s.startswith(p) and
-    # s.endswith(p) of two strings (compiler/codegen.ray, "Hints").
-    add_func(m, "rt_str_affix", [("a", STR), ("p", STR), ("at_end", I32)], [I32], locals = [
+    # _str_affix(a, p, at_end): does the string a start with the string p
+    # (at_end: end with it)? (s.startswith(p) and s.endswith(p))
+    add_func(m, "rt_str_affix", [("a", V), ("p", V), ("at_end", V)], [V], locals = [
         ("x", U8A),
         ("y", U8A),
         ("n", I32),
         ("o", I32),
         ("i", I32),
     ], body = seq(
-        set("x", field("Str", "b", get("a"))),
-        set("y", field("Str", "b", get("p"))),
+        set("x", field("Str", "b", as_("Str", get("a")))),
+        set("y", field("Str", "b", as_("Str", get("p")))),
         set("n", arr_len(get("y"))),
-        if_(op("i32.gt_s", get("n"), arr_len(get("x"))), ret(i32(0))),
-        set("o", select_(get("at_end"), op("i32.sub", arr_len(get("x")), get("n")), i32(0), I32)),
+        if_(op("i32.gt_s", get("n"), arr_len(get("x"))), ret(gget("False"))),
+        set("o", select_(call("rt_truth", get("at_end")), op("i32.sub", arr_len(get("x")), get("n")), i32(0), I32)),
         for_i32("i", i32(0), get("n"), seq(
-            if_(op("i32.ne", arr_get_u("U8", get("x"), op("i32.add", get("o"), get("i"))), arr_get_u("U8", get("y"), get("i"))), ret(i32(0))),
+            if_(op("i32.ne", arr_get_u("U8", get("x"), op("i32.add", get("o"), get("i"))), arr_get_u("U8", get("y"), get("i"))), ret(gget("False"))),
         )),
-        i32(1),
+        gget("True"),
     ))
 
     # FNV-1a, cached in the string. 0 means "not computed", so remap it.
@@ -2067,8 +2067,11 @@ def _compare(m):
     ))
 
     add_func(m, "rt_lt_d", [("a", V), ("b", V), ("d", I32)], [I32], seq(
-        if_(op("i32.ge_s", D, i32(1)),
-            if_(both("Str", a, b), ret(call("rt_str_lt", as_("Str", a), as_("Str", b))))),
+        # (as in rt_eq_d)
+        if_(op("i32.ge_s", D, i32(1)), seq(
+            if_(both("Str", a, b), ret(call("rt_str_lt", as_("Str", a), as_("Str", b)))),
+            if_(both("i31", a, b), ret(op("i32.lt_s", op("i31.get_s", as_("i31", a)), op("i31.get_s", as_("i31", b))))),
+        )),
         strict,
         too_deep,
         if_(mixed_num(a, b), ret(op("i32.lt_s", call("rt_num_cmp", a, b), i32(0)))),
@@ -2721,7 +2724,7 @@ def _generic(m):
         binop_err(m, a, "+", b),
     ))
 
-    add_func(m, "rt_mul", [("a", V), ("b", V)], [V], locals = [("t", V), ("arr", VALS), ("x", I64), ("y", I64), ("r", I64)], body = seq(
+    add_func(m, "rt_mul", [("a", V), ("b", V)], [V], locals = [("arr", VALS), ("x", I64), ("y", I64), ("r", I64)], body = seq(
         if_(and_(call("rt_is_small", a), call("rt_is_small", b)), seq(
             set("x", call("rt_i64", a)),
             set("y", call("rt_i64", b)),
@@ -2734,7 +2737,7 @@ def _generic(m):
         if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(call("rt_big_mul", a, b))),
         if_(or_(is_("Float", a), is_("Float", b)), ret(call("rt_fmul", a, b))),
         # put the int (if any) on the right
-        if_(call("rt_is_int", a), seq(set("t", a), set("a", b), set("b", get("t")))),
+        if_(call("rt_is_int", a), ret(call("rt_mul", b, a))),  # (b is no int)
         if_(call("rt_is_int", b), seq(
             if_(is_("Str", a), ret(call("rt_str_repeat", as_("Str", a), b))),
             if_(is_("Bytes", a), ret(str_bytes(call("rt_str_repeat", bstr(a), b)))),
@@ -2823,7 +2826,7 @@ def _generic(m):
 
     # x in c
     add_func(m, "rt_in", [("x", V), ("c", V)], [I32], locals = [("f", F64)], body = seq(
-        if_(and_(is_("Dict", get("c")), is_("Str", x)),
+        if_(and_(is_("Dict", get("c")), or_(is_("Str", x), is_("i31", x))),
             ret(op("i32.ge_s", call("rt_dict_find", as_("Dict", get("c")), x, call("rt_hash", x)), i32(0)))),
         if_(is_("List", get("c")), ret(call("rt_vals_contains", L("items", get("c")), L("len", get("c")), x))),
         if_(is_("Tuple", get("c")), ret(call("rt_vals_contains", T(get("c")), arr_len(T(get("c"))), x))),

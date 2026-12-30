@@ -39,7 +39,7 @@
 # Not yet supported (clear compile errors): keyword args to generated
 # builtins other than sorted(), floats.
 
-load("../lib/wasm.ray", "EQREF", "F64", "I32", "I64", "add_custom", "add_func", "add_global", "encode", "new_module", "ref", "uleb", "utf8")
+load("../lib/wasm.ray", "EQREF", "F64", "I32", "I64", "add_custom", "add_func", "add_global", "encode", "instructions", "new_module", "ref", "uleb", "utf8")
 load(
     "../lib/dsl.ray",
     "I",
@@ -90,6 +90,7 @@ load("ext/method.ray", "method_calls")
 load("parser.ray", "parse_file")
 load("recursion.ray", "check_recursion")
 load("resolve.ray", "collect_bindings", "module_name", "plain_name", "resolve_module", "target_names")
+load("specialize.ray", "specialized")
 load("spell.ray", "nearest")
 load(
     "extensions.ray",
@@ -207,6 +208,9 @@ ARITH = {
     ">>": "rt_shr",
 }
 
+# ... and for each unary operator but not.
+UNARY = {"-": "rt_neg", "+": "rt_pos", "~": "rt_invert"}
+
 # Comparisons: runtime function returning i32, and whether to negate it.
 COMPARE = {
     "==": ("rt_eq", False),
@@ -267,6 +271,7 @@ BUILTINS = {
     "_struct_dict": (1, 1),
     "_struct_put": (3, 3),
     "_list_insert": (3, 3),
+    "_str_affix": (3, 3),
     "_dict_copy": (1, 1),
     "_bound": (2, 2),
     "_nearest": (2, 2),
@@ -355,6 +360,7 @@ SIMPLE_BUILTINS = {
     "_struct_dict": "rt_struct_dict",
     "_struct_put": "rt_struct_put",
     "_list_insert": "rt_list_insert",
+    "_str_affix": "rt_str_affix",
     "_dict_copy": "rt_dict_copy_v",
     "_bound": "rt_bound",
     "_nearest": "rt_nearest_v",
@@ -688,23 +694,15 @@ def gen(mc, fc, e):
         return gen_binop(mc, fc, e)
     if k == "unop":
         op_ = e["op"]
-        x = gen(mc, fc, e["x"])
-        if op_ == "-":
-            return callat(mc, e["pos"], "rt_neg", x)
-        if op_ == "+":
-            return callat(mc, e["pos"], "rt_pos", x)
-        if op_ == "~":
-            return callat(mc, e["pos"], "rt_invert", x)
-        return call("rt_not", x)
+        if op_ == "not":
+            return call("rt_not", gen(mc, fc, e["x"]))
+        return operation(mc, fc, e["pos"], UNARY[op_], [e["x"]])
     if k == "cond":
         return if_(gen_cond(mc, fc, e["test"]), gen(mc, fc, e["then"]), gen(mc, fc, e["else_"]), result = V)
     if k == "call":
         return gen_call(mc, fc, e)
     if k == "index":
-        typed = typed_index(mc, fc, e)
-        if type(typed) != "NoneType":
-            return typed
-        return callat(mc, e["pos"], "rt_index", gen(mc, fc, e["x"]), gen(mc, fc, e["i"]))
+        return operation(mc, fc, e["pos"], "rt_index", [e["x"], e["i"]])
     if k == "slice":
         parts = [gen(mc, fc, e["x"])]
         for part in [e["lo"], e["hi"], e["step"]]:
@@ -789,74 +787,96 @@ def bparam(name, star = "", default = None):
 
 ABSENT = gget("Absent")
 
-def unabsent(name):
-    """A wrapper parameter, with "omitted" turned into null (what rt_*
-    functions expect for an optional argument)."""
-    return select_(op("ref.eq", get(name), ABSENT), null("eq"), get(name), V)
+# An argument as a builtin's body (builtin_def) sees it, of which the
+# compiler may know that it is there or that it isn't: PRESENT, MISSING, or
+# DYNAMIC, which is only known at run time (it is ABSENT if omitted).
+PRESENT, MISSING, DYNAMIC = 0, 1, 2
 
-def is_absent(name):
-    return op("ref.eq", get(name), ABSENT)
+def given(a, present, missing, result = V):
+    """Code present if argument a is there, else missing: only that one if
+    it is known now."""
+    code, known = a
+    if known != DYNAMIC:
+        return present if known == PRESENT else missing
+    return if_(op("ref.eq", code, ABSENT), missing, present, result = result)
+
+def or_null(a):
+    """Argument a, null if omitted (what rt_* functions expect for an
+    optional one)."""
+    return given(a, a[0], null("eq"))
+
+def builtin_def(mc, name):
+    """(params, Sig kind, body) of builtin `name`, or None if it is one
+    that only the prelude calls. body(run, a) is its code: a has each
+    parameter's argument (code, PRESENT, MISSING or DYNAMIC), of a *args
+    the array; run(f, args) calls runtime function f. It is used twice: for
+    direct calls, whose arguments are known (gen_builtin_call), and for the
+    function that the builtin is as a value (builtin_value)."""
+    if name == "print" or name == "fail":
+        end = NONE if name == "print" else I("unreachable")
+        return [bparam("args", "*"), bparam("sep", default = ABSENT)], 2, lambda run, a: seq(run("rt_" + name + "_args", [a["args"][0], or_null(a["sep"])]), end)
+    if name == "sorted":
+        params = [bparam("iterable"), bparam("key", default = ABSENT), bparam("reverse", default = ABSENT)]
+        # (its messages quote key's name if it was passed by keyword, which a call through its value can't tell)
+        return params, 2, lambda run, a: run("rt_sorted", [
+            a["iterable"][0],
+            or_null(a["key"]),
+            given(a["reverse"], call("rt_truth", a["reverse"][0]), i32(0), result = I32),
+            i32(0 if a["iterable"][1] == DYNAMIC else 1),
+        ])
+    if name == "enumerate":
+        return [bparam("x"), bparam("start", default = ABSENT)], 1, lambda run, a: run("rt_enumerate", [a["x"][0], or_null(a["start"])])
+    if name == "range":
+        params = [bparam("a"), bparam("b", default = ABSENT), bparam("c", default = ABSENT)]
+        return params, 1, lambda run, a: given(
+            a["b"],
+            given(a["c"], run("rt_range", [a["a"][0], a["b"][0], a["c"][0], i32(3)]), run("rt_range", [a["a"][0], a["b"][0], vi(1), i32(2)])),
+            run("rt_range", [vi(0), a["a"][0], vi(1), i32(1)]),
+        )
+    empty = {
+        "bool": gget("False"),
+        "float": call("rt_float", op("f64.convert_i64_s", i64(0))),
+        "list": call("rt_list_new", i32(0)),
+        "tuple": new("Tuple", arr_fixed("Vals")),
+    }
+    if name in empty:
+        return [bparam("x", default = ABSENT)], 1, lambda run, a: given(
+            a["x"],
+            call("rt_bool", call("rt_truth", a["x"][0])) if name == "bool" else run("rt_" + name + "_of", [a["x"][0]]),
+            empty[name],
+        )
+    if type(SIMPLE_BUILTINS.get(name)) == "NoneType":
+        return None
+    params = [bparam("x" + str(i)) for i in range(BUILTINS[name][0])]
+    return params, 1, lambda run, a: run(SIMPLE_BUILTINS[name], [a[p["name"]][0] for p in params])
 
 def builtin_wrapper(mc, name):
     """(params, Sig kind, body) of the function wrapping builtin `name` when
     it is used as a value."""
-    lo, hi = BUILTINS[name]
-    if name == "print":
-        params = [bparam("args", "*"), bparam("sep", default = ABSENT)]
-        return params, 2, seq(call("rt_print_args", field("Tuple", "items", as_("Tuple", get("args"))), unabsent("sep")), NONE)
-    if name == "fail":
-        params = [bparam("args", "*"), bparam("sep", default = ABSENT)]
-        return params, 2, seq(call("rt_fail_args", field("Tuple", "items", as_("Tuple", get("args"))), unabsent("sep")), I("unreachable"))
-    if name == "enumerate":
-        return [bparam("x"), bparam("start", default = ABSENT)], 1, call("rt_enumerate", get("x"), unabsent("start"))
-    if name == "str" or name == "type":
-        # starlark-go's own messages: "str: got 2 arguments, want exactly 1"
+    d = builtin_def(mc, name)
+    if type(d) == "NoneType":
+        return None
+    params, kind, body = d
+    run = lambda f, xs: call(f, *xs)
+    if name in ("str", "type", "float"):
+        # starlark-go's own messages for a wrong number of arguments
         m = mc["m"]
         items = field("Tuple", "items", as_("Tuple", get("args")))
+        got, want = ("float got ", " arguments, wants 1") if name == "float" else (name + ": got ", " arguments, want exactly 1")
+        first = arr_get("Vals", items, i32(0))
+        checks = [if_(op("i32.gt_u" if name == "float" else "i32.ne", arr_len(items), i32(1)), seq(
+            S(m, got), call("rt_str", call("rt_len", get("args"))), call("rt_str_concat"),
+            S(m, want), call("rt_str_concat"), call("rt_fail"), I("unreachable"),
+        ))]
+        if name == "float":
+            return [bparam("args", "*")], 1, seq(checks[0], if_(eqz(arr_len(items)), body(run, {"x": (first, MISSING)}), body(run, {"x": (first, PRESENT)}), result = V))
         return [bparam("args", "*"), bparam("kwargs", "**")], 2, seq(
             if_(field("Dict", "len", as_("Dict", get("kwargs"))), seq(S(m, name + " does not accept keyword arguments"), call("rt_fail"), I("unreachable"))),
-            if_(op("i32.ne", arr_len(items), i32(1)), seq(
-                S(m, name + ": got "), call("rt_str", call("rt_len", get("args"))), call("rt_str_concat"),
-                S(m, " arguments, want exactly 1"), call("rt_str_concat"), call("rt_fail"), I("unreachable"),
-            )),
-            call(SIMPLE_BUILTINS[name], arr_get("Vals", items, i32(0))),
+            checks[0],
+            body(run, {params[0]["name"]: (first, PRESENT)}),
         )
-    if name == "sorted":
-        params = [bparam("iterable"), bparam("key", default = ABSENT), bparam("reverse", default = gget("False"))]
-        return params, 2, call("rt_sorted", get("iterable"), get("key"), call("rt_truth", get("reverse")), i32(0))
-    if name == "bool":
-        return [bparam("x", default = ABSENT)], 1, seq(
-            if_(is_absent("x"), gget("False"), call("rt_bool", call("rt_truth", get("x"))), result = V),
-        )
-    if name == "float":
-        # float(*args): starlark-go's own message for extra arguments
-        items = field("Tuple", "items", as_("Tuple", get("args")))
-        return [bparam("args", "*")], 1, seq(
-            if_(op("i32.gt_u", arr_len(items), i32(1)), seq(
-                S(mc["m"], "float got "), call("rt_str", call("rt_len", get("args"))), call("rt_str_concat"),
-                S(mc["m"], " arguments, wants 1"), call("rt_str_concat"), call("rt_fail"), I("unreachable"),
-            )),
-            if_(eqz(arr_len(items)), call("rt_float", op("f64.convert_i64_s", i64(0))), call("rt_float_of", arr_get("Vals", items, i32(0))), result = V),
-        )
-    if name == "list":
-        return [bparam("x", default = ABSENT)], 1, seq(
-            if_(is_absent("x"), call("rt_list_new", i32(0)), call("rt_list_of", get("x")), result = V),
-        )
-    if name == "tuple":
-        return [bparam("x", default = ABSENT)], 1, seq(
-            if_(is_absent("x"), new("Tuple", arr_fixed("Vals")), call("rt_tuple_of", get("x")), result = V),
-        )
-    if name == "range":
-        params = [bparam("a"), bparam("b", default = ABSENT), bparam("c", default = ABSENT)]
-        return params, 1, seq(
-            if_(is_absent("b"), call("rt_range", vi(0), get("a"), vi(1), i32(1)),
-                if_(is_absent("c"), call("rt_range", get("a"), get("b"), vi(1), i32(2)),
-                    call("rt_range", get("a"), get("b"), get("c"), i32(3)), result = V), result = V),
-        )
-    if type(SIMPLE_BUILTINS.get(name)) != "NoneType" and lo == hi:
-        params = [bparam("x" + str(i)) for i in range(lo)]
-        return params, 1, call(SIMPLE_BUILTINS[name], *[get(p["name"]) for p in params])
-    return None
+    value = lambda p: field("Tuple", "items", as_("Tuple", get(p["name"]))) if p["star"] == "*" else get(p["name"])
+    return params, kind, body(run, {p["name"]: (value(p), DYNAMIC) for p in params})
 
 def defaults_code(shape):
     """Code for a $Func's defaults array (null if no parameter has one);
@@ -910,7 +930,7 @@ def method_func(mc, name):
         lo, hi = METHODS[name]
         names = ["a", "b"][:hi]
         params = [bparam("x")] + [bparam(n, default = ABSENT if i >= lo else None) for i, n in enumerate(names)]
-        body = [call("rt_m_" + name, get("x"), *[unabsent(n) for n in names])]
+        body = [call("rt_m_" + name, get("x"), *[or_null((get(n), DYNAMIC)) for n in names])]
         mc["builtin_values"]["." + name] = add_wrapper(mc, "bm_" + name, name, params, 1, 1, seq_of(body))
         add_global(mc["m"], g, V, True, null("eq"))
     return seq(
@@ -931,10 +951,7 @@ def gen_binop(mc, fc, e):
         return if_(x, get(t), y, result = V)
     if type(COMPARE.get(op_)) != "NoneType":
         return call("rt_bool", gen_cond(mc, fc, e))
-    typed = typed_arith(mc, fc, e)
-    if type(typed) != "NoneType":
-        return typed
-    return callat(mc, e["pos"], arith_fn(mc, op_), gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
+    return operation(mc, fc, e["pos"], arith_fn(mc, op_), [e["x"], e["y"]])
 
 def arith_fn(mc, op_):
     """The runtime function of binary operator op_. With contagious None, /
@@ -955,10 +972,7 @@ def gen_cond(mc, fc, e):
         cmp = COMPARE.get(op_)
         if type(cmp) != "NoneType":
             fn, negate = cmp
-            typed = typed_compare(mc, fc, e)
-            if type(typed) != "NoneType":
-                return typed
-            c = callat(mc, e["pos"], fn, gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
+            c = operation(mc, fc, e["pos"], fn, [e["x"], e["y"]], result = I32)
             return eqz(c) if negate else c
         if op_ == "and":
             return and_(gen_cond(mc, fc, e["x"]), gen_cond(mc, fc, e["y"]))
@@ -1018,111 +1032,33 @@ def hint(mc, e):
     key = mc["hint_file"] + ":" + str(p[0]) + ":" + str(p[1]) + " " + k
     return mc["hints"].get(key, "")
 
-def _i31(v):
-    return op("i31.get_s", seq(v, Iref("ref.cast", ref("i31"))))
+# hint -> the runtime's type of such a value (an int: of a small one)
+_HINT_TYPES = {"int": "i31", "float": "Float", "str": "Str", "dict": "Dict", "list": "List"}
 
-def _f64(v):
-    return field("Float", "v", as_("Float", v))
+def operation(mc, fc, posn, fn, operands, result = V):
+    """Code for the runtime's function fn of operands (nodes), which
+    gives a value of type result. If they all have hints, and are of those types
+    when it runs, it calls the version of fn for those types, which the partial
+    evaluator makes (specialize.ray)."""
+    codes = [gen(mc, fc, x) for x in operands]
+    types = [_HINT_TYPES.get(hint(mc, x), "") for x in operands]
+    if "" in types:
+        return callat(mc, posn, fn, *codes)
+    temps = [temp(fc, V) for _ in operands]
+    fast = specialized(mc["m"], fn, types, [as_(t, get(x)) for t, x in zip(types, temps)])
+    if type(fast) == "NoneType":
+        return callat(mc, posn, fn, *codes)
+    tests = [is_(t, get(x)) for t, x in zip(types, temps)]
+    test = tests[0]
+    for t in tests[1:]:
+        test = and_(test, t)
+    slow = callat(mc, posn, fn, *[get(x) for x in temps])
+    return seq(seq_of([set(t, c) for t, c in zip(temps, codes)]), if_(test, _marked(mc, posn, fast), slow, result = result))
 
-def typed_compare(mc, fc, e):
-    """Code leaving the i32 truth of comparison e (==, !=, <, >, <=, >=)
-    of two ints, floats or strings, as their hints say: or None."""
-    op_ = e["op"]
-    if op_ in ("in", "not in"):
-        return typed_in(mc, fc, e)
-    h = hint(mc, e["x"])
-    if h not in ("int", "float", "str") or hint(mc, e["y"]) != h:
-        return None
-    fn, negate = COMPARE[op_]
-    a = temp(fc, V)
-    b = temp(fc, V)
-    x, y = get(a), get(b)
-    if h == "int":
-        guard = and_(is_("i31", x), is_("i31", y))
-        if op_ in ("==", "!="):
-            fast = ref_eq(x, y)
-        else:
-            fast = op({"<": "i32.lt_s", ">": "i32.gt_s", "<=": "i32.le_s", ">=": "i32.ge_s"}[op_], _i31(x), _i31(y))
-    elif h == "float":
-        # (as rt_num_cmp: NaN is above every other float, and equal to itself)
-        guard = and_(is_("Float", x), is_("Float", y))
-        c = call("rt_cmp_ff", _f64(x), _f64(y))
-        fast = op({"==": "i32.eq", "!=": "i32.eq", "<": "i32.lt_s", ">": "i32.gt_s", "<=": "i32.le_s", ">=": "i32.ge_s"}[op_], c, i32(0))
-    else:
-        guard = and_(is_("Str", x), is_("Str", y))
-        if op_ in ("==", "!="):
-            fast = call("rt_str_eq", as_("Str", x), as_("Str", y))
-        elif op_ == "<":
-            fast = call("rt_str_lt", as_("Str", x), as_("Str", y))
-        elif op_ == ">":
-            fast = call("rt_str_lt", as_("Str", y), as_("Str", x))
-        elif op_ == "<=":
-            fast = eqz(call("rt_str_lt", as_("Str", y), as_("Str", x)))
-        else:
-            fast = eqz(call("rt_str_lt", as_("Str", x), as_("Str", y)))
-    if op_ == "!=":
-        fast = eqz(fast)
-    slow = callat(mc, e["pos"], fn, x, y)
-    return seq(
-        set(a, gen(mc, fc, e["x"])),
-        set(b, gen(mc, fc, e["y"])),
-        if_(guard, fast, eqz(slow) if negate else slow, result = I32),
-    )
-
-def _key(v):
-    """i32: is v a string or a small int, a key that hashes without fail?"""
-    return or_(is_("Str", v), is_("i31", v))
-
-def typed_in(mc, fc, e):
-    """Code leaving the i32 truth of x in c (or x not in c), c a dict or a
-    list, as its hint says: or None."""
-    h = hint(mc, e["y"])
-    if h not in ("dict", "list"):
-        return None
-    fn, negate = COMPARE[e["op"]]
-    a = temp(fc, V)
-    b = temp(fc, V)
-    x, c = get(a), get(b)
-    if h == "dict":
-        guard = and_(is_("Dict", c), _key(x))
-        fast = op("i32.ge_s", call("rt_dict_find", as_("Dict", c), x, call("rt_hash", x)), i32(0))
-    else:
-        guard = is_("List", c)
-        fast = call("rt_vals_contains", field("List", "items", as_("List", c)), field("List", "len", as_("List", c)), x)
-    slow = callat(mc, e["pos"], fn, x, c)
-    return seq(
-        set(a, gen(mc, fc, e["x"])),
-        set(b, gen(mc, fc, e["y"])),
-        if_(guard, eqz(fast) if negate else fast, eqz(slow) if negate else slow, result = I32),
-    )
-
-def typed_index(mc, fc, e):
-    """Code for x[i], x a dict (i a string or small int) or a list (i an
-    int), as their hints say: or None."""
-    h = hint(mc, e["x"])
-    if h != "dict" and (h != "list" or hint(mc, e["i"]) != "int"):
-        return None
-    a = temp(fc, V)
-    b = temp(fc, V)
-    x, i = get(a), get(b)
-    slow = callat(mc, e["pos"], "rt_index", x, i)
-    parts = [set(a, gen(mc, fc, e["x"])), set(b, gen(mc, fc, e["i"]))]
-    if h == "dict":
-        v = temp(fc, V)
-        parts.append(if_(and_(is_("Dict", x), _key(i)), seq(
-            set(v, call("rt_dict_get", as_("Dict", x), i)),
-            if_(is_null(get(v)), slow, get(v), result = V),
-        ), slow, result = V))
-    else:
-        # (an index from 0 to the length, unsigned: no negative one)
-        items = field("List", "items", as_("List", x))
-        parts.append(if_(
-            and_(and_(is_("List", x), is_("i31", i)), op("i32.lt_u", _i31(i), field("List", "len", as_("List", x)))),
-            arr_get("Vals", items, _i31(i)),
-            slow,
-            result = V,
-        ))
-    return seq_of(parts)
+def _marked(mc, posn, code):
+    """code, with a source marker (at) before its call, if it ends with one."""
+    ins = instructions(code)
+    return seq(lambda out: out.extend(ins[:-1]), at(mc, posn), lambda out: out.append(ins[-1])) if ins[-1][0] == "call" else code
 
 def typed_field(mc, fc, x, name):
     """Code for the value of field name of x (code: a local), if x is a
@@ -1152,60 +1088,6 @@ def typed_field(mc, fc, x, name):
             result = V,
         ),
     ), null("eq"), result = V)
-
-# i32 ops of the int arithmetic done inline: of two small ints (i31), whose
-# result is one too unless it overflows
-_I31_OPS = {"+": "i32.add", "-": "i32.sub"}
-_F64_OPS = {"+": "f64.add", "-": "f64.sub", "*": "f64.mul"}
-
-def typed_arith(mc, fc, e):
-    """Code for arithmetic e (+, -, *) of two ints or floats, as their
-    hints say: or None."""
-    op_ = e["op"]
-    h = hint(mc, e["x"])
-    if hint(mc, e["y"]) != h or not ((h == "int" and op_ in _I31_OPS) or (h == "float" and op_ in _F64_OPS)):
-        return None
-    a = temp(fc, V)
-    b = temp(fc, V)
-    x, y = get(a), get(b)
-    slow = callat(mc, e["pos"], arith_fn(mc, op_), x, y)
-    parts = [set(a, gen(mc, fc, e["x"])), set(b, gen(mc, fc, e["y"]))]
-    if h == "float":
-        parts.append(if_(and_(is_("Float", x), is_("Float", y)), new("Float", op(_F64_OPS[op_], _f64(x), _f64(y))), slow, result = V))
-        return seq_of(parts)
-    r = temp(fc, I32)
-    # (r, the sum of two i31s, is an i31 if r + 2^30 is below 2^31, unsigned)
-    parts.append(if_(
-        and_(and_(is_("i31", x), is_("i31", y)), op("i32.lt_u", op("i32.add", tee(r, op(_I31_OPS[op_], _i31(x), _i31(y))), i32(1 << 30)), i32(-(1 << 31)))),
-        op("ref.i31", get(r)),
-        slow,
-        result = V,
-    ))
-    return seq_of(parts)
-
-def typed_method(mc, fc, e, recv):
-    """Code for x.startswith(p) or x.endswith(p) of two strings, as their
-    hints say (recv: code for x): or None."""
-    fn = e["fn"]
-    if fn["kind"] != "dot":
-        return None
-    name = fn["name"]
-    args = e["args"]
-    if name not in ("startswith", "endswith") or len(args) != 1 or args[0]["star"] != "" or type(args[0]["name"]) != "NoneType":
-        return None
-    if hint(mc, fn["x"]) != "str" or hint(mc, args[0]["value"]) != "str":
-        return None
-    a = temp(fc, V)
-    b = temp(fc, V)
-    x, y = get(a), get(b)
-    arg = {"name": None, "star": "", "value": {"kind": "%code", "code": y, "pos": args[0]["value"]["pos"], "orig": None, "hint": ""}, "pos": args[0]["pos"]}
-    # (the argument as code: then this has no hint, and is the usual call)
-    slow = gen_method_call(mc, fc, {"kind": "call", "fn": fn, "args": [arg], "pos": e["pos"], "lparen": e["lparen"], "dot": fn["pos"]}, x)
-    return seq(
-        set(a, recv),
-        set(b, gen(mc, fc, args[0]["value"])),
-        if_(and_(is_("Str", x), is_("Str", y)), call("rt_bool", call("rt_str_affix", as_("Str", x), as_("Str", y), i32(1 if name == "endswith" else 0))), slow, result = V),
-    )
 
 # ---------------------------------------------------------------- calls
 
@@ -1296,9 +1178,6 @@ def gen_method_call(mc, fc, e, recv):
         fail("internal error: a method call of a " + fn["kind"])
     name = fn["name"]
     args = e["args"]
-    typed = typed_method(mc, fc, e, recv)
-    if type(typed) != "NoneType":
-        return typed
     arity = METHODS.get(name)
     if type(arity) == "NoneType":
         # A method written in Starlark: call _m_<name>(receiver, args...).
@@ -1366,90 +1245,34 @@ def gen_dynamic_call(mc, fc, callee, e):
     parts.append(callat(mc, e["lparen"], "rt_call", get(f), call("rt_vals_of_list", get(pos)), get(kw)))
     return seq_of(parts)
 
-def gen_sorted(mc, fc, e):
-    """sorted(x, key=None, reverse=False)"""
-    pos = []
-    key = null("eq")
-    rev = i32(0)
-    for a in e["args"]:
-        if a["star"] != "":
-            return None
-        if type(a["name"]) == "NoneType":
-            pos.append(gen(mc, fc, a["value"]))
-        elif _text(a["name"]) == "key":
-            key = gen(mc, fc, a["value"])
-        elif _text(a["name"]) == "reverse":
-            rev = call("rt_truth", gen(mc, fc, a["value"]))
-        else:
-            return None
-    if len(pos) != 1:
-        return None
-    t = temp(fc, V)
-    k = temp(fc, V)
-    r = temp(fc, I32)
-    return seq(set(t, pos[0]), set(k, key), set(r, rev), callbi(mc, e["lparen"], "sorted", "rt_sorted", get(t), get(k), get(r), i32(1)))
-
-def gen_print(mc, fc, e, name):
-    """print(*args, sep=" ") or fail(*args, sep=" ")"""
-    vals = []
-    sep = null("eq")
-    for a in e["args"]:
-        if a["star"] != "":
-            return None
-        if type(a["name"]) == "NoneType":
-            vals.append(gen(mc, fc, a["value"]))
-        elif _text(a["name"]) == "sep":
-            sep = gen(mc, fc, a["value"])  # keyword arguments come last
-        else:
-            return None
-    return seq(callbi(mc, e["lparen"], name, "rt_print_args" if name == "print" else "rt_fail_args", arr_fixed("Vals", *vals), sep),
-            NONE if name == "print" else I("unreachable"))
-
 def gen_builtin_call(mc, fc, name, e):
-    if name == "sorted":
-        return gen_sorted(mc, fc, e)
-    if name == "print" or name == "fail":
-        return gen_print(mc, fc, e, name)
-    # Anything but plain positional arguments in range: None (a dynamic
-    # call through the builtin's value reports the error at run time).
+    """A direct call of builtin `name`, or None if its arguments don't match
+    (or *args or **kwargs is passed): a dynamic call through the builtin's
+    value then reports the error at run time."""
     if has_star_args(e):
         return None
-    for a in e["args"]:
-        if type(a["name"]) != "NoneType":
-            return None
-    lo, hi = BUILTINS[name]
-    n = len(e["args"])
-    if n < lo or n > hi:
+    d = builtin_def(mc, name)
+    if type(d) == "NoneType":
+        cerr(mc, e["pos"], "internal error: builtin " + name)
+    params, kind, body = d
+    shape = param_slots(params)
+    matched = match_args(mc, shape, e, kind == 1)
+    if type(matched) == "NoneType":
         return None
-    vals = [gen(mc, fc, a["value"]) for a in e["args"]]
-    lp = e["lparen"]
-    if name == "enumerate":
-        return callbi(mc, lp, name, "rt_enumerate", vals[0], vals[1] if n == 2 else null("eq"))
-    if type(SIMPLE_BUILTINS.get(name)) != "NoneType":
-        return callbi(mc, lp, name, SIMPLE_BUILTINS[name], *vals)
-    if name == "bool":
-        if n == 0:
-            return gget("False")
-        return call("rt_bool", call("rt_truth", vals[0]))
-    if name == "float":
-        if n == 0:
-            return call("rt_float", op("f64.convert_i64_s", i64(0)))
-        return callbi(mc, lp, name, "rt_float_of", vals[0])
-    if name == "list":
-        if n == 0:
-            return call("rt_list_new", i32(0))
-        return callbi(mc, lp, name, "rt_list_of", vals[0])
-    if name == "tuple":
-        if n == 0:
-            return new("Tuple", arr_fixed("Vals"))
-        return callbi(mc, lp, name, "rt_tuple_of", vals[0])
-    if name == "range":
-        if n == 1:
-            return callbi(mc, lp, name, "rt_range", vi(0), vals[0], vi(1), i32(1))
-        if n == 2:
-            return callbi(mc, lp, name, "rt_range", vals[0], vals[1], vi(1), i32(2))
-        return callbi(mc, lp, name, "rt_range", vals[0], vals[1], vals[2], i32(3))
-    cerr(mc, e["pos"], "internal error: builtin " + name)
+    assigned, extra, _ = matched
+    pre, codes = arg_codes(mc, fc, e)
+    args = {}
+    for p in shape["slots"]:
+        n = slot_name(p)
+        if p["star"] == "*":
+            args[n] = (arr_fixed("Vals", *[codes[ai] for ai in extra]), PRESENT)
+        elif n in assigned:
+            args[n] = (codes[assigned[n]], PRESENT)
+        elif type(p["default"]) != "NoneType":
+            args[n] = (ABSENT, MISSING)
+        else:
+            return None
+    return seq(pre, body(lambda f, xs: callbi(mc, e["lparen"], name, f, *xs), args))
 
 def param_slots(params):
     """Parameters in slot order with the bare `*` marker removed, and the
@@ -1484,22 +1307,14 @@ def slot_name(p):
         fail("internal error: a parameter slot without a name")
     return _text(n)
 
-def gen_user_call(mc, fc, fdef, e, builtin = ""):
-    """Direct call of a top-level def, with arguments matched statically.
-    builtin: the builtin/method name when fdef is a prelude function (for
-    "Error in <builtin>" messages). Returns None when the arguments don't
-    match (or are keywords to a positional-only builtin): the caller then
-    makes a dynamic call, whose argument binding fails at run time with
-    starlark-go's message, as it would only if the call is reached."""
-    if fdef["kind"] != "def":
-        fail("internal error: gen_user_call of a " + fdef["kind"])
-    m = mc["m"]
-    if _flag(fdef, "prelude") and prelude_kind(fdef) == 1:
-        for a in e["args"]:
-            if type(a["name"]) != "NoneType":
-                return None
-    fname = _display(fdef)
-    shape = param_slots(fdef["params"])
+def match_args(mc, shape, e, positional_only):
+    """Which argument of call e (by its index) each parameter of shape
+    (param_slots) gets: ({parameter: argument}, the further positional
+    ones, the further keyword ones). None if they don't match, or
+    positional_only and there are keywords. A parameter that gets none may
+    have no default."""
+    if positional_only and [a for a in e["args"] if type(a["name"]) != "NoneType"]:
+        return None
     slots = shape["slots"]
     positional = slots[:shape["npos"]]
     named = []  # parameters a keyword argument may name
@@ -1550,21 +1365,36 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
                 if type(assigned.get(a["name"])) != "NoneType":
                     return None
                 assigned[a["name"]] = ai
+    return assigned, extra_pos, extra_kw
 
+def arg_codes(mc, fc, e):
+    """Call e's arguments: (code to run first, the code of each)."""
     # Evaluate arguments in source order. With keyword arguments the
     # parameter order may differ, so go through temporaries.
-    argcode = []
-    pre = []
-    for a in e["args"]:
-        code = gen(mc, fc, a["value"])
-        if seen_kw:
-            t = temp(fc, V)
-            pre.append(set(t, code))
-            code = get(t)
-        argcode.append(code)
+    codes = [gen(mc, fc, a["value"]) for a in e["args"]]
+    if not [a for a in e["args"] if type(a["name"]) != "NoneType"]:
+        return nothing(), codes
+    temps = [temp(fc, V) for _ in codes]
+    return seq_of([set(t, c) for t, c in zip(temps, codes)]), [get(t) for t in temps]
 
+def gen_user_call(mc, fc, fdef, e, builtin = ""):
+    """Direct call of a top-level def, with arguments matched statically.
+    builtin: the builtin/method name when fdef is a prelude function (for
+    "Error in <builtin>" messages). Returns None when the arguments don't
+    match (or are keywords to a positional-only builtin): the caller then
+    makes a dynamic call, whose argument binding fails at run time with
+    starlark-go's message, as it would only if the call is reached."""
+    if fdef["kind"] != "def":
+        fail("internal error: gen_user_call of a " + fdef["kind"])
+    m = mc["m"]
+    shape = param_slots(fdef["params"])
+    matched = match_args(mc, shape, e, _flag(fdef, "prelude") and prelude_kind(fdef) == 1)
+    if type(matched) == "NoneType":
+        return None
+    assigned, extra_pos, extra_kw = matched
+    pre, argcode = arg_codes(mc, fc, e)
     out = []
-    for p in slots:
+    for p in shape["slots"]:
         if p["star"] == "*":
             out.append(new("Tuple", arr_fixed("Vals", *[argcode[ai] for ai in extra_pos])))
         elif p["star"] == "**":
@@ -1574,18 +1404,18 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
                 kv.append(argcode[ai])
             out.append(call("rt_dict_from_pairs", arr_fixed("Vals", *kv)))
         else:
-            given = assigned.get(p["name"])
-            if type(given) != "NoneType":
-                out.append(argcode[given])
+            got = assigned.get(p["name"])
+            if type(got) != "NoneType":
+                out.append(argcode[got])
             elif type(p["default"]) != "NoneType":
                 out.append(gget("d_" + _text(fdef["fkey"]) + "_" + slot_name(p)))
             else:
                 return None
     if builtin != "" and type(e.get("dot")) != "NoneType":
-        return seq(seq_of(pre), callmeth(mc, e["lparen"], e["dot"], builtin, "f_" + fdef["fkey"], *out))
+        return seq(pre, callmeth(mc, e["lparen"], e["dot"], builtin, "f_" + fdef["fkey"], *out))
     if builtin != "":
-        return seq(seq_of(pre), callbi(mc, e["lparen"], builtin, "f_" + fdef["fkey"], *out))
-    return seq(seq_of(pre), callat(mc, e["lparen"], "f_" + fdef["fkey"], *out))
+        return seq(pre, callbi(mc, e["lparen"], builtin, "f_" + fdef["fkey"], *out))
+    return seq(pre, callat(mc, e["lparen"], "f_" + fdef["fkey"], *out))
 
 # ---------------------------------------------------------------- functions as values
 
