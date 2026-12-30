@@ -74,6 +74,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           "A reflective API")
     compiler/descriptors.ray the schema in a descriptor set, decoded, for the
                           compiler and the type checker
+    compiler/pieces.ray  the prelude's text cut into definitions, so that only
+                          those that a program reaches are parsed
     compiler/resolve.ray scope analysis: which variables closures capture (cells)
     compiler/codegen.ray AST -> Wasm module (scopes, calls, loops, closures)
     compiler/extensions.ray  hook points for extensions (EXTENSIONS.md)
@@ -1299,10 +1301,16 @@ for value representation, hot operations, internals, and fast primitives.
 - The source is a raw string (PRELUDE) loaded by codegen.ray, so the
   compiler carries it along and stage2.wasm is self-contained. Line numbers
   inside the string equal the file's lines.
-- add_prelude() parses it as one more module and keeps only what the program
+- add_prelude() adds it as one more module and keeps only what the program
   can reach: a syntactic scan of identifiers and method names in the user
   modules, closed over references between prelude defs/assignments. A
   program using none of it pays nothing.
+- Only what is kept is parsed: compiler/pieces.ray cuts the text at the lines
+  that start a definition, and add_prelude parses a piece when it is reached
+  (the same for the other sources it adds: the reactive run time, proto, time
+  and math). So each top-level statement there is a `def` or `name = ...`,
+  and no line of a docstring starts at the margin; tests/pieces_test.ray
+  checks that each piece parses to what it is in the whole.
 - Names: public prelude functions are found after the program's own
   globals (so user code can shadow them) and before generated builtins.
   `x.m(...)` uses the generated rt_m_<m> if there is one, else the prelude's

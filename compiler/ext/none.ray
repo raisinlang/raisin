@@ -122,7 +122,7 @@ load(
 load("../../lib/builtins.ray", "METHODS")
 load("../../lib/runtime.ray", "S", "vi")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "add_global", "ref")
-load("../parser.ray", "parse_file")
+load("../pieces.ray", "pieces")
 load("../resolve.ray", "module_name", "plain_name", "start_of")
 
 V = EQREF
@@ -1206,7 +1206,7 @@ def prelude(mc):
         return [], []
     on = _ext_on(mc, "none")
     src = RUNTIME + (RUNTIME_ON if on else RUNTIME_OFF)
-    return parse_file(src, "compiler/ext/none.ray"), []
+    return pieces(src, "compiler/ext/none.ray"), []
 
 # Added to the prelude. _n_iter... are called by generated code; the
 # reactive runtime (ext/reactive.ray) calls _n_on, _n_tag, _n_none, _n_skip,

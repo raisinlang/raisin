@@ -114,15 +114,15 @@ def ext_runtime(mc, m):
         hook(mc, m)
 
 def ext_prelude(mc):
-    """The statements that the extensions in use add to the prelude, and the
-    names of those that must be kept."""
-    stmts = []
+    """The definitions that the extensions in use add to the prelude
+    (pieces.ray), and the names of those that must be kept."""
+    defs = []
     roots = []
     for hook in PRELUDE:
-        s, r = hook(mc)
-        stmts += s
+        d, r = hook(mc)
+        defs += d
         roots += r
-    return stmts, roots
+    return defs, roots
 
 def ext_direct_call(cg, mc, fc, e, kind, w):
     for hook in DIRECT_CALL:

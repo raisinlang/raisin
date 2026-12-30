@@ -88,6 +88,7 @@ load("../lib/runtime.ray", "S", "add_runtime", "add_unicode_tables", "add_value_
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
 load("parser.ray", "parse_file")
+load("pieces.ray", "parsed", "pieces")
 load("recursion.ray", "check_recursion")
 load("resolve.ray", "collect_bindings", "module_name", "plain_name", "resolve_module", "target_names")
 load("spell.ray", "nearest")
@@ -522,9 +523,7 @@ def is_builtin(mc, name):
         return True  # ext/none.ray's, in the programs that have it
     names = mc["prelude_names"]
     if type(names) == "NoneType":
-        # (add_prelude uses these statements: the prelude is parsed once)
-        mc["prelude_stmts"] = parse_file(PRELUDE, "lib/prelude.ray")
-        names = {_text(s["name"]): True for s in mc["prelude_stmts"] if s["kind"] == "def"}
+        names = {p["name"]: True for p in pieces(PRELUDE, "lib/prelude.ray") if p["def"]}
         mc["prelude_names"] = names
     return names.get(name, False)
 
@@ -2257,10 +2256,9 @@ def add_prelude(mc):
     program doesn't carry the whole prelude. Also decides which methods the
     program may take as values (mc["method_values"]) and whether it may
     have structs (mc["has_struct"])."""
-    # (parsed once: kept where the prelude's names were looked up first)
-    stmts = mc["prelude_stmts"] if type(mc["prelude_stmts"]) != "NoneType" else parse_file(PRELUDE, "lib/prelude.ray")
-    ext_stmts, ext_roots = ext_prelude(mc)  # runtime support of extensions in use
-    stmts = stmts + ext_stmts
+    found = pieces(PRELUDE, "lib/prelude.ray")  # (parsed only once they are reached)
+    ext_defs, ext_roots = ext_prelude(mc)  # runtime support of extensions in use
+    found += ext_defs
     # the proto module (lib/proto.ray), if the program names it
     # and the time and math modules (lib/time.ray, lib/math.ray), likewise
     uses_proto = False
@@ -2276,16 +2274,16 @@ def add_prelude(mc):
         if r["names"].get("math", False):
             uses_math = True
     if uses_proto:
-        stmts = stmts + parse_file(PROTO_PRELUDE, "lib/proto.ray")
+        found += pieces(PROTO_PRELUDE, "lib/proto.ray")
     if uses_time:
-        stmts = stmts + parse_file(TIME_PRELUDE, "lib/time.ray")
+        found += pieces(TIME_PRELUDE, "lib/time.ray")
     if uses_math:
-        stmts = stmts + parse_file(MATH_PRELUDE, "lib/math.ray")
+        found += pieces(MATH_PRELUDE, "lib/math.ray")
     # case values: the cases that the program and its .proto files create
     # (ext/case.ray), and whether the proto module's values have them
     cases = mc["ext"].get("cases", {})
     uses_cases = mc["ext"].get("uses_cases", False)
-    stmts = stmts + parse_file("_CASES = {" + ", ".join([repr(n) + ": " + repr(cases[n]) for n in sorted(cases)]) + "}\n" +
+    found += pieces("_CASES = {" + ", ".join([repr(n) + ": " + repr(cases[n]) for n in sorted(cases)]) + "}\n" +
                                "_PR_CASES = " + ("False" if mc["starlarkcompat"] else "True") + "\n", "lib/prelude.ray")
     if uses_proto or uses_time or uses_math or uses_cases:
         # every operation on a library object comes here: to the module
@@ -2295,17 +2293,9 @@ def add_prelude(mc):
         body = mods[0][1] + "(op, x, a, b)"
         for kind, fn in mods[1:]:
             body = fn + "(op, x, a, b) if _obj_kind(x) & 224 == " + kind + " else " + body
-        stmts = stmts + parse_file("def _obj_dispatch(op, x, a, b):\n    return " + body + "\n", "lib/prelude.ray")
+        found += pieces("def _obj_dispatch(op, x, a, b):\n    return " + body + "\n", "lib/prelude.ray")
     mc["has_obj"] = uses_proto or uses_time or uses_math or uses_cases
-    defs = {}  # name -> the def or top-level assignment that binds it
-    rest = []  # other top-level statements (always kept)
-    for s in stmts:
-        if s["kind"] == "def":
-            defs[_text(s["name"])] = s
-        elif s["kind"] == "assign" and s["op"] == "=" and s["lhs"]["kind"] == "name":
-            defs[_text(s["lhs"]["id"])] = s
-        else:
-            rest.append(s)
+    defs = {p["name"]: p for p in found}
     used = {}  # names of the defs/assignments kept
     work = []
 
@@ -2377,24 +2367,17 @@ def add_prelude(mc):
     if uses_cases:
         for n in ["_obj_dispatch", "_attr"]:
             want(n)
-    want_refs(rest, False)
     for n in ext_roots:
         want(n)
     for _ in range(1 << 40):  # (no while loops: starlark-go's default dialect)
         if not work:
             break
-        want_refs(defs[work.pop()], False)
+        want_refs(parsed(defs[work.pop()]), False)
 
     kept = []
-    for s in stmts:
-        if s["kind"] == "def":
-            if used.get(s["name"], False):
-                kept.append(s)
-        elif s["kind"] == "assign" and s["op"] == "=" and s["lhs"]["kind"] == "name":
-            if used.get(s["lhs"]["id"], False):
-                kept.append(s)
-        else:
-            kept.append(s)
+    for p in found:
+        if used.get(p["name"], False):
+            kept += parsed(p)
     mod = {"id": len(mc["mods"]), "path": "lib/prelude.ray", "stmts": kept, "funcs": {}, "globals": {},
            "aliases": {}, "loading": False, "prelude": True}
     mc["mods"].append(mod)
@@ -2456,7 +2439,6 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         "descriptor_set": descriptor_set,  # bytes of a FileDescriptorSet (string), or None
         "floats": {},  # float literal text -> getter function
         "ext": {},  # extensions' state (compiler/extensions.ray)
-        "prelude_stmts": None,  # the prelude, parsed (is_builtin, add_prelude)
         "prelude_names": None,  # the names it defines (is_builtin)
         "pages": pages,  # {name: True}: what the templates that it is served with read, which is no file (ext/files.ray)
     }
