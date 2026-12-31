@@ -38,6 +38,8 @@ const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 const c = std.c;
 const gpa = std.heap.c_allocator;
+const load = @import("load.zig");
+const proto = @import("proto.zig");
 const eql = std.mem.eql;
 const starts = std.mem.startsWith;
 const after = @import("plain.zig").after;
@@ -57,7 +59,7 @@ else
     \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
     \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
-    \\       raisin serve --servers|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
+    \\       raisin serve --servers|--load|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -91,6 +93,7 @@ pub const Options = struct {
     calls: bool = false, // though it plays
     readers: u32 = 0,
     group: []const u8 = "", // K/N: it is one of those that groups.zig starts
+    related: []const u8 = "", // ... the methods whose requests name only the --related-by field, with a comma after each
     grpc: []const u8 = "",
     targets: std.ArrayList([]const u8) = .empty,
     timeout: []const u8 = "30s", // of requests and calls
@@ -139,6 +142,8 @@ pub const Options = struct {
             o.among.peers = v;
         } else if (eql(u8, x, "--%founds")) {
             o.among.founds = true;
+        } else if (after(x, "--%related=")) |v| {
+            o.related = v;
         } else if (after(x, groups.GROUP)) |v| {
             if (native) return false;
             o.group = v;
@@ -204,6 +209,8 @@ pub const Options = struct {
             y.accept_loss = true;
         } else if (eql(u8, x, "--servers")) {
             y.servers = true;
+        } else if (eql(u8, x, "--load")) {
+            y.load = true;
         } else return false;
         return true;
     }
@@ -222,7 +229,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--balance", "--load", "--divide" } ++ (if (native) [_][]const u8{ "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
+const LACKS = [_][]const u8{ "--balance", "--divide" } ++ (if (native) [_][]const u8{ "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -256,8 +263,9 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     }
-    if (!native and (o.among.servers or o.among.remove.len > 0 or o.among.failover != null)) {
+    if (!native and (o.among.servers or o.among.load or o.among.remove.len > 0 or o.among.failover != null)) {
         const journal = if (o.journal.len > 0) o.journal else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
+        if (o.among.load and !try clusters.knows(a, o.among, o.program)) return load.reportOf(a, journal);
         return clusters.command(a, o.among, o.program, journal);
     }
     const beside = o.backup.items.len > 0 or o.rollback.len > 0;
@@ -397,13 +405,15 @@ pub const Serve = struct {
     grpc_at: ?On.At = null, // where gRPC is served
     locked: c.fd_t = -1, // the journal's lock
     room: ?*Room = null, // on the journal's disk
+    meter: load.Meter = .{},
+    ledger: ?*load.Ledger = null, // null: nothing is kept, or the server in front does it
     readers: ?*Readers = null, // that make pages too
     conf: []const u8 = "", // what serve.ray was started with
     began_at: i64 = 0,
 
     // of several copies of the server (cluster.zig)
     cluster: ?*Cluster = null,
-    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed, .spare = spare, .hands = handsOver },
+    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed, .spare = spare, .hands = handsOver, .noted = noted_ },
     checks: Checks = .{ .every = 1000 },
     leading: bool = false, // does the program take events here?
     led: u64 = 0, // the first entry of this copy as leader
@@ -851,6 +861,9 @@ pub const Serve = struct {
             grpc_name = if (starts(u8, called.name, "unix:")) called.name else std.mem.trimEnd(u8, called.name["http://".len..], "/");
             called = undefined;
         }
+        if (o.group.len > 0) {
+            (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, load.Meter.tells, .{&s.meter})).detach();
+        } else if (o.journal.len > 0 and !o.play) s.ledger = try .start(o.journal, s, runsHere, &s.meter);
         const guest = s.cluster != null and s.cluster.?.isGuest();
         if (guest) {
             try s.watch();
@@ -894,10 +907,24 @@ pub const Serve = struct {
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
         const status = s.work();
+        if (s.ledger) |l| l.close() else s.meter.say();
         if (s.switches) |l| l.close();
         s.end();
         if (s.cluster) |k| k.copies.?.stop();
         return status;
+    }
+
+    // The program that runs here, for the ledger.
+    fn runsHere(owner: *anyopaque, a: Allocator) anyerror![]const load.Here {
+        const s: *Serve = @ptrCast(@alignCast(owner));
+        if (s.cluster) |k| if (k.isGuest()) return &.{};
+        const out = try a.alloc(load.Here, 1);
+        out[0] = .{ .number = 1, .leads = if (s.cluster) |k| k.takes() else true, .pid = c.getpid(), .journal = s.o.journal };
+        return out;
+    }
+
+    fn noted_(w: *clusters.Work, a: Allocator) anyerror![]const u8 {
+        return if (atWork(w).ledger) |l| l.all(a) else "[]";
     }
 
     fn serves(s: *Serve, server: *?web.Server, grpc_name: []const u8) !void {
@@ -1200,14 +1227,49 @@ pub const Serve = struct {
 
     // Calls serve/main.ray: its value, as JSON; ray.body is there until the next call.
     pub fn call(s: *Serve, name: []const u8, args: anytype) ![]const u8 {
+        const began = files.now();
         s.afterwards();
-        return s.called_(s.ray.call(name, args));
+        const got = s.called_(s.ray.call(name, args));
+        s.counts(name, args, files.now() - began, got catch "");
+        return got;
+    }
+
+    // Is that a method whose requests name only the --related-by field?
+    fn isRelated(s: *const Serve, method: []const u8) usize {
+        var it = std.mem.tokenizeScalar(u8, s.o.related, ',');
+        while (it.next()) |x| if (eql(u8, x, method)) return 1;
+        return 0;
+    }
+
+    // How busy the program is: it was given that, which took so many ns.
+    fn counts(s: *Serve, name: []const u8, args: anytype, ns: i64, got: []const u8) void {
+        if (args.len == 0) return if (eql(u8, name, "tick") and eql(u8, got, "true")) s.meter.did(1, 0, ns);
+        const x = args[0];
+        const X = @TypeOf(x);
+        if (eql(u8, name, "part")) return s.meter.read(ns);
+        if (eql(u8, name, "grpc.reply") or eql(u8, name, "answered")) return s.meter.did(1, 0, ns);
+        if (X == []const u8) {
+            if (eql(u8, name, "grpc.request")) s.meter.did(1, s.isRelated(x), ns);
+        } else if (X == []proto.Pair) {
+            var n: usize = 0;
+            for (x) |r| n += s.isRelated(r[0]);
+            s.meter.did(x.len, n, ns);
+        } else if (X == [][]const u8) {
+            var n: usize = 0;
+            for (x) |l| n += @intFromBool(!starts(u8, l, ".sent "));
+            s.meter.did(n, 0, ns);
+        } else if (X == Page) {
+            if (reads(x)) s.meter.read(ns) else s.meter.did(1, 0, ns);
+        }
     }
 
     /// The same of two texts, of which the first has no tab.
     pub fn tell(s: *Serve, name: []const u8, one: []const u8, two: []const u8) ![]const u8 {
+        const began = files.now();
         s.afterwards();
-        return s.called_(s.ray.tell(name, one, two));
+        const got = s.called_(s.ray.tell(name, one, two));
+        s.meter.did(1, s.isRelated(one), files.now() - began); // (grpc.now)
+        return got;
     }
 
     // What the last call left to do, now that its answer is out.
@@ -1854,7 +1916,10 @@ pub const Serve = struct {
     }
 
     fn stop(s: *Serve) void {
-        if (s.cluster) |k| if (k.isGuest()) c._exit(0); // (no program runs)
+        if (s.cluster) |k| if (k.isGuest()) {
+            if (s.ledger) |l| l.close();
+            c._exit(0); // (no program runs)
+        };
         var j = Job{ .kind = .stop };
         s.do(&j) catch {};
     }
@@ -1863,6 +1928,8 @@ pub const Serve = struct {
 
     fn answerPage(h: *web.Handler, a: Allocator, r: *const web.Request) anyerror!web.Answer {
         const s: *Serve = @alignCast(@fieldParentPtr("handler", h));
+        const began = files.now();
+        defer if (s.ledger) |l| if (!reads(r.*)) l.waited(1, files.now() - began);
         if (s.cluster) |k| return s.answerAmong(k, a, r);
         return (try s.answerHere(a, r)).?;
     }

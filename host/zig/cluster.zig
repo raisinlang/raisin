@@ -46,6 +46,7 @@ pub const Options = struct {
     cluster: []const u8 = "", // the file, if not beside the program
     backups: ?u32 = null,
     replace_after: ?u32 = null, // ms, 0: never
+    load: bool = false, // --load
     timeout: u32 = 300, // ms: how long one that leads may be silent
     check: u32 = 1000, // after how many lines the copies compare what they came to
     log: u32 = 10_000, // about how many entries are kept for a copy that is away
@@ -167,7 +168,7 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone },
+    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load },
     name: []const u8 = "",
     n: u32 = 0,
     text: []const u8 = "", // of a report; or how the events were split until now
@@ -344,6 +345,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         }
         return 1;
     };
+    if (o.load) return loadOf(a, &pool, f.key.?, x);
     if (o.remove.len > 0) {
         // (if it is away since a moment ago, others may be about to lead its groups)
         const soon = clock() + 5000;
@@ -371,6 +373,31 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
     }
     if (x.text.len > 0) files.put(1, x.text) else try list(a, x, false);
     return 0;
+}
+
+// raisin serve --load, of several servers. x: what the one that leads them said.
+fn loadOf(a: Allocator, pool: *Pool, key: links.Key, x: About) !i32 {
+    var sources: std.ArrayList(u8) = .empty;
+    var gone: std.ArrayList([]const u8) = .empty;
+    for (x.plan.servers) |s| {
+        const to = addressOf(s);
+        const got = question(pool, a, to, key, .{ .op = .load }) catch {
+            try gone.append(a, to);
+            continue;
+        };
+        try sources.print(a, "{s}{{\"server\":{f},\"lines\":{s}}}", .{ if (sources.items.len > 0) "," else "", std.json.fmt(to, .{}), if (got.text.len > 0) got.text else "[]" });
+    }
+    var backups = x.plan.backups;
+    var about = try std.fmt.allocPrint(a, "{d} servers", .{x.plan.servers.len});
+    if (x.split.len > 0) {
+        about = try std.fmt.allocPrint(a, "{s}, {s}, {d} groups", .{ about, try @import("keys.zig").optionsOf(a, x.split), x.groups });
+        // (--servers says it)
+        if (std.mem.indexOf(u8, x.text, "--backups=")) |i| {
+            var it = std.mem.tokenizeAny(u8, x.text[i + "--backups=".len ..], " \n");
+            backups = std.fmt.parseInt(u32, it.next() orelse "", 10) catch backups;
+        }
+    }
+    return @import("load.zig").report(a, sources.items, try std.fmt.allocPrint(a, "{s}, --backups={d}", .{ about, backups }), gone.items);
 }
 
 // What the servers say of groups, if they have any.
@@ -535,6 +562,11 @@ pub fn several(a: Allocator, o: Options, program: []const u8, why: *[]const u8) 
     if (o.group > 0 or (o.address.len == 0 and o.cluster.len == 0 and o.backups == null and o.replace_after == null)) return false;
     why.* = try std.fmt.allocPrint(a, "{s} is for several servers: give --join, or copy {s} from one that is there", .{ if (o.address.len > 0) "--address" else if (o.cluster.len > 0) "--cluster" else if (o.backups != null) "--backups" else "--replace-after", path });
     return error.Failed;
+}
+
+/// Is it known where other servers are?
+pub fn knows(a: Allocator, o: Options, program: []const u8) !bool {
+    return o.join.len > 0 or files.exists(try fileOf(a, o, program));
 }
 
 // ---- the journal of one that joins
@@ -797,6 +829,8 @@ pub const Work = struct {
     hands: *const fn (*Work) void, // to have another lead, and wait for that
     // of the server in front of groups:
     asked: ?*const fn (*Work, Allocator, Question, *About) anyerror!bool = null, // whether that answers it
+    // of others: what is noted of how they do (load.zig)
+    noted: ?*const fn (*Work, Allocator) anyerror![]const u8 = null,
     calls: ?*const fn (*Work, *Link) void = null, // clients' gRPC requests that another front passes on
     group: ?*const fn (*Work, u16, c.fd_t) void = null, // a connection for one of them
 };
@@ -1183,10 +1217,14 @@ pub const Cluster = struct {
         try put(l, a, &.{try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(try k.about(a, q), .{})})});
     }
 
+    fn notes(k: *Cluster, a: Allocator, q: Question) ![]const u8 {
+        return if (q.op == .load) if (k.work.noted) |f| f(k.work, a) else "[]" else "";
+    }
+
     fn about(k: *Cluster, a: Allocator, q: Question) !About {
         if (k.isGuest()) {
             const p = k.leader();
-            return .{ .leader = p };
+            return .{ .leader = p, .text = try k.notes(a, q) };
         }
         const x = k.copies.?;
         const now = x.now();
@@ -1196,6 +1234,10 @@ pub const Cluster = struct {
             return out;
         }
         if (k.work.asked) |f| if (try f(k.work, a, q, &out)) return out;
+        if (q.op == .load) {
+            out.text = try k.notes(a, q);
+            return out;
+        }
         if (q.op == .gone) {
             k.told.store(true, .release);
             return out;

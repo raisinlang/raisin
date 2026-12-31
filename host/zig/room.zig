@@ -13,7 +13,7 @@ const std = @import("std");
 const files = @import("files.zig");
 
 const gpa = std.heap.c_allocator;
-const FULL = 200 << 20; // bytes
+pub const FULL = 200 << 20; // bytes
 const WEEK = 7 * 24 * 60; // minutes
 
 pub const Level = enum(u8) { ok, low, critical };
@@ -56,7 +56,7 @@ pub const Room = struct {
         defer arena.deinit();
         const a = arena.allocator();
         const now = @divFloor(files.now(), 60 * std.time.ns_per_s);
-        const took = r.used(a);
+        const took = usedIn(a, r.dir, r.name);
         if (r.minutes == 0 or now != r.minute) {
             r.mins[r.minutes % WEEK] = took;
             r.minutes += 1;
@@ -96,32 +96,39 @@ pub const Room = struct {
         return most;
     }
 
-    fn used(r: *const Room, a: std.mem.Allocator) i64 {
-        var n: u64 = 0;
-        var dir = std.Io.Dir.cwd().openDir(files.io, r.dir, .{ .iterate = true }) catch return 0;
-        defer dir.close(files.io);
-        var it = dir.iterate();
-        while (it.next(files.io) catch null) |e| {
-            if (!std.mem.startsWith(u8, e.name, r.name) or e.name.len > r.name.len and e.name[r.name.len] != '.') continue;
-            if (e.kind != .directory) {
-                n += (dir.statFile(files.io, e.name, .{}) catch continue).size;
-                continue;
-            }
-            var within = dir.openDir(files.io, e.name, .{ .iterate = true }) catch continue;
-            defer within.close(files.io);
-            var all = within.walk(a) catch continue;
-            defer all.deinit();
-            while (all.next(files.io) catch null) |x| {
-                if (x.kind == .file) n += (x.dir.statFile(files.io, x.basename, .{}) catch continue).size;
-            }
-        }
-        return @intCast(n);
-    }
 };
+
+/// How many bytes a journal and the files beside it take.
+pub fn used(a: std.mem.Allocator, journal: []const u8) i64 {
+    return usedIn(a, std.fs.path.dirname(journal) orelse ".", std.fs.path.basename(journal));
+}
+
+fn usedIn(a: std.mem.Allocator, path: []const u8, name: []const u8) i64 {
+    var n: u64 = 0;
+    var dir = std.Io.Dir.cwd().openDir(files.io, path, .{ .iterate = true }) catch return 0;
+    defer dir.close(files.io);
+    var it = dir.iterate();
+    while (it.next(files.io) catch null) |e| {
+        if (!std.mem.startsWith(u8, e.name, name) or e.name.len > name.len and e.name[name.len] != '.') continue;
+        if (e.kind != .directory) {
+            n += (dir.statFile(files.io, e.name, .{}) catch continue).size;
+            continue;
+        }
+        var within = dir.openDir(files.io, e.name, .{ .iterate = true }) catch continue;
+        defer within.close(files.io);
+        var all = within.walk(a) catch continue;
+        defer all.deinit();
+        while (all.next(files.io) catch null) |x| {
+            if (x.kind == .file) n += (x.dir.statFile(files.io, x.basename, .{}) catch continue).size;
+        }
+    }
+    return @intCast(n);
+}
 
 const Space = struct { free: i64, all: i64 };
 
-fn space(a: std.mem.Allocator, dir: []const u8) ?Space {
+/// What the disk where a directory is has, in bytes.
+pub fn space(a: std.mem.Allocator, dir: []const u8) ?Space {
     var x = onDisk(a, dir);
     if (files.env("RAISIN_ROOM")) |file| {
         const said = std.json.parseFromSliceLeaky(struct { disk: ?i64 = null, disk_total: ?i64 = null }, a, files.read(a, file) catch return x, .{ .ignore_unknown_fields = true }) catch return x;

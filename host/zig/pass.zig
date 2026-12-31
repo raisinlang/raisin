@@ -26,6 +26,7 @@ const Passing = struct {
     s: *h2.Stream, // held: the client's
     data: []const u8,
     streaming: bool,
+    began: i64, // when it came, in ns
     ends: i64, // when the client's time is over
     until: i64, // ... it isn't tried any more
     // with p.mutex:
@@ -75,7 +76,7 @@ pub const Passer = struct {
         if (s.conn.handler == &p.inner) return s.end(null, .{ .code = .UNAVAILABLE, .message = NOT_TAKEN });
         const x = try gpa.create(Passing);
         const now = clock();
-        x.* = .{ .p = p, .s = s.keep(), .data = try gpa.dupe(u8, data), .streaming = streaming, .ends = now + @as(i64, @intCast(@min(s.timeout orelse if (streaming) 1 << 40 else p.g.timeout, 1 << 40))), .until = now + HOLDING };
+        x.* = .{ .p = p, .s = s.keep(), .data = try gpa.dupe(u8, data), .streaming = streaming, .began = files.now(), .ends = now + @as(i64, @intCast(@min(s.timeout orelse if (streaming) 1 << 40 else p.g.timeout, 1 << 40))), .until = now + HOLDING };
         {
             p.lock();
             defer p.unlock();
@@ -144,6 +145,7 @@ pub const Passer = struct {
     }
 
     fn finish(p: *Passer, x: *Passing, data: ?[]const u8, how: h2.Status) void {
+        if (p.g.s.ledger) |l| if (!x.streaming) l.waited(1, files.now() - x.began);
         x.s.end(data, how) catch {};
         p.over(x);
     }

@@ -1,0 +1,10 @@
+# main.ray — how a host asks report.ray (raisin serve --load; host/zig/load.zig).
+
+load("../system/host.ray", "entry")
+load("report.ray", "load_text")
+
+def _text(_state, sources, about, away, now, zone):
+    return {"text": load_text(sources, about, away, now, zone)}, ""
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry({"text": _text}))

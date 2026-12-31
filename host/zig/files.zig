@@ -21,6 +21,21 @@ pub fn read(a: Allocator, path: []const u8) ![]u8 {
     return Dir.cwd().readFileAlloc(io, path, a, .unlimited);
 }
 
+/// A file of the system's, in /proc or /sys: those say that they are empty, which read believes.
+pub fn system(a: Allocator, path: []const u8) ![]u8 {
+    const fd = std.c.open(try a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(std.c.mode_t, 0));
+    if (fd < 0) return error.FileNotFound;
+    defer _ = std.c.close(fd);
+    var out: std.ArrayList(u8) = .empty;
+    while (true) {
+        try out.ensureUnusedCapacity(a, 1 << 12);
+        const n = std.c.read(fd, out.unusedCapacitySlice().ptr, out.unusedCapacitySlice().len);
+        if (n < 0) return error.InputOutput;
+        if (n == 0) return out.items;
+        out.items.len += @intCast(n);
+    }
+}
+
 pub fn write(path: []const u8, data: []const u8) !void {
     return Dir.cwd().writeFile(io, .{ .sub_path = path, .data = data });
 }
