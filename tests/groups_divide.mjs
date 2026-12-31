@@ -312,7 +312,7 @@ alarm : min([d.ends for d in deal if d.open] or [1e10])
     const hour = Math.floor(Date.now() / 3600e3) * 3600;
     const busy = [...Array(72).keys()].flatMap((h) => {
       const mins = (n) => Array(60).fill(n);
-      return [{ t: hour - 3600 * (h + 1), group: 1, as: "leads", events: mins(100), busy: mins(48000) }, { t: hour - 3600 * (h + 1), cores: 4, own: mins(900) }];
+      return [{ t: hour - 3600 * (h + 1), group: 1, role: "leads", events: mins(100), busy: mins(48000) }, { t: hour - 3600 * (h + 1), cores: 4, own: mins(900) }];
     });
     appendFileSync(`${s.journal}.load`, busy.map((n) => JSON.stringify(n) + "\n").join(""));
     const what = "group 1 is divided, as it is 80% busy in bursts: group 2 gets half of it";

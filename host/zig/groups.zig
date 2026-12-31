@@ -565,7 +565,6 @@ pub const Front = struct {
                 x.waits += 1;
             }
             f.unlock();
-            for (some.items) |q| std.debug.print("DBG resends {s} to {d} epoch={any} live={d}\n", .{ if (x.data.len > 12) x.data[4..12] else "", q.g.number, q.epoch, l.live() }); // DBG
             for (some.items) |q| f.calls_(q);
         }
     }
@@ -1044,7 +1043,6 @@ pub const Front = struct {
         f.unlock();
         if (!m.streaming) _ = f.busy.fetchAdd(1, .acq_rel);
         s.owner = x;
-        for (parts) |p| std.debug.print("DBG passOn {s} to {d} epoch={any} live={d}\n", .{ if (data.len > 12) data[4..12] else "", p.g.number, p.epoch, l.live() }); // DBG
         for (parts) |p| f.calls_(p);
     }
 

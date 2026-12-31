@@ -721,7 +721,7 @@ pub const Serve = struct {
                 s.ownsNow() catch |e| if (s.mends) continue else return e;
                 if (s.forked) divide.at_("agreed", k.address);
                 s.forked = false;
-            } else if (k.leader().len > 0) s.forked = false;
+            } else if (k.leader().len > 0 and !eql(u8, k.leader(), k.address)) s.forked = false;
             if (k.mayDrop()) |n| {
                 // (what the log doesn't have is to be in the journal, on disk)
                 const j = s.called.?.journal.?;
