@@ -163,12 +163,17 @@ error. `type` gives `"infinity"`, and `str` and `repr` give `infinity` and
 `-infinity`. They are hashable. `infinity` is a predeclared name, not a keyword.
 There is none with `--starlarkcompat`.
 
-Its static type is `T | Infinity`, a T that may be infinity, where T is `int`
-or `float`. A `T` is accepted where a `T | Infinity` is wanted, but not the
-reverse. A variable of type `T | Infinity` is a `T` where a comparison of it with
-`infinity`, `-infinity` or a number written out has shown that it isn't
-infinity (`x < infinity`, `x != infinity`, not `x == infinity`), and after a `T`
-is assigned to it. `x < infinity` shows it although x may be `-infinity`.
+Where T is `int` or `float`, the static type `T | Infinity` is that of a T or
+`infinity`, `T | -Infinity` that of a T or `-infinity`, and `T | Infinity |
+-Infinity` that of a T or either. A value is accepted where a type that allows
+at least the same is wanted, but not the reverse. Where a comparison of a
+variable with an infinity, a number or another variable is known to hold, or not
+to hold, its type is without the infinities for which that is impossible: after
+`x < y`, x isn't `infinity`, and after `x > y` not `-infinity`; after `x <= y`
+and `x == y`, x isn't `infinity` if y can't be, and correspondingly for
+`-infinity`; and `x != infinity` excludes `infinity`. After a value is assigned to
+a variable, its type is that value's. `min` of several arguments is `infinity`
+only if every one may be, and `max` is `-infinity` only if every one may be.
 
 ## Data types: case values
 
@@ -1317,7 +1322,8 @@ without its key gets one, as the block would give it.
 A value must not contain a None, unless its definition allows one there.
 It must also be of the type of the value it replaces, as far as that
 value shows (a number may replace infinity, and infinity a number if the
-variable's definition is `infinity`, `-infinity` or `x ?? infinity`). Otherwise the update fails, as for an unhandled None.
+variable's definition is `infinity` or `x ?? infinity`, and likewise for
+`-infinity`). Otherwise the update fails, as for an unhandled None.
 
 ### Time
 

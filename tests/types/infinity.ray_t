@@ -1,3 +1,6 @@
 def budget(limit: int | Infinity, spent: int) -> int | Infinity
 def soonest(xs: list[int]) -> float | None | Infinity
 def lowest(xs: list[float]) -> float | Infinity
+def headroom(limit: int | Infinity, used: int) -> int
+def both(x: int | Infinity | -Infinity, y: int) -> int
+def largest(xs: list[int]) -> int | -Infinity

@@ -33,6 +33,7 @@ print([(x + 1) ?? "None", (1 / x) ?? "None", (1 // x) ?? "None", (5.5 % x) ?? "N
 # a reactive program: a definition, and what is given, may be infinity
 take limit : infinity
 take n : 5
+take floor : -infinity
 best : min(previous(best) ?? infinity, n)
 most : max([limit, n])
 left : limit - n if limit < infinity else infinity

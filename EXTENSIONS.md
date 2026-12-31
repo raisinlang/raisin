@@ -180,31 +180,38 @@ left : limit - used if limit < infinity else infinity
   There is no arithmetic on it: `infinity + 1`, `x / infinity` and
   `sum([infinity])` are type errors, and, where the types don't say that a value
   is infinity, fail, and so give None.
-- Its type goes with the kind of number that a value is otherwise: `int |
-  Infinity`, `float | Infinity` (in a .ray_t too; with None, `int | Infinity |
-  None`). A variable that is assigned infinity somewhere has such a type, and so
-  has a def that returns it on some path. An `int` is accepted where an `int |
-  Infinity` is wanted, but not the other way round.
-- A comparison with infinity written out narrows a variable to a number:
-  after `if x < infinity:`, `if x != infinity:`, or an early `if x == infinity:
-  return`, x is an `int`. So does one with a number written out (`x < 100`), and
-  assigning a number. Comparing two variables doesn't, and neither does testing an entry or a
-  field: assign it to a variable first.
-- `x < infinity` narrows x although x may be `-infinity`, which the type doesn't
-  tell apart; arithmetic on it then fails.
+- Its type goes with the kind of number that a value is otherwise, and says which
+  infinity it may be: `infinity` is an `int | Infinity`, `-infinity` an `int |
+  -Infinity`, and what may be either an `int | Infinity | -Infinity` (likewise
+  with `float`; with None, `int | Infinity | None`; in a .ray_t too). A variable
+  that is assigned infinity somewhere has such a type, and so has a def that
+  returns it on some path. A value is accepted where what is wanted allows more
+  than it may be, an `int` for an `int | Infinity`, but not the other way round.
+- A comparison rules out the infinities with which it can't hold. After
+  `if x < infinity:`, `if x != infinity:`, or an early `if x == infinity:
+  return`, an `int | Infinity` is an `int`, and an `int | Infinity | -Infinity`
+  an `int | -Infinity`, still without arithmetic until `x > -infinity` rules out
+  the other. So does one with a number (`x < 100` rules out `infinity`, `x ==
+  100` both) or with another variable: `x < best` never holds of an x that is
+  infinity. Assigning a number rules out both. Testing an entry or a field
+  doesn't narrow it: assign it to a variable first.
+- `min(limit, 100)` is an `int` for a limit that is an `int | Infinity`, as `max`
+  with a number rules out `-infinity`. (In a def, the limit of `min(limit, 100)`
+  is inferred to be an `int`, unless something else there shows more or its .ray_t says so.)
 - A def takes infinity if it only compares its parameter (`def clamp(n, lo, hi)`,
   so `clamp(n, 0, infinity)`). One that does arithmetic on it takes only numbers,
-  unless it tests for infinity itself.
+  unless it tests for infinity itself, and then it takes those that it tests for.
 - `type(infinity)` is `"infinity"`; str and repr write `infinity`, and unrepr and
   standard input read it. A variable given on standard input may be infinity if
-  its definition is `infinity`, `-infinity` or `x ?? infinity`. In JSON it is the
+  its definition is `infinity` or `x ?? infinity`, and `-infinity` if it is
+  `-infinity` or `x ?? -infinity`. In JSON it is the
   string `"infinity"`. A protobuf field can't hold it.
 - `infinity` is a builtin name, which a program may bind itself. There is none with
   `--starlarkcompat`.
 - Code: a Float whose value is infinite, which no float of a program is:
   `rt_infinite` in lib/runtime.ray, `_INFINITY` in lib/prelude.ray. In the type
-  checker `T | Infinity` is a type constructor, `inf`, as `T | None` is `opt`
-  (types.ray, `mk_inf`); narrowing is `_finite_when` in infer.ray. Tests:
+  checker `T | Infinity`, `T | -Infinity` and `T | Infinity | -Infinity` are type
+  constructors, as `T | None` is `opt` (types.ray, `INFINITIES`); narrowing is `_finite_when` in infer.ray. Tests:
   tests/extensions/infinity.ray, tests/types/infinity.ray, err_infinity.ray.
 
 ## cast()
@@ -4478,8 +4485,8 @@ Comments, strings and indentation are Starlark's.
   type, ..., **R]` (a dict used as a record: its entries), cases
   (`.draft | .email(str) | None`; `| _` for others too), function types
   `(A, B) -> R` with parameters as in a def or just types
-  (parenthesized in a union: `((int) -> int) | None`), `int | Infinity` and
-  `float | Infinity` ("infinity"), `Literal["name"]`
+  (parenthesized in a union: `((int) -> int) | None`), `int | Infinity`,
+  `float | -Infinity` and the like ("infinity"), `Literal["name"]`
   (a field name), type parameters, and aliases. PEP 484's `List`, `Dict`,
   `Set`, `Tuple`, `Optional[T]` and `Callable[[A, B], R]` are understood
   too.
@@ -4700,7 +4707,7 @@ reads as empty, and the exit status).
 
 ### Not covered
 
-- Union types other than `T | None` and `T | Infinity`, and recursive types: a type that
+- Union types other than `T | None` and those with `Infinity` or `-Infinity`, and recursive types: a type that
   would contain itself (a tree of dicts, a node whose `body` holds nodes)
   is `Any` where it would. A value that is one of several types (an
   instruction that is a str or a tuple) needs to be one type, or `Any`;

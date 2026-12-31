@@ -2566,20 +2566,22 @@ def _nullable(value, prefix, out):
     if not _flag(value, "block"):
         if _marked_none(value):
             out.append(prefix)
-        if _writes_infinity(value):
-            out.append("infinity " + prefix)
+        which = _writes_infinity(value)
+        if which != "":
+            out.append(which + " " + prefix)
         return
     for a in value["args"]:
         if type(a["name"]) != "NoneType":
             _nullable(a["value"], prefix + "." + _text(a["name"]) if prefix else _text(a["name"]), out)
 
 def _writes_infinity(value):
-    """Is value `infinity`, `-infinity` or `x ?? infinity`?"""
-    if value["kind"] == "unop":
-        return _writes_infinity(value["x"])
+    """What value is, if it is `infinity`, `-infinity` or `x ?? infinity`,
+    else ""."""
+    if value["kind"] == "unop" and value["op"] == "-":
+        return {"infinity": "-infinity"}.get(_writes_infinity(value["x"]), "")
     if value["kind"] == "binop" and value["op"] == "??":
         return _writes_infinity(value["y"])
-    return value["kind"] == "name" and value["id"] == "infinity"
+    return "infinity" if value["kind"] == "name" and value["id"] == "infinity" else ""
 
 def _nullable_tuple(value, posn):
     out = []
@@ -3878,8 +3880,8 @@ def _r_up_fits(v, t):
         args = t["args"]
         if con == "opt":
             return _n_none(v) or _r_up_fits(v, args[0])
-        if con == "inf":
-            return kind == "infinity" or _r_up_fits(v, args[0])
+        if con in ("inf", "ninf", "infs"):
+            return con != ("inf" if str(v) == "-infinity" else "ninf") if kind == "infinity" else _r_up_fits(v, args[0])
         if con == "str":
             return kind == "string"
         if con == "float":
@@ -5297,8 +5299,12 @@ def _r_mismatch(old, new, path, may = ()):
         return None
     to = type(old)
     tn = type(new)
-    if to == "infinity" and tn in ("int", "float") or tn == "infinity" and to in ("int", "float") and "infinity " + path in may:
+    if to == "infinity" and tn in ("int", "float"):
         return None
+    if tn == "infinity" and to in ("int", "float", "infinity"):
+        if old == new or repr(new) + " " + path in may:
+            return None
+        return ("should be " + (_r_a(to) if to != "infinity" else "a number or " + repr(old)) + ", not " + repr(new), path)
     if to != tn and not (to == "float" and tn == "int"):
         return ("should be " + ("a number or infinity" if to == "infinity" else _r_a(to)) + ", not " +
                 (repr(new) if tn == "infinity" else _r_a(tn) + " like " + _r_like(new)), path)

@@ -72,6 +72,9 @@ load(
     "lab",
     "lit",
     "is_con",
+    "ABOVE",
+    "BELOW",
+    "is_inf",
     "mk_inf",
     "mk_opt",
     "new_var",
@@ -368,6 +371,7 @@ def _parse_type(p):
         if _is_infinity(x) or _is_infinity(y):
             o = ann("inf", _pos(t))
             o["arg"] = x if _is_infinity(y) else y
+            o["below"] = _is_infinity(y if _is_infinity(y) else x, ["-Infinity"])
             x = o
             continue
         xn = x["kind"] == "named" and x["name"] == "None" and type(x["args"]) == "NoneType"
@@ -379,12 +383,19 @@ def _parse_type(p):
         x = o
     return x
 
-def _is_infinity(a):
-    return a["kind"] == "named" and a["name"] == "Infinity" and type(a["args"]) == "NoneType"
+def _is_infinity(a, names = ["Infinity", "-Infinity"]):
+    return a["kind"] == "named" and a["name"] in names and type(a["args"]) == "NoneType"
 
 def _parse_prim(p):
     t = _peek(p)
     k = t["kind"]
+    if k == "-":
+        minus = _advance(p)
+        if not _is_name(p, "Infinity"):
+            _error(p, minus, "want a type")
+        x = _parse_prim(p)
+        x["name"] = "-Infinity"
+        return x
     if k == "(":
         # a function type "(params) -> type", or a parenthesized type
         depth = 0
@@ -657,10 +668,10 @@ def to_type(cv, a):
         t = to_type(cv, a["arg"])
         r = resolve(t)
         held = resolve(r["args"][0]) if is_con(r, "opt") else r
-        if _is_infinity(a["arg"]) or not (held["kind"] == "tvar" or is_con(held, "int") or is_con(held, "float") or is_con(held, "Any") or is_con(held, "inf")):
+        if _is_infinity(a["arg"]) or not (held["kind"] == "tvar" or is_con(held, "int") or is_con(held, "float") or is_con(held, "Any") or is_inf(held)):
             _err(cv, pos, "`T | Infinity` is a number that may be infinity: T is int or float")
             return t
-        return mk_inf(t, _at(cv, pos))
+        return mk_inf(t, BELOW if a["below"] else ABOVE, _at(cv, pos))
     if a["kind"] == "cases":
         items = []
         seen = {}
@@ -785,8 +796,8 @@ def to_type(cv, a):
             return T_ANY
         ps = [param(None, to_type(cv, x)) for x in args[0]["types"]]
         return fn(ps, to_type(cv, args[1]), _at(cv, pos))
-    if name == "Infinity":
-        _err(cv, pos, "Infinity goes with the kind of number: `int | Infinity` or `float | Infinity`")
+    if name == "Infinity" or name == "-Infinity":
+        _err(cv, pos, name + " goes with the kind of number: `int | " + name + "` or `float | " + name + "`")
         return T_ANY
     cands = KNOWN + list(cv["tvars"].keys()) + list(cv["aliases"].keys())
     near = nearest(name, cands)

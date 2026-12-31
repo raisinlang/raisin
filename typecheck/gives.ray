@@ -24,7 +24,7 @@ load("../compiler/ext/ask.ray", "is_asked", "why_not")
 load("../compiler/ext/files.ray", "files_written", "grpc_given")
 load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
-load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name")
+load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name", "without_inf")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
 
@@ -378,7 +378,7 @@ def _plain(st, t):
     """Type t, without its None, or infinity."""
     t = head(st, t)
     t = head(st, con_args(t)[0]) if is_con(t, "opt") else t
-    return head(st, con_args(t)[0]) if is_con(t, "inf") else t
+    return head(st, without_inf(t))
 
 # ---- pages
 

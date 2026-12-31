@@ -54,7 +54,7 @@ load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's
 load("frames.ray", "new_frame", "witness")
 load("types.ray", "con_args", "flatten", "resolve")
 
-SCALARS = {"int": True, "float": True, "str": True, "bool": True, "bytes": True, "None": True, "inf": True}
+SCALARS = {"int": True, "float": True, "str": True, "bool": True, "bytes": True, "None": True, "inf": True, "ninf": True, "infs": True}
 
 # the methods of list, dict and set that mutate their receiver
 MUTATORS = {

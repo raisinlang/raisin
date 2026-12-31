@@ -14,6 +14,8 @@ load("values.ray", "arg", "args", "cases_of", "con", "fields", "is_any", "is_ope
 
 # ---- types (definitions.ray's)
 
+INFINITIES = {"inf": " or infinity", "ninf": " or -infinity", "infs": " or infinity or -infinity"}
+
 def _strip(t):
     return arg(t) if con(t) == "opt" else t
 
@@ -41,8 +43,10 @@ def fits(have, want):
     want = _strip(want)
     if is_any(want):
         return "yes"
-    if con(want) == "inf":
-        return fits(arg(have) if con(have) == "inf" else have, arg(want))
+    if con(want) in INFINITIES:
+        if con(have) not in INFINITIES:
+            return fits(have, arg(want))
+        return fits(arg(have), arg(want)) if con(want) in ("infs", con(have)) else "no"
     if con(have) != "" and con(want) != "":
         if con(have) != con(want):
             return _yes(con(have) == "int" and con(want) == "float")
@@ -68,8 +72,8 @@ def type_text(t):
         return " | ".join(["." + c for c in may]) if may else "a case"
     if con(t) == "opt":
         return type_text(arg(t)) + " or None"
-    if con(t) == "inf":
-        return type_text(arg(t)) + " or infinity"
+    if con(t) in INFINITIES:
+        return type_text(arg(t)) + INFINITIES[con(t)]
     return con(t) + (" of " + ", ".join([type_text(a) for a in args(t)]) if args(t) else "")
 
 def _literal(t):

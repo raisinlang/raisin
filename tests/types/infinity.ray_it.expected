@@ -10,16 +10,26 @@ def later[T: Iterable[U], U: (int, float)](xs: T) -> int | Infinity:
     x: int | Infinity
     y: U
 def show_it(limit: int | Infinity = ...) -> str
+def largest(xs: list[int]) -> int | -Infinity:
+    best: int | -Infinity
+    x: int
+def range_of[T: Iterable[U], U: (int, float)](xs: T) -> tuple[U | Infinity, U | -Infinity]:
+    lo: U | Infinity
+    hi: U | -Infinity
+    x: U
+def end[T: PassesNone, U: (int, float)](up: T) -> U | Infinity | -Infinity
+def inside(x: int | Infinity | -Infinity) -> int
+def width[T: (int, float) & Ordered, U: (int, float) & Ordered & Sub[T, V], V: (int, float)](lo: T | -Infinity, hi: U | Infinity) -> V | Infinity
 def ident[T](x: T) -> T
-def main[T: (int, float), U: (int, float), V: (int, float) & Ordered](k: T) -> tuple[float | Infinity, float | Infinity, T | Infinity, T | Infinity, list[T | Infinity], list[T | Infinity], U | Infinity, V | Infinity, int | Infinity, int | Infinity, str, str, bool]:
+def main[T: (int, float), U: (int, float), V: (int, float) & Ordered](k: T) -> tuple[float | Infinity, float | Infinity, T | Infinity | -Infinity, T, list[T | Infinity], list[T | Infinity], U | -Infinity, V | Infinity, int | Infinity, int | Infinity, str, str, bool]:
     n: T
     a: float | Infinity
     b: float | Infinity
-    c: T | Infinity
-    d: T | Infinity
+    c: T | Infinity | -Infinity
+    d: T
     e: list[T | Infinity]
     d2: list[T | Infinity]
-    g: U | Infinity
+    g: U | -Infinity
 limit: int
 cap: int | Infinity
 best: int | Infinity
@@ -35,6 +45,8 @@ def distances[X: Sized & Iterable[T] & GetItem[T, list[tuple[T, int]]], T: Hasha
     d: int | Infinity
     v: T
     w: int
+def headroom(limit: int | Infinity, used: int) -> int
+def both(x: int | Infinity | -Infinity, y: int) -> int
 limit_error: list[struct[id: int, limit_id: int | None, trigger: str, field: str, value: None]]
 cap_error: list[struct[id: int, cap_id: int | None, trigger: str, field: str, value: None]]
 best_error: list[struct[id: int, best_id: int | None, trigger: str, field: str, value: None]]
