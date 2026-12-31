@@ -171,6 +171,10 @@ def day_text(t):
     """The weekday of a time in seconds since 1970, of that zone."""
     return ("Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday")[(t // DAY) % 7]
 
+def clock_text(t):
+    """The time of the day, as day_text."""
+    return "%s:%s" % (_two((t % DAY) // 3600), _two((t % 3600) // 60))
+
 def _busiest(counts, of):
     """The first few of the values, with their share of all."""
     if of == 0:
@@ -215,7 +219,7 @@ def load_text(sources, about, away, now, zone):
     if last - first < 60:
         span = "last hour"
     at = busiest * 3600 + zone
-    out = ["%s, busiest hour %s %s:%s   %s" % (span, day_text(at), _two((at % DAY) // 3600), _two((at % 3600) // 60), about)]
+    out = ["%s, busiest hour %s %s   %s" % (span, day_text(at), clock_text(at), about)]
 
     def hour_of(by):
         return sum([v for t, v in by.items() if t // 60 == busiest])

@@ -1,0 +1,185 @@
+# balance.ray — load/balance.ray in made-up clusters: servers of several sizes with groups that are busy at some
+# hours. Night by night the busiest server gets less busy, as was foreseen, until nothing helps. And what is
+# chosen when a disk or the memory is low, and what is said a day later.
+#
+#   balance.ray [first SEED] [how many]
+
+load("../load/balance.ray", "balancer", "by_load", "changed", "for_room", "how_busy", "judge", "moves_text", "next_change")
+load("../cluster/placing.ray", "next_place")
+
+NOW = 1799982000  # 03:00 UTC
+HOUR = 3600
+
+def new_random(seed):
+    state = [seed * 7919 + 17]
+    def random(n):
+        state[0] = (state[0] * 1103515245 + 12345) % 2147483648
+        return (state[0] // 65536) % n
+    return random
+
+def line(t, group, role, busy = [], events = [], waits = [], memory = 0, disk = 0, cores = 0, own = []):
+    return {
+        "t": t, "group": group, "role": role, "events": events, "busy": busy, "related": [], "reads": [], "longest": [], "waits": waits, "keys": [], "data": [],
+        "of": 0, "of_data": 0, "memory": memory, "disk": disk, "cores": cores, "own": own, "other": [], "free": [], "memory_all": 0, "disk_free": 0, "disk_all": 0,
+    }
+
+def cluster(cores, copies):
+    return {"servers": [{"address": "s%d" % i, "cores": n} for i, n in enumerate(cores)], "groups": copies, "names": True, "moves": [], "off": False}
+
+def notes(w, busy, days, odd = {}):
+    """What the servers note in so many days, of which the minutes from 14:00 on are the busy ones: of a core, by group."""
+    out = []
+    for s in w["servers"]:
+        lines = []
+        for h in range(-24 * days, 0):
+            at = NOW + h * HOUR
+            own = 0
+            for k, copies in enumerate(w["groups"]):
+                if s["address"] not in copies:
+                    continue
+                i = [j for j, c in enumerate(copies) if c == s["address"]][0]
+                of = busy[k]
+                if (at // HOUR) % 24 != 14:
+                    of = of * 0.1
+                elif h >= -24:
+                    of = odd.get(k, of)
+                ms = int(60000 * of * (1.0 if i == 0 else 0.9 if i == 1 else 0.0))
+                own += ms // 60
+                lines.append(line(at, k + 1, "leads" if i == 0 else "backs", [ms] * 60, [ms // 10] * 60, memory = 200 if i < 2 else 30, disk = 1000))
+            lines.append(line(at, 0, "", cores = s["cores"], own = [own] * 60))
+        out.append({"server": s["address"], "lines": lines})
+    return out
+
+def wrong(text):
+    fail(text)
+
+def same(what, got, want):
+    if str(got) != str(want):
+        wrong("%s: got %s, not %s" % (what, got, want))
+
+def shared(seed, random, cores, busy, backups):
+    """Those groups, shared by how many they are."""
+    names = ["s%d" % i for i in range(len(cores))]
+    groups = [["s0"] for _ in busy]
+    for _ in range(1000):
+        to = next_place(groups, [True for _ in groups], [False for _ in groups], names, names, min(len(names), backups + 1), {"s%d" % i: n for i, n in enumerate(cores)}, [], [])
+        if to is None:
+            return cluster(cores, groups)
+        k, copies = to
+        groups[k] = copies
+    wrong("cluster %d: no end" % seed)
+    return cluster(cores, groups)
+
+def nights(seed):
+    """(how many times less busy the busiest server is in the end, how many nights that took)"""
+    random = new_random(seed)
+    cores = [(2, 4, 8)[random(3)] for _ in range(3 + random(3))]
+    busy = [0.05 + (0.75 * random(1000) * random(1000)) / 1000000 for _ in range(2 + random(8))]
+    w = shared(seed, random, cores, busy, random(4))
+    want = len(w["groups"][0])
+    b = balancer(w, notes(w, busy, 3), {}, NOW)
+    first, last, n = None, None, 0
+    for _ in range(40):
+        change, _why = by_load(b)
+        is_ = busiest(b)
+        first = is_ if first is None else first
+        if last is not None and is_ > last * 1.001:
+            wrong("cluster %d: from %s to %s" % (seed, last, is_))
+        last = is_
+        if change is None:
+            for copies in w["groups"]:
+                if len(copies) != want or len(set(copies)) != want:
+                    wrong("cluster %d: a group has %s" % (seed, copies))
+            return first / last, n
+        k = change["group"] - 1
+        then = changed(w["groups"][k], change["kind"], change["gives"], change["gets"])
+        if then is None:
+            wrong("cluster %d: %s can't be made" % (seed, change))
+            return 1.0, n
+        w["groups"] = [then if i == k else c for i, c in enumerate(w["groups"])]
+        w["moves"] = w["moves"] + [change]
+        n += 1
+        b = balancer(w, notes(w, busy, 3), {}, NOW)
+    wrong("cluster %d: no end" % seed)
+    return 1.0, n
+
+def busiest(b):
+    return max([how_busy(b, s) for s in b["names"]]) ?? 0.0
+
+
+
+def choices():
+    # the cheapest change that helps
+    w = cluster([4, 4, 4], [["s0", "s1", "s2"], ["s0", "s1", "s2"], ["s2", "s1", "s0"]])
+    change, why = by_load(balancer(w, notes(w, [0.8, 0.8, 0.1], 3), {}, NOW))
+    if change is None or change["kind"] != "full" or change["gets"] != "s2":
+        wrong("not the one that helps: %s %s" % (change, why))
+    # what came on one day alone doesn't count, and a day isn't enough
+    w = cluster([4, 4, 4], [["s0", "s1", "s2"], ["s1", "s2", "s0"]])
+    same("one day", by_load(balancer(w, notes(w, [0.1, 0.1], 3, {0: 1.0}), {}, NOW)), (None, "no server is over 20% busy in bursts"))
+    same("too little", by_load(balancer(w, notes(w, [0.1, 0.1], 1), {}, NOW)), (None, "it needs two days of measurements, and has 24 hours"))
+    # what was taken back isn't tried again; and nothing goes to a server without room
+    w = cluster([8, 2], [["s1"], ["s1"]])
+    known = notes(w, [0.8, 0.8], 3)
+    change, _ = by_load(balancer(w, known, {}, NOW))
+    if change is None:
+        wrong("no change")
+        return
+    same("what is said", change["what"], "group 1: the lead goes from s1 to s0, so that s1 is 40% busy in bursts, not 80%")
+    w["moves"] = [dict(change, back = True)]
+    again, _ = by_load(balancer(w, known, {}, NOW))
+    same("again", again["group"] if again is not None else 0, 2)
+    room = {"disk": -1, "disk_low": 0, "disk_is": 0, "memory": 300, "memory_low": 200, "memory_is": 0}
+    same("no room", by_load(balancer(w, known, {"s0": room}, NOW))[0], None)
+    w["moves"] = []
+    text = moves_text(w, known, {}, NOW, 0)
+    if "next change: group 1: the lead goes from s1 to s0, so that s1 is 40% busy in bursts, not 80% (at about " not in text:
+        wrong(text)
+    same("not at noon", next_change(w, known, {}, NOW + 9 * HOUR, "night")["change"], None)
+    same("off", next_change(dict(w, off = True), known, {}, NOW, "now")["said"], "the servers have --balance=off")
+
+def rooms():
+    w = cluster([4, 4, 4, 4], [["s0", "s1", "s2"], ["s0", "s1", "s2"]])
+    known = notes(w, [0.1, 0.1], 1)
+    ok = {"disk": 100000, "disk_low": 10000, "disk_is": 0, "memory": 8000, "memory_low": 1000, "memory_is": 0}
+    all = {s["address"]: ok for s in w["servers"]}
+    def said(more):
+        change, why = for_room(balancer(w, known, all | more, NOW))
+        return change["what"] if change is not None else why
+    same("nothing is low", said({}), "")
+    same("memory", said({"s1": dict(ok, memory = 900, memory_is = 1)}), "group 1: s2 is its full backup, and s1 keeps only the journal, as the memory of s1 is low (900 MB free)")
+    low = dict(ok, disk = 9000, disk_is = 1)
+    same("disk", said({"s2": low}), "group 1: the journal backup goes from s2 to s3, as the disk of s2 is low (8.8 GB free)")
+    same("no room elsewhere", said({"s2": low, "s3": dict(ok, disk = 10000)}), "the disk of s2 is low (8.8 GB free), and nothing that can move to another server would help much: make room there, or add a server")
+
+def judged():
+    w = cluster([4, 4, 4], [["s1", "s0", "s2"]])
+    made = {"at": NOW - 25 * HOUR, "group": 1, "kind": "lead", "gives": "s0", "gets": "s1", "what": "", "reason": "", "then": "", "back": False}
+    w["moves"] = [made, dict(made, reason = "disk")]
+    # (steps of how long they waited before and after, and events for 100 before)
+    for before, after, events, back in ((10, 10, 100, False), (10, 14, 100, True), (10, 14, 130, False), (14, 10, 100, False)):
+        lines = []
+        for h in range(9 * 24):
+            late = h < 25
+            lines.append(line(NOW - h * HOUR, 1, "asked", waits = [100 if i == (after if late else before) else 0 for i in range(41)]))
+            lines.append(line(NOW - h * HOUR, 1, "leads", events = [events if late else 100]))
+        known = [{"server": "s0", "lines": lines}]
+        m, undo, then = judge(balancer(w, known, {}, NOW), known)
+        if m is None or undo != back or not then.startswith("99% of the clients waited"):
+            wrong("%s %s %s: %s %s" % (before, after, events, undo, then))
+        got = next_change(w, known, {}, NOW, "now")
+        same("taken back", got["said"] if back else "", "taken back: group 1: s0 leads, and s1 is its full backup" if back else "")
+    w["moves"] = [dict(made, at = NOW - 20 * HOUR)]
+    same("too early", judge(balancer(w, [], {}, NOW), [])[2], "")
+
+def main(first, n):
+    choices()
+    rooms()
+    judged()
+    of = [nights(first + i) for i in range(n)]
+    gains = sum([g for g, _ in of]) / n
+    if gains < 1.05:
+        wrong("only %s times" % gains)
+    return "balance: ok (%d clusters: the busiest server is %d%% less busy on average, after %d changes in all)" % (n, int(100 - 100 / gains), sum([x for _, x in of]))
+
+print(main(int(argv[0]) if argv else 1, int(argv[1]) if len(argv) > 1 else 40))

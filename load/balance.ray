@@ -1,0 +1,386 @@
+# balance.ray — moving work to the servers that have room (EXTENSIONS.md, "Moving
+# work by itself"; design/balance.md, "The job"). It only says what is to change: a process of its own
+# asks it (host/zig/balance.zig), and the server that leads the others makes the change.
+#
+# Once a night, in the hour that had the fewest events of the week, it changes who does what for one group, if
+# that makes the busiest server at least a tenth less busy in bursts, for its cores. It goes by what all the servers
+# noted, two days of it at least. A day later it looks if the clients wait longer than before, and if they do, it takes
+# the change back, and doesn't try that again for four weeks. When a server's disk or memory is low, something moves
+# away from there at once.
+#
+# state: what the servers agreed on:
+#   servers  [{"address", "cores" (0: not known)}], of those that stay
+#   groups   [the addresses of its copies: the first leads, the second runs the program too, the rest keep the journal]
+#   names    has each group a number for people, or is there only "the program"?
+#   moves    [the changes so far: _change]
+#   off      whether nothing is to move (--balance=off)
+# sources: report.ray's. rooms: {address: what it has left, in MB: "disk" (-1: not known), and under what that is low, "disk_low";
+# "memory", "memory_low"; "disk_is" and "memory_is": 0, or 1: low, or 2: critical}.
+
+load("report.ray", "DAY", "clock_text", "day_text", "last_week", "load_sum", "mb_text", "ms_text", "wait_of")
+
+LESS_BUSY = 0.9  # what a change has to leave of how busy the busiest server is
+IDLE = 0.2  # a server that is less busy than that needs no help
+KEEPING = 0.1  # what a copy that only keeps the journal costs, of what the leader does
+MEASURED = 48 * 60  # how many minutes there have to be before the first change
+BARRED = 28 * DAY  # how long a change that was taken back isn't tried again
+KEPT = 60  # how many changes are remembered at most
+DAY_MINUTES = 24 * 60
+
+def _change(at, group, kind, from_, to, what = "", reason = ""):
+    """gives: the server that gives something up, gets: the one that gets it. kind: "lead": gives leads, and gets, which runs the program too, does from then on, and the other way round; "full": gives runs the program, and
+    gets only keeps the journal, and the other way round; "give": gets, which has nothing of the group, has what gives had.
+    what: for people. reason: "disk" or "memory", or "": the load."""
+    return {"at": at, "group": group, "kind": kind, "gives": from_, "gets": to, "what": what, "reason": reason, "then": "", "back": False}
+
+def changed(copies, kind, from_, to):
+    """A group's copies after that, or None: it can't be done."""
+    if from_ not in copies or from_ == to:
+        return None
+    if kind == "lead":
+        return [to, from_] + copies[2:] if copies[:1] == [from_] and copies[1:2] == [to] else None
+    if kind == "full":
+        if from_ not in copies[:2] or to not in copies[2:]:
+            return None
+        # (the one that runs it already leads, until the other does)
+        return [s for s in copies[:2] if s != from_] + [to] + [s for s in copies[2:] if s != to] + [from_]
+    return [to if s == from_ else s for s in copies] if to not in copies else None
+
+# ---- how busy
+
+def bursts_of(v):
+    """The average of the busiest 1% of the minutes, without the day on which they were the busiest, if there are several."""
+    days = len(v) // DAY_MINUTES
+    if days == 0:
+        return 0.0
+    n = max(1, (max(1, days - 1) * DAY_MINUTES) // 100)
+    tops = []
+    for d in range(days):
+        of = v[d * DAY_MINUTES:(d + 1) * DAY_MINUTES]
+        # (only those near the top are sorted)
+        most = max(of) ?? 0.0
+        top = [x for x in of if x > most * 0.7]
+        for part in (0.4, 0.15):
+            if len(top) < n:
+                top = [x for x in of if x > most * part]
+        tops.append(sorted(top if len(top) >= n else of, reverse = True)[:n])
+    least = None
+    for without in range(days):
+        all = sorted([x for d, of in enumerate(tops) if d != without or days == 1 for x in of], reverse = True)[:n]
+        is_ = sum(all) / n
+        least = is_ if least is None else min(least, is_)
+    return least ?? 0.0
+
+def _part(b, k, copies, server):
+    """What a server does for a group, of what the leader does."""
+    if server not in copies:
+        return 0.0
+    if server in copies[:2]:
+        return 1.0 if copies[0] == server else b["back"][k]
+    return KEEPING
+
+def _pages(b, k, copies, server):
+    """The pages that a server shows of a group, as thousandths of a core. They go with the program that it runs."""
+    runs = copies[:2]
+    if server not in runs:
+        return 0.0
+    of = b["reads"][k]
+    return of.get(server, 0.0) + sum([v for s, v in of.items() if s not in runs]) / len(runs)
+
+def how_busy(b, server, k = -1, copies = []):
+    """How busy a server is in bursts, for its cores; with that group's copies there."""
+    v, pages = b["does"][server], b["pages"][server]
+    if k >= 0:
+        was = b["groups"][k]
+        more = _part(b, k, copies, server) - _part(b, k, was, server)
+        if more != 0.0:
+            v = [x + more * y for x, y in zip(v, b["busy"][k])]
+        pages += _pages(b, k, copies, server) - _pages(b, k, was, server)
+    times = b["per_ms"]
+    return bursts_of([(times * (x + pages)) / y for x, y in zip(v, b["free"][server])])
+
+def balancer(state, sources, rooms, now):
+    """What is known when a change is chosen."""
+    sources = last_week(sources, now)
+    groups, servers = load_sum(sources)
+    names = [s["address"] for s in state["servers"]]
+    copies = state["groups"]
+    n = len(copies)
+    seen = {}
+    for server in servers:
+        for t in server["own"]:
+            seen[t] = True
+    first = min(seen) if seen else 0
+    first -= first % DAY_MINUTES
+    days = (max(seen) - first) // DAY_MINUTES + 1 if seen else 0
+    minutes = range(first, first + days * DAY_MINUTES)
+    free = {}
+    for at in state["servers"]:
+        noted = [x for x in servers if x["name"] == at["address"]]
+        other = noted[0]["other"] if noted else {}
+        cores = 1000.0 * max(1, at["cores"] or (noted[0]["cores"] if noted else 1))
+        free[at["address"]] = [max(cores - other.get(t, 0), 100.0) for t in minutes]
+    own = sum([v for x in servers for v in x["own"].values()])
+    known, backs = 0.0, [0.0] * n
+    reads, disk, runs, keeps = [{} for _ in copies], [0] * n, [0] * n, [0] * n
+    for of in sources:
+        for x in of["lines"]:
+            k = x["group"] - 1
+            if k < 0 or k >= n or x["role"] == "asked":
+                continue
+            did, read = sum(x["busy"]) / 60, sum(x["reads"]) / 60
+            known += did + read
+            if x["role"] == "backs":
+                backs[k] += did
+            if of["server"] in names and seen:
+                reads[k][of["server"]] = reads[k].get(of["server"], 0.0) + read / len(seen)
+            if now - x["t"] < DAY:
+                disk[k] = max(disk[k], x["disk"])
+                if of["server"] in copies[k][:2]:
+                    runs[k] = max(runs[k], x["memory"])
+                elif of["server"] in copies[k]:
+                    keeps[k] = max(keeps[k], x["memory"])
+    busy, back = [], []
+    for k in range(n):
+        by = groups[k + 1]["busy"] if k + 1 in groups else {}
+        busy.append([by.get(t, 0) / 60 for t in minutes])
+        all = sum(by.values()) / 60
+        back.append(min(max(backs[k] / all, 0.3), 1.2) if all > 0 and backs[k] > 0 else 0.9)
+        if keeps[k] == 0 or keeps[k] > runs[k]:
+            keeps[k] = min(runs[k], 100)
+    b = {
+        "state": state, "now": now, "names": names, "groups": copies, "rooms": rooms, "sources": sources, "moves": state["moves"],
+        "seen": len(seen), "free": free,  # thousandths of a core, by minute
+        "busy": busy,  # by group and minute, what its leader takes: thousandths of a core
+        "back": back,  # a full backup's part of that
+        "reads": reads,  # by group and server: what the pages take, on average
+        "disk": disk, "runs": runs, "keeps": keeps,  # by group, in MB: files, memory where the program runs, and where it doesn't
+        "per_ms": min(max(own / known, 1.0), 4.0) if known > 0 else 1.0,  # what the servers' processes take for each that the programs do
+        "does": {}, "pages": {},
+    }
+    for s in names:
+        v = [0.0 for _ in minutes]
+        for k in range(n):
+            part = _part(b, k, copies[k], s)
+            if part > 0:
+                v = [x + part * y for x, y in zip(v, busy[k])]
+        b["does"][s] = v
+        b["pages"][s] = sum([_pages(b, k, copies[k], s) for k in range(n)])
+    return b
+
+# ---- what could change
+
+def _all(b, kind):
+    """Every change of that kind that can be made: [(it, the group's copies then)]."""
+    out = []
+    for k, copies in enumerate(b["groups"]):
+        for from_ in copies:
+            for to in b["names"]:
+                then = changed(copies, kind, from_, to)
+                if then is not None and from_ in b["names"]:
+                    out.append((_change(b["now"], k + 1, kind, from_, to), then))
+    return out
+
+def _needs(b, m):
+    """What a change takes of the server that gets the work, in MB: of the disk, and of the memory."""
+    k = m["group"] - 1
+    if m["kind"] == "full":
+        return 0, b["runs"][k] - b["keeps"][k]
+    if m["kind"] == "give":
+        return b["disk"][k], b["runs"][k] if m["gives"] in b["groups"][k][:2] else b["keeps"][k]
+    return 0, 0
+
+def _is_low(r):
+    return r is not None and (r["disk_is"] > 0 or r["memory_is"] > 0)
+
+def _takes(r, disk, memory, times):
+    """Does that much more fit, so that `times` of what is low stays?"""
+    return r is None or (r["disk"] < 0 or r["disk"] - disk >= times * r["disk_low"]) and (r["memory"] < 0 or r["memory"] - memory >= times * r["memory_low"])
+
+def _is_barred(b, m):
+    """Was it tried within four weeks, and taken back?"""
+    return [x for x in b["moves"] if x["back"] and b["now"] - x["at"] < BARRED and (x["group"], x["kind"], x["gives"], x["gets"]) == (m["group"], m["kind"], m["gives"], m["gets"])] != []
+
+def text_of(b, m):
+    """A change, for people."""
+    copies, from_, to = b["groups"][m["group"] - 1], m["gives"], m["gets"]
+    name = "group %d" % m["group"] if b["state"]["names"] else "the program"
+    if m["kind"] == "lead":
+        return "%s: %s leads, and %s is its full backup" % (name, to, from_)
+    if m["kind"] == "full":
+        return "%s: %s %s, and %s keeps only the journal" % (name, to, "runs its program too" if copies[0] == from_ else "is its full backup", from_)
+    what = "the lead" if copies[0] == from_ else "the full backup" if from_ in copies[:2] else "the journal backup"
+    return "%s: %s goes from %s to %s" % (name, what, from_, to)
+
+def _percent(x):
+    return "%d%%" % int(100 * x + 0.5)
+
+def by_load(b):
+    """(the change that makes the busiest server less busy, or None; why there is none)."""
+    names = b["names"]
+    if len(names) < 2:
+        return None, "there is one server"
+    if b["seen"] < MEASURED:
+        return None, "it needs two days of measurements, and has %d hours" % (b["seen"] // 60)
+    is_ = {s: how_busy(b, s) for s in names}
+    most = max(is_.values()) ?? 0.0
+    if most < IDLE:
+        return None, "no server is over %s busy in bursts" % _percent(IDLE)
+    for kind in ("lead", "full", "give"):  # (the cheapest that will do)
+        best, best_is, best_after = None, (0.0, 0.0), {}
+        for m, copies in _all(b, kind):
+            from_, to = m["gives"], m["gets"]
+            if is_[from_] < 0.95 * most and is_[to] < 0.95 * most or _is_barred(b, m):
+                continue
+            room = b["rooms"].get(to)
+            disk, memory = _needs(b, m)
+            if not _takes(room, disk, memory, 1) or (disk > 0 or memory > 0) and _is_low(room):
+                continue
+            after = {}
+            for s in names:
+                after[s] = how_busy(b, s, m["group"] - 1, copies) if s in copies or s == from_ else is_[s]
+            helps = [s for s in names if is_[s] >= 0.95 * most and after[s] <= LESS_BUSY * is_[s]] != []
+            harms = [s for s in names if after[s] > is_[s] * 1.001 and after[s] > LESS_BUSY * most] != []
+            if not helps or harms:
+                continue
+            of = (max(after.values()) ?? 0.0, sum([x * x for x in after.values()]))
+            if best is None or of[0] < best_is[0] - 1e-9 or of[0] < best_is[0] + 1e-9 and of[1] < best_is[1]:
+                best, best_is, best_after = m, of, after
+        if best is not None:
+            helped = [s for s in names if is_[s] >= 0.95 * most and best_after[s] <= LESS_BUSY * is_[s]]
+            s = sorted(helped, key = lambda s: -is_[s])[0]
+            return dict(best, what = "%s, so that %s is %s busy in bursts, not %s" % (text_of(b, best), s, _percent(best_after[s]), _percent(is_[s]))), ""
+    return None, "none that there is room for would make the busiest server a tenth less busy"
+
+def for_room(b):
+    """(the change that gives a server more room whose disk or memory is low, or None; what to say of a server for which there
+    is none)."""
+    why = ""
+    for name in b["names"]:
+        r = b["rooms"].get(name)
+        if r is None or not _is_low(r):
+            continue
+        what = "memory" if r["disk_is"] < r["memory_is"] else "disk"
+        free, low = (r["disk"], r["disk_low"]) if what == "disk" else (r["memory"], r["memory_low"])
+        best, frees_most = None, 0
+        for kind in ("full", "give"):
+            for m, _ in _all(b, kind):
+                room = b["rooms"].get(m["gets"])
+                if m["gives"] != name or _is_low(room) or what == "memory" and name not in b["groups"][m["group"] - 1][:2]:  # (that has hardly any)
+                    continue
+                disk, memory = _needs(b, m)
+                frees = disk if what == "disk" else memory
+                # (one that was low itself gets nothing until it has twice the room; and what frees hardly any of
+                # what is missing isn't worth the way)
+                times = 2 if len([x for x in b["moves"] if x["reason"] != "" and x["gives"] == m["gets"] and b["now"] - x["at"] < 7 * DAY]) > 0 else 1
+                if frees <= (low - free) // 10 or not _takes(room, disk, memory, times):
+                    continue
+                # (the first that is enough, or else the one that frees the most; the disk: that first)
+                enough = what == "memory" and best is not None and free + frees_most >= low
+                if best is None or not enough and frees > frees_most:
+                    best, frees_most = m, frees
+        if best is not None:
+            return dict(best, what = "%s, as the %s of %s is low (%s free)" % (text_of(b, best), what, name, mb_text(free))) | {"reason": what}, ""
+        why = "the %s of %s is low (%s free), and nothing that can move to another server would help much: make room there, or add a server" % (what, name, mb_text(free))
+    return None, why
+
+# ---- what came of it
+
+def judge(b, sources):
+    """(the last change that was made for the load, once it is a day old, or None; whether to take it back; what to say of it, or "": nothing yet)."""
+    made = [m for m in b["moves"] if m["reason"] == ""]
+    if not made or made[-1]["then"] != "" or b["now"] - made[-1]["at"] < 23 * 3600:
+        return None, False, ""
+    m = made[-1]
+    at = m["at"] + 3600 - m["at"] % 3600  # (the hours after that)
+
+    def day_from(since):
+        waits, events = [], 0
+        for of in sources:
+            for x in of["lines"]:
+                if since <= x["t"] and x["t"] < since + DAY:
+                    if x["role"] == "asked":
+                        waits = [v + (waits[i] if i < len(waits) else 0) for i, v in enumerate(x["waits"])] + waits[len(x["waits"]):]
+                    elif x["role"] == "leads":
+                        events += sum(x["events"])
+        return wait_of(waits, 0, 0.99) if sum(waits) >= 100 else -1.0, events
+
+    waited, events = day_from(at)
+    before, was = day_from(at - 7 * DAY)
+    if before < 0:
+        before, was = day_from(at - DAY - 3600)  # (the day before, then)
+    if waited < 0 or before < 0:
+        return m, False, "too few requests came to tell what it did"
+    then = "99%% of the clients waited %s at most in the day after it, and %s before" % (ms_text(waited), ms_text(before))
+    return m, waited > 1.2 * before and events <= 1.1 * was, then
+
+def quietest(sources):
+    """The hour of the day (UTC) that had the fewest events, with those beside it."""
+    by = [0] * 24
+    for of in sources:
+        for x in of["lines"]:
+            if x["role"] == "leads":
+                by[(x["t"] // 3600) % 24] += sum(x["events"])
+    around = [4 * by[h] + by[(h + 1) % 24] + by[(h + 23) % 24] for h in range(24)]
+    return sorted(range(24), key = lambda h: around[h])[0]
+
+def _undone(b, m):
+    """The change the other way round, or None."""
+    back = _change(b["now"], m["group"], m["kind"], m["gets"], m["gives"])
+    if m["gets"] not in b["names"] or m["gives"] not in b["names"] or m["group"] > len(b["groups"]) or changed(b["groups"][m["group"] - 1], m["kind"], m["gets"], m["gives"]) is None:
+        return None
+    return dict(back, what = "taken back: " + text_of(b, back), then = "-")
+
+def next_change(state, sources, rooms, now, when):
+    """{"change": what is to be done, or None; "said": it for people, or why there is none; "judged": what came of the last one, or None:
+    {"at": when it was made, "group", "then": what to say of it, "back": whether it is taken back}}.
+    when: "night": if it is the hour for it, and none was made lately; "now"; or "room": only what a server needs whose disk or memory is low."""
+    none = {"change": None, "said": "", "judged": None}
+    if state["off"]:
+        return dict(none, said = "the servers have --balance=off")
+    if when == "room":
+        change, why = for_room(balancer(state, sources, rooms, now))
+        return dict(none, change = change, said = change["what"] if change is not None else why)
+    if when == "night" and ([m for m in state["moves"] if m["reason"] == "" and now - m["at"] < 20 * 3600] or quietest(sources) != (now // 3600) % 24):
+        return none
+    b = balancer(state, sources, rooms, now)
+    m, back, then = judge(b, sources)
+    judged = None
+    if m is not None:
+        undo = _undone(b, m) if back else None
+        judged = {"at": m["at"], "group": m["group"], "then": then, "back": undo is not None}
+        if undo is not None:
+            return {"change": undo, "said": undo["what"], "judged": judged}
+    change, why = by_load(b)
+    return {"change": change, "said": change["what"] if change is not None else "nothing is moved: " + why, "judged": judged}
+
+def moves_text(state, sources, rooms, now, zone):
+    """What --load says of the changes: those of the last week, and the next one."""
+    out = []
+    for m in state["moves"]:
+        if now - m["at"] < 7 * DAY:
+            out.append("  %s %s  %s" % (day_text(m["at"] + zone), clock_text(m["at"] + zone), m["what"]))
+            if m["then"] not in ("", "-"):
+                out.append("    " + m["then"])
+    if out:
+        out = ["", "changes of the last week:"] + out
+    if len(state["servers"]) < 2:
+        return "".join([x + "\n" for x in out])
+    b = balancer(state, sources, rooms, now)
+    if state["off"]:
+        next = "none (--balance=off)"
+    else:
+        room, _ = for_room(b)
+        _, back, then = judge(b, sources)
+        change, why = by_load(b) if room is None and not back else (room, "")
+        if back:
+            next = "the last one is taken back: " + then
+        elif room is not None:
+            next = room["what"]
+        else:
+            hour = now - now % DAY + 3600 * quietest(sources) + zone
+            next = "%s (at about %s)" % (change["what"], clock_text(hour)) if change is not None else "none: " + why
+    out += ["", "next change: " + next]
+    if b["seen"] >= MEASURED and (min([how_busy(b, s) for s in b["names"]]) ?? 0.0) > 0.6:
+        out.append("all servers are over 60% busy in bursts: one more would help")
+    return "".join([x + "\n" for x in out])
