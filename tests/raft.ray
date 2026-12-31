@@ -7,7 +7,7 @@
 # the same at each; a leader has all that ever counted; a read sees all that counted
 # when it was asked. And that things go on once the world is well.
 
-load("../cluster/raft.ray", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "hand_over", "installed", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "term_of", "tick", "written")
+load("../cluster/raft.ray", "HEARS", "LEADER", "NO_MESSAGE", "STEP", "VOTES", "drop_through", "hand_over", "installed", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "term_of", "tick", "written")
 
 NAMES = ["a", "b", "c", "d", "e"]
 
@@ -293,7 +293,28 @@ def world(seed):
             wrong(w, "%s has %d of %d entries" % (m, w["nodes"][m]["commit"], before))
     return w
 
+def gone():
+    """Of two copies one leads, and the other is just to be waited for, when it goes away: the first goes on alone."""
+    r = new_raft("a", 100, lambda n: 0)
+    start(r, 0, 1, "", [], 0, 0, 0, [(0, {"a": VOTES, "b": HEARS})])
+    tick(r, 1000)
+    written(r, 1)
+    if r["role"] != LEADER or not may_change(r):
+        fail("raft: one that alone has a vote doesn't lead: %s" % r)
+    propose(r, {"a": VOTES, "b": STEP})
+    written(r, 2)
+    if r["commit"] != 1 or not may_change(r):
+        fail("raft: what counts waits for b, and its going can't be said: %s" % r)
+    propose(r, {"a": VOTES, "b": HEARS})
+    written(r, 3)
+    if r["commit"] != 3:
+        fail("raft: nothing counts without b: %s" % r)
+    propose(r, {"a": VOTES, "b": VOTES})
+    if may_change(r):
+        fail("raft: two changes of the votes at a time")
+
 def main(first, count):
+    gone()
     sums = {}
     for seed in range(first, first + count):
         w = world(seed)

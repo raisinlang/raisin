@@ -172,7 +172,7 @@ const pause = under.refused.length > 0 ? (under.last() - killed) / 1000 : 0;
 if (pause > 4.5) bad(`orders were refused for ${pause} s after a server was killed: ${under.refused.at(-1)}`);
 if (under.refused.some((r) => !r.startsWith("14"))) bad(`orders refused: ${under.refused.find((r) => !r.startsWith("14"))}`);
 await there("after a kill", [0, 1, 3]);
-same("what is said of the killed server", (await about())[2]?.how.replace(/ since [\d:]+( UTC)?$/, ""), "away");
+same("what is said of the killed server", (await about())[2]?.how.replace(/ since [\d:]+( UTC)?/, ""), "away, others get what it has 5m after");
 step("killed");
 
 // it comes back without its files, and gets them from the others

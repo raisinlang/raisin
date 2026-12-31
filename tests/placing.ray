@@ -106,4 +106,4 @@ def main(first, count):
         moves += cluster(seed)
     return "placing: ok (%d clusters; %d copies moved)" % (count, moves)
 
-print(main(int(argv[0]) if argv else 1, int(argv[1]) if len(argv) > 1 else 200))
+print(main(int(argv[0]) if argv else 1, int(argv[1]) if len(argv) > 1 else 1100))
