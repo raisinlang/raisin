@@ -25,6 +25,7 @@
 #               why)
 # and the summary counts them.
 cd "$(dirname "$0")/.."
+. tests/stay.sh
 # What runs the programs: bin/raisin, or another that is to be tested.
 export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out/frp

@@ -14,6 +14,7 @@
 # one language).
 #   tests/types.sh --update    rewrites the expected files instead
 cd "$(dirname "$0")/.."
+. tests/stay.sh
 mkdir -p out/types_rt
 update=0
 [ "${1:-}" = "--update" ] && update=1
