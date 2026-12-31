@@ -38,6 +38,11 @@ wherever `on` is True.** If there is no such customer, the comparison is None, s
 
 The type checker knows from the `on` whether `customer` can be None in the block.
 
+Lone variables already treat a missing row this way. `last: order.qty` is None
+until the first order comes, by design, where a None from `d.get(k)` is refused
+([“Transactions and errors”](../SPECIFICATION.md#transactions-and-errors), “explicit”). In both, a definition may
+wait for a row that it follows.
+
 Any other None in `on` stays an error, as today: a field that is None in a row
 that is there, a lone variable without a value, or a lookup such as
 `customer[order.buyer]` that finds nothing (`on` doesn’t follow a lookup, so it
