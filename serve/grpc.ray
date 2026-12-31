@@ -147,6 +147,10 @@ def _seen(v, m):
             return (v["id"], None)
     return (None, repr(v))
 
+def calls(server):
+    """The calls that the program has made and has no reply of by now, as setup returns them."""
+    return [(m, _seen(v, m)[0], v) for m in server["grpc"]["called"] for v in _members(value(server, m + "_call"))]
+
 def setup(server, plan, waiting = {}):
     """Remembers the plan in server; the calls already made (startup,
     a journal's replay) aren't made again. waiting: the requests that wait

@@ -4,9 +4,17 @@ type Judged = dict[at: int, group: int, then: str, back: bool]
 type Move = dict[change: Change | None, judged: Judged | None, was: list[str], copies: list[str]]
 type Server = dict[address: str, cores: int, leaving: bool, rests: int]
 type Group = dict[copies: list[str], founded: bool]
-type State = dict[split: str, backups: int, replace_after: int, balance: bool, evens: bool, moves: list[Change], servers: list[Server], groups: list[Group]]
-type Report = dict[cores: int, run: int, release: str, has: dict[str, list[str]], keeps: dict[str, list[str]]]
+type Division = dict[of: int, new: int, at: int, goes: list[str], stays: list[str], only: str, named: int, going: bool, done: bool]
+type Half = dict[of: int, goes: list[str], stays: list[str], only: str, named: int, spreads: bool, check: bool, at: int, when: int, change: Change | None, judged: Judged | None]
+type State = dict[split: str, backups: int, replace_after: int, balance: bool, evens: bool, moves: list[Change], servers: list[Server], groups: list[Group], divisions: list[Division], undivided: str]
+type Report = dict[cores: int, run: int, release: str, has: dict[str, list[str]], keeps: dict[str, list[str]], half: dict[str, str], changing: bool]
 def _is_quiet(state: State, reports: dict[str, Report], k: int) -> bool
 def _move(state: State, reports: dict[str, Report], asked: Move) -> tuple[State, str]
 def _without(state: State, reports: dict[str, Report], server: str) -> str
-def asked_list(state: State, reports: dict[str, Report], what: str, value: str, n: int, was: str, move: Move | None) -> tuple[State, str]
+def asked_list(state: State, reports: dict[str, Report], what: str, value: str, n: int, was: str, move: Move | None, half: Half | None) -> tuple[State, str]
+def _pending(state: State) -> Division | None
+def _with_division(state: State, d: Division) -> State
+def _undivided(state: State, d: Division, why: str) -> State
+def _halved(state: State, reports: dict[str, Report], d: Division, lost: list[str]) -> State | None
+def _may_divide(state: State, reports: dict[str, Report], half: Half) -> str
+def _divide(state: State, reports: dict[str, Report], half: Half) -> tuple[State, str]

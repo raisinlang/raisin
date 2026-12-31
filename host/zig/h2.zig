@@ -10,6 +10,7 @@ const c = std.c;
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
 const eql = std.mem.eql;
+const EPOCH = @import("divide.zig").EPOCH;
 
 /// The largest message (as gRPC has it).
 const MESSAGE_BYTES = 4 << 20;
@@ -139,6 +140,7 @@ pub const Stream = struct {
     owner: ?*anyopaque = null,
     path: std.ArrayList(u8) = .empty,
     timeout: ?u64 = null, // in ms: the client's
+    epoch: ?u32 = null, // what the server in front knows of the group's divisions (divide.zig)
 
     // the rest with conn.mutex
     in: std.ArrayList(u8) = .empty, // not a whole message yet
@@ -574,6 +576,7 @@ pub const Conn = struct {
             if (eql(u8, name, ":path")) s.path.appendSlice(gpa, value) catch return FAILED;
             if (eql(u8, name, "content-type")) s.grpc = std.mem.startsWith(u8, value, "application/grpc");
             if (eql(u8, name, "grpc-timeout")) s.timeout = duration(value);
+            if (eql(u8, name, EPOCH)) s.epoch = std.fmt.parseInt(u32, value, 10) catch null;
         } else {
             if (eql(u8, name, ":status")) s.http = std.fmt.parseInt(u32, value, 10) catch 0;
             if (eql(u8, name, "content-type")) s.grpc = std.mem.startsWith(u8, value, "application/grpc");
@@ -797,6 +800,7 @@ pub const Target = struct {
         path: []const u8, // (both stay until it is over)
         data: []const u8,
         timeout: ?u64, // in ms
+        epoch: ?u32 = null,
         owner: *anyopaque,
         /// The call has its stream (with a hold), or couldn't be made.
         made: *const fn (*anyopaque, error{Unavailable}!*Stream, why: []const u8) void,
@@ -827,13 +831,25 @@ pub const Target = struct {
         try s.add(x.data);
         var buf: [16]u8 = undefined;
         const time = std.fmt.bufPrint(&buf, "{d}m", .{@min(x.timeout orelse 0, 99_999_999)}) catch unreachable;
-        const hs = [_]Header{
+        var number: [16]u8 = undefined;
+        const epoch = std.fmt.bufPrint(&number, "{d}", .{x.epoch orelse 0}) catch unreachable;
+        var hs = [_]Header{
             header(":method", "POST"),                     header(":scheme", "http"),
             header(":path", x.path),                       header(":authority", "raisin"),
             header("content-type", "application/grpc"), header("te", "trailers"),
-            header("user-agent", "raisin"),               header("grpc-timeout", time),
+            header("user-agent", "raisin"),               undefined,
+            undefined,
         };
-        s.id = nghttp2_submit_request2(conn.session, null, &hs, hs.len - @intFromBool(x.timeout == null), &.{ .read = Stream.read }, s);
+        var count = hs.len - 2;
+        if (x.timeout != null) {
+            hs[count] = header("grpc-timeout", time);
+            count += 1;
+        }
+        if (x.epoch != null) {
+            hs[count] = header(EPOCH, epoch);
+            count += 1;
+        }
+        s.id = nghttp2_submit_request2(conn.session, null, &hs, count, &.{ .read = Stream.read }, s);
         if (s.id < 0) {
             s.drop();
             return false;

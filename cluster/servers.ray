@@ -12,6 +12,9 @@
 #   moves     the changes that were made for that (moves.ray)
 #   wants     the addresses that are to have a copy, as balancing said: the one that is to lead first, then the one that is to run the program too;
 #             or [], once that is so
+#   shadows   the names of copies of a group that is being divided which are to be the other half's (EXTENSIONS.md, "Dividing a group"). They hear
+#             of all, run the program, and have no vote, until the line of the journal comes that divides the group: from there on they are
+#             copies of another group
 #   full      where the program is to run besides the one that leads: an address, "" (any of them) or "*" (all)
 #
 # With three copies or more, all have a vote, so another leads if the one that does fails.
@@ -30,12 +33,21 @@ NEAR = 200  # how many entries a copy may lack that is to have a vote
 def _address(name):
     return name.partition("#")[0]
 
+def members(plan):
+    """Who is told of what is agreed on (raft.ray)."""
+    return {n: HEARS for n in plan["shadows"]} | plan["copies"]
+
 def asked(plan, what, value, n, move = None):
     """The plan, once somebody asked for that. move: of moves.ray, or None."""
     servers = plan["servers"]
     if what == "join" and value not in servers:
         was = [s for s in servers if _address(s) == _address(value)]
         return dict(plan, servers = [value if s in was else s for s in servers] if was else servers + [value])
+    if what == "shadow":
+        return dict(plan, shadows = [s for s in plan["shadows"] if _address(s) != _address(value)] + [value])
+    if what == "shadows":
+        # (only those of these addresses are wanted)
+        return dict(plan, shadows = [s for s in plan["shadows"] if _address(s) in value.split(",")])
     if what == "remove" and [s for s in servers if _address(s) != value]:
         return dict(plan, servers = [s for s in servers if _address(s) != value])
     if what == "backups":

@@ -2,6 +2,6 @@
 type Change = dict[at: int, group: int, kind: str, gives: str, gets: str, what: str, reason: str, then: str, back: bool]
 type Judged = dict[at: int, group: int, then: str, back: bool]
 type Move = dict[change: Change | None, judged: Judged | None, was: list[str], copies: list[str]]
-type Plan = dict[servers: list[str], backups: int, replace_after: int, balance: bool, moves: list[Change], wants: list[str], full: str, keeps: list[str], copies: dict[str, int]]
+type Plan = dict[servers: list[str], backups: int, replace_after: int, balance: bool, moves: list[Change], wants: list[str], full: str, keeps: list[str], copies: dict[str, int], shadows: list[str]]
 def asked(plan: Plan, what: str, value: str, n: int, move: Move | None) -> Plan
 def _move(plan: Plan, asked: Move) -> Plan

@@ -277,6 +277,17 @@ fn hash(key: []const u8) u32 {
     return std.hash.Fnv1a_32.hash(key);
 }
 
+/// A bit of v's hash, another for each group n. (That there was one is no reason for the next to be the same.)
+pub fn hashBit(v: []const u8, n: u32) bool {
+    var h = hash(v);
+    h ^= n *% 0x1e3779b1;
+    h ^= h >> 15;
+    h *%= 0x2c1b3c6d;
+    h ^= h >> 12;
+    h *%= 0x297a2d39;
+    return h >> 15 & 1 == 1;
+}
+
 test "keys" {
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();

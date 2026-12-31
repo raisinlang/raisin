@@ -18,6 +18,7 @@ const Raisin = @import("system.zig").Raisin;
 const Passer = @import("pass.zig").Passer;
 const keys_ = @import("keys.zig");
 const groups = @import("groups.zig");
+const divide = @import("divide.zig");
 const Front = groups.Front;
 const Group = groups.Group;
 const Cluster = clusters.Cluster;
@@ -37,18 +38,67 @@ const HOLDING = 2000; // ms: how long a request waits for a group that can't be 
 
 const Server = struct { address: []const u8, cores: u32, leaving: bool, rests: u32 = 0 };
 const Place = struct { copies: []const []const u8, founded: bool };
+/// A group that is divided, or was. (list.ray says what that is.)
+pub const Division = struct {
+    of: u32,
+    new: u32,
+    at: i64,
+    goes: []const []const u8 = &.{},
+    stays: []const []const u8 = &.{},
+    only: []const u8 = "",
+    named: u8 = 0,
+    going: bool = false,
+    done: bool = false,
+
+    pub fn split(d: *const Division) divide.Split {
+        return .{ .new = d.new, .goes = d.goes, .stays = d.stays, .only = d.only, .named = d.named };
+    }
+};
+
+/// The newest of these that group k is a half of: the new group's number, or 0.
+pub fn epochOf(all: []const Division, k: u32) u32 {
+    var out: u32 = 0;
+    for (all) |d| if (d.done and (d.of == k or d.new == k)) {
+        out = d.new;
+    };
+    return out;
+}
+
 /// cluster/list.ray's.
-pub const List = struct { split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, balance: bool = true, evens: bool = true, moves: []const copies.Moved = &.{}, servers: []const Server, groups: []const Place };
+pub const List = struct {
+    divisions: []const Division = &.{},
+    undivided: []const u8 = "",
+     split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, balance: bool = true, evens: bool = true, moves: []const copies.Moved = &.{}, servers: []const Server, groups: []const Place,
+
+    /// How many groups there were before any was divided: a key's hash is of these.
+    pub fn base(l: *const List) u32 {
+        return @intCast(l.groups.len - l.divisions.len);
+    }
+
+    /// The division that isn't done yet: there is one at a time.
+    pub fn pending(l: *const List) ?*const Division {
+        if (l.divisions.len == 0) return null;
+        const d = &l.divisions[l.divisions.len - 1];
+        return if (d.done) null else d;
+    }
+
+    // The first group that group k came of, by divisions.
+    fn rootOf(l: *const List, k: u32) u32 {
+        var at = k;
+        while (at > l.base()) at = l.divisions[at - l.base() - 1].of;
+        return at;
+    }
+};
 
 /// What a server says of itself: the groups that it leads, by number, who has each by now, itself first, and which of these only keep the journal.
-const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8), keeps: std.json.ArrayHashMap([]const []const u8) };
+const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8), keeps: std.json.ArrayHashMap([]const []const u8), half: std.json.ArrayHashMap([]const u8) = .{}, changing: bool = false };
 /// What it is told: who is there, and who leads each group, or "".
 const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const u8 = &.{}, release: []const u8 = "" };
 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
 const Asked = struct {
-    what: enum { text, remove, backups, replace_after, rest, split, balance, move, without },
+    what: enum { text, remove, backups, replace_after, rest, split, balance, move, without, divide },
     was: []const u8 = "", // of split: how it was until now
     name: []const u8 = "",
     n: u32 = 0,
@@ -100,6 +150,7 @@ pub const Fronts = struct {
     run_id: u32 = 0,
     fits: clusters.Fits = .{ .ask = fitsIn },
     opened: std.atomic.Value(bool) = .init(false), // does it take requests?
+    undivided: struct { at: i64 = 0, why: []const u8 = "" } = .{}, // why a group that is led here can't be divided, as it said (with mutex)
 
     fn lock(x: *Fronts) void {
         x.mutex.lockUncancelable(files.io);
@@ -385,7 +436,7 @@ pub const Fronts = struct {
                     q.text = try q.a.dupe(u8, got.text);
                     continue;
                 }
-                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n, if (q.what == .move) "" else q.was, Raw{ .text = if (q.what == .move) q.was else "null" } }) catch |e| return x.failed(r, e);
+                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n, if (q.what == .move or q.what == .divide) "" else q.was, Raw{ .text = if (q.what == .move) q.was else "null" }, Raw{ .text = if (q.what == .divide) q.was else "null" } }) catch |e| return x.failed(r, e);
                 q.why = try q.a.dupe(u8, got.why);
                 if (got.why.len == 0 and !try x.agrees(a, got.list.?)) q.why = "this server doesn't lead the others any more";
             }
@@ -480,6 +531,8 @@ pub const Fronts = struct {
             if (r.release.len > 0) release = r.release;
             for (r.has.map.keys()) |n| {
                 const i = std.fmt.parseInt(usize, n, 10) catch continue;
+                // (who leads the group that it still follows says that)
+                if (l.pending()) |d| if (d.new == i and !std.mem.startsWith(u8, r.half.map.get(n) orelse "", "divided")) continue;
                 if (i > 0 and i <= leads_.len) leads_[i - 1] = who;
             }
         }
@@ -496,7 +549,7 @@ pub const Fronts = struct {
         const x = of(w);
         const l = x.now();
         out.split = if (l) |y| y.split else "?"; // (there will be one)
-        out.groups = if (l) |y| @intCast(y.groups.len) else 0;
+        out.groups = if (l) |y| y.base() else 0;
         switch (q.op) {
             .about => {
                 if (!out.leads or q.text.len == 0 or l == null) return false;
@@ -545,8 +598,55 @@ pub const Fronts = struct {
                 if (q.op == .replace_after) try x.k.copies.?.ask(.replace_after, "", q.n);
                 return true;
             },
+            .divide => {
+                if (!x.leads() or l == null) {
+                    out.leads = false;
+                    return true;
+                }
+                try x.divides(a, q, out);
+                return true;
+            },
             else => return false,
         }
+    }
+
+    // Has the servers divide group q.n, if its program can be.
+    fn divides(x: *Fronts, a: Allocator, q: clusters.Question, out: *clusters.About) !void {
+        const How = struct { goes: []const []const u8 = &.{}, stays: []const []const u8 = &.{}, only: []const u8 = "", change: ?copies.Moved = null, judged: ?struct { at: i64, group: u32, then: []const u8, back: bool } = null };
+        const how = try std.json.parseFromSliceLeaky(How, a, q.text, .{ .ignore_unknown_fields = true });
+        const l = x.now().?;
+        const keys = x.f.keysNow();
+        const now_ = files.now();
+        const named: u8 = @intFromBool(keys.keys.len > 1);
+        for ([_]bool{ true, false }) |check| {
+            const half = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .of = q.n, .goes = how.goes, .stays = how.stays, .only = how.only, .named = named, .spreads = keys.spread != 0, .check = check, .at = @divFloor(now_, std.time.ns_per_ms), .when = @divFloor(now_, std.time.ns_per_s), .change = how.change, .judged = how.judged }, .{ .emit_strings_as_arrays = false })});
+            var y = Asked{ .what = .divide, .was = half, .a = a };
+            x.asks_(&y);
+            out.why = y.why;
+            if (y.why.len > 0) return;
+            if (!check) break;
+            const new: u32 = @intCast(l.groups.len + 1);
+            const split = try (divide.Split{ .new = new, .goes = how.goes, .stays = how.stays, .only = how.only, .named = named }).text(a, "", 0);
+            out.groups = new;
+            const until = clock() + 10_000;
+            while (true) : (pause(100)) {
+                if (clock() > until) {
+                    out.why = try std.fmt.allocPrint(a, "group {d} can't be reached", .{q.n});
+                    return;
+                }
+                const to = x.leaderOf(q.n);
+                if (to.len == 0) continue;
+                const got = clusters.questionTo(&x.k.pool, a, to, @intCast(q.n), x.k.key, .{ .op = .divides, .text = split }) catch continue;
+                if (!got.leads) continue;
+                if (got.why.len > 0) {
+                    out.why = try std.fmt.allocPrint(a, "group {d} can't be divided: {s}", .{ q.n, got.why });
+                    return;
+                }
+                out.text = got.text;
+                break;
+            }
+        }
+        say("servers: group {d} is to be divided: group {d} is to have half of it", .{ q.n, out.groups });
     }
 
     fn asks_(x: *Fronts, q: *Asked) void {
@@ -560,7 +660,7 @@ pub const Fronts = struct {
     // A connection for one of the groups here.
     fn connects(w: *Work, n: u16, fd: c.fd_t) void {
         const f = of(w).f;
-        if (n == 0 or n > f.groups.len) return;
+        if (n == 0 or n > f.all().len) return;
         clusters.hand(f.groups[n - 1].peers, fd) catch {};
     }
 
@@ -579,7 +679,7 @@ pub const Fronts = struct {
     fn cares(x: *Fronts) void {
         const k = x.k;
         const cores: u32 = @intCast(@import("load.zig").coresHere());
-        while (true) : (pause(EVERY)) {
+        while (true) : (pause(if (x.now()) |l| if (l.pending() != null) 20 else EVERY else EVERY)) {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const a = arena.allocator();
@@ -598,25 +698,49 @@ pub const Fronts = struct {
         const k = x.k;
         var has: std.ArrayList(u8) = .empty;
         var keeps: std.ArrayList(u8) = .empty;
+        var half: std.ArrayList(u8) = .empty;
         var release: []const u8 = ""; // of the last group, which goes over last
-        for (x.f.groups) |*g| {
-            if (!x.f.isHere(g)) continue;
-            const is = clusters.questionTo(&k.pool, a, k.address, @intCast(g.number), k.key, .{ .op = .about }) catch continue;
+        const pending = l.pending();
+        const last = l.groups.len - @intFromBool(pending != null);
+        for (x.f.all()) |*g| {
+            if (g.number > l.groups.len or !x.f.isHere(g)) continue;
+            const is = clusters.questionTo(&k.pool, a, k.address, @intCast(g.number), k.key, .{ .op = .about, .text = l.split }) catch continue;
             if (!is.leads or !is.takes) continue;
+            if (pending) |d| if (d.new == g.number) try half.print(a, "\"{d}\":\"divided {d}\"", .{ d.new, d.at });
+            if (pending != null and pending.?.of == g.number and is.epoch < pending.?.new) {
+                const d = pending.?;
+                const to = l.groups[d.new - 1].copies;
+                var there: std.ArrayList([]const u8) = .empty;
+                var only: std.ArrayList([]const u8) = .empty;
+                for (to, 0..) |s, i| for (is.shadows) |y| if (y.ready and eql(u8, y.address, s)) {
+                    try there.append(a, s);
+                    if (i > 1) try only.append(a, s); // (they run the program until then)
+                };
+                if (there.items.len > 0) try has.print(a, "{s}\"{d}\":{f}", .{ if (has.items.len > 0) "," else "", d.new, std.json.fmt(there.items, .{}) });
+                if (only.items.len > 0) try keeps.print(a, "{s}\"{d}\":{f}", .{ if (keeps.items.len > 0) "," else "", d.new, std.json.fmt(only.items, .{}) });
+                x.lock();
+                const why = if (x.undivided.at == d.at) x.undivided.why else "";
+                x.unlock();
+                try half.print(a, "\"{d}\":{f}", .{ d.new, std.json.fmt(try std.fmt.allocPrint(a, "{s} {d} {s}", .{ if (why.len > 0) "undivided" else "level", d.at, why }), .{}) });
+                const spare = for (is.shadows) |y| {
+                    if (!isIn(to, y.address)) break true;
+                } else false;
+                if (spare) x.arranges(g, .{ .op = .shadows, .text = try std.mem.join(a, ",", to) }, 0) else if (d.going and why.len == 0) x.arranges(g, .{ .op = .divide, .text = try d.split().text(a, "", 0) }, d.at);
+            } else if (is.shadows.len > 0 and (pending == null or pending.?.of != g.number)) x.arranges(g, .{ .op = .shadows }, 0);
             var by: std.ArrayList([]const u8) = .empty; // those that have it, this one first
             try by.append(a, k.address);
             for (is.plan.copies.map.keys(), is.plan.copies.map.values()) |name, y| {
                 const at = copies.addressOf(name);
                 if (y != .hears and !eql(u8, at, k.address)) try by.append(a, at);
             }
-            if (g.number == x.f.groups.len) release = x.f.releaseOf(a, g);
+            if (g.number == last) release = x.f.releaseOf(a, g);
             try has.print(a, "{s}\"{d}\":{f}", .{ if (has.items.len > 0) "," else "", g.number, std.json.fmt(by.items, .{}) });
             var only: std.ArrayList([]const u8) = .empty;
             for (is.plan.keeps) |name| try only.append(a, copies.addressOf(name));
             if (only.items.len > 0) try keeps.print(a, "{s}\"{d}\":{f}", .{ if (keeps.items.len > 0) "," else "", g.number, std.json.fmt(only.items, .{}) });
-            if (l.groups[g.number - 1].founded) try x.arrange(a, g, is, by.items, l.groups[g.number - 1].copies);
+            if (l.groups[g.number - 1].founded) x.arrange(g, is, by.items, l.groups[g.number - 1].copies);
         }
-        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"release\":{f},\"has\":{{{s}}},\"keeps\":{{{s}}}}}", .{ cores, x.run_id, std.json.fmt(release, .{}), has.items, keeps.items });
+        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"release\":{f},\"has\":{{{s}}},\"keeps\":{{{s}}},\"half\":{{{s}}},\"changing\":{}}}", .{ cores, x.run_id, std.json.fmt(release, .{}), has.items, keeps.items, half.items, x.f.changing.load(.acquire) });
         const answer = if (x.leads()) try x.hears(a, k.address, text) else blk: {
             const to = k.leader();
             if (to.len == 0) return;
@@ -635,7 +759,7 @@ pub const Fronts = struct {
 
     // A group that is led here is to have its copies at `to`, to be led by the first of these, and to run its program at the
     // second too. (One that it lacks joins by itself, once it is started there.)
-    fn arrange(x: *Fronts, a: Allocator, g: *Group, is: clusters.About, has: []const []const u8, to: []const []const u8) !void {
+    fn arrange(x: *Fronts, g: *Group, is: clusters.About, has: []const []const u8, to: []const []const u8) void {
         const own = x.k.address;
         const lacks = for (to) |s| {
             if (!isIn(has, s)) break true;
@@ -646,10 +770,14 @@ pub const Fronts = struct {
             const at = copies.addressOf(s);
             if (!isIn(to, at) and !eql(u8, at, own)) q = .{ .op = .remove, .name = at };
         };
-        if (q == null or g.arranges.swap(true, .acq_rel)) return;
-        _ = a;
-        const y = try gpa.create(Arranging);
-        y.* = .{ .x = x, .g = g, .q = .{ .op = q.?.op, .name = try gpa.dupe(u8, q.?.name) } };
+        if (q) |y| x.arranges(g, y, 0);
+    }
+
+    // Asks a group that is led here for that, one thing at a time. at: of the division that it is about.
+    fn arranges(x: *Fronts, g: *Group, q: clusters.Question, at: i64) void {
+        if (g.arranges.swap(true, .acq_rel)) return;
+        const y = gpa.create(Arranging) catch return g.arranges.store(false, .release);
+        y.* = .{ .x = x, .g = g, .at = at, .q = .{ .op = q.op, .name = gpa.dupe(u8, q.name) catch "", .text = gpa.dupe(u8, q.text) catch "" } };
         (std.Thread.spawn(.{ .stack_size = 1 << 20 }, Arranging.work, .{y}) catch return g.arranges.store(false, .release)).detach();
     }
 
@@ -657,14 +785,23 @@ pub const Fronts = struct {
     const Arranging = struct {
         x: *Fronts,
         g: *Group,
+        at: i64,
         q: clusters.Question,
 
         fn work(y: *Arranging) void {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
-            _ = clusters.questionTo(&y.x.k.pool, arena.allocator(), y.x.k.address, @intCast(y.g.number), y.x.k.key, y.q) catch {};
+            const x = y.x;
+            if (clusters.questionTo(&x.k.pool, arena.allocator(), x.k.address, @intCast(y.g.number), x.k.key, y.q)) |got| {
+                if (y.q.op == .divide and got.leads and got.why.len > 0) {
+                    x.lock();
+                    defer x.unlock();
+                    x.undivided = .{ .at = y.at, .why = std.mem.replaceOwned(u8, gpa, got.why, "\n", " ") catch "" };
+                }
+            } else |_| {}
             y.g.arranges.store(false, .release);
             gpa.free(y.q.name);
+            gpa.free(y.q.text);
             gpa.destroy(y);
         }
     };
@@ -676,7 +813,9 @@ pub const Fronts = struct {
             const l = x.now().?;
             if (x.opened.load(.acquire)) x.f.takesKeys(gpa, l.split) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
             if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| if (e != error.NotYet) say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
-            for (x.f.groups) |*g| {
+            x.f.has(l) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
+            for (x.f.all()) |*g| {
+                if (g.number > l.groups.len) continue; // (its division was called off)
                 const p = l.groups[g.number - 1];
                 if (!isIn(p.copies, x.k.address) or x.f.hasChild(g)) continue;
                 x.start(l, g, p) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
@@ -697,8 +836,12 @@ pub const Fronts = struct {
             try std.fmt.allocPrint(a, "--address={s}", .{x.k.address}),
             try std.fmt.allocPrint(a, "--cluster={s}", .{x.k.file.path}),
         });
-        if (!p.founded and eql(u8, p.copies[0], x.k.address)) try more.append(a, "--%founds");
-        try x.f.startGroup(a, g, more.items, x.pass);
+        const is_new = if (l.pending()) |d| d.new == g.number else false;
+        if (is_new) try more.append(a, try std.fmt.allocPrint(a, "--%half={d}", .{l.pending().?.of})) else if (!p.founded and eql(u8, p.copies[0], x.k.address)) try more.append(a, "--%founds");
+        const epoch = epochOf(l.divisions, g.number);
+        if (epoch > 0) try more.append(a, try std.fmt.allocPrint(a, "--%epoch={d}", .{epoch}));
+        try more.append(a, try std.fmt.allocPrint(a, "--%split={s}", .{l.split}));
+        try x.f.startGroup(a, g, l.rootOf(g.number), l.base(), more.items, x.pass);
         if (!x.f.begun) {
             // (the first alone, which may compile the program: the others find it done)
             x.f.waitUp(g);
@@ -750,7 +893,9 @@ pub const Fronts = struct {
     pub fn reaches(x: *Fronts) bool {
         const l = x.now().?;
         const t = x.tableNow();
-        for (x.f.groups, l.groups, 0..) |*g, p, i| {
+        const new = if (l.pending()) |d| d.new else 0;
+        for (x.f.all()[0..@min(l.groups.len, x.f.all().len)], l.groups[0..@min(l.groups.len, x.f.all().len)], 0..) |*g, p, i| {
+            if (g.number == new) continue;
             const led = i < t.leads.len and t.leads[i].len > 0;
             if (!led or isIn(p.copies, x.k.address) and !x.f.isHere(g) and p.founded == false) return false;
         }
