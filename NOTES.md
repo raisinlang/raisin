@@ -2509,6 +2509,10 @@ A server that stays away is replaced (`--replace-after`, 31 December 2026) as Go
 - A copy that came back after all the others that it knew had been replaced never learned that it was removed. It asks all servers of `--join` now.
 - The first server of `--join`, once it had become a spare without a copy, began anew alone with an empty journal. It notes that others have the journal
   before it lets its own go.
+- The lead went to a copy that lacked up to 100 events. When programs start on all cores, as when servers join, one took 20 ms for each, so requests were
+  refused after 2 s now and then (tests/groups_servers.mjs, "no copy of the server leads"). It has to be within 10 now.
+- A server that stopped could end while its answer to another server's request was still on its way, or while one more came: that failed with "error reading from
+  server: EOF". It now tells the others first that it takes no more, and waits until all is sent.
 - `files.read` gives nothing for the files of /proc and /sys, whose size is told as 0.
 - A leader whose only backup was killed right after the entry "that one is in step" waited for it for ever: that entry could count only with the
   other, and no member could be changed before it counted. Members without a vote can now be changed while the last such change waits (cluster/raft.ray, `may_change`).

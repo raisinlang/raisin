@@ -267,9 +267,19 @@ pub const Passer = struct {
     }
 
     pub fn serveBy(server: *h2.Server, l: *links.Link) void {
+        _ = joined.fetchAdd(1, .acq_rel);
+        defer _ = joined.fetchSub(1, .acq_rel);
         const both = pair() catch return;
         server.take(both[0]);
         join(l, both[1]);
+    }
+
+    // How many of those there are.
+    var joined: std.atomic.Value(usize) = .init(0);
+
+    /// This server ends (and takes no more of the others' requests): waits until what was answered is on its way to them.
+    pub fn sent(until: i64) void {
+        while (joined.load(.acquire) > 0 and clock() < until) copies.pause(2);
     }
 
     fn pair() ![2]c.fd_t {
