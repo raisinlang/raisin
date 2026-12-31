@@ -1,14 +1,14 @@
 tests/types/err_contagious_nonzero.ray:5:18: error: the return value of per() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-    5 |     return total // n
+    5 |     return total // n + 1
       |                  ^
 tests/types/err_contagious_nonzero.ray:9:14: error: the return value of off_by_one() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-    9 |     return a // c                       # c may be 0
+    9 |     return a // c + 1                   # c may be 0
       |              ^
 tests/types/err_contagious_nonzero.ray:12:11: error: the return value of reduced() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    12 |     a //= n
       |           ^
 tests/types/err_contagious_nonzero.ray:18:19: error: the return value of emptied() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   18 |         return 10 % len(xs)
+   18 |         return 10 % len(xs) + 1
       |                   ^
 tests/types/err_contagious_nonzero.ray:22:15: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
    22 |     if a // n > 2:                      # what `if` tests may not be None
@@ -20,7 +20,7 @@ tests/types/err_contagious_nonzero.ray:34:14: error: the return value of indexed
    34 |     return xs[i] + 3
       |              ^
 tests/types/err_contagious_nonzero.ray:36:20: error: the value of a lambda may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   36 | f = lambda a, d: a // d
+   36 | f = lambda a, d: a // d + 1
       |                    ^
 tests/types/err_contagious_nonzero.ray:37:12: error: the value of global 'half' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    37 | half = 100 // len([])

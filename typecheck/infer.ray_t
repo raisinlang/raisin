@@ -19,6 +19,6 @@ def _pb_check_value(st, fc, f: Field, x, whole: bool = ...)
 
 # what leaves (infer.ray, check_leaving): whether an expression is a None
 # that an operation made
-def _unhandled(st, path: str, e, depth: int = ...) -> bool
-def _unhandled_call(st, path: str, e, depth: int) -> bool
-def _origin(st, path: str, e, depth: int = ...) -> Any
+def _unhandled(st, path: str, e, depth: int = ..., returned: bool = ...) -> bool
+def _unhandled_call(st, path: str, e, depth: int, returned: bool) -> bool
+def _origin(st, path: str, e, depth: int = ..., returned: bool = ...) -> Any

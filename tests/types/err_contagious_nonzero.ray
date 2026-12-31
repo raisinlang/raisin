@@ -1,21 +1,21 @@
 # With contagious None (on here: the program has a reactive variable), x // d
-# and x % d by a d that may be 0 are T | None, which is an error where it
-# leaves, as xs[i] is (contagious_nonzero.ray says how d is known not to be 0).
+# and x % d by a d that may be 0 are T | None, as xs[i] is, and what is
+# computed from that is an error where it leaves (contagious_nonzero.ray says how d is known not to be 0).
 def per(total, n):
-    return total // n
+    return total // n + 1
 
 def off_by_one(a, b):
     c = b - 1
-    return a // c                       # c may be 0
+    return a // c + 1                   # c may be 0
 
 def reduced(a, n):
     a //= n
-    return a
+    return a + 1
 
 def emptied(xs):
     if xs:
         xs.pop()                        # xs may be empty again
-        return 10 % len(xs)
+        return 10 % len(xs) + 1
     return 0
 
 def tested(a, n):
@@ -33,7 +33,7 @@ def indexed(xs, i):
         return None
     return xs[i] + 3
 
-f = lambda a, d: a // d
+f = lambda a, d: a // d + 1
 half = 100 // len([])
 tick : 1
 print(per(1, 0), off_by_one(1, 1), reduced(1, 2), emptied([1]), tested(1, 0))

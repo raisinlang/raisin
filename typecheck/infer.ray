@@ -174,6 +174,8 @@ def var_binding(t, pos):
     b["case"] = False
     b["unhandled"] = False  # (assigned a None that an operation made: "What leaves")
     b["unhandled_by"] = []  # (the expressions it was assigned that did: _origin)
+    b["operated"] = False  # (the same, but not by an operation that may fail itself: what a def may return)
+    b["operated_by"] = []
     b["const_fact"] = None
     return b
 
@@ -3061,7 +3063,9 @@ def _not_none(st, fc, t, pos, what):
 # so (handled): None itself, `x ?? y` where y is, d.get(k), an optional
 # field or element, a variable assigned such a value, a parameter, or a call
 # of a def whose own result is optional (with no argument that may be
-# None). A None that an operation made or passed along (unhandled: x + 1 of
+# None). A def may also return as it is the None of an operation that may
+# fail (`return x // y`, `return xs[i]`; `q = x // y`, `return q`): it is
+# then in the def's type. Any other None that an operation made or passed along (unhandled: x + 1 of
 # an x that may be None, xs[i] that may fail, f(x) of such an x) is an
 # error there: "give a default (x ?? default), or ?? None to let it be
 # None". A parameter isn't left: a None passed to a def comes back out of
@@ -3083,11 +3087,12 @@ def _note(st, fc, e, t):
     if st["contagious"]:
         st["types_at"][_at_key(fc["mod"]["path"], e)] = t
 
-def _leaves(st, fc, e, t, what):
-    """Value e (an expression, of type t) leaves here: `what` it is."""
+def _leaves(st, fc, e, t, what, returned = False):
+    """Value e (an expression, of type t) leaves here: `what` it is.
+    returned: a def (or lambda) returns it (_unhandled)."""
     if st["contagious"]:
         _note(st, fc, e, t)
-        st["leaving"].append((fc["mod"]["path"], e, what))
+        st["leaving"].append((fc["mod"]["path"], e, what, returned))
 
 def _assigned_value(st, fc, b, e, t):
     """Local variable b (a binding) is assigned the value of expression e,
@@ -3186,10 +3191,13 @@ def _none_in(st, path, xs):
             return True
     return False
 
-def _unhandled(st, path, e, depth = 0):
+def _unhandled(st, path, e, depth = 0, returned = False):
     """Is e, an expression of module path, a value that may be None from an
     operation that made or passed along a None (see above)? Its type, and
-    the types of the expressions in it, as noted where they were inferred."""
+    the types of the expressions in it, as noted where they were inferred.
+    returned: e is what a def returns. The None of an operation that may
+    fail (`return x // y`, `return xs[i]`) is then its own to give, and in
+    its type; not one that an operation passed along (`x // y + 3`)."""
     if depth > 64:
         return False
     k = e["kind"]
@@ -3202,48 +3210,48 @@ def _unhandled(st, path, e, depth = 0):
         return False
     if k == "name":
         b = st["binds_at"].get(_at_key(path, e))
-        return type(b) != "NoneType" and b["kind"] == "var" and b["unhandled"]
+        return type(b) != "NoneType" and b["kind"] == "var" and (b["operated"] if returned else b["unhandled"])
     if k == "binop":
         op = e["op"]
         if op == "??":
-            return _unhandled(st, path, e["y"], depth + 1)
+            return _unhandled(st, path, e["y"], depth + 1, returned)
         if op == "and" or op == "or":
-            return _may_be_none_at(st, path, e["x"]) or _unhandled(st, path, e["y"], depth + 1)
-        return _none_in(st, path, [e["x"], e["y"]]) or _failed_at(st, path, e)
+            return _may_be_none_at(st, path, e["x"]) or _unhandled(st, path, e["y"], depth + 1, returned)
+        return _none_in(st, path, [e["x"], e["y"]]) or (not returned and _failed_at(st, path, e))
     if k == "unop":
         return _may_be_none_at(st, path, e["x"])
     if k == "cond":
         if _may_be_none_at(st, path, e["test"]):
             return True
-        return _unhandled(st, path, e["then"], depth + 1) or _unhandled(st, path, e["else_"], depth + 1)
+        return _unhandled(st, path, e["then"], depth + 1, returned) or _unhandled(st, path, e["else_"], depth + 1, returned)
     if k == "dot":
         return _may_be_none_at(st, path, e["x"])
     if k == "index":
         # (else an element or entry that is optional)
-        return _none_in(st, path, [e["x"], e["i"]]) or _failed_at(st, path, e)
+        return _none_in(st, path, [e["x"], e["i"]]) or (not returned and _failed_at(st, path, e))
     if k == "slice":
-        if _may_be_none_at(st, path, e["x"]) or _failed_at(st, path, e):
+        if _may_be_none_at(st, path, e["x"]) or (not returned and _failed_at(st, path, e)):
             return True
         for part in [e["lo"], e["hi"], e["step"]]:
             if type(part) != "NoneType" and _may_be_none_at(st, path, part):
                 return True
         return False
     if k == "call":
-        return _unhandled_call(st, path, e, depth)
+        return _unhandled_call(st, path, e, depth, returned)
     if k == "comp":
         return True  # (an iterable or a condition that may be None)
     return False
 
-def _unhandled_call(st, path, e, depth):
+def _unhandled_call(st, path, e, depth, returned):
     f = e["fn"]
     positional = [a["value"] for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""]
-    if _failed_at(st, path, e):
+    if not returned and _failed_at(st, path, e):
         return True
     if f["kind"] == "dot":
         if _may_be_none_at(st, path, f["x"]):
             return True
         if f["name"] in ("get", "setdefault", "pop") and len(positional) >= 2:
-            return _unhandled(st, path, positional[1], depth + 1)  # (the default)
+            return _unhandled(st, path, positional[1], depth + 1, returned)  # (the default)
         # (d.get(k): a None asked for; a method given a None, which isn't called)
         return f["name"] not in ("get", "setdefault", "pop") and _none_in(st, path, positional)
     if f["kind"] != "name":
@@ -3253,9 +3261,9 @@ def _unhandled_call(st, path, e, depth):
     if type(b) == "NoneType" or b["kind"] == "builtin":
         # (a builtin, or one that infer_call takes apart, not looked up)
         if f["id"] == "getattr" and len(positional) == 3:
-            return _unhandled(st, path, positional[2], depth + 1)
+            return _unhandled(st, path, positional[2], depth + 1, returned)
         if f["id"] in ("cast", "getattr") and positional:
-            return _unhandled(st, path, positional[0], depth + 1)  # (it keeps the None)
+            return _unhandled(st, path, positional[0], depth + 1, returned)  # (it keeps the None)
         return _none_in(st, path, [a["value"] for a in e["args"]])
     if b["kind"] != "fn":
         # (a function in a variable: None if it is, or if it is given one;
@@ -3265,9 +3273,10 @@ def _unhandled_call(st, path, e, depth):
     # optional (own_none_at)
     return _none_in(st, path, [a["value"] for a in e["args"]]) and not st["own_none_at"].get(_at_key(path, e), False)
 
-def _origin(st, path, e, depth = 0):
+def _origin(st, path, e, depth = 0, returned = False):
     """Where e's None (_unhandled) comes from: the operation that may fail,
-    or the value that may be None that one is done on (to point at)."""
+    or the value that may be None that one is done on (to point at).
+    returned: as _unhandled's."""
     if depth > 64:
         return e
     k = e["kind"]
@@ -3279,20 +3288,23 @@ def _origin(st, path, e, depth = 0):
     if k == "name":
         # (a local variable: where what it was assigned got its None)
         b = st["binds_at"].get(_at_key(path, e))
-        by = b["unhandled_by"] if type(b) != "NoneType" and b["kind"] == "var" else []
+        by = b["operated_by" if returned else "unhandled_by"] if type(b) != "NoneType" and b["kind"] == "var" else []
         if type(by) == "list" and len(by) > 0:
-            return _origin(st, path, by[0], depth + 1)
+            return _origin(st, path, by[0], depth + 1, returned)
         return e
-    if _failed_at(st, path, e):
+    if not returned and _failed_at(st, path, e):
         return e
     parts = []
     if k == "binop":
         if e["op"] == "??":
-            return _origin(st, path, e["y"], depth + 1)
+            return _origin(st, path, e["y"], depth + 1, returned)
         parts = [e["x"], e["y"]]
     elif k == "unop" or k == "dot":
         parts = [e["x"]]
     elif k == "cond":
+        for x in [e["then"], e["else_"]]:
+            if returned and _unhandled(st, path, x, depth + 1, True):
+                return _origin(st, path, x, depth + 1, True)
         parts = [e["test"], e["then"], e["else_"]]
     elif k == "index":
         parts = [e["x"], e["i"]]
@@ -3323,23 +3335,31 @@ def check_leaving(st):
     # (or one of another unhandled variable: until nothing changes)
     # (x op= y: an operation, unhandled if it may fail, or x or y be None)
     for path, b, x, y, fails in st["assigned_ops"]:
-        if fails or _none_in(st, path, [x, y]):
+        passed = _none_in(st, path, [x, y])
+        if fails or passed:
             b["unhandled"] = True
             b["unhandled_by"].append(y)
-    for _ in range(len(st["assigned"]) + 1):
+        if passed:
+            b["operated"] = True
+            b["operated_by"].append(y)
+    for _ in range(2 * len(st["assigned"]) + 1):
         changed = False
         for path, b, e in st["assigned"]:
             if not b["unhandled"] and _unhandled(st, path, e):
                 b["unhandled"] = True
                 b["unhandled_by"].append(e)
                 changed = True
+            if not b["operated"] and _unhandled(st, path, e, returned = True):
+                b["operated"] = True
+                b["operated_by"].append(e)
+                changed = True
         if not changed:
             break
-    for path, e, what in st["leaving"]:
-        if _unhandled(st, path, e):
+    for path, e, what, returned in st["leaving"]:
+        if _unhandled(st, path, e, returned = returned):
             t = _typed_at(st, path, e)
             shown = " (it is " + show(t) + ")" if type(t) != "NoneType" and e["kind"] != "tuple" else ""
-            o = _origin(st, path, e)  # (at what may be None, or may fail)
+            o = _origin(st, path, e, returned = returned)  # (at what may be None, or may fail)
             report(st, {"file": path, "pos": o["pos"], "role": what},
                    what + " may be None" + shown + " from an operation on a value that may be None, or one that may fail: " +
                    "give a default (x ?? default), or end it with ?? None to let it be None")
@@ -3374,7 +3394,7 @@ def _infer_stmt(st, fc, s):
             fc["lift"] = was
         pos = s["value"]["pos"] if type(s["value"]) != "NoneType" else s["pos"]
         if type(s["value"]) != "NoneType":
-            _leaves(st, fc, s["value"], t, "the return value of " + (d["name"] + "()" if d["kind"] == "fn" else "a lambda"))
+            _leaves(st, fc, s["value"], t, "the return value of " + (d["name"] + "()" if d["kind"] == "fn" else "a lambda"), True)
         if st["contagious"] and d["kind"] == "fn" and type(d.get("outer_ret")) != "NoneType" and is_con(resolve(t), "opt"):
             # a T | None returned by a def whose return type isn't declared:
             # as a def that may fail, it gives T or None (infer_def), so
@@ -5384,7 +5404,7 @@ def _infer_lambda(st, fc, e):
     body = e["body"]
     ret = infer_expr(st, lfc, body) if type(body) != "NoneType" else T_ANY  # (never None: the parser fails rather than give it)
     if type(body) != "NoneType":
-        _leaves(st, lfc, body, ret, "the value of a lambda")
+        _leaves(st, lfc, body, ret, "the value of a lambda", True)
     if lam["fails"]:
         ret = mk_opt(ret)
     return fn(params, ret, _ctx(fc, e["pos"], "a lambda"))
