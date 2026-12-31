@@ -7,7 +7,7 @@
 # haven't, or only some were upgraded, a rollback brings all to the same release: _back.
 
 load("../journal/journal.ray", "current_release", "int_of", "number", "str_of")
-load("../journal/recording.ray", "dict_of", "release_at")
+load("../journal/recording.ray", "dict_of", "made_of_release", "release_at")
 load("../system/apart.ray", "give")
 load("../system/host.ray", "json_decode", "json_encode")
 
@@ -20,7 +20,7 @@ def release_note(path):
         fail("%s.releases has no release" % path)
     n = int_of(cur["number"])
     before = release_at(path, n - 1)
-    return {"number": n, "made": str_of(cur["id"]), "before": str_of(before["id"]) if before is not None else "",
+    return {"number": n, "made": made_of_release(cur), "before": made_of_release(before) if before is not None else "",
             "date": str_of(cur["date"]), "back": cur.get("rolledBack") is not None}
 
 # ---- what the groups said: {group: struct(status, text)}
@@ -124,7 +124,7 @@ def _summary(said, of):
         for line in said[k].text.split("\n"):
             what = _between(line, "Roll back release ", " to release ")
             words = line.strip().split(" ")
-            counted = [c for c in _COUNTED if len(words) > 1 and c.startswith(words[1][:5])] if line.startswith("  ") and words[0].replace(",", "").isdigit() else []
+            counted = [c for c in _COUNTED if len(words) > 1 and c.startswith(words[1][:4])] if line.startswith("  ") and words[0].replace(",", "").isdigit() else []
             if what is not None:
                 to = line.partition(" to release ")[2].partition(" ")[0]
                 head = "Roll back release %s to release %s" % (what.partition(" ")[0], to)

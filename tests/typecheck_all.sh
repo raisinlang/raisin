@@ -35,7 +35,7 @@
 #                     test: examples/exchange/fix.binpb; the OMS:
 #                     examples/oms/oms.binpb), or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
-#   --host=serve      for the programs that a host calls (serve/*, session/*, release/*, system/*, journal/*, tests/files/main.ray: test_catch)
+#   --host=serve      for the programs that a host calls (serve/*, session/*, release/*, system/*, journal/*, cluster/*, tests/files/main.ray, tests/together.ray: test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
 #                     bin/raisin serve's default --templates)
@@ -92,7 +92,7 @@ one() {
   elif ls "$dir"/*.html > /dev/null 2>&1; then forms=--forms=$dir
   fi
   host=""
-  case "$src" in serve/*|session/*|release/*|system/*|journal/*|cluster/*|tests/files/main.ray) host=--host=serve ;; esac
+  case "$src" in serve/*|session/*|release/*|system/*|journal/*|cluster/*|tests/files/main.ray|tests/together.ray) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
   result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
   case " $DIALECT " in

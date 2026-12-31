@@ -5728,7 +5728,7 @@ event to the group of its FIELD:
   of a server without `--independent-by` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
 - `--upgrade` and `--rollback` are for all groups at once ("Upgrading a server", "Rolling back"). A backup is made
-  of each group by itself: `raisin serve --journal=FILE.group1 --backup=DIR/group1`, and so on.
+  of each group by itself: `raisin serve --journal=FILE.group1 --backup=DIR/group1`, and so on ([how](OPERATIONS_DETAILS.md#backing-up-and-restoring-a-cluster)).
 - Speed, on 4 cores that the 12 clients share: the exchange takes 900 orders a second whole, 1390 in 2 groups and 1400 in 3.
   Pages gain nothing from groups: 160 a second with 200 rows of 3 groups, and 267 whole; 877 that ask a component, and 1799 whole. With `--readers=2`: 288 and 1766.
   Each group takes the memory of a server: for the exchange about 450 MB at the start.

@@ -300,7 +300,8 @@ One server uses little more than one core, unless told otherwise.
   [the exchange](examples/exchange).
 - The events of a server that began without `--independent-by` can't be split later.
 - A program with users (a form that posts to `/user`) can't be split yet.
-- `--upgrade`, `--rollback`, `--backup` and `--restore` don't work with groups yet.
+- `--upgrade` and `--rollback` are given as ever, without `--independent-by`: [all groups](#upgrading-the-program) go over, one after another. A backup is made
+  [of each group](#backing-up-and-restoring-a-cluster).
 
 More: [Several cores](EXTENSIONS.md#several-cores), [Groups](EXTENSIONS.md#groups).
 
@@ -490,6 +491,14 @@ All other options need a restart.
    gets it when it is back.
 3. Then put the new files on the other servers too. A server that is started with others runs what the cluster runs, and says so.
 
+**With `--independent-by`,** on one server or several, all groups go over, those that a server leads one after another. For some seconds
+some groups run the old version and others the new one.
+
+- Put the new files on all servers first: each works out the new data of the groups that it leads.
+- All groups are checked before the first goes over. If one can't, none does.
+- If one fails after that, say because its server is lost, the command says which. Give it again, and the rest go over too. Or give
+  `--rollback`, and those that went over go back.
+
 **By a restart.** On one server, you can also stop it, replace the program and start it. That is the same
 upgrade, with the server down meanwhile. In a cluster it isn't: a server that finds other files runs what the others do,
 and says so, until `--upgrade`.
@@ -554,6 +563,9 @@ cluster has to run.
 
 **In a cluster,** give it once, on any server that has a copy. All go back at the same event.
 
+**With `--independent-by`,** all groups are checked first, and then go back one after another. The server has to run. If the command says that
+some haven't gone back, give it again: only those will.
+
 More: "Rolling back" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring one server
@@ -602,9 +614,50 @@ More: "Backup and restore" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring a cluster
 
-A server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
+**Without `--independent-by`,** a server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
 To restore, stop all servers, and move away `raisin-cluster` and all files that begin with `order.journal` on each. Restore the
 backup on the first, start it with `--join`, and have the others join it as [the first time](#starting-a-cluster).
+
+**With `--independent-by`,** `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
+`--backup=DIR order.ray` says so. So each group is backed up on its own, as in
+[one server's](#backing-up-and-restoring-one-server).
+
+**Back up**
+
+    for r in order.journal.group*.releases; do
+      j=${r%.releases}
+      raisin serve --journal=$j --backup=/backups/order/${j##*.}
+    done
+    cp order.journal.groups /backups/order/
+
+- With no more servers than `--backups` and one, each has every group, so any one will do. With
+  more, each has only some: run it on each, to a directory of its own.
+- `order.journal.groups` says how the events were split. It is needed to restore.
+- The groups are copied one after another, so not all at the same moment.
+- A server that is away has old copies, and one that groups are `on the way to` lacks some. Check
+  `--servers` first, and that there is a backup for each group.
+
+**Restore,** to a new cluster
+
+1. Stop all servers. On each, move away `raisin-cluster` and all files that begin with
+   `order.journal`.
+2. On the first server, beside the program:
+
+       cp /backups/order/order.journal.groups .
+       for b in /backups/order/group*; do
+         raisin serve --journal=order.journal.${b##*/} --restore=$b
+       done
+
+   If the servers were backed up to several directories, restore each group once, from the newest
+   backup of it. `--until="2026-12-24 14:05"` works here too: give the same time for all.
+3. Start it as [the first server](#starting-a-cluster), with the same `--independent-by` as before:
+
+       raisin serve --independent-by=symbol --join=10.0.0.1:7000 order.ray
+
+4. Copy the new `raisin-cluster` to the other servers, and start them. They get their data from
+   the first.
+
+Every group has to be there: one that is missing would begin empty.
 
 ## The files beside a program
 

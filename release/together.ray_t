@@ -5,4 +5,4 @@ def _together(said: dict[int, Said], of: int) -> str
 def _only(said: dict[int, Said], ks: list[int]) -> dict[int, Said]
 def _upgrade(up: dict[str, Any], of: int, rounds: list[dict[int, Said]], first: str) -> tuple[str, Asks, int]
 def _roll_back(option: str, of: int, rounds: list[dict[int, Said]], first: str) -> tuple[str, Asks, int]
-def all_groups(asked: str, of: int, rounds: list[list[list[Any]]], away: list[str]) -> dict[str, Any]
+def all_groups(asked: str, of: int, rounds: list[list[list[Any]]], away: list[str]) -> dict[text: str, ask: Asks, status: int]

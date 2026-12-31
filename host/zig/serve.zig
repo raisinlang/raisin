@@ -700,6 +700,7 @@ pub const Serve = struct {
             say("{s} needs the program, or --journal=FILE", .{if (o.backup.items.len > 0) "--backup and --restore" else "--rollback"});
             return 2;
         }
+        if (o.backup.items.len > 0 and !checks and try inGroups(a, o.journal)) return s.failed("the events of {s} are in groups, and each group is backed up by itself: --journal={s}.group1 and so on, without the program", .{ o.journal, o.journal });
         var argv: std.ArrayList([]const u8) = .empty;
         if (o.journal.len > 0 and (given or !checks)) try argv.append(a, try with(a, "--journal=", o.journal));
         try argv.appendSlice(a, o.backup.items);
@@ -1600,7 +1601,7 @@ pub const Serve = struct {
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
             if (starts(u8, y, z)) break;
-        } else try argv.append(a, y);
+        } else try argv.append(a, if (after(y, "--keys=")) |v| try with(a, groups.GROUP, v) else y);
         if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
         const mode = if (u.mode.len > 0) u.mode else o.mode;
         if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));

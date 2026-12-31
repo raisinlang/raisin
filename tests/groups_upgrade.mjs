@@ -27,7 +27,7 @@ const base = Number(process.env.GROUPS_UPGRADE_PORT ?? 18800);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const bad = (text) => {
-  if (!failed) console.log(`upgrading groups: FAIL: ${text}`);
+  if (!failed || process.env.GROUPS_UPGRADE_STEPS) console.log(`upgrading groups: FAIL: ${text}`);
   failed = true;
 };
 const same = (what, got, want) => {
@@ -200,6 +200,21 @@ step(said.text);
 if (said.code !== 0 || !said.text.includes("The events set aside are in")) bad(`the list accepted: ${JSON.stringify(said)}`);
 goneBack(2);
 await right("rolled back all the same", one, 2);
+// each group backed up while it runs; all of them restored, for another server
+const serve = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+said = await serve(`--backup=${dir}/backup`, `--journal=${one.journal}`);
+if (said.code !== 1 || !said.text.includes("each group is backed up by itself")) bad(`a backup of all groups: ${JSON.stringify(said)}`);
+const other = new Shop("other", base + 10, "--independent-by=symbol", "--groups=3");
+put(other.files, 2);
+writeFileSync(`${other.journal}.groups`, readFileSync(`${one.journal}.groups`));
+for (const k of [1, 2, 3]) for (const args of [[`--backup=${dir}/backup/group${k}`, `--journal=${one.journal}.group${k}`], [`--restore=${dir}/backup/group${k}`, `--journal=${other.journal}.group${k}`]]) {
+  said = await serve(...args);
+  if (said.code !== 0) bad(`${args}: ${JSON.stringify(said)}`);
+}
+if (!(await other.start())) bad(`it doesn't start with what was restored: ${readFileSync(other.log, "utf8").slice(-1000)}`);
+await right("restored", other, 2);
+await other.stop("SIGTERM");
+step("backed up and restored");
 put(one.files, 2);
 same("the exit status", await one.stop("SIGTERM"), 0);
 if (!(await one.start())) bad("it doesn't start again");
@@ -282,27 +297,35 @@ await until("four servers share the groups", () => settled(4), 60000);
 await orders(servers, 20);
 for (const s of servers) await right("four servers", s, v);
 
-// all go back, asked of the one that joined, while another is killed; and then
-// that is rolled back, with the kill at another moment
-for (const [wait, to] of [[1500, v - 1], [5000, v]]) {
-  const stop = load([servers[0], servers[3]]);
-  const asked = servers[3].rollback();
-  await sleep(wait);
-  await servers[1].stop("SIGKILL");
+// all go back, while the one that leads the first group is killed; and then
+// that is rolled back, with the kill in the middle of a switch
+const others = (i) => servers.filter((_, k) => k !== i);
+for (const [wait, to] of [[1500, v - 1], [0, v]]) {
+  // (the one that is killed leads the first group)
+  const [, name] = (await about()).match(/^(\S+)  leads (?:1|1,\S+) /m);
+  const i = names.indexOf(name);
+  const [beside, second, third] = others(i);
+  const stop = load([beside, second]);
+  const had = releases(servers[i], 1)[0];
+  const asked = beside.rollback();
+  if (wait > 0) await sleep(wait);
+  // (0: as soon as its group has gone back, when the others may not have heard that it did)
+  else for (const end = Date.now() + 20000; Date.now() < end && releases(servers[i], 1)[0] === had; ) await sleep(2);
+  await servers[i].stop("SIGKILL");
   said = await asked;
-  step(`rolled back, killed after ${wait} ms: ${said.code} ${said.text}`);
+  step(`rolled back, ${name} killed after ${wait > 0 ? `${wait} ms` : "its group went back"}: ${said.code} ${said.text}`);
   // (asked again only if some haven't, or it would bring back what went)
   if (said.code !== 0) {
-    said = await servers[3].rollback();
+    said = await beside.rollback();
     if (said.code !== 0) bad(`the rollback, asked again: ${JSON.stringify(said)}`);
   }
   await stop();
   if (to < v) goneBack(to);
   else charged.clear();
-  for (const s of [servers[0], servers[2], servers[3]]) await right(`rolled back to ${to}`, s, to);
-  if (!(await servers[1].start())) bad("the one that was killed doesn't start again");
+  for (const s of [beside, second, third]) await right(`rolled back to ${to}`, s, to);
+  if (!(await servers[i].start())) bad("the one that was killed doesn't start again");
   await until("four servers share the groups again", () => settled(4), 60000);
-  await right(`rolled back to ${to}, and started`, servers[1], to);
+  await right(`rolled back to ${to}, and started`, servers[i], to);
 }
 
 if (!failed) console.log(`upgrading groups: ok (${taken.size} orders; ${refused} refused after a kill)`);

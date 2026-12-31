@@ -1,0 +1,106 @@
+# together.ray — release/together.ray with made-up groups, any of which may fail when it is to go
+# over: asked again, or asked to go back, all come to run one release. All of it comes
+# from one number, so that a failure can be seen again.
+load("../journal/journal.ray", "int_of", "str_of")
+load("../journal/recording.ray", "dict_of")
+load("../release/together.ray", "all_groups")
+load("../system/host.ray", "json_decode", "json_encode")
+
+GROUPS = 4
+
+def new_random(seed):
+    state = [seed * 7919 + 17]
+    def random(n):
+        state[0] = (state[0] * 1103515245 + 12345) % 2147483648
+        return (state[0] // 65536) % n
+    return random
+
+def answer(w, k, line):
+    """What group k says: (status, text)."""
+    g = w["groups"][k - 1]
+    def runs(made, back):
+        w["time"] += 1
+        g.update({"number": g["number"] + 1, "made": made, "before": g["made"], "date": "2026-12-31T%d" % (100000 + w["time"]), "back": back})
+    if line == "--release?":
+        return 0, json_encode(g) + "\n"
+    what, _, rest = line.partition(" ")
+    asked = dict_of(json_decode(rest))
+    if what == "--upgrade":
+        if asked.get("check") is not None or g["made"] == str_of(asked["program"]):
+            return 0, "fine\n"
+        if w["random"](3) < w["bad"]:
+            return 1, "raisin: it was lost\n"
+        runs(str_of(asked["program"]), False)
+        return 0, "Upgraded, after 1.0 s.\nit was paused for 0.%d s.\n" % k
+    if int_of(asked["of"]) != g["number"]:
+        fail("group %d is to go back from release %d, and runs %d" % (k, int_of(asked["of"]), g["number"]))
+    if str_of(asked["option"]) == "--rollback=check":
+        return 0, "Roll back release %d to release %d. %d events since then.\n  %d apply\nCheck passed.\n" % (g["number"], g["number"] - 1, k, k)
+    if w["random"](3) < w["bad"]:
+        return 1, "raisin: it was lost\n"
+    runs(g["before"], True)
+    return 0, "Rolled back.\n"
+
+def ask(w, line):
+    rounds = []
+    for _ in range(9):
+        got = all_groups(line, GROUPS, rounds, [])
+        if not got["ask"]:
+            return got["status"], got["text"]
+        rounds.append([[k] + list(answer(w, k, l)) for k, l in got["ask"]])
+    fail("it doesn't end")
+
+def made(w):
+    return [g["made"] for g in w["groups"]]
+
+def until_done(w, line, what):
+    """Asks until it says that all is done. (At last nothing fails.)"""
+    text = ""
+    for n in range(12):
+        w["bad"] = int(n < 8)
+        status, text = ask(w, line)
+        if status == 0:
+            return n
+    fail("%s: it isn't done: %s" % (what, text))
+
+def world(seed):
+    w = {"random": new_random(seed), "time": 0, "bad": 0, "groups": [{"number": 1, "made": "v1", "before": "", "date": "2026-12-31T100000", "back": False} for _ in range(GROUPS)]}
+    status, text = ask(w, "--rollback")
+    if status != 1 or "none to go back to" not in text:
+        fail("the first release goes back: " + text)
+    was, retries, halves = "v1", 0, 0
+    for v in range(2, 8):
+        now = "v%d" % v
+        w["bad"] = 1
+        status, text = ask(w, "--upgrade " + json_encode({"program": now}))
+        some = [m for m in made(w) if m == now]
+        if (status == 0) != (len(some) == GROUPS):
+            fail("world %d: %s is said of %s" % (seed, text, made(w)))
+        if status != 0 and some and w["random"](2) == 0:
+            # those that went over go back
+            halves += 1
+            retries += until_done(w, "--rollback", "back from a half")
+            if made(w) != [was] * GROUPS:
+                fail("world %d: back from a part of %s: %s, not %s" % (seed, now, made(w), was))
+            retries += until_done(w, "--upgrade " + json_encode({"program": now}), "the upgrade after that")
+        elif status != 0:
+            retries += until_done(w, "--upgrade " + json_encode({"program": now}), "the upgrade")
+        if made(w) != [now] * GROUPS:
+            fail("world %d: upgraded to %s: %s" % (seed, now, made(w)))
+        # back, and that undone, any number of times
+        for turn in range(w["random"](4)):
+            retries += until_done(w, "--rollback", "the rollback")
+            want = was if turn % 2 == 0 else now
+            if made(w) != [want] * GROUPS:
+                fail("world %d: rolled back to %s: %s" % (seed, want, made(w)))
+        was = made(w)[0]
+    return retries, halves
+
+def main():
+    sums = [0, 0]
+    for seed in range(200):
+        a, b = world(seed)
+        sums = [sums[0] + a, sums[1] + b]
+    return "together: ok (200 worlds; asked again %d times, %d upgrades undone half way)" % (sums[0], sums[1])
+
+print(main())

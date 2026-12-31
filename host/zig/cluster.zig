@@ -1835,8 +1835,16 @@ pub const Cluster = struct {
                 say("copies: the journal didn't come from {s}: {s}", .{ k.from, files.why(e) });
                 pause(200);
                 const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 5000, &k.other_secret) catch null;
-                if (x) |y| k.from = try gpa.dupe(u8, y.leader);
-                continue;
+                if (x) |y| {
+                    k.from = try gpa.dupe(u8, y.leader);
+                    continue;
+                }
+                // (that one is gone, and the others may need this one's vote, which it can't give while it waits)
+                if (k.unlike or files.exists(try with(a, k.dir, "/whole"))) continue;
+                was.log.close();
+                try k.goOn((try Log.open(try with(k.a, k.dir, "/log"))) orelse return error.FileNotFound);
+                k.lacks.store(false, .release);
+                return;
             };
             break;
         }
