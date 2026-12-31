@@ -13,6 +13,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Using more cores](#using-more-cores)
   - [Choosing the field to split by](#choosing-the-field-to-split-by)
   - [Adding a key](#adding-a-key)
+- [Is it keeping up?](#is-it-keeping-up)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
 - [Failing over by hand](#failing-over-by-hand)
 - [A server that stays away](#a-server-that-stays-away)
@@ -343,6 +344,26 @@ A server that has data can get such a key later. Stop it, and start it with the 
 
 - The keys that there are stay first, in the same order.
 - It is refused, with the reason, if events that may be there already would now belong to another group.
+
+## Is it keeping up?
+
+    raisin serve --load order.ray
+
+It shows the last seven days, for one server or, asked on any of its machines, a cluster. It works at any time and disturbs nothing.
+([What each column means](EXTENSIONS.md#how-busy-a-server-is).)
+
+| What you see | What helps |
+| --- | --- |
+| One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
+| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups, which only a server that begins anew can have |
+| `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
+| One of the `busiest keys` has most of its group's events | A finer field: nothing divides one value of a key |
+| `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |
+| `for pages` is high | `--readers=N` |
+| `LOW: disk` | Make room, or get a bigger disk before it is full, as events are refused then |
+| `LOW: memory` | More memory, or fewer readers on that machine |
+
+Its first numbers are there a minute after the start.
 
 ## Starting, stopping and restarting
 
@@ -688,6 +709,7 @@ For `order.ray` with the journal `order.journal`. With `--independent-by`, each 
 | `order.journal.calls` | calls to other servers |
 | `order.journal.secret` | the key that signs logins |
 | `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
+| `order.journal.load`, `order.journal.load.now` | how busy the server was, for `--load`. They can be deleted |
 | `order.journal.lock` | keeps a second server away. It is empty |
 | `order.journal.groups` | how the events are split into groups |
 | `order.journal.servers.copies/` | which servers a cluster with groups has, and which groups each |

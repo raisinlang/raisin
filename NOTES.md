@@ -2520,11 +2520,16 @@ A server that stays away is replaced (`--replace-after`, 31 December 2026) as Go
   refused after 2 s now and then (tests/groups_servers.mjs, "no copy of the server leads"). It has to be within 10 now.
 - A server that stopped could end while its answer to another server's request was still on its way, or while one more came: that failed with "error reading from
   server: EOF". It now tells the others first that it takes no more, and waits until all is sent.
+  Two gaps were left, each hit once in some ten stops: a request that crossed with GOAWAY found the connection cut (the one that serves now leaves the end to the client, for 0.5 s), and
+  one sent on a connection that was just made (nothing is asked now before the other side has said something).
 - `files.read` gives nothing for the files of /proc and /sys, whose size is told as 0.
 - A leader whose only backup was killed right after the entry "that one is in step" waited for it for ever: that entry could count only with the
   other, and no member could be changed before it counted. Members without a vote can now be changed while the last such change waits (cluster/raft.ray, `may_change`).
 - With servers of unlike sizes, the lead of two groups could go back and forth for ever, and a move could leave a group without any copy that was there
   (cluster/placing.ray; found by trying some thousand clusters).
+
+**`--load`** was 1,000 lines of Go. The noting, minute by minute, is Zig (host/zig/load.zig), as it is done for each event; what is made of it, the weekly file and the tables is
+Raisin (load/report.ray, tests/load.mjs), started for the command alone. The files and the output are as Go's were.
 
 ## Quick native builds (December 2026)
 

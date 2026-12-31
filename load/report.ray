@@ -1,0 +1,266 @@
+# report.ray — what --load says: what the servers noted of how they do
+# (EXTENSIONS.md, "How busy a server is"), added up, for people.
+#
+# A line is a dict that host/zig/load.zig wrote: an hour of a group at a server, or of the server. Its
+# fields are said there; here all of them are in it.
+
+WAIT_STEPS = 40  # how many lengths of a client's wait are told apart, from 0.1 ms to 100 s
+DAY = 86400
+WEEK = 7 * DAY
+
+def _step_ms(i):
+    """The longest wait of a step."""
+    ms = 0.1
+    for _ in range(i):
+        ms *= 1.4125375446227544  # 10 ** (6 / WAIT_STEPS)
+    return ms
+
+def last_week(sources, now):
+    """The same without lines that are older."""
+    return [dict(of, lines = [n for n in of["lines"] if now - n["t"] < WEEK]) for of in sources]
+
+def _minutes(to, t, mins):
+    for i, v in enumerate(mins):
+        if v != 0:
+            to[t // 60 + i] = to.get(t // 60 + i, 0) + v
+
+def _group():
+    return {
+        # by minute (its number since 1970), where it is led
+        "events": {}, "busy": {}, "related": {}, "reads": {},
+        "waits": [0] * (WAIT_STEPS + 1), "longest": 0,
+        "keys": {}, "data": {}, "named": 0, "named_data": 0,
+        "led": "", "led_at": 0,  # the server that led it last
+    }
+
+def _server(name):
+    return {
+        "name": name if name else "this server", "cores": 0,
+        "own": {}, "other": {},  # thousandths of a core, by minute
+        "free": -1, "memory_all": 0,  # MB, the least in the week; -1: not known
+        "disk_free": -1, "disk_all": 0,  # ... in the last hour
+        "sizes": {},  # {group: {hour: MB that its files took}}
+        "last": 0,
+    }
+
+def _add_counts(to, counts):
+    for k in counts:
+        to[k["v"]] = to.get(k["v"], 0) + k["n"]
+
+def load_sum(sources):
+    """({group: what is known of it}, [what is known of each server]): see _group and _server.
+    sources: [{"server": its address, or "" for the only one, "lines"}]."""
+    groups, servers = {}, []
+    for of in sources:
+        s = _server(of["server"])
+        servers.append(s)
+        for n in of["lines"]:
+            t, k = n["t"], n["group"]
+            if k == 0:
+                _minutes(s["own"], t, n["own"])
+                _minutes(s["other"], t, n["other"])
+                s["cores"] = n["cores"] if n["cores"] > 0 else s["cores"]
+                for v in n["free"]:
+                    if v > 0 and (s["free"] < 0 or v < s["free"]):
+                        s["free"] = v
+                if t >= s["last"]:
+                    s["last"] = t
+                    s["memory_all"] = n["memory_all"] if n["memory_all"] > 0 else s["memory_all"]
+                    if n["disk_all"] > 0:
+                        s["disk_free"], s["disk_all"] = n["disk_free"], n["disk_all"]
+                continue
+            g = groups.setdefault(k, _group())
+            how = n["role"]
+            if how == "asked":
+                for i, v in enumerate(n["waits"]):
+                    if i <= WAIT_STEPS:
+                        g["waits"][i] += v
+                g["longest"] = max([g["longest"]] + n["longest"]) ?? None
+                _add_counts(g["keys"], n["keys"])
+                _add_counts(g["data"], n["data"])
+                g["named"] += n["of"]
+                g["named_data"] += n["of_data"]
+                continue
+            if how == "leads":
+                _minutes(g["events"], t, n["events"])
+                _minutes(g["busy"], t, n["busy"])
+                _minutes(g["related"], t, n["related"])
+                if t >= g["led_at"]:
+                    g["led"], g["led_at"] = of["server"], t
+            _minutes(g["reads"], t, n["reads"])
+            sizes = s["sizes"].setdefault(k, {})
+            sizes[t] = max(sizes.get(t, 0), n["disk"])
+    return groups, servers
+
+def in_bursts(by, all):
+    """The average of the busiest 1% of `all` minutes, of at least one."""
+    n = min(max(1, (all + 99) // 100), len(by))
+    if n == 0:
+        return 0.0
+    return sum(sorted(by.values(), reverse = True)[:n]) / n
+
+def wait_of(waits, longest, part):
+    """How many ms the given part of the clients waited at most, or -1: there were none."""
+    total, n = sum(waits), 0
+    for i, w in enumerate(waits):
+        n += w
+        if total > 0 and n >= part * total:
+            return min(float(longest), _step_ms(i)) if longest > 0 else _step_ms(i)
+    return -1.0
+
+def days_left(s):
+    """How many days the disk lasts, if the server's files grow as in the day of the last week in which
+    they grew fastest; -1: too little is known, or they don't."""
+    # (what a group had when it came here isn't growth)
+    grown = {}
+    for of in s["sizes"].values():
+        was = -1
+        for t in sorted(of):
+            grown[t] = grown.get(t, 0) + (of[t] - was if was >= 0 else 0)
+            was = of[t]
+    hours = sorted(grown)
+    if len(hours) < 2:
+        return -1
+    at, total = [], 0
+    for t in hours:
+        total += grown[t]
+        at.append(total)
+    most = 0
+    for i, t in enumerate(hours):
+        for j in range(i - 1, -1, -1):
+            if t - hours[j] > DAY:
+                break
+            most = max(most, at[i] - at[j])
+    span = hours[-1] - hours[0]
+    if span < DAY:
+        most = (most * DAY) // span
+    return s["disk_free"] // most if most > 0 else -1
+
+# ---- for people
+
+def _tenths(x):
+    n = int(x * 10 + 0.5)
+    return "%d.%d" % (n // 10, n % 10)
+
+def ms_text(ms):
+    if ms < 0:
+        return "-"
+    if ms < 10:
+        return _tenths(ms) + " ms"
+    if ms < 1000:
+        return "%d ms" % int(ms + 0.5)
+    return _tenths(ms / 1000) + " s"
+
+def mb_text(mb):
+    if mb >= 10 * 1024:
+        return "%d GB" % (mb // 1024)
+    if mb >= 1024:
+        return _tenths(mb / 1024) + " GB"
+    return "%d MB" % mb
+
+def _rate(n):
+    return _tenths(n) if n < 10 else str(int(n + 0.5))
+
+def _part(n, of):
+    return "%d%%" % int((100 * n) / of + 0.5)
+
+def _two(n):
+    return ("0" if n < 10 else "") + str(n)
+
+def day_text(t):
+    """The weekday of a time in seconds since 1970, of that zone."""
+    return ("Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday")[(t // DAY) % 7]
+
+def _busiest(counts, of):
+    """The first few of the values, with their share of all."""
+    if of == 0:
+        return ""
+    names = sorted(counts, key = lambda v: (-counts[v], v))[:2]
+    return ", ".join(["%s %d%%" % (v, min(100, (100 * counts[v]) // of)) for v in names if (100 * counts[v]) // of >= 1])
+
+def _spaces(n):
+    return "".join([" " for _ in range(n)])
+
+def _table(rows):
+    """Lines of cells below each other, the last of which begins where it does, and may be missing."""
+    n = max([len(r) for r in rows]) ?? 0
+    wide = [max([len(r[i]) for r in rows if i < len(r)]) ?? 0 for i in range(n - 1)]
+    return [("  " + "  ".join([x if i == n - 1 else _spaces(wide[i] - len(x)) + x for i, x in enumerate(r)])).rstrip() for r in rows]
+
+def load_text(sources, about, away, now, zone):
+    """What --load says. about: "3 servers, --independent-by=symbol, 8 groups, --backups=2"; away: the servers that
+    couldn't be asked; now: seconds since 1970; zone: how many more it is here."""
+    groups, servers = load_sum(last_week(sources, now))
+    hours, seen = {}, {}
+    for g in groups.values():
+        for t, n in g["events"].items():
+            hours[t // 60] = hours.get(t // 60, 0) + n
+            seen[t] = True
+    for s in servers:
+        for t in s["own"]:
+            seen[t] = True
+    missing = ["%s can't be asked: what it noted is left out" % a for a in away]
+    if not seen:
+        return "\n".join(["nothing is noted yet: that begins a minute after the start   " + about] + missing) + "\n"
+    first, last = min(seen), max(seen)
+    busiest = last // 60
+    for h in sorted(hours):
+        if hours[h] > hours.get(busiest, 0):
+            busiest = h
+    # (the minutes of it that are over, or have begun)
+    in_hour = max(1, len([t for t in seen if t // 60 == busiest]))
+    span = "last %d days" % ((last - first) // 1440 + 1)
+    if last - first < 48 * 60:
+        span = "last %d hours" % ((last - first) // 60 + 1)
+    if last - first < 60:
+        span = "last hour"
+    at = busiest * 3600 + zone
+    out = ["%s, busiest hour %s %s:%s   %s" % (span, day_text(at), _two((at % DAY) // 3600), _two((at % 3600) // 60), about)]
+
+    def hour_of(by):
+        return sum([v for t, v in by.items() if t // 60 == busiest])
+
+    related = [g for g in groups.values() if g["related"] or g["data"]] != []
+    reads = [g for g in groups.values() if g["reads"]] != []
+    keyed = related or [g for g in groups.values() if g["keys"]] != []
+    rows = [["group", "events/s", "busy", "in bursts"] + (["for the related key"] if related else []) + (["for pages"] if reads else []) + ["half within", "99% within", "longest", "busiest keys" if keyed else ""]]
+    waits, longest, total, most = [0] * (WAIT_STEPS + 1), 0, 0, 0.0
+    said = {k: "; ".join([x for x in (_busiest(g["keys"], g["named"]), _busiest(g["data"], g["named_data"])) if x]) for k, g in groups.items()}
+    wide = max([len(x) for x in said.values()]) ?? 0
+    for k in sorted(groups, key = lambda k: (-hour_of(groups[k]["busy"]), k)):
+        g = groups[k]
+        events, busy, bursts = hour_of(g["events"]), hour_of(g["busy"]), in_bursts(g["busy"], len(seen)) / 60000
+        most = max(most, bursts)
+        total += events
+        row = [str(k), _rate(events / (in_hour * 60)), _part(busy, in_hour * 60000), _part(bursts, 1)]
+        if related:
+            row.append(_part(hour_of(g["related"]), max(busy, 1)))
+        if reads:
+            row.append(_part(hour_of(g["reads"]), in_hour * 60000))
+        keys = said[k] + (_spaces(wide - len(said[k])) + ("  " if wide else "") + "led by " + g["led"] if g["led"] else "")
+        rows.append(row + [ms_text(wait_of(g["waits"], g["longest"], 0.5)), ms_text(wait_of(g["waits"], g["longest"], 0.99)), ms_text(g["longest"]), keys])
+        waits = [a + b for a, b in zip(waits, g["waits"])]
+        longest = max(longest, g["longest"])
+    # (how much more the busiest group, or server, could take)
+    for s in servers:
+        own, other = in_bursts(s["own"], len(seen)), in_bursts(s["other"], len(seen))
+        if own > 0 and s["cores"] * 1000 > other:
+            most = max(most, own / (s["cores"] * 1000 - other))
+    room = "room for %s times the events in bursts" % _rate(max(1 / most, 1.0)) if most > 0.001 else ""
+    rows.append(["all", _rate(total / (in_hour * 60)), "", ""] + ([""] if related else []) + ([""] if reads else []) + [ms_text(wait_of(waits, longest, 0.5)), ms_text(wait_of(waits, longest, 0.99)), ms_text(longest), room])
+    out += _table(rows) + [""]
+
+    rows = [["server", "cores in bursts", "of others", "memory left", "disk left", ""]]
+    for s in servers:
+        low, memory, disk = [], "-", "-"
+        if s["free"] >= 0:
+            memory = mb_text(s["free"])
+            if s["free"] < (s["memory_all"] * 15) // 100:
+                low.append("memory")
+        if s["disk_free"] >= 0:
+            days = days_left(s)
+            disk = mb_text(s["disk_free"]) + (", %d days" % days if 0 <= days and days < 1000 else "")
+            if s["disk_free"] < s["disk_all"] // 10 or (0 <= days and days < 3):
+                low.append("disk")
+        rows.append([s["name"], "%s of %d" % (_tenths(in_bursts(s["own"], len(seen)) / 1000), s["cores"]), _tenths(in_bursts(s["other"], len(seen)) / 1000), memory, disk, "LOW: " + ", ".join(low) if low else ""])
+    return "\n".join(out + _table(rows) + missing) + "\n"

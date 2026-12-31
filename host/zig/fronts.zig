@@ -80,7 +80,7 @@ pub const Fronts = struct {
     f: *Front,
     k: *Cluster = undefined,
     journal: []const u8, // the list's
-    work: Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = page_, .removed = removed, .spare = spare, .hands = hands, .asked = asked, .calls = calls, .group = connects },
+    work: Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = page_, .removed = removed, .spare = spare, .hands = hands, .noted = noted, .asked = asked, .calls = calls, .group = connects },
     inside: h2.Server = undefined, // for other fronts' requests
     first: ?List = null, // what the list begins with, if this server is the first
     backups: ?u32 = null, // what is to be from now on
@@ -483,6 +483,10 @@ pub const Fronts = struct {
             }
         }
         return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(Table{ .alive = alive.items, .leads = leads_, .release = release }, .{})});
+    }
+
+    fn noted(w: *Work, a: Allocator) anyerror![]const u8 {
+        return if (of(w).f.ledger) |l| l.all(a) else "[]";
     }
 
     // ---- what the servers ask each other
