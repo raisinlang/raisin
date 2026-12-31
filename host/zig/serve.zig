@@ -306,6 +306,7 @@ pub fn siteOf(a: Allocator, o: *Options) !?*const sites.Site {
     const about = try a.create(abouts.About);
     about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
     const site = &(about.site orelse return error.InvalidExe);
+    o.at = try where(a, o); // (while it is there: another may take its place)
     o.program = site.program;
     o.templates = site.templates;
     if (site.descriptor.len > 0) try o.compiler.append(a, try with(a, "--descriptor_set=", site.descriptor));
@@ -1968,7 +1969,7 @@ pub const Serve = struct {
         const o = &s.o;
         const journal = try with(a, "--journal=", o.journal);
         if (u.native != native) return s.failed("{s}", .{if (native) "the server is a native program, and so must the new one be (raisin build --serve), and run with --upgrade itself" else "the server isn't a native program: stop it, and start the new one with `raisin serve PROGRAM`, which has the journal go over to it"});
-        const n = if (native) Site{ .program = u.program } else try s.named(a, u);
+        const n = try s.named(a, u);
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
@@ -2018,10 +2019,9 @@ pub const Serve = struct {
             if (got.term != .exited or got.term.exited != 0) return s.failed("{s}\nNot upgraded: the copies of the server go on as before.", .{std.mem.trim(u8, got.stderr, "\n")});
             u.key = std.mem.trim(u8, got.stdout, " \n");
             u.asked = if (s.cluster) |k| k.address else "";
-            if (native) return std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(u, .{})}); // (its file is at the same place there)
             // (the files that this server was started with: those of the other one)
             const here = try s.named(a, u);
-            if (eql(u8, here.program, s.o.program)) u.program = "";
+            if (eql(u8, here.program, try where(a, &s.o))) u.program = "";
             if (eql(u8, here.templates, s.o.templates)) u.templates = "";
             if (eql(u8, here.descriptor, s.descriptor())) u.descriptor = "";
         }
@@ -2032,7 +2032,7 @@ pub const Serve = struct {
     // (the program compiled has them in it).
     fn named(s: *Serve, a: Allocator, u: live.Upgrade) !Site {
         const here = try files.resolve(a, ".");
-        var out = Site{ .program = s.o.program, .templates = s.o.templates, .descriptor = s.descriptor() };
+        var out = Site{ .program = try where(a, &s.o), .templates = s.o.templates, .descriptor = s.descriptor() };
         inline for (.{ "program", "templates", "descriptor" }) |f| {
             const asked = @field(u, f);
             if (asked.len > 0) {
@@ -2169,6 +2169,7 @@ pub const Serve = struct {
         const o = &s.o;
         const n = try s.named(a, u);
         o.program = try a.dupe(u8, n.program);
+        if (native) o.at = o.program;
         o.templates = try a.dupe(u8, n.templates);
         const set = if (n.descriptor.len > 0) try with(a, "--descriptor_set=", n.descriptor) else "";
         for ([_]*std.ArrayList([]const u8){ &o.run, &o.compiler }) |all| {

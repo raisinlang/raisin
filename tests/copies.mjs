@@ -46,6 +46,9 @@ const same = (what, got, want) => {
 };
 const [command, ...first_] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 const native = /native/.test(process.env.RAISIN_SERVE ?? "");
+const set = "--descriptor_set=examples/grpc/shop.binpb";
+// a program that is used soon is built by then, as others are when they are started
+const built = (file) => native && spawnSync(command, [...first_, set, file], { env: { ...process.env, NATIVE_ONLY: 1 }, stdio: "inherit" });
 const only = process.argv[2]; // (a part's name)
 const options = process.argv.slice(3); // (raisin serve's, for ledger)
 const running = new Set();
@@ -65,7 +68,7 @@ class Copies {
   start(i, extra = [], env = {}) {
     const log = openSync(`${dir}/${this.name}${i}.log`, "a");
     const p = spawn(command, [...first_,
-      `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
+      `--addr=localhost:${this.http[i]}`, set, `--journal=${this.journal(i)}`,
       `--join=localhost:${this.peers[0]}`, `--address=localhost:${this.peers[i]}`, `--cluster=${this.cluster}`,
       ...extra, ...this.args(this, i),
     ], { stdio: ["ignore", log, log], env: { ...process.env, ...env } });
@@ -166,8 +169,8 @@ class Copies {
   ask(i, ...options) {
     return new Promise((done) => {
       // (one built before is given what it is built with; bin/raisin takes the server's)
-      const set = native && options.some((x) => x.endsWith(".ray")) ? ["--descriptor_set=examples/grpc/shop.binpb"] : [];
-      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...set, ...options], { stdio: ["ignore", "pipe", "pipe"] });
+      const given = native && options.some((x) => x.endsWith(".ray")) ? [set] : [];
+      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...given, ...options], { stdio: ["ignore", "pipe", "pipe"] });
       let text = "";
       p.stdout.on("data", (d) => (text += d));
       p.stderr.on("data", (d) => (text += d));
@@ -366,7 +369,7 @@ async function caller() {
   // (its answers wait for a form)
   const [http, grpc] = [base + 20, base + 21];
   const log = openSync(`${dir}/server.log`, "a");
-  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn(command, [...first_, `--addr=localhost:${http}`, "--journal=none", set, `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("caller", base + 10, () => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=20s", "tests/grpc/caller.ray"]);
   // the first has a journal from when it was alone
@@ -694,6 +697,7 @@ give a Place_response:
     skus: []
 `);
     writeFileSync(`${at(i)}/index.html`, `<h1>${v}</h1><p $for="order">$order.customer $order.fee $order.after</p>`);
+    built(`${at(i)}/p.ray`);
   };
   const c = new Copies("upgrade", base + 90, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--backups_log=200", "--backups_check=50", `${at(i)}/p.ray`]);
   const up = (i, ...options) => c.ask(i, "--upgrade", ...options, `${at(i)}/p.ray`);

@@ -17,7 +17,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, symbols } from "./groups/exchange.mjs";
+import { Server, symbols, raisin, serve as own } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_upgrade";
@@ -87,11 +87,11 @@ class Shop extends Server {
   }
   // `raisin serve --rollback` beside it, as below
   rollback(how = "") {
-    return new Promise((done) => execFile("bin/raisin", ["serve", `--journal=${this.journal}`, `--rollback${how}`], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+    return new Promise((done) => execFile(raisin, [...own, `--journal=${this.journal}`, `--rollback${how}`], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
   }
   // `raisin serve --upgrade` beside it: {code, text}
   upgrade(program, ...args) {
-    return new Promise((done) => execFile("bin/raisin", ["serve", `--journal=${this.journal}`, ...(args.length > 0 ? args : ["--upgrade"]), program], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+    return new Promise((done) => execFile(raisin, [...own, `--journal=${this.journal}`, ...(args.length > 0 ? args : ["--upgrade"]), program], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
   }
 }
 const until = async (what, test, ms = 40000, about = () => "") => {
@@ -201,7 +201,7 @@ if (said.code !== 0 || !said.text.includes("The events set aside are in")) bad(`
 goneBack(2);
 await right("rolled back all the same", one, 2);
 // each group backed up while it runs; all of them restored, for another server
-const serve = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+const serve = (...args) => new Promise((done) => execFile(raisin, [...own, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
 said = await serve(`--backup=${dir}/backup`, `--journal=${one.journal}`);
 if (said.code !== 1 || !said.text.includes("each group is backed up by itself")) bad(`a backup of all groups: ${JSON.stringify(said)}`);
 const other = new Shop("other", base + 10, "--independent-by=symbol", "--groups=3");
@@ -230,7 +230,7 @@ charged.clear();
 const N = 4; // groups
 const names = [20, 21, 22, 23].map((i) => `localhost:${base + i}`);
 const servers = names.map((n, i) => new Shop(`s${i + 1}`, base + 2 + i * 2, ...(i === 0 ? ["--independent-by=symbol", `--groups=${N}`] : []), "--backups_timeout=1s", `--join=${names[0]}`, `--address=${n}`, `--cluster=${dir}/cluster`));
-const about = () => new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
+const about = () => new Promise((done) => execFile(raisin, [...own, `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
 const settled = async (many) => {
   const text = await about();
   const all = [...text.matchAll(/ leads (\S+)  backs up (\S+)(?:  keeps the journal of (\S+))?$/gm)];

@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols } from "./groups/exchange.mjs";
+import { Server, enter, symbols, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_failover";
@@ -29,7 +29,7 @@ const names = [0, 1].map((i) => `localhost:${base + 20 + i}`);
 const servers = names.map((name, i) => new Server(dir, `s${i + 1}`, base + 2 * i, "--backups_timeout=1s", `--address=${name}`, `--join=${names[0]}`,
   `--cluster=${dir}/cluster`, ...(i === 0 ? ["--independent-by=symbol", `--groups=${N}`] : [])));
 const log = (s) => readFileSync(s.log, "utf8");
-const command = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+const command = (...args) => new Promise((done) => execFile(raisin, [...serve, `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
 // how many groups each leads, and has in all: [[leads, all], ...]; or null while some are on their way
 const has = async () => {
   const { text } = await command("--servers");

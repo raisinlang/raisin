@@ -12,7 +12,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
+import { Server, enter, symbols, trade, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const top = "out/groups_divide";
@@ -52,7 +52,7 @@ class Cluster {
     }));
   }
   command(...args) {
-    return new Promise((done) => execFile("bin/raisin", ["serve", `--join=${this.names}`, `--cluster=${this.dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+    return new Promise((done) => execFile(raisin, [...serve, `--join=${this.names}`, `--cluster=${this.dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
   }
   async until(what, test, ms = 60000) {
     for (const end = Date.now() + ms; !(await test()); await sleep(200)) if (Date.now() > end) {
