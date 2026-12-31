@@ -1,6 +1,6 @@
 // What tests/groups.mjs and tests/groups_servers.mjs share: servers of the
 // exchange (examples/exchange), its messages, and some trading.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { openSync, readFileSync } from "node:fs";
 import http2 from "node:http2";
 
@@ -8,6 +8,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // what serves: bin/raisin serve, or RAISIN_SERVE (tests/native_serve.sh)
 export const [raisin, ...serve] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
 export const native = /native/.test(raisin);
+// a native server's file is made where the program is written, as the others' are read there
+export const built = (file) => native && spawnSync(raisin, [...serve, file], { env: { ...process.env, NATIVE_ONLY: 1 }, stdio: "ignore" });
 export const running = new Set();
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 

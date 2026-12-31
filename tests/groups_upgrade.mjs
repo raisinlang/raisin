@@ -17,7 +17,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, symbols, native, raisin, serve as own } from "./groups/exchange.mjs";
+import { Server, symbols, built, native, raisin, serve as own } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_upgrade";
@@ -53,6 +53,7 @@ give a total:
 `);
   writeFileSync(`${at}/index.html`, `<h1>version ${v}</h1><i $for="charge">$charge.symbol $charge.qty $charge.fee</i><p $for="total">$total.symbol $total.fees</p>
 <form method="post" action="/order"><input name="symbol" required><input name="qty" type="number" required></form>`);
+  built(`${at}/shop.ray`);
   return `${at}/shop.ray`;
 }
 

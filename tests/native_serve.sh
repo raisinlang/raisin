@@ -29,7 +29,7 @@ flock 9
 [ -x "$kept" ] || "$root/bin/raisin" build --serve --mode=play $build "$file" -o "$kept" || exit
 exec 9>&-
 # (what a test writes there is upgraded where it is)
-case "$file" in out/*)
+case "${file#"$root/"}" in out/*)
   own=${file%.ray}
   rm -f "$own"
   ln "$kept" "$own" 2> /dev/null || cp "$kept" "$own"

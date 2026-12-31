@@ -124,7 +124,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
 they print. tests/native_releases.sh tests what native programs do with releases,
-and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh.
+and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh, and those of
+several servers and of groups by tests/native_cluster.sh.
 
 ### Quick builds (a trial)
 
