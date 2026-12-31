@@ -294,6 +294,7 @@ BUILTINS = {
     "_pb_utf8_ok": (1, 1),
     "_f32": (1, 1),
     "_float_bits": (1, 1),
+    "_finite": (1, 1),
     "_float_from_bits": (1, 1),
     "_float_text": (2, 2),
     "_pb_descriptor_set": (0, 0),
@@ -382,6 +383,7 @@ SIMPLE_BUILTINS = {
     "_pb_utf8_ok": "rt_pb_utf8_ok",
     "_f32": "rt_f32",
     "_float_bits": "rt_float_bits",
+    "_finite": "rt_finite",
     "_float_from_bits": "rt_float_from_bits",
     "_float_text": "rt_float_text",
     "_pb_descriptor_set": "rt_pb_fds",  # added by compile_program
@@ -943,11 +945,14 @@ def gen_binop(mc, fc, e):
     return callat(mc, e["pos"], arith_fn(mc, op_), gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
 
 def arith_fn(mc, op_):
-    """The runtime function of binary operator op_. With contagious None, /
-    follows IEEE 754 (x / 0 is +inf, -inf or nan), as no other failure
-    could be handled by checking the divisor first. So it does in the prelude."""
-    if op_ == "/" and type(mc) != "NoneType" and (mc["contagious_none"] or mc["mod"].get("prelude", False)):
-        return "rt_div_ieee"
+    """The runtime function of binary operator op_. A program's floats are all
+    finite, but with --starlarkcompat (rt_finite); the prelude's / follows
+    IEEE 754 (x / 0 is +inf, -inf or nan)."""
+    if type(mc) != "NoneType":
+        if mc["mod"].get("prelude", False):
+            return "rt_div_ieee" if op_ == "/" else ARITH[op_]
+        if mc["contagious_none"] and op_ in ("+", "-", "*", "/", "//"):
+            return ARITH[op_] + "_fin"
     return ARITH[op_]
 
 def gen_cond(mc, fc, e):
@@ -1860,8 +1865,10 @@ def gen_toplevel_def_stmt(mc, fc, s):
 def aug_fn(aug, mc = None):
     """The runtime function of augmented assignment `aug` ("+=", ...)."""
     op_ = aug[:-1]
-    if op_ == "+" or op_ == "|":
-        return {"+": "rt_iadd", "|": "rt_ior"}[op_]
+    if op_ == "|":
+        return "rt_ior"
+    if op_ == "+":
+        return "rt_iadd" + arith_fn(mc, op_).removeprefix("rt_add")
     return arith_fn(mc, op_)
 
 def gen_augassign(mc, fc, s):
@@ -2386,6 +2393,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     add_func(m, "main", [], [], seq(
         call("rt_base"),
         gset("g_prelude._CASES", cases),
+        gset("finite", i32(0 if starlarkcompat else 1)),
         gset("g_prelude._PR_CASES", gget("False" if starlarkcompat else "True")),
         gset("pb_fds", new("Bytes", i32(0), field("Str", "b", S(m, fds if type(fds) != "NoneType" else "")))),
         call("init0"),

@@ -974,6 +974,9 @@ def _mt_unary(fn, args, kwargs):
     return _mt_args(fn, args, kwargs, 1, 1)[0]
 
 # ---------------------------------------------------------------- the module
+#
+# _finite: but with --starlarkcompat, a result that is inf or nan is an error
+# (math.sqrt(-1), math.log(0)): the caller gets None.
 
 def _mod_math__ceil(*args, **kwargs):
     return _mt_to_int("ceil", args, kwargs, _mt_ceil)
@@ -983,81 +986,81 @@ def _mod_math__floor(*args, **kwargs):
 
 def _mod_math__copysign(*args, **kwargs):
     x, y = _mt_args("copysign", args, kwargs, 2, 2)
-    return _mt_copysign(x, y)
+    return _finite(_mt_copysign(x, y))
 
 def _mod_math__fabs(*args, **kwargs):
-    return _mt_abs(_mt_unary("fabs", args, kwargs))
+    return _finite(_mt_abs(_mt_unary("fabs", args, kwargs)))
 
 def _mod_math__mod(*args, **kwargs):
     x, y = _mt_args("mod", args, kwargs, 2, 2)
-    return _mt_mod(x, y)
+    return _finite(_mt_mod(x, y))
 
 def _mod_math__pow(*args, **kwargs):
     x, y = _mt_args("pow", args, kwargs, 2, 2)
-    return _mt_pow(x, y)
+    return _finite(_mt_pow(x, y))
 
 def _mod_math__remainder(*args, **kwargs):
     x, y = _mt_args("remainder", args, kwargs, 2, 2)
-    return _mt_remainder(x, y)
+    return _finite(_mt_remainder(x, y))
 
 def _mod_math__round(*args, **kwargs):
-    return _mt_round(_mt_unary("round", args, kwargs))
+    return _finite(_mt_round(_mt_unary("round", args, kwargs)))
 
 def _mod_math__exp(*args, **kwargs):
-    return _mt_exp(_mt_unary("exp", args, kwargs))
+    return _finite(_mt_exp(_mt_unary("exp", args, kwargs)))
 
 def _mod_math__sqrt(*args, **kwargs):
-    return _mt_sqrt(_mt_unary("sqrt", args, kwargs))
+    return _finite(_mt_sqrt(_mt_unary("sqrt", args, kwargs)))
 
 def _mod_math__acos(*args, **kwargs):
-    return _mt_acos(_mt_unary("acos", args, kwargs))
+    return _finite(_mt_acos(_mt_unary("acos", args, kwargs)))
 
 def _mod_math__asin(*args, **kwargs):
-    return _mt_asin(_mt_unary("asin", args, kwargs))
+    return _finite(_mt_asin(_mt_unary("asin", args, kwargs)))
 
 def _mod_math__atan(*args, **kwargs):
-    return _mt_atan(_mt_unary("atan", args, kwargs))
+    return _finite(_mt_atan(_mt_unary("atan", args, kwargs)))
 
 def _mod_math__atan2(*args, **kwargs):
     y, x = _mt_args("atan2", args, kwargs, 2, 2)
-    return _mt_atan2(y, x)
+    return _finite(_mt_atan2(y, x))
 
 def _mod_math__cos(*args, **kwargs):
-    return _mt_cos(_mt_unary("cos", args, kwargs))
+    return _finite(_mt_cos(_mt_unary("cos", args, kwargs)))
 
 def _mod_math__hypot(*args, **kwargs):
     x, y = _mt_args("hypot", args, kwargs, 2, 2)
-    return _mt_hypot(x, y)
+    return _finite(_mt_hypot(x, y))
 
 def _mod_math__sin(*args, **kwargs):
-    return _mt_sin(_mt_unary("sin", args, kwargs))
+    return _finite(_mt_sin(_mt_unary("sin", args, kwargs)))
 
 def _mod_math__tan(*args, **kwargs):
-    return _mt_tan(_mt_unary("tan", args, kwargs))
+    return _finite(_mt_tan(_mt_unary("tan", args, kwargs)))
 
 def _mod_math__degrees(*args, **kwargs):
-    return 360 * _mt_unary("degrees", args, kwargs) / 6.283185307179586  # 2 * Pi
+    return _finite(360 * _mt_unary("degrees", args, kwargs) / 6.283185307179586)  # 2 * Pi
 
 def _mod_math__radians(*args, **kwargs):
-    return 6.283185307179586 * _mt_unary("radians", args, kwargs) / 360  # 2 * Pi
+    return _finite(6.283185307179586 * _mt_unary("radians", args, kwargs) / 360)  # 2 * Pi
 
 def _mod_math__acosh(*args, **kwargs):
-    return _mt_acosh(_mt_unary("acosh", args, kwargs))
+    return _finite(_mt_acosh(_mt_unary("acosh", args, kwargs)))
 
 def _mod_math__asinh(*args, **kwargs):
-    return _mt_asinh(_mt_unary("asinh", args, kwargs))
+    return _finite(_mt_asinh(_mt_unary("asinh", args, kwargs)))
 
 def _mod_math__atanh(*args, **kwargs):
-    return _mt_atanh(_mt_unary("atanh", args, kwargs))
+    return _finite(_mt_atanh(_mt_unary("atanh", args, kwargs)))
 
 def _mod_math__cosh(*args, **kwargs):
-    return _mt_cosh(_mt_unary("cosh", args, kwargs))
+    return _finite(_mt_cosh(_mt_unary("cosh", args, kwargs)))
 
 def _mod_math__sinh(*args, **kwargs):
-    return _mt_sinh(_mt_unary("sinh", args, kwargs))
+    return _finite(_mt_sinh(_mt_unary("sinh", args, kwargs)))
 
 def _mod_math__tanh(*args, **kwargs):
-    return _mt_tanh(_mt_unary("tanh", args, kwargs))
+    return _finite(_mt_tanh(_mt_unary("tanh", args, kwargs)))
 
 def _mod_math__log(*args, **kwargs):
     v = _mt_args("log", args, kwargs, 1, 2)
@@ -1066,10 +1069,10 @@ def _mod_math__log(*args, **kwargs):
         _error("division by zero")
     d = _mt_log(base)
     # (d is 0 only for base 1; Starlark's x / 0.0 would fail)
-    return _mt_log(v[0]) / d
+    return _finite(_mt_log(v[0]) / d)
 
 def _mod_math__gamma(*args, **kwargs):
-    return _mt_gamma(_mt_unary("gamma", args, kwargs))
+    return _finite(_mt_gamma(_mt_unary("gamma", args, kwargs)))
 
 _MT_IMPLS = {
     "acos": _mod_math__acos,

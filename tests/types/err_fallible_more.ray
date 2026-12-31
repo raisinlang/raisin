@@ -19,6 +19,9 @@ def shifted_in_place(n):
 def means(total, n):
     return [int(total / n), int(100 * (total / n)), math.floor(total / n), math.ceil(-(total / n))]
 
+def math_calls(x, y, d):
+    return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+
 def times(s):
     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
 

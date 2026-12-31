@@ -69,6 +69,10 @@ _O_HASATTR = 19
 _PR_STATE = _obj_new(_K_STATE, {"pool": None})
 _PR_MODULE = _obj_new(_K_MODULE, None)
 
+# what a message can hold, though no float of the program is one (_pr_to_value1)
+_PR_INF = _float_from_bits(0x7FF0000000000000)
+_PR_NAN = _float_from_bits(0x7FF8000000000001)
+
 def _proto_module():
     return _PR_MODULE
 
@@ -445,11 +449,11 @@ def _pr_default(f):
         if s == None:
             v = 0.0
         elif s == "inf":
-            v = float("inf")
+            v = _PR_INF
         elif s == "-inf":
-            v = float("-inf")
+            v = -_PR_INF
         elif s == "nan":
-            v = float("nan")
+            v = _PR_NAN
         else:
             v = float(s)
         return _f32(v) if t == _T_FLOAT else v
@@ -608,7 +612,11 @@ def _pr_to_value(f, v, frozen):
     return _pr_to_value1(f, v, frozen)
 
 def _pr_to_value1(f, v, frozen):
-    """The Starlark value of a stored scalar or element (toStarlark1)."""
+    """The Starlark value of a stored scalar or element (toStarlark1). An
+    infinity or nan stays in the message, but reads as None, as a program's
+    floats are finite (but with --starlarkcompat)."""
+    if _PR_CASES and type(v) == "float" and v - v != 0.0:
+        return None
     if f["is_msg"]:
         return _pr_message_obj(v, frozen)
     if f["type"] == _T_ENUM:
@@ -727,7 +735,10 @@ def _pr_to_proto(f, v):
             return float(v), None
     elif t == _T_FLOAT:
         if tv == "float" or tv == "int":
-            return _f32(v), None
+            v = _f32(v)
+            if _PR_CASES and v - v != 0.0:
+                return None, "too large for a float field"
+            return v, None
     elif f["is_msg"]:
         md = f["msg"]
         if _obj_kind(v) == _K_MESSAGE:
@@ -2470,8 +2481,8 @@ def _pt_tok_float(tok, bits):
         return None
     v = None
     if tok["attrs"] == _PT_LITERAL:
-        v = {"nan": float("nan"), "inf": float("inf"), "infinity": float("inf"), "-inf": float("-inf"),
-             "-infinity": float("-inf")}.get(tok["raw"].lower())
+        v = {"nan": _PR_NAN, "inf": _PR_INF, "infinity": _PR_INF, "-inf": -_PR_INF,
+             "-infinity": -_PR_INF}.get(tok["raw"].lower())
     elif tok["attrs"] == _PT_NUMBER:
         t = tok["str"]
         if tok["numkind"] == _PT_HEXN:

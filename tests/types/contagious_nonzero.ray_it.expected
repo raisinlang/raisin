@@ -25,6 +25,6 @@ def assigned[T: FloorDiv[U, V], U: (int, float), V](a: T, n: U) -> V:
 def next[T: (int, float)](x: T) -> T
 ops: list[(total: Any | None, n: Any | None) -> int]
 f: [T: FloorDiv[U, int], U](a: T, d: U) -> int
-def halves(n: float) -> float
+def halves(n: float) -> float | None
 tick: int
 tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

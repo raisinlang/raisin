@@ -4,9 +4,12 @@ tests/types/err_contagious_literals.ray:2:9: error: int() can't read "zz" (base 
 tests/types/err_contagious_literals.ray:3:9: error: int() can't read "12" (base 2)
     3 | b = int("12", 2)
       |         ^
-tests/types/err_contagious_literals.ray:4:11: error: float() can't read "1e"
-    4 | c = float("1e")
-      |           ^
+tests/types/err_contagious_literals.ray:4:12: error: float() can't read "1e"
+    4 | c = [float("1e"), float("inf")]
+      |            ^
+tests/types/err_contagious_literals.ray:4:25: error: float() can't read "inf"
+    4 | c = [float("1e"), float("inf")]
+      |                         ^
 tests/types/err_contagious_literals.ray:5:9: error: chr(1114112): not a Unicode code point (at most 0x10FFFF)
     5 | d = chr(1114112)
       |         ^
@@ -40,4 +43,4 @@ tests/types/err_contagious_literals.ray:14:20: error: suffix of .endswith(): exp
 tests/types/err_contagious_literals.ray:15:10: error: list[int] is not hashable: it can't be a dict key or a set element
    15 | n = hash([1])
       |          ^
-14 type errors in tests/types/err_contagious_literals.ray
+15 type errors in tests/types/err_contagious_literals.ray

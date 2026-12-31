@@ -1,6 +1,6 @@
 # typecheck/facts.ray — what the checker knows about a number's value, for
-# what can't fail (EXTENSIONS.md, "Facts about numbers"): `x // d` and
-# `x % d` by a d that can't be 0, `xs[i]` by an i in range.
+# what can't fail (EXTENSIONS.md, "Facts about numbers"): `x / d`, `x // d`
+# and `x % d` by a d that can't be 0, `xs[i]` by an i in range.
 #
 # A fact is {lo, los, hi, his, nz}: d >= lo (d > lo if los), d <= hi (d < hi
 # if his), and, if nz, d != 0. A bound that isn't known is None; no fact at
@@ -19,6 +19,7 @@ def point(v):
 
 NONZERO = fact(nz = True)
 NONNEG = fact(lo = 0)
+POSITIVE = fact(lo = 0, los = True)
 
 def nonzero(f):
     """Does fact f rule out 0?"""
@@ -32,6 +33,20 @@ def nonzero(f):
     if type(hi) != "NoneType" and (hi < 0 or (hi == 0 and f["his"])):
         return True
     return False
+
+def at_least(f, n):
+    """Does fact f say that the number is n or more?"""
+    if type(f) == "NoneType":
+        return False
+    lo = f["lo"]
+    return type(lo) != "NoneType" and lo >= n
+
+def above(f, n):
+    """Does fact f say that the number is more than n?"""
+    if type(f) == "NoneType":
+        return False
+    lo = f["lo"]
+    return type(lo) != "NoneType" and (lo > n or lo == n and f["los"])
 
 def _some(f):
     """f, or None if it tells nothing."""
@@ -137,6 +152,14 @@ def _big(f):
     """Is |x| >= 1 for each x of fact f (a product with it can't underflow
     to 0)?"""
     return type(f) != "NoneType" and ((type(f["lo"]) != "NoneType" and f["lo"] >= 1) or (type(f["hi"]) != "NoneType" and f["hi"] <= -1))
+
+def div(a, b):
+    """a / b, a float: only its sign (it may be too small, and so 0)."""
+    if type(a) == "NoneType" or type(b) == "NoneType":
+        return None
+    if at_least(a, 0) and above(b, 0):
+        return NONNEG
+    return None
 
 def mul(a, b, ints = False):
     """The fact of a * b (ints: both are ints, whose product of nonzero
