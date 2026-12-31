@@ -1373,16 +1373,19 @@ Unless the program is checked with `--starlarkcompat`:
 - An operation that can fail on values of the right types, depending on
   the data, is *fallible*, and its result is `T | None`. Examples:
   indexing (except a tuple by a literal int, or a sequence by an index
-  known to be in range, below), `//` and `%` by what may be 0, `int` and
+  known to be in range, below), `//` and `%` by what may be 0, a shift by a
+  count that may be negative or too large, a call with `*xs` or `**d`,
+  `time.parse_time` of a text not written out, `int` and
   `float` of a string, `min` and
   `max` of a sequence that may be empty, `.index`, `.pop` without a
   default, `getattr` without a default, `%` formatting with a format not
   written out, unpacking a list, and `fail`. A `def` that contains one,
   or that unpacks a possibly-None value, returns `T | None`.
 - `/` does not fail. It follows IEEE 754:
-  `x / 0` is `+inf`, `-inf` or `nan`. A shift by a negative or too large
-  count, and `int` (or `math.floor`, `math.ceil`) of an infinity or nan,
-  fail at run time, without a None in the type. The functions of `math` give
+  `x / 0` is `+inf`, `-inf` or `nan`. `int`, `math.floor` and `math.ceil`
+  fail on those. They are fallible where the division is written in their
+  argument and the divisor may be 0 (`int(total / n)`); otherwise they fail at
+  run time, without a None in the type. The functions of `math` give
   `nan` or an infinity for a domain error (`math.sqrt(-1)`).
 - `//` and `%` (a number's `%`, not formatting), and `//=` and `%=`, are
   fallible unless the divisor is known not to be 0. It is if it is:

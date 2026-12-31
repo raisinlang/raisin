@@ -1,0 +1,38 @@
+# A failure of a function of module time or math is a None of that call, as
+# a builtin's is: ?? replaces it where it is called, inside a def too (and
+# so do a call with *xs, a shift and a division of a duration).
+def add(a, b):
+    return a + b
+
+def spread(xs):
+    return add(*xs) ?? 7
+
+def shifted(n):
+    return (1 << n) ?? 7
+
+def rounded(a, n):
+    return [int(a / n) ?? 7, math.floor(a / n) ?? 7, math.ceil(a / n) ?? 7]
+
+def when(s):
+    return time.parse_time(s).year ?? 7
+
+def long(s):
+    return time.parse_duration(s) ?? "unread"
+
+def there(s):
+    return [time.from_timestamp(0).in_location(s) ?? "no zone", time.time(year = 2020, location = s) ?? "no zone"]
+
+def shared(n):
+    return (time.hour / n) ?? "none"
+
+def told(s):
+    t = time.parse_time(s)
+    return "unread" if t is None else "read"
+
+print(spread([1]), spread([1, 2]), shifted(-1), shifted(3))
+print(rounded(1, 0), rounded(3, 2))
+print(when("zz"), when("2020-01-01T00:00:00Z"), long("zz"), long("2s"))
+print(there("No/Zone"), shared(0), shared(2), told("zz"), told("2020-01-01T00:00:00Z"))
+
+n : 0
+bad : long(str(n)) == "unread"
