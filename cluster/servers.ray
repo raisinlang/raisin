@@ -5,6 +5,7 @@
 #   servers   their names, HOST:PORT#ID, in the order that they came. One that lost its files
 #             comes back with another ID, as it doesn't know any more whom it voted for
 #   backups   how many of them are to have a copy besides the one that leads (--backups)
+#   replace_after  how many ms one with a copy can be away until another gets one in its place, or 0: for ever
 #   copies    {name: whether it has a vote, or what counts waits for it (raft.ray's VOTES, STEP)}
 #
 # With three copies or more, all have a vote, so another leads if the one that does fails.
@@ -28,12 +29,15 @@ def asked(plan, what, value, n):
         return dict(plan, servers = [s for s in servers if _address(s) != value])
     if what == "backups":
         return dict(plan, backups = n)
+    if what == "replace_after":
+        return dict(plan, replace_after = n)
     return plan
 
-def next_plan(plan, me, lead, lacks, away):
+def next_plan(plan, me, lead, lacks, away, lost = []):
     """The plan that is to follow, one change of the copies at a time, or the same. me leads.
     lead: the one that is to have a vote, to lead next, or "". lacks: {name: how many entries that copy
-    hasn't said yet that it has}, of those that have said something. away: those that don't answer."""
+    hasn't said yet that it has}, of those that have said something. away: those that don't answer.
+    lost: those of them that haven't for so long that others are to have their copies."""
     servers, copies = plan["servers"], plan["copies"]
     near = [n for n in copies if n != me and n not in away and lacks.get(n, NEAR + 1) <= NEAR]
     want = min(len(servers), plan["backups"] + 1)
@@ -59,17 +63,26 @@ def next_plan(plan, me, lead, lacks, away):
     new = [n for n in near if copies[n] != VOTES]
     if by_itself and new and len(voters) + len(new) > 2:
         return but(new[0], VOTES)
+    lost = [n for n in lost if n in copies and n != me]
+    if len(voters) > 3:
+        # (for the rest to go on when another fails; with three it would make no difference)
+        for name in lost:
+            if copies[name] == VOTES:
+                return but(name, HEARS)
     for name, is_ in copies.items():
         if name == me or is_ == VOTES and (by_itself or name == lead):
             continue
         should = STEP if name in near else HEARS
         if is_ != should:
             return but(name, should)
-    if len(copies) < want:
+    if len(copies) - len(lost) < want:
         for name in servers:
             if name not in copies:
                 return but(name, HEARS)
     if len(copies) > want:
         others = [n for n in servers if n in copies and n != me]
+        if lost:
+            # (not before those in their place have all, as they are still needed for what counts)
+            return but(lost[-1]) if len([n for n in others if n in near]) + 1 >= want else plan
         return but(([n for n in others if n not in near] or others)[-1])
     return plan

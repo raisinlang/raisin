@@ -73,6 +73,7 @@ const Data = extern struct { source: ?*anyopaque = null, read: *const fn (*Sessi
 const DATA = 0;
 const HEADERS = 1;
 const GOAWAY = 7;
+const LINGERS = 500; // ms
 const END_STREAM = 1;
 const DEFERRED = -508;
 const FAILED = -902;
@@ -417,26 +418,50 @@ pub const Conn = struct {
         _ = c.write(conn.wakes[1], "w", 1);
     }
 
+    // A new one, to a server: does that say anything? (Nothing is asked before: if it ends just then, no request is
+    // lost that it may have taken.)
+    fn greets(conn: *Conn) bool {
+        conn.lock();
+        conn.flush();
+        conn.unlock();
+        var p = [_]c.pollfd{.{ .fd = conn.fd, .events = c.POLL.IN, .revents = 0 }};
+        const until = clock() + 5000;
+        while (clock() < until) {
+            if (c.poll(&p, 1, @intCast(@max(1, until - clock()))) <= 0) continue;
+            var b: [1]u8 = undefined;
+            const n = c.recv(conn.fd, &b, 1, c.MSG.PEEK | c.MSG.DONTWAIT);
+            if (n > 0) return true;
+            if (n == 0 or c.errno(n) != .INTR and c.errno(n) != .AGAIN) return false;
+        }
+        return true;
+    }
+
     /// Its thread: until the connection ends. busy: is counted down by a server's.
     fn work(conn: *Conn) void {
         const began_at = clock();
         var greeted = !conn.serves;
+        var lingers: i64 = 0; // until when
         const buf = gpa.alloc(u8, 1 << 16) catch return conn.finish();
         defer gpa.free(buf);
         while (true) {
             conn.lock();
             conn.flush();
             const waits = conn.out.items.len > 0;
-            const over = conn.broken or nghttp2_session_want_read(conn.session) == 0 and nghttp2_session_want_write(conn.session) == 0 and !waits or
+            const broken = conn.broken;
+            const over = broken or nghttp2_session_want_read(conn.session) == 0 and nghttp2_session_want_write(conn.session) == 0 and !waits or
                 conn.going and conn.streams.count() == 0 and !waits;
             conn.unlock();
-            if (over) break;
+            // (one that takes no more leaves the end to the client: a request that crosses with GOAWAY would find the
+            // connection cut, and couldn't tell that it wasn't taken)
+            if (over and (broken or !conn.serves)) break;
+            if (over and lingers == 0) lingers = clock() + LINGERS;
+            if (lingers > 0 and clock() >= lingers) break;
             var p = [_]c.pollfd{
                 .{ .fd = conn.fd, .events = c.POLL.IN | (if (waits) @as(i16, c.POLL.OUT) else 0), .revents = 0 },
                 .{ .fd = conn.wakes[0], .events = c.POLL.IN, .revents = 0 },
             };
             // (one that never says that it is HTTP/2 holds nothing)
-            const r = c.poll(&p, 2, if (greeted) -1 else 1000);
+            const r = c.poll(&p, 2, if (lingers > 0) @intCast(@max(1, lingers - clock())) else if (greeted) -1 else 1000);
             if (r < 0 and c.errno(r) != .INTR) break;
             if (!greeted and clock() - began_at > 10_000) break;
             if (p[1].revents != 0) {
@@ -696,8 +721,13 @@ pub const Server = struct {
         };
         conn.ordered = s.ordered;
         s.mutex.lockUncancelable(files.io);
-        s.conns.put(gpa, conn, {}) catch {};
+        const late = s.closing.load(.acquire);
+        if (!late) s.conns.put(gpa, conn, {}) catch {};
         s.mutex.unlock(files.io);
+        if (late) { // (the other side tries again, elsewhere)
+            conn.hangUp();
+            return conn.drop();
+        }
         const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, one, .{ s, conn }) catch {
             s.forget(conn);
             conn.drop();
@@ -728,7 +758,9 @@ pub const Server = struct {
 
     /// No request is taken any more; the connections end with those that they have.
     pub fn close(s: *Server) void {
+        s.mutex.lockUncancelable(files.io);
         s.closing.store(true, .release);
+        s.mutex.unlock(files.io);
         _ = c.shutdown(s.fd, c.SHUT.RDWR);
         s.goAway();
     }
@@ -816,7 +848,12 @@ pub const Target = struct {
     fn connect(t: *Target) void {
         var buf: [512]u8 = undefined;
         var why: []const u8 = "";
-        const conn: ?*Conn = if (if (t.dials) |d| d(t) else dial(t.address, &buf, &why)) |fd| Conn.create(fd, false, t.handler) catch null else null;
+        var conn: ?*Conn = if (if (t.dials) |d| d(t) else dial(t.address, &buf, &why)) |fd| Conn.create(fd, false, t.handler) catch null else null;
+        if (conn) |x| if (!x.greets()) {
+            x.hangUp();
+            x.drop();
+            conn = null;
+        };
         t.mutex.lockUncancelable(files.io);
         t.connecting = false;
         var waiting = t.waiting;

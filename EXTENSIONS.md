@@ -5798,7 +5798,14 @@ it on to the group's. A client may use one, or all.
   nobody leads one of its groups. One that is only stopped (SIGTERM) hands over the groups that it leads, and keeps its place.
   The files of a group that has gone to other servers are put aside, in FILE.groupK.left. Nothing reads them.
   A removed server that is started again joins as a new one, also if `raisin-cluster` names only itself: it noted where the others were.
-- A server that stays away isn't replaced by itself: remove it, and the others get the copies that are missing.
+- **A server that stays away** is replaced after five minutes (`--replace-after`), if there are more servers than each group needs: four or
+  more with two backups, three or more with one. Then others get the copies that it had, two groups at a time, and any one server can fail again.
+  - `--servers` says it: `10.0.0.7:7000  away since ..., others get what it has 5m after`.
+  - When the server is back, it gets its share again. What it had is put aside, as when a group moves.
+  - With too few servers its groups go on without it, and stop if another of their servers fails. A server that joins gets the missing copies.
+  - With one backup, only a lost backup is replaced. A group whose *leader* is lost waits for it, or for `--failover`, as the
+    backup might lack an event. Then it gets another backup.
+  - With `--backups=0` nobody else has the events, so its groups wait.
 - A group with two backups goes on while two of its three servers are there. When two servers
   fail, the groups that are on both take no events, and their
   requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
@@ -5818,7 +5825,7 @@ it on to the group's. A client may use one, or all.
 - Code: host/zig/fronts.zig (the list of the servers, which is one more log), cluster/list.ray and cluster/placing.ray (who gets what), host/zig/cluster.zig (the connections, each of which says
   its group first). Tests: tests/groups_servers.mjs, in which one server becomes four and then three
   under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
-  raisin-cluster; tests/groups_related_servers.mjs; tests/groups_failover.mjs; tests/groups_keys.mjs; tests/placing.ray. It hasn't
+  raisin-cluster; tests/groups_related_servers.mjs; tests/groups_failover.mjs; tests/groups_lost.mjs, with servers that stay away; tests/groups_keys.mjs; tests/placing.ray. It hasn't
   been run on several machines.
 
 ### A disk that is nearly full
@@ -5838,6 +5845,41 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
 
 So no event fails halfway, and nothing that was answered is lost. Code: host/zig/room.zig. Test:
 tests/room.mjs, which tells the server what is free (`RAISIN_ROOM=FILE`).
+
+### How busy a server is
+
+Every server with a journal notes how it does, minute by minute, for seven days. `raisin serve --load oms.ray`
+says it, for a server alone (running or not) and for a cluster:
+
+    $ raisin serve --load oms.ray
+    last 7 days, busiest hour Tuesday 09:00   3 servers, --independent-by=order_id --related-by=symbol, 2 groups, --backups=2
+      group  events/s  busy  in bursts  for the related key  half within  99% within  longest busiest keys
+          2       182   52%        81%                  40%       4.0 ms       40 ms    2.1 s O17 4%, O9 1%; ACME 44%, BOLT 9%  led by a.example:7000
+          1        96   31%        43%                  61%       2.8 ms       11 ms   203 ms O4 2%; ACME 44%, BOLT 9%          led by b.example:7000
+        all       278                                              4.0 ms       40 ms    2.1 s room for 1.2 times the events in bursts
+
+             server  cores in bursts  of others  memory left  disk left
+     a.example:7000         3.1 of 4        0.2       2.2 GB  41 GB, 90 days
+     b.example:7000         2.4 of 4        0.0       6.1 GB  6.0 GB, 2 days LOW: disk
+
+- `events/s`, `busy` and `for pages` are of the week's hour with the most events. **Busy** is the part of the time in which the group's
+  leader works on events, one after another: at 100% clients queue. **In bursts** is that in the busiest 1% of all minutes.
+- `for the related key`: the part of the busy time that went to events that name only the related key, which each group
+  takes. If it is high, `--spread` may help.
+- `half within`, `99% within` and `longest`: how long clients waited for an answer that isn't a page or a stream, in the whole week, the way between servers
+  included. An event that every group takes counts in each.
+- `busiest keys`: the independent key's, then the related key's, with their part of the requests that named one, counted by
+  the server that the request came to. With several independent keys the field is said too: `account=ann 9%`.
+- `room for` is how much more the busiest group, or server, could take in bursts.
+- `of others`: the cores that programs other than this server took. `memory left` is the least in the week, and `disk
+  left` what there is now, and how long it lasts if the server's files grow as on the day on which they grew fastest.
+  `LOW` is said under 15% of the memory, or 10% of the disk or 3 days.
+
+It costs an event a few counters. The numbers are in `JOURNAL.load`, a line of JSON for each group and hour, and the last hour's in
+`JOURNAL.load.now`, written each minute (host/zig/load.zig; `Line` says what the fields are; load/report.ray adds them up). They are no part of the state: both can be deleted at any time, and
+each server has only its own. What a server noted is missing while it is away. Except on Linux, cores and memory
+aren't known. With `--mode=play`, or without a journal, nothing is noted.
+A server that `raisin build --serve` made notes it too, and `bin/raisin serve --load` says it. Test: tests/load.mjs.
 
 ## Names that something outside refers to
 
@@ -6138,7 +6180,9 @@ from then on the first too:
     is lost, so are the events since the last `--backup`. The other servers only pass requests on.
   - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
   - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
-- Every backup runs the program too, and any can lead at once. A server more than these has no copy until one of the others is removed.
+- Every backup runs the program too, and any can lead at once. A server more than these has no copy until one of the others is removed, or
+  is away for five minutes: then it gets that one's, which becomes such a spare when it is back.
+  `--replace-after=1h` waits longer, and `off` for ever. Like `--backups`, it is given to any one server when it starts, and holds for all.
 - The copy that leads answers requests, takes the forms and makes
   the calls to other servers. Its program works on each line of the journal (a request,
   a form, a reply) while the copies are sent it, and nothing that comes of it leaves

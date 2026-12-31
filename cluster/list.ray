@@ -4,6 +4,7 @@
 #
 #   split     how the events are split (host/zig/keys.zig)
 #   backups   of each group, if there are as many other servers
+#   replace_after  how many ms a server can be away until others get its copies, or 0: for ever
 #   servers   [{"address": HOST:PORT, "cores": how many, or 0: not known, "leaving": whether it is to go,
 #             "rests": the run (below) for which it is to lead nothing, or 0}], in the order that they came
 #   groups    [{"copies": addresses, the first is to lead, "founded": whether its first copy was there}]
@@ -29,9 +30,10 @@ def copies_wanted(state):
 def _with_group(state, k, group):
     return dict(state, groups = [group if i == k else g for i, g in enumerate(state["groups"])])
 
-def next_list(state, members, reports, calm):
+def next_list(state, members, reports, lost, calm):
     """(the list that is to follow, or None: it stays; the server that is gone for good, or "").
-    members: the addresses of those that take part in the list. calm: has nobody come or gone lately?"""
+    members: the addresses of those that take part in the list. lost: those that are away for longer than
+    replace_after. calm: has nobody come or gone lately?"""
     known = [s["address"] for s in state["servers"]]
     for m in members:
         if m not in known:
@@ -53,13 +55,15 @@ def next_list(state, members, reports, calm):
     if calm and stay:
         settled, stuck = [], []
         for k, g in enumerate(state["groups"]):
-            # (one that loses a server that goes needn't be settled first; and one whose copies are away can't be)
+            # (one that loses a server that goes needn't be settled first, nor one whose others all have it when one is
+            # lost; and one whose copies are away can't be)
             goes = g["founded"] and has[k] != [] and [s for s in g["copies"] if s not in stay] != []
+            goes = goes or has[k] != [] and [s for s in g["copies"] if s in lost] != [] and not [s for s in g["copies"] if s in reports and s not in has[k]]
             settled.append(goes or _is_settled(g, has[k]))
             stuck.append([s for s in g["copies"] if s not in reports] != [])
         cores = {s["address"]: s["cores"] or 1 for s in servers}
         alive = [s for s in stay if s in reports]
-        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores, [s["address"] for s in servers if s["rests"]])
+        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores, [s["address"] for s in servers if s["rests"]], [s for s in stay if s in lost])
         if to is not None:
             k, copies = to
             return _with_group(state, k, dict(state["groups"][k], copies = copies)), ""
@@ -75,6 +79,8 @@ def asked_list(state, reports, what, value, n, was = ""):
     known = [s["address"] for s in state["servers"]]
     if what == "backups":
         return dict(state, backups = n), ""
+    if what == "replace_after":
+        return dict(state, replace_after = n), ""
     if what == "split":
         if state["split"] not in (was, value):
             return state, "the events are split with other keys by now: " + state["split"]
@@ -97,6 +103,12 @@ def asked_list(state, reports, what, value, n, was = ""):
 def _said(numbers):
     return ",".join([str(k + 1) for k in numbers]) or "-"
 
+def _long(ms):
+    for of, name in ((3600000, "h"), (60000, "m"), (1000, "s")):
+        if ms % of == 0:
+            return "%d%s" % (ms // of, name)
+    return "%dms" % ms
+
 def list_text(state, reports, options, since):
     """What --servers says. options: how the events are split, as it is given; since: {server that is away: text}."""
     groups = state["groups"]
@@ -111,7 +123,10 @@ def list_text(state, reports, options, since):
         a = s["address"]
         leads = [k for k in of if has[k][:1] == [a]]
         backs = [k for k in of if a in (has[k] or groups[k]["copies"]) and k not in leads]
-        how = ("  away" + since.get(a, "") if a not in reports else "") + ("  leads nothing until it is started again" if s["rests"] else "") + ("  leaving" if s["leaving"] else "")
+        # (others get its copies, if there are any that have none)
+        spare = len([x for x in state["servers"] if x["address"] in reports and not x["leaving"]]) > n
+        replaced = ", others get what it has %s after" % _long(state["replace_after"]) if spare and state["replace_after"] > 0 and [g for g in groups if a in g["copies"]] else ""
+        how = ("  away" + since.get(a, "") + replaced if a not in reports else "") + ("  leads nothing until it is started again" if s["rests"] else "") + ("  leaving" if s["leaving"] else "")
         lines.append("%s  leads %s  backs up %s%s" % (a, _said(leads), _said(backs), how))
     moving = [k for k in of if has[k] and ([s for s in groups[k]["copies"] if s in reports and s not in has[k]] or [s for s in has[k] if s not in groups[k]["copies"]])]
     if moving:

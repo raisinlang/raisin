@@ -1,0 +1,32 @@
+# Type annotations for report.ray.
+type Count = dict[v: str, n: int, b: int]
+type Line = dict[t: int, group: int, role: str, events: list[int], busy: list[int], related: list[int], reads: list[int], longest: list[int],
+                 waits: list[int], keys: list[Count], data: list[Count], of: int, of_data: int, memory: int, disk: int,
+                 cores: int, own: list[int], other: list[int], free: list[int], memory_all: int, disk_free: int, disk_all: int]
+type Source = dict[server: str, lines: list[Line]]
+type Minutes = dict[int, int]
+type Group = dict[events: Minutes, busy: Minutes, related: Minutes, reads: Minutes, waits: list[int], longest: int,
+                  keys: dict[str, int], data: dict[str, int], named: int, named_data: int, led: str, led_at: int]
+type Server = dict[name: str, cores: int, own: Minutes, other: Minutes, free: int, memory_all: int, disk_free: int, disk_all: int,
+                   sizes: dict[int, dict[int, int]], last: int]
+
+def last_week(sources: list[Source], now: int) -> list[Source]
+def _minutes(to: Minutes, t: int, mins: list[int]) -> None
+def _group() -> Group
+def _server(name: str) -> Server
+def _add_counts(to: dict[str, int], counts: list[Count]) -> None
+def load_sum(sources: list[Source]) -> tuple[dict[int, Group], list[Server]]
+def in_bursts(by: Minutes, all: int) -> float
+def wait_of(waits: list[int], longest: int, part: float) -> float
+def days_left(s: Server) -> int
+def _tenths(x: float) -> str
+def ms_text(ms: float) -> str
+def mb_text(mb: int) -> str
+def _rate(n: float) -> str
+def _part(n: float, of: float) -> str
+def _two(n: int) -> str
+def day_text(t: int) -> str
+def _busiest(counts: dict[str, int], of: int) -> str
+def _spaces(n: int) -> str
+def _table(rows: list[list[str]]) -> list[str]
+def load_text(sources: list[Source], about: str, away: list[str], now: int, zone: int) -> str

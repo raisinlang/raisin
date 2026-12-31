@@ -13,8 +13,10 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Using more cores](#using-more-cores)
   - [Choosing the field to split by](#choosing-the-field-to-split-by)
   - [Adding a key](#adding-a-key)
+- [Is it keeping up?](#is-it-keeping-up)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
 - [Failing over by hand](#failing-over-by-hand)
+- [A server that stays away](#a-server-that-stays-away)
 - [Removing or replacing a server](#removing-or-replacing-a-server)
 - [Upgrading the program](#upgrading-the-program)
 - [Upgrading Raisin](#upgrading-raisin)
@@ -159,6 +161,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--backups=N` | `2` | how many servers back up the one that leads, `0` to `4`. For all servers, from any one of them |
+| `--replace-after=DURATION` | `5m` | how long a server with a copy may be away until another gets one in its place, or `off`. For all servers, from any one of them |
 | `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 | `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
 | `--backups_check=N` | `1000` | after how many events the copies compare their state. The same for each server |
@@ -342,6 +345,26 @@ A server that has data can get such a key later. Stop it, and start it with the 
 - The keys that there are stay first, in the same order.
 - It is refused, with the reason, if events that may be there already would now belong to another group.
 
+## Is it keeping up?
+
+    raisin serve --load order.ray
+
+It shows the last seven days, for one server or, asked on any of its machines, a cluster. It works at any time and disturbs nothing.
+([What each column means](EXTENSIONS.md#how-busy-a-server-is).)
+
+| What you see | What helps |
+| --- | --- |
+| One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
+| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups, which only a server that begins anew can have |
+| `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
+| One of the `busiest keys` has most of its group's events | A finer field: nothing divides one value of a key |
+| `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |
+| `for pages` is high | `--readers=N` |
+| `LOW: disk` | Make room, or get a bigger disk before it is full, as events are refused then |
+| `LOW: memory` | More memory, or fewer readers on that machine |
+
+Its first numbers are there a minute after the start.
+
 ## Starting, stopping and restarting
 
 **Starting** is [as the first time](#starting-one-server), but faster. If the server
@@ -414,6 +437,17 @@ does so while it goes on running.
 and `--address=localhost:7001` (7002, 7003), `--addr=:8081` (...) for each. Kill one, look at `--servers`, give `--failover`, and start it again:
 
     kill -9 $(pgrep -f address=localhost:7001)
+
+## A server that stays away
+
+After five minutes another server gets the copies that it had, if there is one that lacks them: with two backups that takes four servers, with one
+backup three. From then on any one server can fail again.
+
+- `--replace-after=1h` waits longer, and `--replace-after=off` for ever. Give it to any one server when it starts. It holds for all.
+- So a restart, or work on the machine, that takes less than that moves nothing.
+- When the server is back, start it with the same command. If the servers share the work, it gets its share again. If not, it is the spare one from then on. What it had is put aside, in files that end in `.left`.
+- With fewer servers there is nobody to take its place. Add one, and it gets what is missing.
+- With one backup, the loss of the server that leads still needs you: [Failing over by hand](#failing-over-by-hand).
 
 ## Removing or replacing a server
 
@@ -675,6 +709,7 @@ For `order.ray` with the journal `order.journal`. With `--independent-by`, each 
 | `order.journal.calls` | calls to other servers |
 | `order.journal.secret` | the key that signs logins |
 | `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
+| `order.journal.load`, `order.journal.load.now` | how busy the server was, for `--load`. They can be deleted |
 | `order.journal.lock` | keeps a second server away. It is empty |
 | `order.journal.groups` | how the events are split into groups |
 | `order.journal.servers.copies/` | which servers a cluster with groups has, and which groups each |

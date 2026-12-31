@@ -231,7 +231,7 @@ Restoring takes a few more steps:
 
 On any other server, `raisin serve --servers order.ray` shows which one is `away`, and which one `leads`, or which groups nobody does.
 
-- **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster.
+- **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster. With four or more, another takes its place after five minutes. [Details](OPERATIONS_DETAILS.md#a-server-that-stays-away)
 - **None leads** (with two servers, with `--backups=1`, or if several servers failed):
 
   1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.
@@ -246,6 +246,13 @@ On any other server, `raisin serve --servers order.ray` shows which one is `away
 Before you turn off a server on purpose, stop it as usual: it hands over first, and nobody notices.
 
 [Details: failing over by hand](OPERATIONS_DETAILS.md#failing-over-by-hand)
+
+### It is slow
+
+    raisin serve --load order.ray
+
+This says how busy the server was in the last week, or each server of a cluster, how long clients waited, and whether memory or the disk is low.
+If a group is near 100% `in bursts`, clients wait for it: [what helps](OPERATIONS_DETAILS.md#is-it-keeping-up).
 
 ### Messages
 

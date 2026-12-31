@@ -35,6 +35,7 @@ const Request = struct {
     arena: std.heap.ArenaAllocator,
     method: *const proto.Method,
     fields: []proto.Pair,
+    began: i64, // when it came, in ns
     until: i64, // it fails then (h2.clock's)
     key: []const u8 = "", // among waiting, once the program has it
     id: Value = .null,
@@ -272,7 +273,7 @@ pub const Grpc = struct {
             return p.pass(s, data, m.streaming);
         };
         const r = try gpa.create(Request);
-        r.* = .{ .data = if (g.passer != null) try arena.allocator().dupe(u8, data) else "", .stream = s.keep(), .arena = arena, .method = m, .fields = fields, .until = if (m.streaming) std.math.maxInt(i64) else h2.clock() + @as(i64, @intCast(@min(s.timeout orelse g.timeout, 1 << 40))) };
+        r.* = .{ .began = files.now(), .data = if (g.passer != null) try arena.allocator().dupe(u8, data) else "", .stream = s.keep(), .arena = arena, .method = m, .fields = fields, .until = if (m.streaming) std.math.maxInt(i64) else h2.clock() + @as(i64, @intCast(@min(s.timeout orelse g.timeout, 1 << 40))) };
         if (!m.streaming) _ = g.busy.fetchAdd(1, .acq_rel);
         g.tell(.{ .came = r });
     }
@@ -485,6 +486,8 @@ pub const Grpc = struct {
 
     // It is answered: a message, or how it failed.
     fn finish(g: *Grpc, r: *Request, data: ?[]const u8, how: Status) void {
+        // (another copy counts how long its clients wait)
+        if (g.s.ledger) |l| if (!r.method.streaming and (g.passer == null or r.stream.conn.handler != &g.passer.?.inner)) l.waited(1, files.now() - r.began);
         if (!r.left) r.stream.end(data, how) catch {};
         if (r.key.len > 0) _ = g.unwait(r);
         g.forget(r);
@@ -710,12 +713,14 @@ pub const Grpc = struct {
     pub fn drain(g: *Grpc, until: i64) void {
         g.health.shutdown();
         if (g.server) |*x| x.close();
+        if (g.passer) |p| p.inside.close();
         g.idle(until);
         if (g.passer) |p| p.stop(until);
         g.tell(.stopping);
         g.health.end();
         const last = @max(until, h2.clock() + 1000);
         if (g.server) |*x| while (x.open() > 0 and h2.clock() < last) pause(5);
+        if (g.passer != null) @import("pass.zig").Passer.sent(last);
     }
 
     /// Takes no more requests until server.bell.end, and waits as idle.
