@@ -519,12 +519,14 @@ pub const Front = struct {
         const until = h2.clock() + 5000;
         while (f.busy.load(.acquire) > 0 and h2.clock() < until) pause(2);
         if (server) |x| x.close(5000);
+        if (f.among) |x| x.inside.close();
         f.end(.TERM);
         if (f.among) |x| if (!x.k.gone.load(.acquire)) x.leaves();
         // (what the groups said last is on its way to the clients)
         f.health.end();
         const last = h2.clock() + 1000;
         if (calls) |x| while (x.open() > 0 and h2.clock() < last) pause(2);
+        if (f.among != null) @import("pass.zig").Passer.sent(last);
         f.notes('d');
     }
 
