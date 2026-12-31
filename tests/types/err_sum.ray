@@ -1,3 +1,9 @@
 # sum adds up ints or floats, and start is of the same type.
 print(sum(["a"]))
 print(sum([1], 0.0))
+def total(xs):
+    return sum(xs)
+print(total(["b"]), total([1]))
+def mine(xs):
+    return [x for x in xs]
+print(mine([["a"]]))

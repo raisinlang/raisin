@@ -1,0 +1,1 @@
+def mine[X: Iterable[T], T: (int, float)](xs: X) -> list[T]
