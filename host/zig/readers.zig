@@ -56,9 +56,9 @@ pub const Readers = struct {
         gone: bool = false, // it failed
     };
 
-    pub fn start(root: []const u8, n: usize, signer: *const auth.Signer, fixed: ?f64, ask: @FieldType(Readers, "ask")) !*Readers {
+    pub fn start(root: []const u8, n: usize, signer: *const auth.Signer, fixed: ?f64, site: ?*const @import("site.zig").Site, ask: @FieldType(Readers, "ask")) !*Readers {
         const r = try gpa.create(Readers);
-        r.* = .{ .pool = .{ .root = root, .signer = signer, .fixed = fixed, .answer = answer }, .ask = ask, .states = try gpa.alloc(State, n) };
+        r.* = .{ .pool = .{ .root = root, .signer = signer, .fixed = fixed, .site = site, .answer = answer }, .ask = ask, .states = try gpa.alloc(State, n) };
         @memset(r.states, .{});
         try r.pool.start(n);
         return r;

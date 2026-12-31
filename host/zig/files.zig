@@ -21,6 +21,29 @@ pub fn read(a: Allocator, path: []const u8) ![]u8 {
     return Dir.cwd().readFileAlloc(io, path, a, .unlimited);
 }
 
+/// A large file that isn't changed, only replaced, such as a native program: it takes no memory of its own.
+pub fn mapped(a: Allocator, path: []const u8) ![]const u8 {
+    const fd = std.c.open(try a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(std.c.mode_t, 0));
+    if (fd < 0) return error.FileNotFound;
+    defer _ = std.c.close(fd);
+    const size = (stat(path) orelse return error.FileNotFound).size;
+    if (size == 0) return "";
+    const got = try std.posix.mmap(null, size, .{ .READ = true }, .{ .TYPE = .SHARED }, fd, 0);
+    if (maps_n < maps.len) {
+        maps[maps_n] = got;
+        maps_n += 1;
+    }
+    return got;
+}
+
+var maps: [16][]align(std.heap.page_size_min) u8 = undefined;
+var maps_n: usize = 0;
+
+/// Those files aren't read for now: this process is to have none of their pages. (By the program's thread, as mapped.)
+pub fn unread() void {
+    for (maps[0..maps_n]) |x| _ = std.c.madvise(x.ptr, x.len, std.c.MADV.DONTNEED);
+}
+
 /// Notes for `raisin watch` (saves.zig) that a program is made of that file.
 pub fn seen(a: Allocator, path: []const u8) void {
     const to = env("RAISIN_SEEN") orelse return;

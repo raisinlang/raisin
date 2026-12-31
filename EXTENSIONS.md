@@ -6461,7 +6461,8 @@ from then on the first too:
   `<name>.serve.ray`, the program as it is run, as a whole.
 - When restarting one server after another, wait until `--servers` shows none `away` or `on the way`: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- Native servers (`bin/raisin build --serve`) have no copies yet, and refuse the options.
+- Native servers (`bin/raisin build --serve`) have copies too, with the same options. A release is a program for one kind of processor, so the servers need the same kind; and in an
+  upgrade or a rollback, a request that waits just then may be cut off (UNAVAILABLE), to be sent again.
 - A second server shares the pages, but applies all the events too. To share those, split them ("Groups on several servers").
 - Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
   with two backups, and 1.5 ms with none; between machines, add

@@ -133,6 +133,8 @@ site                 together  tests/parts.sh site
 
 # Programs built to native code, which print the same.
 native               alone     tests/native.sh
+# Native servers together, with readers and with groups.
+native_cluster       alone     tests/native_cluster.sh
 
 # Several copies of a server, killed, stopped and held under load.
 copies               alone     node tests/copies.mjs
@@ -152,6 +154,8 @@ groups_servers       alone     node tests/groups_servers.mjs
 groups_related_servers alone   node tests/groups_related_servers.mjs
 # ... whose file raisin-cluster says all that another server needs
 groups_file          alone     node tests/groups_file.mjs
+# What a server's others are asked with, in its directory, without any option.
+cluster_commands     alone     tests/cluster_commands.sh
 # Two servers share groups; one hands over by hand, and then is lost.
 groups_failover      alone     node tests/groups_failover.mjs
 # A server stays away for long: others get what it had.

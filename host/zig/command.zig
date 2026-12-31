@@ -539,7 +539,7 @@ pub const Command = struct {
         var sources: Value = .null;
         var of: ?abouts.About = about; // a native program's
         if (native) {
-            if (o.journal != null and (recording or o.save != null)) bytes = try files.read(a, "/proc/self/exe");
+            if (o.journal != null and (recording or o.save != null)) bytes = try files.mapped(a, "/proc/self/exe");
         } else if (star) {
             const r = compile(a, &c.shared.tools, file.?, o) catch |x| {
                 c.why = c.shared.tools.why;
@@ -612,7 +612,7 @@ pub const Command = struct {
                     const program = try std.fmt.allocPrint(a, "{s}/{s}", .{ dir, if (is_native) "program" else "program.wasm" });
                     recorded = try journals.recorded(a, dir, current);
                     const own_bytes = bytes;
-                    bytes = files.read(a, program) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), program });
+                    bytes = (if (native) files.mapped(a, program) else files.read(a, program)) catch |x| return c.failed("{s}, open '{s}'", .{ files.why(x), program });
                     if (native and !is_native) return c.failed("release {d} is to be run, whose program runs in V8, which a native program hasn't: start it with `bin/raisin --journal={s} --releases --resume`", .{ current.object.get("number").?.integer, path });
                     if (is_native and !(native and eql(u8, bytes, own_bytes))) {
                         if (o.which) {
@@ -627,7 +627,7 @@ pub const Command = struct {
                 }
             }
             if (o.which) {
-                if (recorded != null) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
+                if (recorded != null and !(native and c.other != null)) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
                 return 0;
             }
             if (recorded != null and !(native and o.@"resume")) try c.sayRolledBack(current);

@@ -1,6 +1,6 @@
 # Clusters without Go
 
-**Status: built for `bin/raisin serve`. Native servers come next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: built, for `bin/raisin serve` and native servers.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
@@ -61,7 +61,7 @@ to win that has an older log.)
   | `W`, `G` | a page, or a gRPC request, passed on to the one that leads |
   | `S` | the files that all are to go over to |
   | `B` | an upgrade or a rollback that was asked for beside another copy |
-- **Processes.** A server starts one process for each of its groups, as now. Native ones start themselves.
+- **Processes.** A server starts one process for each of its groups, as now. Native ones start themselves, also for raisin's own programs ([native.md](native.md), "Native servers").
 - **Not with Go's servers.** A cluster is either all Go or all Zig. Going over needs a stop: the journal's files are the same, so the server with the newest journal is started
   first with the new program, and the others join it. The Go library's own log isn't read.
 
@@ -149,4 +149,3 @@ Go's server went before there are groups, and so did Node's host (Josh, 2026-12-
 - All copies run the program. A copy that only keeps the journal (a tenth of the work) comes with groups, where it saves something: with one group the third machine has nothing else to do.
 - With one backup, the leader goes on alone when the backup is silent, also if it was itself cut off. So `--failover` wants `--accept-loss` unless the leader hands over.
 - Copies that are away during an upgrade get the whole journal, rather than the staged files kept for them.
-- Native servers have no copies until the rest is there.

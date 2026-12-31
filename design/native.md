@@ -48,7 +48,7 @@ They were built in this order.
    raisin's own programs (journal/, release/), host/zig/disk.zig answers their questions, host/zig/apart.zig runs a program apart,
    host/zig/journal.zig keeps a program's journal. A snapshot, or a saved state, is made in a thread of its own with a V8 of its own.
 3. **Pages**: `bin/raisin serve [options] prog.ray` is a server in one process: pages,
-   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups. What it doesn't have, it refuses: `--load`, groups on several servers; and as a native server, `--readers`, groups and backups.
+   forms, the API, the admin's pages, users, alarms, `--rollback` and `--upgrade` while it serves, backups.
    - *HTTP* is our own (host/zig/web.zig), a strict HTTP/1.1 of 400 lines: Zig's own library has no time limits for a slow client, and
      would need as many lines around it. TLS is left to a proxy, as before.
    - *One thread runs Raisin* (host/zig/serve.zig): serve.ray, the program and the journal, which call each other. Each connection has a thread that reads the
@@ -124,7 +124,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
 they print. tests/native_releases.sh tests what native programs do with releases,
-and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh.
+and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh, and those of
+several servers and of groups by tests/native_cluster.sh.
 
 ### Quick builds (a trial)
 
@@ -156,13 +157,18 @@ server, checked as `bin/raisin serve` checks at a start. It is run as
 - **Its journal** is `SERVER.journal`, beside it, unless `--journal` says otherwise.
 - **serve.ray is one more unit**, and so is what it makes of the program (`prog.serve.ray`): the same thread runs them all, as in V8. The
   program's values go to serve.ray as text, where V8 hands them over as objects.
+- **Backups, readers and groups** ([clusters.md](clusters.md)) are as in V8: the same options, and the same programs of raisin's own (cluster/, load/, release/),
+  which are units of the file too. As all programs of a process share a thread and a heap, one of raisin's own that is to run beside the served one
+  is run by *a child process*, the same file started again with `--%program=NAME`, which is asked over pipes (host/zig/far.zig).
 - **An upgrade or a rollback while it serves**: it stops taking connections and requests, waits up to 5 seconds for those it has, has the switch prepared,
   and then starts the current release's program *in its own place* (`exec`), which gets the listening sockets. Connections wait meanwhile, for about 0.6 s, and
   none is refused. A gRPC request that waits longer than that for its answer is cut off (UNAVAILABLE), where a server in V8 keeps it.
+  With backups, each server does that with the file that the one that leads made the release of, so all must have the same kind of processor. A request that a backup passes on just then
+  can be cut off as well: clients send it again, as when a server ends. With groups, the front stays the program that it was, and makes the pages of what its groups run.
 - **A journal goes over from V8's server** with `bin/raisin serve --journal=FILE SERVER`, at a start, not while it serves.
 - **The admin's prompt** (`/admin/ask`) can't answer, since it needs the compiler, and says so.
 
-It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 57 MB.
+It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory or less, and its file is about 57 MB. Each release keeps that file, also at each backup and for each group.
 
 ## Guesses that can be changed
 

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:f
 import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server } from "./groups/exchange.mjs";
+import { Server, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_lost";
@@ -57,7 +57,7 @@ const kill = async (s) => {
   for (const p of tree) try { process.kill(p, "SIGKILL"); } catch {}
   await s.ended;
 };
-const command = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+const command = (...args) => new Promise((done) => execFile(raisin, [...serve, `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
 const about = async () => (await command("--servers")).text;
 const until = async (what, test, ms = 60000) => {
   for (const end = Date.now() + ms; !(await test()); await sleep(200)) if (Date.now() > end) {
@@ -185,7 +185,7 @@ const at = all.map((i) => `localhost:${base + 40 + i}`);
 const whole = at.map((name, i) => new Server(dir, `w${i + 1}`, base + 30 + 2 * i, oms, "--backups_timeout=500ms", `--address=${name}`, `--join=${at[0]}`,
   `--cluster=${dir}/whole`, ...(i === 0 ? ["--replace-after=4s"] : [])));
 const roles = async () => {
-  const { text } = await new Promise((done) => execFile("bin/raisin", ["serve", `--join=${at}`, `--cluster=${dir}/whole`, "--servers"], (err, out, said) => done({ text: out + said })));
+  const { text } = await new Promise((done) => execFile(raisin, [...serve, `--join=${at}`, `--cluster=${dir}/whole`, "--servers"], (err, out, said) => done({ text: out + said })));
   return at.map((name) => text.match(new RegExp(`^${name}  (.*)$`, "m"))?.[1] ?? "?");
 };
 const wholeUntil = async (what, test) => {

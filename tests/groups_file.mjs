@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server } from "./groups/exchange.mjs";
+import { Server, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_file";
@@ -40,7 +40,7 @@ class Shop extends Server {
   }
 }
 const run = (...args) => {
-  const { status, stdout, stderr } = spawnSync("bin/raisin", ["serve", ...args], { encoding: "utf8", timeout: 20000 });
+  const { status, stdout, stderr } = spawnSync(raisin, [...serve, ...args], { encoding: "utf8", timeout: 20000 });
   return { status, text: stdout + stderr };
 };
 const log = (s) => readFileSync(s.log, "utf8").slice(-1000);

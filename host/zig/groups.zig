@@ -19,6 +19,9 @@ const web = @import("web.zig");
 const h2 = @import("h2.zig");
 const proto = @import("proto.zig");
 const pages = @import("pages.zig");
+const engines = @import("engine.zig");
+const native = engines.native;
+const abouts = @import("about.zig");
 const auth = @import("auth.zig");
 const keys_ = @import("keys.zig");
 const Keys = keys_.Keys;
@@ -84,12 +87,13 @@ pub fn wanted(args: []const [:0]const u8) bool {
 /// Do other servers say so, or this one's journal?
 pub fn joins(a: Allocator, args: []const [:0]const u8) !bool {
     var o = serve.Options{};
-    for (args) |x| if (!starts(u8, x, "--")) {
+    _ = try serve.siteOf(a, &o);
+    for (args) |x| if (!native and !starts(u8, x, "--")) {
         o.program = x;
     } else if (!(o.take(a, x) catch false)) return false;
     if (o.program.len == 0 or o.group.len > 0 or o.alone or o.play or o.upgrade != .no or o.rollback.len > 0 or o.backup.items.len > 0) return false;
-    if (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
-    return @import("fronts.zig").joins(a, o.among, o.program, try serve.journalOf(a, &o));
+    if (o.among.servers or o.among.load or o.among.divide.len > 0 or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
+    return @import("fronts.zig").joins(a, o.among, try serve.where(a, &o), try serve.journalOf(a, &o));
 }
 
 const full = @import("room.zig").fullAt;
@@ -107,8 +111,9 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = serve.Options{};
     var x = Said{};
     var pass: std.ArrayList([]const u8) = .empty; // what each group is given
+    const site = try serve.siteOf(a, &o);
     for (args, 0..) |arg, i| {
-        if (!starts(u8, arg, "--")) {
+        if (!native and !starts(u8, arg, "--")) {
             if (i + 1 < args.len) return wrong("want one program", .{});
             o.program = arg;
             break;
@@ -143,7 +148,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         while (it.next()) |s| try split.print(a, ",spread={s}", .{s});
     }
     const f = try gpa.create(Front);
-    f.* = .{ .a = a, .o = o };
+    f.* = .{ .a = a, .o = o, .site = site };
     return f.run(if (split.items.len > 0) try keys_.textOf(a, split.items) else "", x.groups, pass.items, checks != null) catch |e| {
         if (e != error.Failed) return e;
         say("{s}", .{std.mem.trimEnd(u8, f.why, "\n")});
@@ -385,6 +390,7 @@ const Views = struct {
 pub const Front = struct {
     a: Allocator, // for as long as it runs
     o: serve.Options,
+    site: ?*const @import("site.zig").Site, // a native server's
     why: []const u8 = "", // of error.Failed
     handler: web.Handler = .{ .answer = answerWeb },
     client: h2.Handler = .{ .event = clientEvent },
@@ -605,12 +611,12 @@ pub const Front = struct {
             if (after(x, "--descriptor_set=")) |d| break d;
         } else "";
         if (descriptor.len > 0) {
-            const set = files.read(a, descriptor) catch |e| return f.failed("{s}: {s}", .{ descriptor, files.why(e) });
+            const set = (if (f.site) |x| x.read(descriptor) orelse error.FileNotFound else files.read(a, descriptor)) catch |e| return f.failed("{s}: {s}", .{ descriptor, files.why(e) });
             f.methods = (proto.Pool.init(a, set) catch return f.failed("{s}: not a descriptor set", .{descriptor})).methods;
         }
         var keys: *const Keys = if (want.len > 0) try .of(a, want, f.methods, &f.why) else undefined;
         var n: u32 = n_said orelse 0;
-        const several = !o.alone and !o.play and try @import("cluster.zig").several(a, o.among, o.program, &f.why);
+        const several = !o.alone and !o.play and try @import("cluster.zig").several(a, o.among, try serve.where(a, o), &f.why);
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
         if (several and journal.len == 0) return f.failed("several servers need a journal", .{});
@@ -637,7 +643,7 @@ pub const Front = struct {
             // (by itself it begins with all groups, if it is the first of the servers; else they say which it has)
             try h2.init();
             f.said = .{ .groups = n_said orelse 0, .keys = if (want.len > 0) keys else null };
-            f.among = Fronts.enter(f, journal, want, if (n == 0) best(a) else n, try command.root(a), &f.why) catch |e| return e;
+            f.among = Fronts.enter(f, journal, want, if (n == 0) best(a) else n, try engines.rootOf(a), &f.why) catch |e| return e;
             const l = f.among.?.wait();
             split = l.split;
             try f.unfit(a, split, l.base());
@@ -692,7 +698,7 @@ pub const Front = struct {
         defer if (f.ledger) |l| l.close();
         if (f.among) |x| {
             f.room = try .init(journal, .front);
-            f.keeper = .{ .k = x.k, .room = f.room.?, .program = o.program, .front = x, .ends = fullDisk };
+            f.keeper = .{ .k = x.k, .room = f.room.?, .program = try serve.where(a, o), .front = x, .ends = fullDisk };
             try f.keeper.start();
         }
         if (f.among) |x| {
@@ -805,7 +811,9 @@ pub const Front = struct {
     pub fn startGroup(f: *Front, a: Allocator, g: *Group, root: u32, of: u32, more: []const []const u8, pass: []const []const u8) !void {
         if (f.room) |r| r.arrives();
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}:{d}/{d}", .{ GROUP, g.number, root, of }) });
+        try argv.append(a, try engines.ownPath(a));
+        if (!native) try argv.append(a, "serve");
+        try argv.appendSlice(a, &.{try std.fmt.allocPrint(a, "{s}{d}:{d}/{d}", .{ GROUP, g.number, root, of }) });
         try argv.appendSlice(a, more);
         try argv.appendSlice(a, pass);
         var related: std.ArrayList(u8) = .empty;
@@ -814,7 +822,7 @@ pub const Front = struct {
         try argv.append(a, if (!f.web) "--addr=none" else try with(a, "--addr=unix:", g.near.path));
         if (f.calls) try argv.append(a, try with(a, "--grpc=unix:", g.grpc_path));
         try argv.append(a, if (f.journal.len > 0) try std.fmt.allocPrint(a, "--journal={s}.group{d}", .{ f.journal, g.number }) else "--journal=none");
-        try argv.append(a, f.o.program);
+        try argv.append(a, if (native) try with(a, serve.AT, f.o.at) else f.o.program);
         // (one that was here before may have left them)
         for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
         const child = std.process.spawn(files.io, .{ .argv = argv.items, .stdin = .pipe, .stderr = .pipe, .pgid = 0 }) catch |e| return f.failed("group {d} can't be started: {s}", .{ g.number, files.why(e) });
@@ -911,6 +919,7 @@ pub const Front = struct {
         const a = f.a;
         const o = &f.o;
         if (journal.len == 0) return f.failed("--independent-by=check:FIELD needs the journal of a server without --independent-by", .{});
+        if (native) return f.failed("--independent-by=check is `raisin serve`'s: give it the program and --journal={s}", .{journal});
         var shared: command.Shared = try .init(a);
         const t = &shared.tools;
         const forms = t.formOptions(if (o.templates.len > 0) o.templates else std.fs.path.dirname(o.program) orelse ".") catch |e| return f.failed("{s}", .{files.why(e)});
@@ -1558,9 +1567,18 @@ pub const Front = struct {
         const v = try a.create(Views);
         v.* = .{ .f = f, .keys = keys, .conf = try std.fmt.allocPrint(a, "[{f}]", .{std.json.fmt(conf, .{})}), .pages = try a.alloc(Page, n) };
         for (v.pages) |*p| p.* = .{ .has = &.{} };
-        v.pool = .{ .root = try command.root(a), .signer = &f.signer, .fixed = if (f.o.now.len > 0) serve.seconds(f.o.now) else null, .answer = answer, .ready = ready };
+        v.pool = .{ .root = try engines.rootOf(a), .signer = &f.signer, .fixed = if (f.o.now.len > 0) serve.seconds(f.o.now) else null, .site = try f.siteNow(a), .answer = answer, .ready = ready };
         v.pool.start(n) catch |e| return if (e == error.Failed) f.failed("{s}", .{v.pool.why}) else e;
         return v;
+    }
+
+    // What the groups' release is served from, if that is a native program.
+    fn siteNow(f: *Front, a: Allocator) !?*const @import("site.zig").Site {
+        if (!native) return null;
+        const got = f.fromLeader(a, f.latest(), "site") catch return f.site;
+        const about = try a.create(abouts.About);
+        about.* = try abouts.of(a, got.body) orelse return f.site;
+        return if (about.site) |*x| x else f.site;
     }
 
     fn ready(p: *pages.Pool, m: *pages.Maker) anyerror!void {

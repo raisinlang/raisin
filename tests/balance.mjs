@@ -13,7 +13,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols } from "./groups/exchange.mjs";
+import { Server, enter, symbols, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const top = "out/balance";
@@ -41,7 +41,7 @@ async function make(what, cores, at, options) {
     w.free(s);
     return s;
   });
-  w.cli = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", ...args, file, "examples/exchange/exchange.ray"], { timeout: 90000 }, (err, out, said) => done({ status: err ? err.code ?? 1 : 0, text: out + said })));
+  w.cli = (...args) => new Promise((done) => execFile(raisin, [...serve, ...args, file, "examples/exchange/exchange.ray"], { timeout: 90000 }, (err, out, said) => done({ status: err ? err.code ?? 1 : 0, text: out + said })));
   w.log = (s) => readFileSync(s.log, "utf8");
   w.logs = () => w.servers.map((s) => `${s.name}: ${w.log(s).slice(-1500)}`).join("\n");
   w.bad = (text) => {

@@ -13,6 +13,8 @@ import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const [command, ...first_] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
+// each server's program, as its pages are now (tests/native_serve.sh)
+const built = () => /native/.test(command) && at.forEach((s) => spawnSync(command, [...first_, s.program], { env: { ...process.env, NATIVE_ONLY: 1 }, stdio: "inherit" }));
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/join";
 rmSync(dir, { recursive: true, force: true });
@@ -174,10 +176,16 @@ if (names.length < 50) bad(`only ${names.length} orders`);
 const back = does("backs up$"), other = at.find((s) => s !== back && s !== does("leads"));
 {
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page.replace("<h1>", "<b>new</b><h1>"));
+built();
 const up = run(...["--upgrade", back.program]);
 if (up.status !== 0) bad(`the upgrade: ${up.status} ${up.text}`);
-const isNew = async (s) => (await (await fetch(s.web)).text()).includes("<b>new</b>");
-same("the new version's pages", await Promise.all(at.map(isNew)), [true, true, true]);
+// (a native server closes its connections as it goes over, which can be a moment after the one that leads)
+const isNew = (s, tries = 20) => fetch(s.web).then((r) => r.text()).then((t) => t.includes("<b>new</b>"), async (e) => {
+  if (!/native/.test(command) || tries === 0) throw e;
+  await sleep(100);
+  return isNew(s, tries - 1);
+});
+same("the new version's pages", await Promise.all(at.map((s) => isNew(s))), [true, true, true]);
 await orders(back, "upgraded");
 const no = run("--upgrade", other.program);
 if (!no.text.includes("Nothing was changed")) bad(`an upgrade that changes nothing: ${no.status} ${no.text}`);
@@ -185,10 +193,11 @@ const check = run("--rollback=check", other.program);
 if (check.status !== 0) bad(`the check: ${check.status} ${check.text}`);
 const undone = run("--rollback", other.program);
 if (undone.status !== 0) bad(`the rollback: ${undone.status} ${undone.text}`);
-same("the old version's pages", await Promise.all(at.map(isNew)), [false, false, false]);
+same("the old version's pages", await Promise.all(at.map((s) => isNew(s))), [false, false, false]);
 await have("after a rollback", ...at);
 }
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page);
+built();
 
 // a fourth has no copy, until another is removed
 writeFileSync(`${d.dir}/raisin-cluster`, readFileSync(`${a.dir}/raisin-cluster`));

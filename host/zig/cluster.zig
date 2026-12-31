@@ -1028,6 +1028,7 @@ pub const Cluster = struct {
     from: []const u8 = "", // whose
     unlike: bool = false, // ... as it went on without what this one has
     other_secret: bool = false,
+    asked: std.atomic.Value(u32) = .init(0), // such requests as passBack's, passed on or from another, under way
     runs: std.atomic.Value(bool) = .init(false), // has its program started?
     prefers: []const u8 = "", // the address of the one that is to lead (with mutex)
     next_lead: []const u8 = "", // which copy is to lead instead of this one
@@ -1683,16 +1684,13 @@ pub const Cluster = struct {
                 for (x.plan.servers) |s| {
                     if (eql(u8, s, k.name)) break;
                 } else {
-                    // (what it still has to pass on goes there)
-                    k.mutex.lockUncancelable(files.io);
-                    k.led = gpa.dupe(u8, to) catch "";
-                    k.mutex.unlock(files.io);
+                    k.passesTo(to);
                     k.remember(x.plan);
-                    k.gone.store(true, .release);
                     return k.work.removed(k.work);
                 }
                 if (!x.plan.copies.map.contains(k.name)) {
                     // (without a log it would begin anew, if it is the only one that its file names)
+                    k.passesTo(to);
                     k.remember(x.plan);
                     return k.work.spare(k.work);
                 }
@@ -1774,6 +1772,14 @@ pub const Cluster = struct {
 
     pub fn isGuest(k: *Cluster) bool {
         return k.guest.load(.acquire);
+    }
+
+    // This server has no copy any more: what it still has to pass on goes there.
+    fn passesTo(k: *Cluster, to: []const u8) void {
+        k.mutex.lockUncancelable(files.io);
+        k.led = gpa.dupe(u8, to) catch "";
+        k.mutex.unlock(files.io);
+        k.gone.store(true, .release);
     }
 
     // The address of the one that leads, or "".
@@ -2054,6 +2060,8 @@ pub const Cluster = struct {
     /// Has the one that leads, at `to`, answer such a request (a line), and says so to fd: not all of it, if
     /// this returns false.
     pub fn passBack(k: *Cluster, a: Allocator, to: []const u8, line: []const u8, fd: c.fd_t) !bool {
+        _ = k.asked.fetchAdd(1, .acq_rel);
+        defer _ = k.asked.fetchSub(1, .acq_rel);
         const l = try a.create(Link);
         try copies.connect(l, to, k.key, .back);
         defer _ = c.close(l.fd);
@@ -2084,6 +2092,8 @@ pub const Cluster = struct {
     }
 
     fn back(k: *Cluster, a: Allocator, l: *Link) !void {
+        _ = k.asked.fetchAdd(1, .acq_rel);
+        defer _ = k.asked.fetchSub(1, .acq_rel);
         const line = try get(l, a);
         const fd = try @import("live.zig").connect(a, k.journal) orelse return error.Closed;
         defer _ = c.close(fd);
@@ -2226,7 +2236,7 @@ pub const Cluster = struct {
                 if (e == error.Divided) return e; // (it missed that: the others have it, and it joins them, started again)
                 say("copies: the journal didn't come from {s}: {s}", .{ k.from, files.why(e) });
                 pause(200);
-                const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 5000, &k.other_secret) catch null;
+                const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 2000, &k.other_secret) catch null;
                 if (x) |y| {
                     k.from = try gpa.dupe(u8, y.leader);
                     continue;

@@ -357,7 +357,7 @@ pub const Copies = struct {
 
     fn run(x: *Copies, root: []const u8) !void {
         const t = try gpa.create(Tools);
-        t.* = if (@import("engine.zig").native) .{ .a = gpa } else .{ .a = gpa, .root = root, .engine = engine.Engine.init() };
+        t.* = @import("engine.zig").toolsOf(gpa, root);
         const d = try gpa.create(disk.Disk);
         d.* = .{};
         x.raisin = Raisin.start(t, "cluster", d) catch |e| {

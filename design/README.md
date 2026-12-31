@@ -17,8 +17,8 @@ it was decided; what the language does now is in
 | [balance.md](balance.md) | For every cluster: how it did over the last week, bursts included, and a job that replaces lost backups, keeps servers from running out of disk or memory, and each night moves work or divides a busy group. `--backups=N` and manual failover, one journal for a related key's events, groups as threads, and dividing programs that act on time | Mostly built ([its steps](balance.md#steps)) |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process, also with several copies and several requests at once | Built |
 | [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Built |
-| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Built, but native servers have no backups, readers or groups yet |
-| [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Built, but for native servers |
+| [native.md](native.md) | Zig and Raisin alone on the server: one program for V8 and for native builds, in place of Go and Node | Built |
+| [clusters.md](clusters.md) | Backups, groups and moving work without Go: Raft in Raisin, and in which order | Built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).

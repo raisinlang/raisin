@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
+import { Server, enter, symbols, trade, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_servers";
@@ -49,7 +49,7 @@ const until = async (what, test, ms = 40000) => {
   }
 };
 // `raisin serve --servers` or --remove: {code, text}
-const command = (...args) => new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+const command = (...args) => new Promise((done) => execFile(raisin, [...serve, `--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
 // the groups that each server leads, backs up and keeps the journal of; `moving` too
 const about = async () => {
   const { text } = await command("--servers");

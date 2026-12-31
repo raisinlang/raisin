@@ -23,7 +23,7 @@ pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, options: []
     var more: std.ArrayList([]const u8) = .empty;
     const reactive = std.mem.indexOf(u8, source, "\"f f_prelude._r_start\"") != null;
     if (reactive) try more.append(a, try kept(t, "journal", &JOURNAL, base));
-    if (site != null) try more.append(a, try kept(t, "serve", &SERVE, base));
+    if (site != null) for ([_][]const u8{ try kept(t, "serve", &SERVE, base), try kept(t, "cluster", &CLUSTER, base) }) |x| try more.append(a, x);
     try more.append(a, base);
     try compile(t, dir, base, &.{.{ .name = "main", .source = source }});
     try script(t, try std.mem.concat(a, []const u8, &.{ &.{ "program", dir, if (site != null) "serve" else "main" }, more.items }));
@@ -101,6 +101,11 @@ const SERVE = [_]System{
     .{ .name = "serve", .file = "serve/main.ray", .flags = &.{ "--test", "--recursion" } },
 };
 
+const CLUSTER = [_]System{
+    .{ .name = "cluster", .file = "cluster/main.ray", .flags = &.{ "--test", "--recursion" } },
+    .{ .name = "load", .file = "load/main.ray", .flags = &.{ "--test", "--recursion" } },
+};
+
 // Where the base is, compiled, with its source as the units see it that are compiled against
 // it: its large functions have no code there. Making it takes a minute or more, so it is
 // kept, as those programs are.
@@ -146,7 +151,7 @@ fn kept(t: *Tools, what: []const u8, comptime all: []const System, base: []const
     for (all) |s| try of.appendSlice(a, try t.compile(try std.fmt.allocPrint(a, "{s}/{s}", .{ t.root, s.file }), s.flags));
     const dir = try keptAt(t, what, of.items);
     if (files.exists(dir)) return dir;
-    files.put(2, try std.fmt.allocPrint(a, "raisin: compiling the {s}'s own programs, once\n", .{if (all.len == 1) "server" else "journal"}));
+    files.put(2, try std.fmt.allocPrint(a, "raisin: compiling the {s}'s own programs, once\n", .{if (std.mem.eql(u8, what, "journal")) "journal" else "server"}));
     const temp = try std.fmt.allocPrint(a, "{s}.{d}", .{ dir, std.c.getpid() });
     defer std.Io.Dir.cwd().deleteTree(files.io, temp) catch {};
     var units: [all.len]Unit = undefined;

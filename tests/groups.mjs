@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "nod
 import { availableParallelism } from "node:os";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
+import { Server, enter, symbols, trade, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups";
@@ -93,8 +93,8 @@ if (all.length < 50) bad(`too few orders: ${all.length}`);
 // a group that ends ends the server, which would lack its symbols
 const children = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
   try {
-    const [, name, parent] = readFileSync(`/proc/${p}/stat`, "utf8").match(/^\d+ \((.*)\) \S+ (\d+)/);
-    return name === "raisin" && Number(parent) === split.proc.pid;
+    const [, parent] = readFileSync(`/proc/${p}/stat`, "utf8").match(/^\d+ \(.*\) \S+ (\d+)/);
+    return Number(parent) === split.proc.pid && readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--%group=");
   } catch {
     return false;
   }
@@ -194,7 +194,7 @@ await cores.stop("SIGTERM");
 
 // ---- --independent-by=check
 const check = (journal, ...args) => {
-  const { status, stdout, stderr } = spawnSync("bin/raisin", ["serve", "--independent-by=check:symbol", "--groups=3", `--journal=${dir}/${journal}`, ...args], { encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync(raisin, [...serve, "--independent-by=check:symbol", "--groups=3", `--journal=${dir}/${journal}`, ...args], { encoding: "utf8" });
   return [status, stdout + stderr];
 };
 const [exchangeSame, exchangeSaid] = check("whole.journal", "--descriptor_set=examples/exchange/fix.binpb", "examples/exchange/exchange.ray");

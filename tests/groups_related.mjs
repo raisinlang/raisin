@@ -13,7 +13,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server } from "./groups/exchange.mjs";
+import { Server, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_related";
@@ -159,12 +159,12 @@ await split.stop("SIGTERM");
 await spread.stop("SIGTERM");
 
 // --independent-by=check: the whole server's journal, split so, does the same
-const check = spawnSync("bin/raisin", ["serve", "--independent-by=check:order_id", "--related-by=symbol", "--groups=3", `--journal=${whole.journal}`,
+const check = spawnSync(raisin, [...serve, "--independent-by=check:order_id", "--related-by=symbol", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
 if (check.status !== 0 || !check.stdout.includes("The rest is the same.")) bad(`--independent-by=check: exit status ${check.status}: ${check.stdout}${check.stderr}`);
 else if (!/Price_request: 303 without order_id, given to every group/.test(check.stdout) || !/halt: 2 without order_id/.test(check.stdout)) bad(`--independent-by=check doesn't say that the prices went to every group: ${check.stdout}`);
 
-const spreadCheck = spawnSync("bin/raisin", ["serve", "--independent-by=check:order_id", "--related-by=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
+const spreadCheck = spawnSync(raisin, [...serve, "--independent-by=check:order_id", "--related-by=symbol", "--spread=1,ACME=2", "--groups=3", `--journal=${whole.journal}`,
   "--descriptor_set=examples/oms/oms.binpb", "examples/oms/oms.ray"], { encoding: "utf8" });
 if (spreadCheck.status !== 0 || !spreadCheck.stdout.includes("The rest is the same.") || !/Price_request: 303 without order_id, given to the groups of its symbol/.test(spreadCheck.stdout)) {
   bad(`--independent-by=check with --spread: exit status ${spreadCheck.status}: ${spreadCheck.stdout}${spreadCheck.stderr}`);
