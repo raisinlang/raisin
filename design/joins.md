@@ -72,9 +72,16 @@ row comes, but not where it is stored as data.**
 The first two are so today ([“Transactions and
 errors”](../SPECIFICATION.md#transactions-and-errors), “explicit”). A field is
 refused today too, but only when running: the type checker takes a row that is
-read to be there. That would become a type error. A lookup in a field stays as it
-is, since `name: customer[order.buyer].name` is how a program says that an order
-without its customer is refused.
+read to be there. That would become a type error, for a lookup too.
+
+To refuse an order without its customer, say so:
+
+```python
+    name: customer[order.buyer].name ?? fail("no such customer")
+```
+
+This works today, and refuses the order just as the None does. The sender is told
+“no such customer” instead of “line.name would be None”.
 
 Today breaks the rule in these places:
 
@@ -82,6 +89,9 @@ Today breaks the rule in these places:
   though only `k` works it out again. It should be refused without a `??`.
 - **A list or struct in a field**, `n: [order.qty, 1]`, is stored as `[None, 1]`,
   and typed `list[int]`. It should be a type error, as `[d.get(k), 1]` is.
+- **Text**, `n: str(order.qty)`, is stored as `"None"`. This is so for any None, in
+  `str(x)`, `.format(x)` and `"%s %s" % (a, x)`. It should be a type error, as in a
+  list. `repr(x)`, `%r` and `print(x)` are there to show a None, and stay.
 - **A def with an `if`**, `box: size(order.qty)`, can end the program at startup,
   where every relation is empty. It should be a type error.
 
@@ -201,8 +211,12 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
    for it, found by an index on `order.buyer`.
 5. **A missing row in a block** (small), as under “Where a None may stand”. In a
    trial, 22 fields in 14 programs of this repository needed a `??`, and 4 other
-   places in 3.
-6. **`**row`** (small to medium). It is useful without the others.
+   places in 3. Lookups add 5 fields, all in tests.
+6. **None in text** (small to medium). In a trial, 86 places in this repository
+   put a value into text that may be None, not counting the compiler and the type
+   checker: 32 in its own code, 2 in an example and 52 in tests. Those with `%r`
+   would stay. It is useful without the others.
+7. **`**row`** (small to medium). It is useful without the others.
 
 ## To check when building
 
