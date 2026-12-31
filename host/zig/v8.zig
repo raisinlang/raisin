@@ -93,6 +93,7 @@ pub extern fn v8__RegExp__Exec(r: *const Value, c: *const Value, s: *const Value
 pub extern fn v8__ScriptOrigin__CONSTRUCT(b: *[16]usize, name: *const Value, line: c_int, col: c_int, shared: bool, id: c_int, map: ?*const Value, is_opaque: bool, wasm: bool, module: bool, options: ?*const Value) void;
 pub extern fn v8__Script__Compile(c: *const Value, s: *const Value, origin: *const [16]usize) ?*const Value;
 pub extern fn v8__Script__Run(s: *const Value, c: *const Value) ?*const Value;
+pub extern fn v8__Isolate__LowMemoryNotification(i: *Isolate) void;
 pub extern fn v8__Isolate__GetHeapStatistics(i: *Isolate, s: *[16]usize) void;
 
 /// Once, before anything else.

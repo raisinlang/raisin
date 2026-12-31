@@ -6175,7 +6175,8 @@ from then on the first too:
   - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
   - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
 - **One backup runs the program too,** and leads at once when the leader fails. The others only keep the journal, which costs about a tenth of the work,
-  and no memory for the program (a process of about 100 MB). When the one that runs the program is lost, another starts it.
+  and no memory for the program (but for a process of about 200 MB). When the one that runs the program is lost, another starts it.
+  If the leader fails in the seconds that this takes, clients wait for it, those of gRPC up to 2 s until `UNAVAILABLE`.
   If both are lost for good, `--failover` has one lead that kept the journal: it starts the program from the last state that it was sent, and the journal since.
   The leader sends the others that state after every 20,000 events (twice `--backups_log`), only what is new of it.
   With one backup, that one runs the program.
