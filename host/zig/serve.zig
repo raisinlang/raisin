@@ -141,7 +141,6 @@ pub const Options = struct {
         } else if (eql(u8, x, "--join=none")) {
             o.alone = true;
         } else if (after(x, "--readers=")) |v| {
-            if (native) return false;
             o.readers = std.fmt.parseInt(u32, v, 10) catch return false;
             if (o.readers > 1000) return false;
         } else if (after(x, "--%peers=")) |v| {
@@ -151,7 +150,6 @@ pub const Options = struct {
         } else if (after(x, "--%related=")) |v| {
             o.related = v;
         } else if (after(x, groups.GROUP)) |v| {
-            if (native) return false;
             const colon = std.mem.indexOfScalar(u8, v, ':') orelse return false;
             o.group = v[colon + 1 ..];
             o.among.group = std.fmt.parseInt(u16, v[0..colon], 10) catch return false;
@@ -162,7 +160,7 @@ pub const Options = struct {
             o.epoch = std.fmt.parseInt(u32, v, 10) catch return false;
         } else if (after(x, "--%split=")) |v| {
             o.split = v;
-        } else if (!native and try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
+        } else if (try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
             o.play = o.play or eql(u8, x, "--mode=play");
             o.replay = o.replay or eql(u8, x, "--replay");
@@ -252,32 +250,17 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = (if (native) [_][]const u8{ "--divide", "--balance", "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
-
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = Options{};
-    var site: ?*const sites.Site = null;
-    if (!native and (groups.wanted(args) or try groups.joins(a, args))) return groups.run(a, args);
-    if (native) {
-        const about = try a.create(abouts.About);
-        about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
-        site = &(about.site orelse return error.InvalidExe);
-        o.program = site.?.program;
-        o.templates = site.?.templates;
-        if (site.?.descriptor.len > 0) try o.compiler.append(a, try with(a, "--descriptor_set=", site.?.descriptor));
-    }
+    if (groups.wanted(args) or try groups.joins(a, args)) return groups.run(a, args);
+    const site = try siteOf(a, &o);
     for (args, 0..) |x, i| {
         if (starts(u8, x, "--")) {
             if (try o.take(a, x)) {
                 try o.all.append(a, x);
                 continue;
             }
-            const name = x[0 .. std.mem.indexOfScalar(u8, x, '=') orelse x.len];
-            for (LACKS) |y| if (eql(u8, name, y)) {
-                say("{s} is not in this server yet (design/clusters.md)", .{name});
-                return 2;
-            };
             say("unknown option {s}", .{x});
         } else if (!native and i + 1 == args.len) {
             o.program = x;
@@ -286,10 +269,11 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     }
-    if (!native and (o.among.servers or o.among.load or o.among.balances != null or o.among.divide.len > 0 or o.among.remove.len > 0 or o.among.failover != null)) {
-        const journal = if (o.journal.len > 0) o.journal else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
-        if (o.among.load and !try clusters.knows(a, o.among, o.program)) return load.reportOf(a, journal);
-        return clusters.command(a, o.among, o.program, journal);
+    if ((o.among.servers or o.among.load or o.among.balances != null or o.among.divide.len > 0 or o.among.remove.len > 0 or o.among.failover != null)) {
+        const journal = if (o.journal.len > 0) o.journal else try ownJournal(a, &o);
+        const at = try where(a, &o);
+        if (o.among.load and !try clusters.knows(a, o.among, at)) return load.reportOf(a, journal);
+        return clusters.command(a, o.among, at, journal);
     }
     const beside = o.backup.items.len > 0 or o.rollback.len > 0;
     if (o.program.len == 0 and !beside) {
@@ -310,15 +294,36 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     };
 }
 
+/// What a native server is served from: a part of its own file. null: this isn't one.
+pub fn siteOf(a: Allocator, o: *Options) !?*const sites.Site {
+    if (!native) return null;
+    const about = try a.create(abouts.About);
+    about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
+    const site = &(about.site orelse return error.InvalidExe);
+    o.program = site.program;
+    o.templates = site.templates;
+    if (site.descriptor.len > 0) try o.compiler.append(a, try with(a, "--descriptor_set=", site.descriptor));
+    return site;
+}
+
+/// The file that is served, beside which the servers' file is.
+pub fn where(a: Allocator, o: *const Options) ![]const u8 {
+    if (!native) return o.program;
+    const all = try std.process.executablePathAlloc(files.io, a);
+    const here = try with(a, try files.resolve(a, "."), "/");
+    return after(all, here) orelse all;
+}
+
+fn ownJournal(a: Allocator, o: *const Options) ![]const u8 {
+    const at = try where(a, o);
+    return with(a, if (!native and std.mem.endsWith(u8, at, ".ray")) at[0 .. at.len - ".ray".len] else at, ".journal");
+}
+
 /// Where its events are: the program's own journal, unless --journal says.
 pub fn journalOf(a: Allocator, o: *const Options) ![]const u8 {
     if (eql(u8, o.journal, "none")) return "";
     if (o.journal.len > 0) return o.journal;
-    const own = if (native) blk: {
-        const all = try std.fmt.allocPrint(a, "{s}.journal", .{try std.process.executablePathAlloc(files.io, a)});
-        const here = try with(a, try files.resolve(a, "."), "/");
-        break :blk after(all, here) orelse all;
-    } else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
+    const own = try ownJournal(a, o);
     // (one that only plays doesn't begin it, as no release could be made from it then)
     return if (o.play and !try begun(a, own)) with(a, own, ".play") else own;
 }
@@ -848,9 +853,9 @@ pub const Serve = struct {
 
     // Has serve.ray start the program.
     fn begin(s: *Serve, config: Config) !void {
-        if (!native) if (s.readers == null and s.o.readers > 0) {
-            s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
-        };
+        if (s.readers == null and s.o.readers > 0) {
+            s.readers = Readers.start(if (native) "" else s.shared.tools.root, s.o.readers, &s.signer, s.fixed, s.asked.site, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
+        }
         s.owned_of = "";
         s.ran = "";
         s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
@@ -1021,7 +1026,7 @@ pub const Serve = struct {
         const o = &s.o;
         if (o.templates.len == 0) o.templates = std.fs.path.dirname(o.program) orelse ".";
         if (!native) if (try s.nativeOne()) |x| return s.over(x);
-        const several = !native and !o.alone and !o.play and try clusters.several(a, o.among, o.program, &s.why);
+        const several = !o.alone and !o.play and try clusters.several(a, o.among, try where(a, o), &s.why);
         if (o.now.len > 0) s.fixed = seconds(o.now);
         s.shared = try .init(a);
         const given = o.journal.len > 0;
@@ -1053,11 +1058,11 @@ pub const Serve = struct {
             if (o.journal.len == 0) return s.failed("several servers need a journal", .{});
             if (o.group.len == 0) if (try rooms.fullAt(a, o.journal)) |why| return s.failed("{s}", .{why});
             if (files.env(AGAIN) != null) o.among.backups = null; // (it was asked for)
-            s.cluster = Cluster.enter(gpa, o.among, o.program, o.journal, s.shared.tools.root, &s.clustered, &s.why) catch |e| return e;
+            s.cluster = Cluster.enter(gpa, o.among, try where(a, o), o.journal, if (native) "" else s.shared.tools.root, &s.clustered, &s.why) catch |e| return e;
             s.shared.among = true;
             if (o.secret.len > 0) return s.failed("--secret isn't for several servers: the secret is in their {s}", .{s.cluster.?.file.path});
             o.secret = s.cluster.?.secret;
-        } else if (!native and !o.play and files.exists(try with(a, o.journal, ".copies")))
+        } else if (!o.play and files.exists(try with(a, o.journal, ".copies")))
             return s.failed("{s} was one of several copies of a server, which may have gone on without it: give --join, or the servers' {s}, to have it take part. To go on with this one alone, remove {s}.copies", .{ o.journal, clusters.FILE, o.journal });
         // (one next to the journal, so that sessions outlast a restart, as the data does)
         if (o.secret.len == 0 and o.journal.len > 0) o.secret = try with(a, o.journal, ".secret");
@@ -1089,8 +1094,8 @@ pub const Serve = struct {
         if (o.journal.len > 0) {
             const room = try Room.init(o.journal, if (o.group.len > 0) .group else .alone);
             s.room = room;
-            if (!native) if (s.cluster) |k| if (o.group.len == 0) {
-                s.keeper = .{ .k = k, .room = room, .program = o.program, .ends = fullDisk };
+            if (s.cluster) |k| if (o.group.len == 0) {
+                s.keeper = .{ .k = k, .room = room, .program = try where(a, o), .ends = fullDisk };
                 try s.keeper.start();
             };
             if (s.cluster == null or o.group.len > 0) {
@@ -1773,8 +1778,7 @@ pub const Serve = struct {
         const first = arg[0..nl];
         const rest = arg[@min(nl + 1, arg.len)..];
         const which = std.meta.stringToEnum(Question, q);
-        if (which == .is_file or which == .list_dir) if (s.asked.site) |x| if (x.owns(arg)) return if (which == .list_dir) x.list(a, arg) else if (x.read(arg) != null) "1" else "0";
-        switch (try pages.general(a, &s.signer, s.fixed, q, arg)) {
+        switch (try pages.general(a, &s.signer, s.fixed, s.asked.site, q, arg)) {
             .said => |x| return x,
             .none => return null,
             .unknown => {},

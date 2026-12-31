@@ -383,7 +383,7 @@ pub const Fronts = struct {
     fn govern(x: *Fronts) !void {
         const k = x.k;
         const t = try gpa.create(Tools);
-        t.* = if (@import("engine.zig").native) .{ .a = gpa } else .{ .a = gpa, .root = k.root, .engine = engine.Engine.init() };
+        t.* = @import("engine.zig").toolsOf(gpa, k.root);
         const d = try gpa.create(disk.Disk);
         d.* = .{};
         const r = Raisin.start(t, "cluster", d) catch |e| return if (e == error.Failed) x.die(t.why) else e;

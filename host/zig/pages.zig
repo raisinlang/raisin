@@ -6,6 +6,7 @@ const files = @import("files.zig");
 const disk = @import("disk.zig");
 const web = @import("web.zig");
 const auth = @import("auth.zig");
+const Site = @import("site.zig").Site;
 const engine = @import("engine.zig").own;
 const Tools = @import("engine.zig").Tools;
 const Raisin = @import("system.zig").Raisin;
@@ -35,7 +36,7 @@ pub const Maker = struct {
         return switch (try p.answer(p, m, a, q, arg)) {
             .said => |s| s,
             .none => null,
-            .unknown => switch (try general(a, p.signer, p.fixed, q, arg)) {
+            .unknown => switch (try general(a, p.signer, p.fixed, p.site, q, arg)) {
                 .said => |s| s,
                 .none => null,
                 .unknown => {
@@ -56,10 +57,15 @@ pub const Maker = struct {
 pub const Said = union(enum) { said: []const u8, none, unknown };
 
 /// What serve/host.ray asks that is the same for all.
-pub fn general(a: Allocator, signer: *const auth.Signer, fixed: ?f64, q: []const u8, arg: []const u8) !Said {
+pub fn general(a: Allocator, signer: *const auth.Signer, fixed: ?f64, site: ?*const Site, q: []const u8, arg: []const u8) !Said {
     const Question = enum { now, is_file, list_dir, hash_password, check_password, sign, unsign };
+    const which = std.meta.stringToEnum(Question, q) orelse return .unknown;
+    if (which == .is_file or which == .list_dir) if (site) |x| if (x.owns(arg)) {
+        if (which == .is_file) return .{ .said = if (x.read(arg) != null) "1" else "0" };
+        return if (try x.list(a, arg)) |names| .{ .said = names } else .none;
+    };
     const nl = std.mem.indexOfScalar(u8, arg, '\n') orelse arg.len;
-    return .{ .said = switch (std.meta.stringToEnum(Question, q) orelse return .unknown) {
+    return .{ .said = switch (which) {
         .now => try std.fmt.allocPrint(a, "{d}", .{fixed orelse @as(f64, @floatFromInt(files.now())) / 1e9}),
         .is_file => if (files.stat(arg)) |st| (if (st.kind == .file) "1" else "0") else "0",
         .list_dir => blk: {
@@ -101,6 +107,7 @@ pub const Pool = struct {
     root: []const u8, // raisin's directory
     signer: *const auth.Signer,
     fixed: ?f64, // --now
+    site: ?*const Site = null, // a native server's
     /// What serve/host.ray asks that isn't the same for all.
     answer: *const fn (*Pool, *Maker, Allocator, q: []const u8, arg: []const u8) anyerror!Said,
     /// ... and what each does first, once Raisin runs.
@@ -151,7 +158,8 @@ pub const Pool = struct {
     fn begin(m: *Maker) !void {
         const p = m.pool;
         const t = try gpa.create(Tools);
-        t.* = .{ .a = gpa, .root = p.root, .engine = engine.Engine.init() };
+        t.* = @import("engine.zig").toolsOf(gpa, p.root);
+        m.asked.site = p.site;
         m.ray = Raisin.startWith(t, "serve", &m.disk, &m.asked) catch |e| {
             p.lock();
             defer p.unlock();

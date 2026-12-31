@@ -90,6 +90,11 @@ pub fn start() !void {
     try faults();
 }
 
+/// Is this the thread that runs programs?
+pub fn isHere() bool {
+    return mine;
+}
+
 /// null: it isn't built into this.
 pub fn module(name: []const u8) ?*Module {
     for (NAMES, &modules) |n, *m| if (std.mem.eql(u8, n, name)) return if (m.*) |*x| x else null;

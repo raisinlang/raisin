@@ -10,6 +10,8 @@ const disk = @import("disk.zig");
 const Apart = @import("apart.zig").Apart;
 const Tools = @import("engine.zig").Tools;
 const Site = @import("site.zig").Site;
+const far = @import("far.zig");
+const native = @import("engine.zig").native;
 
 const Allocator = std.mem.Allocator;
 const gpa = std.heap.c_allocator;
@@ -27,6 +29,7 @@ pub const Raisin = struct {
     tools: *Tools,
     program: *engine.Program = undefined,
     own: *engine.Module = undefined,
+    far: if (native) ?*far.Far else void = if (native) null else {}, // where it runs, if that isn't here
     disk: *disk.Disk,
     request: []const u8 = "",
     response: ?[]const u8 = null, // these last until the next call, as why does
@@ -59,6 +62,12 @@ pub const Raisin = struct {
     pub fn startWith(t: *Tools, dir: []const u8, d: *disk.Disk, asked: ?*Asked) !*Raisin {
         const r = try gpa.create(Raisin);
         r.* = .{ .tools = t, .disk = d, .asked = asked };
+        if (native and !engine.isHere()) {
+            const x, const did = far.Far.start(gpa, dir, asked) catch |e| return t.failed("raisin: {s}: its process can't be started: {s}", .{ dir, files.why(e) });
+            if (did.status != 0) return t.failed("raisin: {s}/main.ray: {s}", .{ dir, did.err });
+            r.far = x;
+            return r;
+        }
         const m = try t.system(dir);
         r.own = m;
         var status: i32 = 0;
@@ -97,14 +106,33 @@ pub const Raisin = struct {
         _ = r.ask("later", "!") catch |e| if (r.err.items.len > 0 or e != error.Failed) return e;
     }
 
-    fn ask(r: *Raisin, name: []const u8, request: []const u8) ![]const u8 {
+    // (another process's, which has asked for that: how it ended)
+    pub fn asks(r: *Raisin, request: []const u8) !far.Did {
+        _ = r.arena.reset(.retain_capacity);
+        const status = try r.runs(request);
+        return .{ .status = status, .later = r.later, .response = r.response, .body = r.body, .err = r.err.items };
+    }
+
+    fn runs(r: *Raisin, request: []const u8) !i32 {
         r.request = request;
         r.response = null;
         r.err.clearRetainingCapacity();
         r.answers = .empty;
         r.body = "";
         r.later = false;
-        const status = try r.program.again();
+        if (native) if (r.far) |x| {
+            const did = try x.ask(r.arena.allocator(), r.asked, request);
+            try r.err.appendSlice(gpa, did.err);
+            r.response = did.response;
+            r.body = did.body;
+            r.later = did.later;
+            return did.status;
+        };
+        return r.program.again();
+    }
+
+    fn ask(r: *Raisin, name: []const u8, request: []const u8) ![]const u8 {
+        const status = try r.runs(request);
         if (status == 0) if (r.response) |x| return x;
         const said = std.mem.trim(u8, r.err.items, " \n");
         // (what went wrong, if the program says so itself)

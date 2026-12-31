@@ -58,7 +58,7 @@ pub const Bytes = extern struct {
 /// Of an object (raisin-embedder.h).
 pub const Type = extern struct { size: u32, array: u32, refs: u64 };
 /// The units that there can be, but for "base", which all have.
-pub const UNITS = [_][]const u8{ "journal", "parts", "releases", "release", "serve", "main" };
+pub const UNITS = [_][]const u8{ "journal", "parts", "releases", "release", "serve", "cluster", "load", "main" };
 
 /// The base's: test_call0 to memory, and types.
 pub const Unit = extern struct {

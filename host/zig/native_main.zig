@@ -2,6 +2,7 @@
 const std = @import("std");
 const files = @import("files.zig");
 const plain = @import("plain.zig");
+const far = @import("far.zig");
 const journals = @import("journal.zig");
 const engine = @import("engine_native.zig");
 const Apart = @import("apart.zig").Apart;
@@ -53,6 +54,7 @@ fn run(args: []const [:0]const u8) !i32 {
     try engine.start();
     if (args.len > 0) if (plain.after(args[0], journals.MAKE)) |what| return journals.make(a, what, args[1..]);
     if (args.len > 0 and std.mem.eql(u8, args[0], Apart.APART)) return Apart.serve(a, engine.module("main").?);
+    if (args.len > 0) if (plain.after(args[0], far.PROGRAM)) |what| return far.serve(a, what);
     const serves = @hasDecl(@import("root"), "serves");
     if (serves and (args.len == 0 or !std.mem.eql(u8, args[0], COMMAND))) return @import("serve.zig").run(a, args);
     return @import("command.zig").run(if (serves) args[1..] else args);

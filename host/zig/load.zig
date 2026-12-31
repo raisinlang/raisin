@@ -13,7 +13,7 @@
 const std = @import("std");
 const files = @import("files.zig");
 const rooms = @import("room.zig");
-const engine = @import("engine_v8.zig");
+const engines = @import("engine.zig");
 const Raisin = @import("system.zig").Raisin;
 
 const Allocator = std.mem.Allocator;
@@ -500,8 +500,8 @@ pub fn report(a: Allocator, sources: []const u8, about: []const u8, away: []cons
 
 /// load/main.ray. error.Failed: it is said why.
 pub fn program(a: Allocator) !*Raisin {
-    const t = try gpa.create(@import("tools.zig").Tools);
-    t.* = .{ .a = a, .root = try @import("command.zig").root(a), .engine = engine.Engine.init() };
+    const t = try gpa.create(engines.Tools);
+    t.* = engines.toolsOf(a, try engines.rootOf(a));
     const d = try gpa.create(@import("disk.zig").Disk);
     d.* = .{};
     return Raisin.start(t, "load", d) catch |e| {
