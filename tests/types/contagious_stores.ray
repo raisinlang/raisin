@@ -5,10 +5,11 @@
 # Operations that can fail on values of the right types: ord of a string
 # that may not be one character, chr, a split by a separator that may be
 # empty, a range whose step may be 0, unpacking a list (of another
-# length), // and % by what may be 0. Not a shift by a negative count, or int
-# of a float that is infinite or not a number: they fail at run time.
+# length), // and % by what may be 0, a shift by what may be a bad count. Not
+# int of a float that may be infinite (but where it is divided right there:
+# fallible_more.ray): it fails at run time.
 def shifted(k):
-    return 1 << k                    # int: a bad count fails at run time
+    return 1 << k                    # (k may be negative)
 
 def code(s):
     return (ord(s)) ?? None

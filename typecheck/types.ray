@@ -342,6 +342,16 @@ def _any_none(a):
     out["any_id"] = 0
     return out
 
+def failed_any(at = None):
+    """An Any that may be None as the operation that gave it may have failed."""
+    t = con("Any", [], at)
+    t["failed"] = True
+    return t
+
+def is_failed_any(t):
+    """Is t such an Any (infer.ray, _failed_any)?"""
+    return t["kind"] == "tcon" and t["name"] == "Any" and t.get("failed", False)
+
 def is_some_any(t):
     return t["kind"] == "tcon" and t["name"] == "Any" and t.get("some", False)
 
@@ -457,6 +467,8 @@ def _followed(t):
 
 def mk_opt(t, at = None):
     r = resolve(t)
+    if is_failed_any(r):
+        return r
     if r["kind"] == "tcon" and r["name"] == "Any":
         return _any_none(r)
     if r["kind"] == "tcon" and (r["name"] == "opt" or r["name"] == "None"):

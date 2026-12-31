@@ -75,6 +75,7 @@ load(
     "ATTRS",
     "GENERIC",
     "T_ANY",
+    "failed_any",
     "any_of",
     "CASE",
     "case_items",
@@ -88,6 +89,7 @@ load(
     "flatten",
     "fn",
     "is_con",
+    "is_failed_any",
     "is_some_any",
     "lab",
     "lit",
@@ -3178,9 +3180,39 @@ def _may_be_none_at(st, path, e):
     """May e be None? (Not an Any: what it holds isn't known, so neither is
     whether an operation on it made a None.)"""
     t = _typed_at(st, path, e)
-    if type(t) == "NoneType" or is_con(resolve(t), "Any"):
+    if type(t) == "NoneType":
         return False
+    if is_con(resolve(t), "Any"):
+        return _failed_any_at(st, path, e)
     return type(maybe_none(st, t)) != "NoneType"
+
+def _failed_any(t):
+    """T | None, of an operation of module time that may fail. Its values are
+    Any, so the None is marked, for what leaves."""
+    r = resolve(mk_opt(t))
+    if r["kind"] != "tcon" or r["name"] != "Any":
+        return r
+    return failed_any(r.get("at"))
+
+def _failed_any_at(st, path, e):
+    """Is e, an Any, what an operation of module time gives that may fail
+    (_failed_any), or an operation on that?"""
+    t = _typed_at(st, path, e)
+    if type(t) == "NoneType":
+        return False
+    r = resolve(t)
+    if r["kind"] != "tcon" or r["name"] != "Any":
+        return False
+    if is_failed_any(r):
+        return True
+    k = e["kind"]
+    if k == "dot" or k == "unop":
+        return _failed_any_at(st, path, e["x"])
+    if k == "binop" and e["op"] not in ("??", "and", "or"):
+        return _failed_any_at(st, path, e["x"]) or _failed_any_at(st, path, e["y"])
+    if k == "call" and e["fn"]["kind"] == "dot":
+        return _failed_any_at(st, path, e["fn"]["x"])
+    return False
 
 def _failed_at(st, path, e):
     """Is e an operation that may fail, and give None?"""
@@ -5074,7 +5106,7 @@ def _infer_binop_rest(st, fc, e):
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
     if _fallible(st) and (_fallible_op(st, fc, op, e["x"], e["y"], a) or pct):
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
-        return mk_opt(t)
+        return _failed_any(t) if _is_duration(fc, e["x"]) else mk_opt(t)
     if maybe:
         return mk_opt(t)
     if st["contagious"] and op == "%" and _formats(e["x"]):
@@ -5255,8 +5287,15 @@ def _fallible_op(st, fc, op, x, y, a):
     with contagious None, give None)? // and a number's % can, by a y that
     may be 0 (_fact), and so can `%` formatting with a format not written
     out (one that is is checked against its values). Not /, which is IEEE
-    754's (x / 0 is an infinity or nan); a shift by a negative or too large
-    count fails at run time, with no None in the type."""
+    754's (x / 0 is an infinity or nan), but for a duration's. A shift can, by a count not known to be at
+    least 0 (and for <<, less than 512)."""
+    if op == "<<" or op == ">>":
+        f = _fact(st, fc, y)
+        if type(f) == "NoneType" or type(f["lo"]) == "NoneType" or f["lo"] < 0:
+            return True
+        return op == "<<" and (type(f["hi"]) == "NoneType" or f["hi"] > (512 if f["his"] else 511))
+    if op == "/":
+        return _is_duration(fc, x) and not nonzero(_fact(st, fc, y))
     if op != "//" and (op != "%" or x["kind"] == "string"):
         return False
     if op == "%" and not _numeric_left(a) and y["kind"] not in ["int", "float"]:
@@ -5764,9 +5803,12 @@ def infer_call(st, fc, e, lifted, outer):
         if len([a for a in args if a["star"] != ""]) > 0 and not (f["kind"] == "name" and f["id"] == "print" and _special(fc, "print")):
             # (*args, **kwargs: how many there are, and what names, isn't
             # checked; a call that doesn't fit fails, and gives None)
-            maybe = maybe or _fallible(st)
+            # (unless it takes any: _takes_any)
+            if _fallible(st) and not _takes_any(st, ft, e["args"]):
+                maybe = True
+                st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
     later = {}
-    fails = _fallible(st) and _fallible_call(st, e, args, later)
+    fails = _fallible(st) and _fallible_call(st, fc, e, args, later)
     if later.get("conv", False) and not maybe and not pb_fails:
         # int(x) or float(x) of an x whose type isn't known yet: None if it
         # turns out to be a string (decided where x's def is generalized:
@@ -5778,6 +5820,8 @@ def infer_call(st, fc, e, lifted, outer):
         return r
     if (fails or pb_fails) and st["contagious"]:
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
+    if later.get("time", False):
+        return _failed_any(t)
     if maybe or fails or pb_fails:
         t = mk_opt(t)
     return t
@@ -6045,10 +6089,80 @@ def _literal_args(st, fc, e, args):
         elif t["kind"] != "tvar" and not is_con(t, "Any") and not is_con(t, "opt"):
             flow_report(st, t, con("str"), ctx)
 
-def _fallible_call(st, e, args, later):
+def _takes_any(st, ft, args):
+    """Does a function of type ft take whatever the starred ones of args (a
+    call's) hold: its own *args or **kwargs, with no other parameter that they
+    might fill, or leave out?"""
+    h = head(st, ft)
+    if h["kind"] != "tfn":
+        return False
+    stars = [p["star"] for p in h["params"] if p["star"] != ""]
+    rest = [p for p in h["params"] if p["star"] == ""]
+    npos = len([a for a in args if a["star"] == "" and type(a["name"]) == "NoneType"])
+    for a in args:
+        if a["star"] != "" and a["star"] not in stars:
+            return False
+    if "**" in [a["star"] for a in args]:
+        return len(rest) == 0
+    return len(rest) <= npos
+
+def _module_call(fc, f, module, names):
+    """Is f, what a call calls, a function of names of builtin module
+    `module` (math.floor)?"""
+    return f["kind"] == "dot" and f["name"] in names and f["x"]["kind"] == "name" and f["x"]["id"] == module and _builtin_module(fc, module)
+
+def _builtin_module(fc, name):
+    """Is `name` here the builtin module of that name (not shadowed)?"""
+    b = _find(fc["scope"], name)
+    return type(b) != "NoneType" and b["pos"] == (0, 0)  # (builtins are at no place)
+
+def _divides(st, fc, e):
+    """Does arithmetic expression e divide by what may be 0 (`total / n`,
+    `total / n * 100`), so that its value may be an infinity or nan?"""
+    k = e["kind"]
+    if k == "unop" and e["op"] in ("-", "+"):
+        return _divides(st, fc, e["x"])
+    if k != "binop" or e["op"] not in ("+", "-", "*", "/"):
+        return False
+    if e["op"] == "/" and not nonzero(_fact(st, fc, e["y"])):
+        return True
+    return _divides(st, fc, e["x"]) or _divides(st, fc, e["y"])
+
+# the durations of module time
+DURATIONS = ("nanosecond", "microsecond", "millisecond", "second", "minute", "hour")
+
+def _is_duration(fc, e):
+    """Is expression e written as a duration: time.second, time.parse_duration(s),
+    2 * time.hour?"""
+    k = e["kind"]
+    if k == "call":
+        return _module_call(fc, e["fn"], "time", ("parse_duration",))
+    if k == "dot":
+        return _module_call(fc, e, "time", DURATIONS)
+    if k == "binop" and e["op"] in ("+", "-", "*"):
+        return _is_duration(fc, e["x"]) or _is_duration(fc, e["y"])
+    return False
+
+def _fallible_time(fc, e):
+    """Does call e give a function of module time, or a time's
+    .in_location, a text that it may not be able to read (one that isn't written out)?"""
+    f = e["fn"]
+    texts = []
+    if _module_call(fc, f, "time", ("parse_time", "parse_duration")):
+        texts = [a["value"] for a in e["args"]]
+        if f["name"] == "parse_duration" and len(texts) == 1 and _is_duration(fc, texts[0]):
+            return False
+    elif _module_call(fc, f, "time", ("time",)):
+        texts = [a["value"] for a in e["args"] if type(a["name"]) != "NoneType" and a["name"] == "location"]
+    elif f["kind"] == "dot" and f["name"] == "in_location":
+        texts = [a["value"] for a in e["args"]]
+    return len([x for x in texts if x["kind"] != "string"]) > 0
+
+def _fallible_call(st, fc, e, args, later):
     """Can call e (args: its arguments' types) fail on arguments of the
     right types (and so, with contagious None, give None)? (Not known yet,
-    for int(x) or float(x) of an x not known yet: later["conv"].)"""
+    for int(x) or float(x) of an x not known yet: later["conv"]. A call of
+    module time: later["time"].)"""
     f = e["fn"]
     npos = len([a for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""])
     first = e["args"][0]["value"] if npos > 0 else None
@@ -6070,6 +6184,11 @@ def _fallible_call(st, e, args, later):
             # one that is)
             t = resolve(args[0]["type"])
             return t["kind"] == "tvar" and type(t["lit"]) == "NoneType"
+        if _module_call(fc, f, "math", ("floor", "ceil")):
+            return npos > 0 and _divides(st, fc, e["args"][0]["value"])
+        if _fallible_time(fc, e):
+            later["time"] = True  # (its type: _failed_any)
+            return True
         return FALLIBLE_METHODS.get(f["name"], False)
     if f["kind"] != "name":
         return False
@@ -6082,8 +6201,11 @@ def _fallible_call(st, e, args, later):
             return True
         if len(args) == 0 or e["args"][0]["value"]["kind"] in ["string", "int", "float"]:
             return False
-        # (int of a float that is infinite or nan fails at run time: an
-        # arithmetic failure, not a None in the type)
+        # (int of a float that is infinite or nan: where the division that
+        # gives one is written in it; else it fails at run time, with
+        # no None in the type)
+        if n == "int" and npos > 0 and _divides(st, fc, e["args"][0]["value"]):
+            return True
         t = resolve(args[0]["type"])
         if is_con(t, "opt"):
             t = resolve(t["args"][0])

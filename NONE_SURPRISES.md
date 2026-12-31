@@ -100,14 +100,14 @@ A function value that returns something is fine: `each([500], price)` is
 Each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
 don't ask for one):
 
-- `1 << n` and `8 >> n`, for a negative `n`, or one of 512 or more (`<<`).
 - `int(x)`, `math.floor(x)` and `math.ceil(x)` of an infinity or nan, which `/`
-  gives for a division by 0: `int(total / n)`.
-- `f(*xs)` and `f(**d)`, where `xs` or `d` doesn't have what `f` takes, and
-  `max(*xs)` of no elements.
-- `time.parse_time(s)`, `time.parse_duration(s)`, `t.in_location(s)` and
-  `time.time(location = s)`, of a text that they can't read.
-- A duration divided by 0 (`time.second / n`).
+  gives for a division by 0. `int(total / n)` asks for a default, but `r =
+  total / n` and then `int(r)` doesn't.
+- `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
+  `location`, of a text written out in the program that they can't read
+  (`time.parse_duration("1")`).
+- A duration in a variable, divided by 0 (`d = time.second`, `d / n`): the
+  checker knows a duration only where it is written.
 - `math.log(x, 1)`.
 - An int beyond 64 bits as a count, an index of a slice, or the end of a
   `range`, and a string or list repeated so often that it doesn't fit.

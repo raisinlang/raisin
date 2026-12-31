@@ -1,0 +1,50 @@
+# With contagious None (on here: the program has a reactive variable), more
+# operations that may fail on values of the right types, so give T | None:
+# a call with *xs or **d, a shift by what may be a bad count, int and
+# math.floor of a division by what may be 0, module time's reading of a text,
+# and a duration divided by what may be 0. (err_fallible_more.ray: where
+# such a None leaves unhandled.)
+def add(a, b):
+    return a + b
+
+def count(*xs):
+    return len(xs)
+
+def spread(xs):
+    return add(*xs)
+
+def spread_any(xs):
+    return [count(*xs), count(1, *xs)]    # (it takes any: can't fail)
+
+def shifted(n):
+    return 1 << n
+
+def shifted_ok(n):
+    return [1 << 3, 8 >> 600, (1 << n) if n >= 0 and n < 512 else 0, (1 << n) ?? 0]
+
+def mean(total, n):
+    return int(total / n)
+
+def mean_ok(n):
+    # (a divisor that a test shows isn't 0; / itself gives an infinity)
+    return [int(7.5 / n) if n != 0 else 0, len([7.5 / n])]
+
+def halved(x):
+    return [int(x / 2), int(x * 3)]
+
+def seconds(s):
+    return time.parse_duration(s) ?? time.second
+
+def written():
+    # texts written out aren't asked about
+    return [time.parse_duration("1h"), time.parse_time("2020-01-01T00:00:00Z").in_location("UTC"), time.second / 2]
+
+def hour(s):
+    t = time.parse_time(s)
+    if t is None:
+        return 0
+    return max([t.hour + 1, t.minute]) ?? 0
+
+print(spread([1]), spread([1, 2]), shifted(-1), shifted(3), mean(1, 0), mean(3, 2), seconds("zz"), seconds("2s"), hour("zz"))
+
+tick : 1
