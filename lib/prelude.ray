@@ -209,7 +209,7 @@ def _fsum_round(parts):
 
 def _comparable(a, b):
     ta = type(a)
-    if (ta == "int" or ta == "float") and (type(b) == "int" or type(b) == "float"):
+    if (ta == "int" or ta == "float" or ta == "infinity") and type(b) in ("int", "float", "infinity"):
         return True
     if ta != type(b):
         return False
@@ -479,6 +479,7 @@ def bytes(x):
 
 _CASES = {}
 _PR_CASES = True
+_INFINITY = _float_from_bits(0x7FF << 52)
 _CASE = 97
 
 def _case_new(name, *values):
@@ -668,6 +669,12 @@ def _ur_value(p):
         return _to_bytes(_ur_string(p).elem_ords())
     if c == "." and i + 1 < len(s) and s[i + 1] in _UR_NAME and s[i + 1] not in _UR_DIGITS:
         return _ur_case(p)
+    if _PR_CASES:
+        # (not with --starlarkcompat, whose infinities are inf and -inf)
+        for name in ("infinity", "-infinity"):
+            if s[i:i + len(name)] == name and s[i + len(name):i + len(name) + 1] not in _UR_NAME:
+                p["i"] += len(name)
+                return -_INFINITY if c == "-" else _INFINITY
     if c in _UR_DIGITS or c == "-" or c == "+" or c == ".":
         return _ur_number(p)
     if c in _UR_NAME:

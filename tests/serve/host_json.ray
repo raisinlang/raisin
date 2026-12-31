@@ -7,6 +7,7 @@ def main():
     print(json_encode(True))
     print(json_encode(1))
     print(json_encode(-3))
+    print(json_encode([infinity, -infinity]))
     print(json_encode(2.5))
     print(json_encode(1e20))
     print(json_encode("a<b>&\"\\"))

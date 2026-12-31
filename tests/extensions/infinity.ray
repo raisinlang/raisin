@@ -1,0 +1,38 @@
+# infinity (EXTENSIONS.md): a value of its own that is above every number;
+# it compares, and - gives -infinity, but there is no arithmetic on it.
+# option:changes
+def f(a, b):
+    return [a < b, a > b, a == b, a <= b, a >= b, a != b]
+
+print(infinity, -infinity, str(infinity), repr([infinity]), type(infinity), "%s" % infinity)
+print(f(1, infinity), f(infinity, 2.5), f(infinity, infinity), f(-infinity, infinity), f(1 << 100, infinity), f(-infinity, -5))
+print(min(3, infinity), max([1, infinity]), sorted([3, infinity, -infinity, 0]), {infinity: 1}, infinity in [1, infinity])
+
+def lowest(xs):
+    best = infinity
+    for x in xs:
+        if x < best:
+            best = x
+    return best
+
+def clamp(n, lo, hi):
+    return lo if n < lo else hi if n > hi else n
+
+def room(limit, used):
+    if limit < infinity:
+        return limit - used
+    return limit
+
+print(lowest([3, 1, 2]), lowest([2.5]), lowest([]), clamp(7, -infinity, infinity), clamp(7, 0, 5), room(5, 2), room(infinity, 2))
+
+# text, and arithmetic where the types don't say what a value is
+[x, y] = unrepr("[infinity, -infinity]") ?? [0, 0]
+print(x, y, x == infinity, -x == y)
+print([(x + 1) ?? "None", (1 / x) ?? "None", (1 // x) ?? "None", (5.5 % x) ?? "None", (x * 0) ?? "None", (x - x) ?? "None", int(x) ?? "None", float(x) ?? "None"])
+
+# a reactive program: a definition, and what is given, may be infinity
+take limit : infinity
+take n : 5
+best : min(previous(best) ?? infinity, n)
+most : max([limit, n])
+left : limit - n if limit < infinity else infinity

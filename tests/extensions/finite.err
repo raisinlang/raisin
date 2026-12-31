@@ -1,7 +1,21 @@
-tests/extensions/finite.ray:36:15: floating-point division by zero
-tests/extensions/finite.ray:37:13: floating-point result too large
-tests/extensions/finite.ray:36:15: floating-point division by zero
-tests/extensions/finite.ray:37:13: floating-point result too large
-tests/extensions/finite.ray:36:15: floating-point division by zero
-tests/extensions/finite.ray:37:13: floating-point result too large
-tests/extensions/finite.ray:36:15: floating-point division by zero
+Traceback (most recent call last):
+  tests/extensions/finite.ray:36:15: in <toplevel>
+Error: floating-point division by zero
+Traceback (most recent call last):
+  tests/extensions/finite.ray:37:13: in <toplevel>
+Error: floating-point result too large
+Traceback (most recent call last):
+  tests/extensions/finite.ray:36:15: in <toplevel>
+Error: floating-point division by zero
+Traceback (most recent call last):
+  tests/extensions/finite.ray:37:13: in <toplevel>
+Error: floating-point result too large
+Traceback (most recent call last):
+  tests/extensions/finite.ray:36:15: in <toplevel>
+Error: floating-point division by zero
+Traceback (most recent call last):
+  tests/extensions/finite.ray:37:13: in <toplevel>
+Error: floating-point result too large
+Traceback (most recent call last):
+  tests/extensions/finite.ray:36:15: in <toplevel>
+Error: floating-point division by zero

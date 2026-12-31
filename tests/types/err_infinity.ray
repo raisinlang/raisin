@@ -1,0 +1,28 @@
+# Arithmetic on what may be infinity, and where a number is wanted.
+def f(limit):
+    return limit * 2
+def g(xs):
+    x = 0
+    for y in xs:
+        z = x + 1
+        x = infinity
+    return x
+def h(l):
+    if l > infinity:
+        return 1
+    m = l + 1
+    return m
+print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+print(g([1]), h(3), "a" < infinity, [1][infinity], infinity + "a", int(infinity), float(infinity), "%s" % infinity)
+def lowest(xs):
+    best = infinity
+    for x in xs:
+        best = min(best, x)
+    return best
+print(lowest([1]) * 2)
+def j(a):
+    n = a + 1
+    n = infinity
+    return n
+print(j(3), 10 // infinity)
+import_ = math.sqrt(infinity)

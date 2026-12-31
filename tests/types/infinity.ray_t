@@ -1,0 +1,3 @@
+def budget(limit: int | Infinity, spent: int) -> int | Infinity
+def soonest(xs: list[int]) -> float | None | Infinity
+def lowest(xs: list[float]) -> float | Infinity

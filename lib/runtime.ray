@@ -604,9 +604,15 @@ def _buffers(m):
 # ---------------------------------------------------------------- basic values
 
 def _basics(m):
+    # Is x, a float's value, that of `infinity` or -infinity (EXTENSIONS.md,
+    # "infinity"), which are such floats at run time only? (Not with
+    # --starlarkcompat, where an infinity is a float.)
+    add_func(m, "rt_infinite", [("x", F64)], [I32], op("i32.and", gget("finite"),
+        op("f64.eq", op("f64.abs", get("x")), op("f64.reinterpret_i64", i64(0x7FF << 52)))))
+
     add_func(m, "rt_type", [("v", V)], [STR], locals = [("k", I32)], body = seq(
         if_(or_(is_("i31", get("v")), or_(is_("Int", get("v")), is_("Big", get("v")))), ret(S(m, "int"))),
-        if_(is_("Float", get("v")), ret(S(m, "float"))),
+        if_(is_("Float", get("v")), ret(select_(call("rt_infinite", field("Float", "v", as_("Float", get("v")))), S(m, "infinity"), S(m, "float"), STR))),
         if_(is_("Str", get("v")), ret(S(m, "string"))),
         if_(is_("List", get("v")), ret(S(m, "list"))),
         if_(is_("Tuple", get("v")), ret(S(m, "tuple"))),
@@ -1624,9 +1630,15 @@ def _floats(m):
         ]
         if type(zero_msg) != "NoneType":
             body.append(if_(op("f64.eq", y, fc(0)), fail_(m, zero_msg)))
+        if sym == "%" or name.endswith("_fin") and (sym == "/" or sym == "//"):
+            # (whose result would be a number, for an infinite y)
+            body.append(if_(op("i32.or", call("rt_infinite", x), call("rt_infinite", y)), fail_(m, "infinity only compares: no arithmetic")))
         if name.endswith("_fin"):
             body.append(set("z", code))
-            body.append(if_(op("f64.ne", op("f64.sub", get("z"), get("z")), fc(0)), fail_(m, "floating-point result too large")))
+            body.append(if_(op("f64.ne", op("f64.sub", get("z"), get("z")), fc(0)), seq(
+                if_(op("i32.or", call("rt_infinite", x), call("rt_infinite", y)), fail_(m, "infinity only compares: no arithmetic")),
+                fail_(m, "floating-point result too large"),
+            )))
             code = get("z")
         body.append(call("rt_float", code))
         add_func(m, name, [("a", V), ("b", V)], [V], seq_of(body), locals = [("x", F64), ("y", F64), ("z", F64)])
@@ -2998,6 +3010,10 @@ def _printing(m):
         if_(is_("Big", v), seq(call("rt_buf_bigradix", b, v, i32(10), i32(0)), I("return"))),
         if_(call("rt_is_int", v), seq(call("rt_buf_i64", b, call("rt_i64", v)), I("return"))),
         if_(is_("Obj", v), seq(call("rt_buf_str", b, as_("Str", obj_op(OBJ_STR, v))), I("return"))),
+        if_(is_("Float", v), if_(call("rt_infinite", field("Float", "v", as_("Float", v))), seq(
+            call("rt_buf_str", b, select_(op("f64.gt", field("Float", "v", as_("Float", v)), op("f64.convert_i64_s", i64(0))), S(m, "infinity"), S(m, "-infinity"), STR)),
+            I("return"),
+        ))),
         if_(is_("Float", v), seq(call("rt_buf_float", b, field("Float", "v", as_("Float", v)), i32(103)), I("return"))),  # 'g' 
         if_(is_("Str", v), seq(
             if_(get("quote"), call("rt_buf_repr_str", b, as_("Str", v)), call("rt_buf_str", b, as_("Str", v))),

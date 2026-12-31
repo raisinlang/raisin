@@ -1,0 +1,8 @@
+n : 3
+limit : 10
+limit : infinity
+n : 7
+n : infinity
+limit : "a"
+limit : 2.5
+limit : nan
