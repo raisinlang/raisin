@@ -168,6 +168,7 @@ pub const Keepers = @import("system.zig").Keepers;
 const sourcesOf = @import("tools.zig").sourcesOf;
 const Tools = @import("engine.zig").Tools;
 const Site = @import("site.zig").Site;
+const stay = @import("stay.zig");
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -191,6 +192,7 @@ else
     \\       raisin --journal=FILE --backup=DIR
     \\       raisin --backup=check:DIR
     \\       raisin --journal=FILE --restore=DIR [--until="YYYY-MM-DD HH:MM"|--until=N]
+    \\       raisin watch [serve] [options] <file.ray>
     \\       raisin repl [--check|--checkdefs|--nocheck] [--globalreassign] [--recursion] [--starlarkcompat] [--descriptor_set=FILE]
     \\       raisin check [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR]
     \\              [--mode=releasable|safe] [--write_release] <file.ray>...
@@ -266,6 +268,7 @@ const Options = struct {
         } else if (eql(u8, x, "--fresh")) {
             o.fresh = true;
         } else if (after(x, "--release_with=")) |v| {
+            files.seen(a, v);
             try o.release_with.append(a, v);
         } else if (after(x, "--publishes=")) |v| {
             try o.publishes.append(a, v);
@@ -330,7 +333,9 @@ pub fn run(args: []const [:0]const u8) !i32 {
     if (args.len > 0 and eql(u8, args[0], "serve")) return @import("serve.zig").run(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], @import("question.zig").ASK)) return @import("question.zig").run(a);
     if (!native and args.len == 2 and eql(u8, args[0], @import("called.zig").CALL)) return @import("called.zig").run(a, args[1]);
-    var shared = Shared{ .tools = .{ .a = a, .root = "", .engine = engine.Engine.init() } };
+    if (args.len > 0 and eql(u8, args[0], stay.STAY)) return stay.run(a, args[1..]);
+    if (args.len > 0 and eql(u8, args[0], "watch")) return @import("saves.zig").run(a, args[1..]);
+    var shared = Shared{ .tools = try toolsOf(a, "") };
     return runIn(a, &shared, args);
 }
 
@@ -343,6 +348,19 @@ fn runIn(a: Allocator, shared: *Shared, args: []const [:0]const u8) !i32 {
     };
 }
 
+/// In a copy of a process that stays (stay.zig): what is loaded already.
+pub var warm: ?*const Tools = null;
+
+// at: raisin's directory, if it isn't to be looked for.
+fn toolsOf(a: Allocator, at: ?[]const u8) !Tools {
+    if (warm) |w| {
+        var t = w.*;
+        t.a = a;
+        return t;
+    }
+    return .{ .a = a, .root = at orelse try root(a), .engine = engine.Engine.init() };
+}
+
 /// Raisin's own programs, for commands that one process runs one after another.
 pub const Shared = struct {
     tools: Tools,
@@ -351,7 +369,7 @@ pub const Shared = struct {
 
     pub fn init(a: Allocator) !Shared {
         if (native) return .{ .tools = .{ .a = a } };
-        return .{ .tools = .{ .a = a, .root = try root(a), .engine = engine.Engine.init() } };
+        return .{ .tools = try toolsOf(a, null) };
     }
 };
 
@@ -808,7 +826,7 @@ fn build(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     };
-    var t = Tools{ .a = a, .root = try root(a), .engine = engine.Engine.init() };
+    var t = try toolsOf(a, null);
     o.output = output orelse f[0 .. f.len - ".ray".len];
     const r = compile(a, &t, f, &o) catch |x| switch (x) {
         error.Failed => {

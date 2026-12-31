@@ -53,6 +53,9 @@ From a checkout, on Linux or macOS, with Zig 0.17.1 (`pip install ziglang==0.17.
     bin/raisin build examples/hello.ray -o hello && ./hello    # ... built as one native program (Linux on x86-64)
     bin/raisin build --serve examples/order/order.ray -o orders && ./orders    # ... and a web site, with its pages in it
 
+    bin/raisin watch examples/hello.ray                  # run a program, and again each time it, or what it loads, is saved
+    bin/raisin watch serve examples/order/order.ray      # ... or serve it: the server goes over to what is saved, with its state
+
     bin/raisin repl                                      # the REPL in a terminal (.help, .quit)
     bin/raisin check examples/hello.ray                  # check its types (writes examples/hello.ray_it)
 

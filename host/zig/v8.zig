@@ -25,6 +25,7 @@ pub const CreateParams = extern struct {
 extern fn v8__V8__GetVersion() [*:0]const u8;
 extern fn v8__V8__SetFlagsFromString(p: [*]const u8, n: usize) void;
 extern fn v8__Platform__NewDefaultPlatform(threads: c_int, idle: bool) *anyopaque;
+extern fn v8__Platform__NewSingleThreadedDefaultPlatform(idle: bool) *anyopaque;
 extern fn v8__V8__InitializePlatform(p: *anyopaque) void;
 extern fn v8__V8__Initialize() void;
 extern fn v8__V8__EnableWebAssemblyTrapHandler(own: bool) bool;
@@ -97,14 +98,15 @@ pub extern fn v8__Isolate__LowMemoryNotification(i: *Isolate) void;
 pub extern fn v8__Isolate__GetHeapStatistics(i: *Isolate, s: *[16]usize) void;
 
 /// Once, before anything else.
-pub fn start(comptime stack: usize) void {
+pub fn start(comptime stack: usize, own: []const u8) void {
     // (an isolate's own limit isn't all: calls from WebAssembly of functions
     // that are given to it go by this one, in kB)
     const flags = std.fmt.comptimePrint("--stack-size={d}", .{stack >> 10});
     v8__V8__SetFlagsFromString(flags, flags.len);
+    v8__V8__SetFlagsFromString(own.ptr, own.len);
     // (V8's own options, for tests and for finding out why)
     if (@import("files.zig").env("RAISIN_V8")) |f| v8__V8__SetFlagsFromString(f.ptr, f.len);
-    v8__V8__InitializePlatform(v8__Platform__NewDefaultPlatform(0, false));
+    v8__V8__InitializePlatform(if (own.len > 0) v8__Platform__NewSingleThreadedDefaultPlatform(false) else v8__Platform__NewDefaultPlatform(0, false));
     v8__V8__Initialize();
     // (null references and memory's bounds are checked by the processor)
     _ = v8__V8__EnableWebAssemblyTrapHandler(true);

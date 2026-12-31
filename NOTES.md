@@ -102,6 +102,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           and the messages that name them
     host/zig/typecheck.zig  runs it: raisin check prog.ray. (A program with reactive
                           variables is checked before it runs, too: tools.zig)
+    host/zig/stay.zig     raisin stay: a warm compiler and checker for the commands of
+                          others ("A process that stays"); system/warm.ray warms it
+    host/zig/saves.zig    raisin watch: a program, run again whenever it is saved
     host/warnings.mjs     the warnings in what it prints (web/pages/)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
@@ -167,6 +170,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           long each took last time; out/parts/NAME.txt is
                           a part's output
     tests/parts.sh        the parts that have no script of their own
+    tests/stay.sh         has the commands of a test script that runs alone done by
+                          a process that stays, as tests/parts.mjs has all parts'
+    tests/watch.mjs       test of that process, and of raisin watch
 
 Setup: `./test.sh`, which builds bin/raisin first. It requires Zig 0.17.1 (`pip install ziglang==0.17.1`), and Node 22.19+, 24.15+ or
 25+ (the first with both WasmGC and `try_table` on by default).
@@ -2580,6 +2586,40 @@ and that asks the cluster for one move at a time.
   (`evens`) until a server comes or goes for good.
 - A lead moves by being handed over, and with groups the copies did that by themselves only for evenness. The plan now says who is wanted (`wants`), also for a program without groups.
 - tests/moves.ray tries 300 made-up clusters with 10,000 steps: every group keeps its copies all the way, and nothing goes back and forth.
+
+## A process that stays (December 2026)
+
+Most of a test's time was the compiler and the checker starting cold: V8 compiles their functions anew in each process. `bin/raisin stay SOCKET` (host/zig/stay.zig) has both loaded and warm, and runs each
+command in a copy of itself (`fork`). Whatever has `RAISIN_STAY=SOCKET` in its environment and runs bin/raisin gets that, unknowingly: the test scripts are as they were. `RAISIN_STAY=` (empty) does
+without, and so does everything where it can't be reached, isn't the same bin/raisin, or isn't Linux.
+
+Seconds on 4 cores, nothing compiled before, the same output:
+
+| | cold | with one that stays (its start included, 3 s) |
+| --- | --- | --- |
+| tests/compile.sh | 75 | 20 |
+| tests/extensions.sh | 65 | 29 |
+| tests/types.sh | 47 | 17 |
+| tests/frp.sh | 30 | 12 |
+| every eighth file of tests/typecheck_all.sh, most of it the time of raisin's own largest | 65 | 54 (started before) |
+| `print(1)`, checked, compiled and run | 0.19 | 0.04 |
+| the exchange, the same | 0.54 (1.1 of processor time) | 0.40 (0.39) |
+
+Why copies and not one process that runs them all: nothing that a program does, or how it ends, is left for the next (its directory, its environment, a crash, memory), all of the command line works
+without being written for it, and one warm process is enough for all cores. It costs about 15 ms a command over running them all in one process.
+
+- **V8 leaves its memory out of a fork** (`madvise(MADV_DONTFORK)` on all it allocates). The copy then ends with a segmentation fault at its first step. `MADV_DOFORK` on every mapping, once it is warm, puts it back.
+- **V8 must have no other threads** (`--single-threaded`, and the platform for that), as a copy has only the one that forks. So its optimizing compiler runs in between, not beside. A function that is nearly
+  worth optimizing when the copies are made is then optimized in *each* copy: with 4 rounds of warming, a small reactive program took 150 ms, with 1 or 12 rounds 60 to 70. So 12.
+- For the same reason (V8's collector has no other threads either) checking raisin's largest files takes 20 to 30% longer there on an idle machine: serve.ray 8 s, not 6.3. The small ones make up for it.
+- And a big program that isn't warm is slower there: what makes a server's next program (mostly serve.ray's work) took 2.2 s, and 1.2 in a process of its own. That isn't given to it.
+- A lower budget before optimizing (`--wasm-tiering-budget`) made tests slower, optimizing everything at once (`--no-liftoff`) much slower. More room for new objects (`--min-semi-space-size=16`) saves 10 ms.
+- The copy ends with who asked for it: `F_SETOWN`, `F_SETSIG` and `O_ASYNC` on the connection. (SIGIO, the usual signal, is taken by Zig's `Io.Threaded`.)
+- A command with a journal isn't given to it: tests kill those with SIGKILL and start them again at once, and the copy would live a moment longer.
+- When raisin's own source or bin/raisin changes, it starts itself anew, still listening. The command that came then runs cold.
+
+`raisin watch` (host/zig/saves.zig) runs its commands by such a process. Each notes the files that it reads for the program in `$RAISIN_SEEN`, also those that aren't there. They are looked at every 50 ms. A small
+program runs 80 ms after it is saved. A server goes over to the new program in 1.3 s, 1.8 without a journal.
 
 ## Quick native builds (December 2026)
 

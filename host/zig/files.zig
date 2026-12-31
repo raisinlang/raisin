@@ -21,6 +21,15 @@ pub fn read(a: Allocator, path: []const u8) ![]u8 {
     return Dir.cwd().readFileAlloc(io, path, a, .unlimited);
 }
 
+/// Notes for `raisin watch` (saves.zig) that a program is made of that file.
+pub fn seen(a: Allocator, path: []const u8) void {
+    const to = env("RAISIN_SEEN") orelse return;
+    const fd = std.c.open(a.dupeSentinel(u8, to, 0) catch return, .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true }, @as(std.c.mode_t, 0o600));
+    if (fd < 0) return;
+    defer _ = std.c.close(fd);
+    put(fd, std.fmt.allocPrint(a, "{s}\n", .{resolve(a, path) catch return}) catch return);
+}
+
 /// A file of the system's, in /proc or /sys: those say that they are empty, which read believes.
 pub fn system(a: Allocator, path: []const u8) ![]u8 {
     const fd = std.c.open(try a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, @as(std.c.mode_t, 0));
@@ -94,8 +103,13 @@ pub fn put(fd: std.posix.fd_t, data: []const u8) void {
 
 /// Until there is something to read from fd, or room to write.
 pub fn wait(fd: std.posix.fd_t, events: i16) void {
+    waitFor(fd, events, -1);
+}
+
+/// ... or for so many ms. (fd -1: only that)
+pub fn waitFor(fd: std.posix.fd_t, events: i16, ms: c_int) void {
     var p = [_]std.posix.pollfd{.{ .fd = fd, .events = events, .revents = 0 }};
-    _ = std.c.poll(&p, 1, -1);
+    _ = std.c.poll(&p, 1, ms);
 }
 
 /// Why, as Node words it (a program can be told, and prints it).
@@ -401,3 +415,39 @@ test "files that are written together" {
     try t.has("b2", "4");
     try t.has_files(5);
 }
+
+/// A file as it was when it was read: null if it wasn't there.
+pub const Stamp = struct {
+    path: []const u8,
+    ms: ?f64 = null,
+    size: ?u64 = null,
+
+    pub fn of(path: []const u8) Stamp {
+        const st = stat(path) orelse return .{ .path = path };
+        const ns = st.mtime.nanoseconds;
+        const sec: f64 = @floatFromInt(@divFloor(ns, 1_000_000_000));
+        const rest: f64 = @floatFromInt(@mod(ns, 1_000_000_000));
+        return .{ .path = path, .ms = sec * 1000 + rest / 1_000_000, .size = st.size };
+    }
+
+    pub fn same(s: Stamp, v: std.json.Value) bool {
+        if (v != .array or v.array.items.len != 3) return false;
+        const x = v.array.items;
+        if (x[0] != .string or !std.mem.eql(u8, x[0].string, s.path)) return false;
+        const ms: ?f64 = switch (x[1]) {
+            .float => |f| f,
+            .integer => |i| @floatFromInt(i),
+            else => null,
+        };
+        const size: ?u64 = if (x[2] == .integer) @intCast(x[2].integer) else null;
+        return std.meta.eql(ms, s.ms) and std.meta.eql(size, s.size);
+    }
+
+    pub fn jsonStringify(s: Stamp, w: *std.json.Stringify) !void {
+        try w.beginArray();
+        try w.write(s.path);
+        try w.write(s.ms);
+        try w.write(s.size);
+        try w.endArray();
+    }
+};
