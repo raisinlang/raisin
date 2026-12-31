@@ -45,7 +45,8 @@ large isn’t in the type in a reactive program either.
 ## Testing for one, and replacing it
 
 - **`v is None`** and **`v is not None`** are True or False. After the test the checker
-  knows: in `if v is not None:`, `v` is a `T`. `type(v) == "NoneType"` does the same.
+  knows: in `if v is not None:`, `v` is a `T`. `type(v) == "NoneType"` does the same, and is
+  the way to write a test that [Starlark allows too](#compared-with-starlark-and-python).
 - **`v ?? y`** is `v`, or `y` if `v` is None. Only a None is replaced: `0 ?? 1` is 0.
 - **`v ?? None`** changes nothing. It says that a None is meant.
 - **`provenance(v)`** lists where a None started and what it passed through.
@@ -88,8 +89,8 @@ def size(l):                    # size(v) is refused
     for a in l: …
 ```
 
-**An `Any` is held to the same**: `return o["n"]` is fine, and `[o["n"]]` and
-`return o["n"] + 1` need a `??`.
+**An `Any` is held to the same**: `return o["n"]` is fine, since it only passes the value on,
+and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`.
 
 ## Expressions
 
@@ -230,8 +231,13 @@ These differences are left:
 - **What `print` and `fail` show** ([below](#addendum-diagnostics)).
 - **Failing later, or not at all.** Where `v + 1` ends the program in Starlark, Raisin goes
   on, and the None matters only if it is used.
-- **How a test for a None is written.** Python has `v is None`, and Starlark only
-  `v == None`, which Raisin refuses. `type(v) == "NoneType"` works in all three.
+- **How a test for a None is written.** Starlark has no `is`, and Raisin refuses `v == None`.
+  A program that has to run in both tests the type:
+
+  ```python
+  if type(v) != "NoneType":
+      total += v      # the checker knows that v isn’t None here
+  ```
 - **Floats** that are too large are infinite in Starlark, and a failure in Raisin.
 
 Starlark has no type checker. Python’s, such as mypy and Pyright, also write `T | None` and
@@ -263,7 +269,8 @@ What is left to build, about medium in all. A step is taken out once it is done.
 3. **`any` and `all`** as chains of `or` and `and`.
 4. **Options of builtins:** the checker refuses a possible None in all of them, and a slice
    takes one that is meant as “not given”.
-5. **`Any`:** what an operation on one gives needs a `??` where it is stored or returned.
+5. **`Any`:** one that is stored needs a `??`, and so does what an operation on one gives where
+   it is stored or returned, also when the `Any` is a function’s result.
 6. **Text:** `str(v)`, `repr(v)`, `.format(v)` and `"%s" % v` are `str | None`, and
    `"%s" % v` gives `"None"`.
 7. **Nones that the checker misses:**
