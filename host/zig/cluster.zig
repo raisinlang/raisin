@@ -1415,7 +1415,7 @@ pub const Cluster = struct {
     fn tellsReady(k: *Cluster, now: Copies.Now) void {
         if (k.o.every) return;
         if (!k.runs.load(.acquire)) k.told_ready = 0;
-        if (!k.runs.load(.acquire) or now.leader.len == 0 or k.told_ready == now.term or k.given.load(.acquire) + NEAR < now.agreed) return;
+        if (!k.runs.load(.acquire) or now.leader.len == 0 or k.told_ready == now.term or k.given.load(.acquire) + NEXT < now.agreed) return;
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const x = question(&k.pool, arena.allocator(), addressOf(now.leader), k.key, .{ .op = .ready, .name = k.name }) catch return;
