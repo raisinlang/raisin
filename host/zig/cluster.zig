@@ -2236,7 +2236,7 @@ pub const Cluster = struct {
                 if (e == error.Divided) return e; // (it missed that: the others have it, and it joins them, started again)
                 say("copies: the journal didn't come from {s}: {s}", .{ k.from, files.why(e) });
                 pause(200);
-                const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 5000, &k.other_secret) catch null;
+                const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 2000, &k.other_secret) catch null;
                 if (x) |y| {
                     k.from = try gpa.dupe(u8, y.leader);
                     continue;

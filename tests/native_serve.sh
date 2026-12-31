@@ -28,12 +28,16 @@ exec 9> "${NATIVE_KEEP:-$keep}/lock"
 flock 9
 [ -x "$kept" ] || "$root/bin/raisin" build --serve --mode=play $build "$file" -o "$kept" || exit
 exec 9>&-
+# puts it beside the program (at once: others may start it meanwhile)
+own() {
+  own=${file%.ray}
+  ln "$kept" "$own.$$" 2> /dev/null || cp "$kept" "$own.$$"
+  mv -f "$own.$$" "$own"; rm -f "$own.$$" # (one that is the same already stays)
+  kept=$own
+}
 # (what a test writes there is upgraded where it is)
 case "${file#"$root/"}" in out/*)
-  own=${file%.ray}
-  rm -f "$own"
-  ln "$kept" "$own" 2> /dev/null || cp "$kept" "$own"
-  kept=$own ;;
+  own ;;
 esac
 [ -z "${NATIVE_ONLY:-}" ] || exit 0
 for x in "$@"; do # (as "$@", without what it was built with)
@@ -45,10 +49,7 @@ for x in "$@"; do # (as "$@", without what it was built with)
 done
 # (its journal is beside it)
 if [ -z "$journal" ] && [ "$kept" != "${file%.ray}" ]; then
-  own=${file%.ray}
-  rm -f "$own"
-  ln "$kept" "$own" 2> /dev/null || cp "$kept" "$own"
-  kept=$own
+  own
 fi
 case $kept in */*) ;; *) kept=./$kept ;; esac
 exec "$kept" "$@"

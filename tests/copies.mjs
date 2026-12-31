@@ -151,7 +151,9 @@ class Copies {
     return [0, 1, 2].findIndex((i) => {
       const p = this.procs[i];
       if (i === not || !p || p.exitCode !== null || p.signalCode !== null) return false;
-      return this.log(i).slice(p.from).match(/copies: \S+ (leads|doesn't lead any more)\n/g)?.at(-1).endsWith(" leads\n");
+      // (a native one that went over to another release is another program, which says it again if it leads)
+      const said = this.log(i).slice(p.from), now = native ? said.slice(said.lastIndexOf("raisin: http://") + 1) : said;
+      return now.match(/copies: \S+ (leads|doesn't lead any more)\n/g)?.at(-1).endsWith(" leads\n");
     });
   }
   // ... once there is one

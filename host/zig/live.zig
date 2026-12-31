@@ -97,9 +97,26 @@ pub fn connect(a: Allocator, journal: []const u8) !?c.fd_t {
     return null;
 }
 
+// ... or waits for it, if it is starting, or going over to another release: it has the journal's lock all the time.
+fn connectSoon(a: Allocator, journal: []const u8) !?c.fd_t {
+    const lock = try std.fmt.allocPrintSentinel(a, "{s}.lock", .{journal}, 0);
+    for (0..WAITS) |_| {
+        if (try connect(a, journal)) |fd| return fd;
+        const fd = c.open(lock, .{ .ACCMODE = .RDWR, .CLOEXEC = true });
+        if (fd < 0) return null;
+        const free = c.flock(fd, c.LOCK.SH | c.LOCK.NB) == 0;
+        _ = c.close(fd);
+        if (free) return null;
+        std.Io.sleep(files.io, .fromMilliseconds(50), .awake) catch {};
+    }
+    return null;
+}
+
+const WAITS = 200; // (10 s)
+
 /// ... and returns what it says, and the status. null: there is none, or it ended before it had said all.
 pub fn askText(a: Allocator, journal: []const u8, line: []const u8) !?Answer {
-    const fd = try connect(a, journal) orelse return null;
+    const fd = try connectSoon(a, journal) orelse return null;
     defer _ = c.close(fd);
     files.put(fd, try std.mem.concat(a, u8, &.{ line, "\n" }));
     var all: std.ArrayList(u8) = .empty;
@@ -126,7 +143,7 @@ pub const Answer = struct {
 /// Has the server that runs the journal's program do it, and prints what it
 /// says: the exit status. null: there is none.
 pub fn ask(a: Allocator, journal: []const u8, line: []const u8) !?i32 {
-    const fd = try connect(a, journal) orelse return null;
+    const fd = try connectSoon(a, journal) orelse return null;
     defer _ = c.close(fd);
     files.put(fd, try std.mem.concat(a, u8, &.{ line, "\n" }));
     var end: std.ArrayList(u8) = .empty; // the status, after a NUL
