@@ -807,8 +807,8 @@ def _soften_failed(st, a0, b0, ctx):
     """a0 and b0 failed to unify (or flow): if a soft variable is on the way
     of either, it is Any (both, if both have one), and the failure is
     forgiven: returns True."""
-    sa = _last_soft(a0)
-    sb = _last_soft(b0)
+    sa = _last_soft(a0) ?? None
+    sb = _last_soft(b0) ?? None
     if type(sa) == "NoneType" and type(sb) == "NoneType":
         return False
     for v in [sa, sb]:
@@ -1318,7 +1318,7 @@ def _lookup(items, name, others, backwards):
     return ("missing", -1, None)
 
 def _field_names(items):
-    return [n for n in [_lit_name(it) for it in items] if type(n) != "NoneType"]
+    return [n for n in [_lit_name(it) ?? None for it in items] if type(n) != "NoneType"]
 
 def _same_fields(st, same, x, y, ctx):
     """Unify (or flow, by `same`) items x and y of two rows that
@@ -1692,7 +1692,7 @@ def join(st, a, b, ctx):
         fb = flatten(rb["row"])
         na = _field_names(fa)
         if len(na) == len(fa) and sorted(na) == sorted(_field_names(fb)) and len(fb) == len(fa) and len({n: 1 for n in na}) == len(na):
-            tb = {_lit_name(it): _field_type(it) for it in fb}
+            tb = {_lit_name(it) ?? None: _field_type(it) for it in fb}
             return rec(row([_joined_field(st, it, tb[_lit_name(it)], ctx) for it in fa]), ra["at"])
     if not unify_report(st, a, b, ctx):
         return T_ANY
@@ -2015,7 +2015,7 @@ def _data(st, s, p, ctx):
         elif n == ATTRS:
             q = data_pred(s["args"][0], p["ctx"], where)
             q["via"] = via
-            q["why"] = p.get("why")
+            q["why"] = p.get("why") ?? None
             q["walk"] = walk
             q["op"] = ATTRS
             add_pred(st, q, ctx)
@@ -2038,7 +2038,7 @@ def _data(st, s, p, ctx):
     for t, place in inner:
         q = data_pred(t, p["ctx"], place)
         q["via"] = via
-        q["why"] = p.get("why")
+        q["why"] = p.get("why") ?? None
         q["walk"] = walk
         add_pred(st, q, ctx)
 

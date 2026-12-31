@@ -112,12 +112,6 @@ don't ask for one):
 - An int beyond 64 bits as a count, an index of a slice, or the end of a
   `range`, and a string or list repeated so often that it doesn't fit.
 
-### 1.6 `min` and `max` where their result leaves
-
-`max(xs)`, of an `xs` that may be empty, and `max(xs[0], 3)` have the right
-type (`T | None`), but `[max(xs)]` and `return max(xs[0], 3)` aren't errors,
-as `[xs[0]]` and `return abs(xs[0])` are (EXTENSIONS.md, "What leaves").
-
 ---
 
 ## 2. In reactive programs

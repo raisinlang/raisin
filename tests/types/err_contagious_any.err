@@ -11,7 +11,7 @@ tests/types/err_contagious_any.ray:14:20: error: dict value: expected Any, got A
    14 | items = {"b": items.get("a")}
       |                    ^
 tests/types/err_contagious_any.ray:18:1: error: assignment to 'names': expected list[Any], got list[str | None]: an element may be None
-   18 | names = [d.get(1) for d in [{1: "b"}]]
+   18 | names = [d.get(1) ?? None for d in [{1: "b"}]]
       | ^
 tests/types/err_contagious_any.ray_t:4:8: note: list[Any] is expected because of this (declared here)
     4 | names: list

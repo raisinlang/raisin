@@ -17,7 +17,7 @@ tests/types/err_contagious_notnone.ray:22:8: note: required here (the condition 
    22 |     if x:
       |        ^
 tests/types/err_contagious_notnone.ray:40:16: error: argument 'xs' of first_true(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
-   40 | t = first_true([flags.get("x")])               # (inside a list)
+   40 | t = first_true([flags.get("x") ?? None])        # (inside a list)
       |                ^
 tests/types/err_contagious_notnone.ray:27:30: note: required here (the condition of a comprehension)
    27 |     return [x for x in xs if x]
@@ -64,7 +64,7 @@ tests/types/err_contagious_notnone.ray:65:13: error: argument 'xs' of total(): t
 tests/types/err_contagious_notnone.ray:62:14: note: required here (for loop over it)
    62 |     for x in xs:
       |              ^
-tests/types/err_contagious_notnone.ray:71:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   71 | p = "a b".split(names.get(1))
+tests/types/err_contagious_notnone.ray:72:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   72 | p = "a b".split(names.get(1))
       |          ^
 19 type errors in tests/types/err_contagious_notnone.ray
