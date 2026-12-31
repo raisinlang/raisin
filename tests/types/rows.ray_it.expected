@@ -3,7 +3,7 @@
 
 point: struct[x: int, y: int]
 named: struct[name: str, x: int, y: int]
-def norm1[T: (int, float) & Add[U, V], U: (int, float), V, **R](p: struct[x: T, y: U, **R]) -> V
+def norm1[T: (int, float) & NotNone & Add[U, V], U: (int, float) & NotNone, V, **R](p: struct[x: T, y: U, **R]) -> V
 a: int
 b: int
 def moved[T: Add[U, V], U, V, **R](p: struct[x: T, **R], dx: U) -> struct[x: V, **R]

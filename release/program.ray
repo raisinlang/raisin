@@ -17,7 +17,7 @@ def program(data):
         "path": said(data, "path"),
         "modules": {path: _module(as_node(m)) for path, m in sub(data, "modules").items()},
         "defs": {},
-        "inputs": {said(i, "name"): {"type": i.get("type"), "gone": flag(i, "gone"), "reads": _texts(i, "reads")} for i in subs(data, "inputs")},
+        "inputs": {said(i, "name"): {"type": i.get("type") ?? None, "gone": flag(i, "gone"), "reads": _texts(i, "reads")} for i in subs(data, "inputs")},
         "marks": {kind(m) + " " + said(m, "name"): m for m in subs(data, "marks")},
         "prints": {},
     }
@@ -26,7 +26,7 @@ def program(data):
         loop = node.get("of") is not None
         relation = flag(node, "relation") or loop and _is_set(node, "rows")
         p["defs"][said(node, "name")] = {
-            "name": said(node, "name"), "node": node, "on": _on(sub(d, "on")) if d.get("on") is not None else None, "type": d.get("type"), "at": node.get("at"),
+            "name": said(node, "name"), "node": node, "on": _on(sub(d, "on")) if d.get("on") is not None else None, "type": d.get("type") ?? None, "at": node.get("at") ?? None,
             "values": [_typed(v) for v in cast(d.get("values"), list) ?? []], "loop": loop, "relation": relation, "source": False,
             "fields": fields_of(sub(node, "value")) if relation and not loop and is_block(sub(node, "value")) else {}, "cycles": {},
         }
@@ -64,7 +64,7 @@ def _typed(v):
 def fields_of(e):
     """The fields of e, a struct: name -> struct(name, value, at, id: is it an
     id field)."""
-    return {said(a, "name"): struct(name = said(a, "name"), value = sub(a, "value"), at = a.get("at"), id = flag(a, "idfield")) for a in subs(e, "args")}
+    return {said(a, "name"): struct(name = said(a, "name"), value = sub(a, "value"), at = a.get("at") ?? None, id = flag(a, "idfield")) for a in subs(e, "args")}
 
 def is_block(e):
     return kind(e) == "call" and _is_set(e, "block")
@@ -120,7 +120,7 @@ def refs(p, e):
         keyed = flag(n, "keyed")
 
         def add(f):
-            out.append(struct(name = v.name, before = v.before, iter = flag(n, "iter") and not keyed, keyed = keyed, field = f, at = n.get("at")))
+            out.append(struct(name = v.name, before = v.before, iter = flag(n, "iter") and not keyed, keyed = keyed, field = f, at = n.get("at") ?? None))
 
         for f in fields:
             add(f)

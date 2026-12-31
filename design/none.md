@@ -1,6 +1,6 @@
 # None
 
-**Status:** proposed.
+**Status:** built, but for [functions that are given a None](#steps).
 
 A None says that there is no value: nothing was found, an operation failed, or an input
 hasn’t come yet. Four rules say what a program can do with one, and each has a section
@@ -178,7 +178,7 @@ isn’t such an option. It is a value that is passed on.
 ### As text
 
 `str(v)` gives `"None"`, but its type is `str | None`, so it can’t be returned or stored
-unnoticed. The default goes inside: `str(v ?? "-")`. `repr`, `.format` and `%s` are the
+unnoticed. The default goes inside: `str(v ?? "-")`, or `str(v ?? None)` if “None” is meant. `repr`, `.format` and `%s` are the
 same. ([More](joins.md#none-in-text).)
 
 `print` and `fail` take a None as it is, and show it.
@@ -220,7 +220,7 @@ v in [1, None]        # True
 [1, None].index(v)    # 1
 ```
 
-`d.pop(v)`, `l.remove(v)`, `l.count(v)`, `s.remove(v)` and `s.discard(v)` look for the None
+`d.pop(v)`, `l.remove(v)`, `s.remove(v)` and `s.discard(v)` look for the None
 too. If it isn’t there, it is missing as any other value would be.
 
 So `in` is a lookup and not a chain of `==`: `v in [None]` is True, though `v == v` is
@@ -294,39 +294,17 @@ learn from `is not None`, but differ in this:
 
 ## Steps
 
-What is left to build, between medium and large in all. A step is taken out once it is done.
+What is left to build. A step is taken out once it is done.
 
-1. **Looking up:** `d[v]`, `v in l`, `l.index(v)`, `l.remove(v)`, `l.count(v)`,
-   `s.discard(v)` and `s.remove(v)` find a None when running, and the checker accepts them
-   without a `??`.
-2. **Storing a key:** `d[v] = 1` and `d.setdefault(v, 1)` need a `??`.
-3. **`any` and `all`** as chains of `or` and `and`.
-4. **Options of builtins:** the checker refuses a possible None in all of them, and `?? None`
-   works where the table says so, also in a slice.
-5. **`Any`:** one that is stored needs a `??`, and so does what an operation on one gives where
-   it is stored or returned, also when the `Any` is a function’s result.
-6. **Text:** `str(v)`, `repr(v)`, `.format(v)` and `"%s" % v` are `str | None`, and
-   `"%s" % v` gives `"None"`.
-7. **Functions that are given a None** (the largest step):
+1. **Functions that are given a None** (large):
    - the checker finds what each function does with a None in each parameter: gives it back,
      needs it in a statement, or stores it
    - a call is accepted for every expression, such as `[a for a in x]`, `sorted(x)`,
-     `x.upper()` and `x + "a"`, as it is for `x * 2`
+     `x.upper()` and `x + "a"`, as it is for `x * 2`, and where the function only looks it up
    - a call is accepted inside `??` for a statement, and when running, `??` catches the
      statement that can’t be carried out; `x.append(1)` and `x[0] = 1` on a None are such
      statements, too
    - a call is refused where the None would be stored: `def f(o): return [o == 1]`, also
      `[a == 1 for a in l]` with a None in `l`
-8. **Nones that the checker misses:**
-   - `return b and v`, though `return v and b` is refused
-   - a call on a line of its own, `v()`
-   - a comparison with a None inside, `(1, v) == (1, 2)`, or with a value that is only ever
-     None
-   - `s.startswith(v)` and `h(**v)`
-   - the None in a reactive definition such as `limit: n if n > 0 else None`
-   - `if o < 3.5:` in a function that is given a None
-     ([issue 389](https://github.com/raisinlang/raisin/issues/389))
-9. **Docs:** SPECIFICATION.md (“Operations on None”), EXTENSIONS.md (“Contagious None”) and
-   NONE_SURPRISES.md, each along with its step.
 
 What `on` and the fields of a row need is in [joins.md](joins.md#what-has-to-change).

@@ -307,20 +307,19 @@ This section applies to every program not compiled with `--starlarkcompat`.
 result is that None (the first None, from left to right). Every operand
 is still evaluated, but the operation itself is not performed:
 
-- binary operators: arithmetic, `%`, bitwise, `==`, `!=`, `<`, `<=`,
-  `>`, `>=`, `in`, `not in`;
+- binary operators: arithmetic, bitwise, `==`, `!=`, `<`, `<=`, `>`,
+  `>=`; `%`, but for the values that `%s` and `%r` show; and `in` and
+  `not in`, if the operand to the right is None;
 - unary `-`, `+`, `~` and `not`;
-- `x.name`, `x[i]`, and `x[i:j:k]` (when `x` or a bound that is written
-  is None);
+- `x.name`, `x[i]` and `x[i:j:k]` when `x` is None, and `x[i]` when `i`
+  is, unless `x` is a dict;
 - a call of None (`x(...)`, `x.m(...)`, unless `m` is a
   [function called as a method](#functions-called-as-methods)), and `f(*x)` or `f(**x)` with
   `x` None;
 - a call of a builtin function or method with a None argument, except
   for arguments the builtin only stores, prints or returns, and those
   Starlark takes a None for (see below). The builtin is not called.
-  `len(x)`, `abs(x)` and `",".join(x)` are all None when `x` is. (The
-  type checker rejects these calls with an `x` that may be None: see
-  [Static types](#static-types).)
+  `len(x)`, `abs(x)` and `",".join(x)` are all None when `x` is.
 
 `==` and `!=` follow the same rule, so `x == x` is None when `x` is None.
 
@@ -332,22 +331,33 @@ return a value: `print(x)`, `l.append(x)`, `l.insert(i, x)`, `s.add(x)`,
 `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`, `getattr(o, n, x)`,
 `dict(a = x)`, `d.update(a = x)`, `fail(x)` and `provenance(x)`.
 
+**Nor is looking a None up.** As a key or an element it is found as any
+other value is, and there it equals every other None, also inside a
+tuple: `d[x]`, `d.get(x)`, `x in d`, `d.setdefault(x, v)`, `d.pop(x)`,
+`x in l`, `l.index(x)`, `l.remove(x)`, `s.remove(x)` and `s.discard(x)`.
+So `x in [None]` is True though `x == x` is None, and `1 in [x, 1]` is
+True. If it isn't there, it is missing as any other value would be. In
+`l[x]`, for a list, `x` is a position, so that is None.
+
 **Nor are the builtin arguments Starlark takes a None for.** The builtin
 is called with the None, and does what Starlark does with it: `str(x)`
-and `repr(x)` are `"None"`, `type(x)` is `"NoneType"`, `dir(x)` is `[]`,
-`hasattr(x, n)` is False, `getattr(x, n, d)` is `d`; `s.split(x)` and
-`s.rsplit(x)` split at whitespace, and a string method's start and end
-(`s.find(t, x, y)`, and `rfind`, `index`, `rindex`, `count`,
-`startswith`, `endswith`; a list's `index`) are as if not given;
-`.format` shows it as `None`; and `d.get(x)` and `d.setdefault(x, v)` use
-None as the key.
+and `repr(x)` are `"None"`, as `.format`, `%s` and `%r` show it;
+`type(x)` is `"NoneType"`, `dir(x)` is `[]`, `hasattr(x, n)` is False,
+`getattr(x, n, d)` is `d`. For an option, a None means "not given": the
+bounds and step of a slice, a string method's start and end (`s.find(t,
+x, y)`, and `rfind`, `index`, `rindex`, `count`, `startswith`,
+`endswith`; a list's `index`), and the separator of `s.split(x)` and
+`s.rsplit(x)`. The type checker asks that such a None be meant (`x ??
+None`: see [Static types](#static-types)).
 
 **No coercion.** None is never taken for False or for an empty sequence.
 
 - In an expression, a None where a truth value or an iterable is needed
   makes the whole expression None. `x or y` and `x and y` are `x` when
   `x` is None, and `y` is not evaluated. `a if x else b` is `x` when `x`
-  is None, and neither branch is evaluated. A comprehension whose
+  is None, and neither branch is evaluated. `any` is a chain of `or`, and
+  `all` one of `and`: `any([True, None])` is True, and `any([None,
+  True])` and `any([False, None])` are None. A comprehension whose
   iterable is None, or which meets a None in an inner `for` or an `if`
   clause, is that None. The loops still run to the end, treating a None
   iterable as empty and a None condition as false, and the None replaces
@@ -356,10 +366,9 @@ None as the key.
   error. `if x:` and `while x:` fail with "if: the condition is None"
   (or "while: ..."), and `for v in x:` fails with "for: cannot iterate
   over None".
-- The type checker rejects a test of, a loop over and a method call on a
-  value that may be None, in an expression or a statement (see
-  [Static types](#static-types)): what happens at run time is for a
-  program that isn't checked.
+- The type checker rejects a statement that needs a value and gets one
+  that may be None (see [Static types](#static-types)): what happens at
+  run time is for a program that isn't checked.
 
 **Other statements.** `a, b = x` gives each target the None. `x[i] = v`
 and `x.f = v` do nothing when `x` is None. `l[x] = v` does nothing
@@ -367,10 +376,9 @@ either, but `d[x] = v` stores under the key None. `y += x` makes `y`
 None.
 
 **Comparisons look inside.** A comparison written in the program (`==`,
-`!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`) that meets a None anywhere
-inside its operands is that None, as if the None were an operand:
-`[x] == [1]`, `(1, x) != (1, 2)` and `1 in [x, 1]` are None when `x`
-is. A comparison that is decided before it reaches the None is
+`!=`, `<`, `<=`, `>`, `>=`) that meets a None anywhere inside its
+operands is that None, as if the None were an operand: `[x] == [1]` and
+`(1, x) != (1, 2)` are None when `x` is. A comparison that is decided before it reaches the None is
 unaffected: `[1, x] == [2, x]` is False.
 
 **None further in.** When a builtin or an operator fails because of a
@@ -384,7 +392,7 @@ would give None however the program ran, so it is always a mistake:
 usually a test for None that can't work. All of these are rejected:
 
     x == None          # == None: an operation on None is always None
-    None + 1    -None    not None    None.foo    None[0]    x[None]
+    None + 1    -None    not None    None.foo    None[0]    1 in None
     for v in None: ...       if None: ...       None or 1
     len(None)    abs(None)    ",".join(None)
 
@@ -392,11 +400,9 @@ The check applies only to the literal `None`, and only as a direct
 operand. A variable that holds None (`x == y`), or a None inside a value
 (`[None][0] + 1`), is computed to None at run time as usual. None written
 anywhere else is fine: `x = None`, `return None`, `[None]`, `f(None)`,
-`x ?? None`, `a if c else None`, `x is None`, `l.append(None)`.
-
-One Starlark idiom changes meaning. starlark-go reads a slice bound that
-is None as "not given" (`x[i:None]`). In raisin it is an operation, so
-the result is None.
+`x ?? None`, `a if c else None`, `x is None`, `l.append(None)`, and
+what is looked up or is an option: `d[None]`, `None in l`, `x[i:None]`,
+`s.split(None, 1)`.
 
 **Provenance.** `provenance(v)` returns a list of tuples
 `(kind, id, file, line, col)`, oldest first. It returns `[]` for any
@@ -1429,18 +1435,24 @@ Unless the program is checked with `--starlarkcompat`:
   The same facts make an index of a sequence in range (`xs[0]` and
   `xs[-1]` after `if xs:`), and `min(xs)` and `max(xs)` not fallible.
 - An operation on a `T | None` gives `T | None`. Only `x ?? y` gives back
-  a `T`. `x is None` and `x is not None` narrow a variable.
+  a `T`. `x is None` and `x is not None` narrow a variable, and so does
+  `type(x) == "NoneType"`. In `if (x > 0) ?? False:`, or with another
+  default that counts as false, `x` isn't None.
 - These values must not be None: their type may not be `T | None`, nor
   an `Any` that may be None. It is a type error ("give a value that isn't
   None (x ?? default)").
   - An argument of a builtin that Starlark would fail on if it were None:
     every argument except those the builtin only stores, prints or
-    returns (`print(x)`, `l.append(x)`, `d.get(k, x)`, ...) and those
-    Starlark takes a None for (the argument of `str`, `repr`, `type`,
-    `dir` and `hasattr`, and of `getattr` with a default; a string
-    method's start and end; the separator of `.split` and `.rsplit`; the
-    arguments of `.format`; the key of `.get` and `.setdefault`). These
-    take the None as Starlark does: `str(d.get(k))` is a `str`.
+    returns (`print(x)`, `d.get(k, x)`, ...), what it looks up
+    (`l.index(x)`, `d.pop(x)`, `s.discard(x)`), and those Starlark takes a
+    None for: the argument of `str`, `repr`, `type`, `dir` and `hasattr`,
+    and of `getattr` with a default, and the arguments of `.format`.
+  - An option of a builtin for which a None means "not given" in Starlark
+    or Python: the bounds and step of a slice, a string method's start
+    and end, the separator of `.split` and `.rsplit`, the characters of
+    `.strip`, `key`, `reverse`, and `print`'s `sep`. Those that Starlark
+    takes a None for (the first three) take one that is meant: a `None`
+    written out, or `x ?? None`, as in `l[:limit ?? None]`.
   - A value evaluated for its truth: the condition of `if`, `while`, a
     conditional expression, a comprehension's `if` and a reactive
     definition's `if`, the operand of `not`, and the left operand of `and` and `or`.
@@ -1457,19 +1469,29 @@ Unless the program is checked with `--starlarkcompat`:
   annotation must declare it where the `def` needs it.
 - Inside an expression, most of these positions lift instead: a value
   there that may be None makes the result `T | None`. Not lifted: a
-  statement's condition or iterable, a reactive definition's value, the
-  receiver of a method that changes it, and `write_file`'s arguments.
+  statement's condition or iterable, a call that is a statement
+  (`f()` where `f` may be None), a reactive definition's value, the
+  receiver of a method that changes it, an option, and `write_file`'s
+  arguments.
   None is then checked where a value leaves: a `def`'s return value, a
   lambda's value, a global's value, an element of a list or dict, the
-  value of an item assignment, a field of `struct()`, and what a method
-  stores. There, a None that comes from an operation on a value that may
+  key and the value of an item assignment, a field of `struct()`, and
+  what a method stores. There, a None that comes from an operation on a value that may
   be None, or from a fallible operation, is a type error ("give a
   default (x ?? default), or end it with ?? None to let it be None"):
   `return x + d.get(k)` is one, `return (x + d.get(k)) ?? 0` and
   `return d.get(k)` aren't. A parameter that the return value uses so
   gets the bound `PassesNone`: a call that gives it a None is `T | None`.
+- Text made of what may be None is `str | None`, though it is the text
+  "None" when it runs: `str(x)`, `repr(x)`, `.format(x)` and `"%s" % x`.
+  The default goes inside, `str(x ?? "-")`, or `str(x ?? None)` if "None"
+  is meant; `str(x) ?? "-"` is an error, since that default is never used.
+- An `Any` may be None, so it is held to the same rules: stored, or where
+  what an operation on one gives leaves, it needs a `??`. A value of the
+  module `time` is an `Any` that isn't None unless it failed.
 - A reactive variable, and each field of its struct block, has no None
-  in its type, unless its definition ends in `?? None` or is `None`.
+  in its type, unless its definition ends in `?? None`, is `None`, or is a
+  conditional with a None written out (`n if n > 0 else None`).
   Updates that would put a None there fail, so readers can rely on this.
 
 **A reactive variable's value is data.** It may not hold a function (a

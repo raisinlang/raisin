@@ -6,7 +6,7 @@ def lowest(xs: list[float]) -> float | Infinity:
     x: float
 def clamp[T: Ordered & NoneFree](n: T, lo: T, hi: T) -> T
 def room[T: (int, float) & Ordered & Sub[U, T], U](limit: T | Infinity, used: U) -> T | Infinity
-def later[T: Iterable[U], U: (int, float)](xs: T) -> int | Infinity:
+def later[T: Iterable[U], U: (int, float) & NotNone](xs: T) -> int | Infinity:
     x: int | Infinity
     y: U
 def show_it(limit: int | Infinity = ...) -> str
@@ -21,7 +21,7 @@ def end[T: PassesNone, U: (int, float)](up: T) -> U | Infinity | -Infinity
 def inside(x: int | Infinity | -Infinity) -> int
 def width[T: (int, float) & Ordered, U: (int, float) & Ordered & Sub[T, V], V: (int, float)](lo: T | -Infinity, hi: U | Infinity) -> V | Infinity
 def ident[T](x: T) -> T
-def main[T: (int, float), U: (int, float), V: (int, float) & Ordered](k: T) -> tuple[float | Infinity, float | Infinity, T | Infinity | -Infinity, T, list[T | Infinity], list[T | Infinity], U | -Infinity, V | Infinity, int | Infinity, int | Infinity, str, str, bool]:
+def main[T: (int, float) & NotNone, U: (int, float), V: (int, float) & Ordered](k: T) -> tuple[float | Infinity, float | Infinity, T | Infinity | -Infinity, T, list[T | Infinity], list[T | Infinity], U | -Infinity, V | Infinity, int | Infinity, int | Infinity, str, str, bool]:
     n: T
     a: float | Infinity
     b: float | Infinity

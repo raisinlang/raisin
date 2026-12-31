@@ -1,9 +1,10 @@
 # str and repr take a None as Starlark does (str(None) is "None"), also in
 # a self-referencing definition (compiler/ext/none.ray, _reactive_op): n
 # is None until click fires, and seen gets "None", not a None (which would
-# make startup fail). The type checker types str(n) as a str.
+# make startup fail). The type checker types str(n) as `str | None`, unless
+# the None is meant.
 # option:changes
 
 take click : 0
 n on from(click): click
-seen : seen + [str(n), repr(n)]
+seen : seen + [str(n ?? None), repr(n ?? None)]

@@ -1,0 +1,3 @@
+# Type annotations for main.ray: the host gives the time.
+def _start(state, me, silence, seed, now: int, term, vote, runs, base, base_term, last, members, commit)
+def _go(state, now: int, events, plan)

@@ -153,7 +153,7 @@ def _plain(text):
     if not text.startswith("\""):
         return text
     got = []
-    if test_catch(lambda: got.append(json_decode(text))) is None:
+    if test_catch(lambda: got.append(json_decode(text) ?? None)) is None:
         return cast(got[0], str) ?? text
     return text[1:-1]  # (an escape that JSON hasn't)
 

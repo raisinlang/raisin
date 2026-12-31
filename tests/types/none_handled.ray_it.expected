@@ -1,0 +1,19 @@
+# Types inferred from none_handled.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in none_handled.ray_t instead.
+
+d: dict[str, int]
+s: dict[str, str]
+l: list[int]
+def looked(k: str) -> tuple[int | None, bool, bool, bool, int]
+def at(k: str) -> int
+def slices(k: str) -> list[list[int]]
+def splits(k: str) -> list[list[str]]
+def text(k: str) -> list[str]
+def keys(k: str) -> dict[str | None, int]:
+    out: dict[str | None, int]
+def both[T](k: str, b: T) -> bool
+def some[T: Iterable[str]](k: T) -> bool
+def joined(k: str) -> str
+m: dict[str, int]
+def more(k: str) -> list[int]:
+    v: int | None

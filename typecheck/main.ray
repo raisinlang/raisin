@@ -243,7 +243,7 @@ def parameters(st, mod, name):
     out = []
     for p in t["params"]:
         if p["star"] == "" and type(p["name"]) != "NoneType" and (named or p["kw"]):
-            out.append(p["name"] + "\t" + show(p["type"], nm) + ("\tkw" if p["kw"] else ""))
+            out.append((p["name"] + "\t" + show(p["type"], nm) + ("\tkw" if p["kw"] else "")) ?? "")
     return out
 
 def _is_msg(pb, t):

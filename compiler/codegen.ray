@@ -2397,6 +2397,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         gset("g_prelude._CASES", cases),
         gset("finite", i32(0 if starlarkcompat else 1)),
         gset("g_prelude._PR_CASES", gget("False" if starlarkcompat else "True")),
+        gset("g_prelude._CONTAGIOUS", gget("False" if starlarkcompat else "True")),
         gset("pb_fds", new("Bytes", i32(0), field("Str", "b", S(m, fds if type(fds) != "NoneType" else "")))),
         call("init0"),
     ), export = "main", locals = fc["wlocals"])

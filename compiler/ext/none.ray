@@ -167,7 +167,11 @@ TOLERANT = {
     "insert": 1 << 1,
     "get": (1 << 0) | (1 << 1),  # the key (None is a key like any other), the default
     "setdefault": (1 << 0) | (1 << 1),
-    "pop": 1 << 1,
+    "pop": (1 << 0) | (1 << 1),
+    # what is looked up: a None is an element like any other (str.index,
+    # which can't look for one, fails, and is None: _protect)
+    "remove": 1 << 0,
+    "discard": 1 << 0,
     # and what Starlark takes a None for (typecheck/infer.ray, NONE_OK):
     # any value; a None that means "not given"; what .format shows
     "str": 1 << 0,
@@ -177,9 +181,9 @@ TOLERANT = {
     "hasattr": 1 << 0,
     "find": (1 << 1) | (1 << 2),  # start, end
     "rfind": (1 << 1) | (1 << 2),
-    "index": (1 << 1) | (1 << 2),
+    "index": (1 << 0) | (1 << 1) | (1 << 2),
     "rindex": (1 << 1) | (1 << 2),
-    "count": (1 << 1) | (1 << 2),
+    "count": (1 << 0) | (1 << 1) | (1 << 2),
     "startswith": (1 << 1) | (1 << 2),
     "endswith": (1 << 1) | (1 << 2),
     "split": 1 << 0,  # the separator
@@ -197,7 +201,7 @@ REACTIVE_OPS = {
     "_r_not": [0],
     "_r_attr": [0],
     "_r_index": [0, 1],
-    "_r_slice": [0, 1, 2, 3],
+    "_r_slice": [0],
     "_r_conv": [1],
     "_case_is": [0],
 }
@@ -208,6 +212,10 @@ BUILTIN_KINDS = {"string": True, "bytes": True, "int": True, "float": True, "lis
 REACTIVE_WHAT = {"_r_truth": "if-else on", "_r_unop": "unary operation on", "_r_not": "not", "_r_attr": "field of", "_r_index": "index of or by", "_r_slice": "slice of or by", "_r_conv": "conversion of"}
 
 COMPARE = {"==": True, "!=": True, "<": True, ">": True, "<=": True, ">=": True, "in": True, "not in": True}
+# Those that a None inside an operand makes None. (Not x in y: it looks x
+# up, and a None is found as any other value is, and equals only a None.)
+STRICT = {"==": True, "!=": True, "<": True, ">": True, "<=": True, ">=": True}
+LOOKUP = {"in": True, "not in": True}
 
 def _active(mc):
     return _ext_on(mc, "none") and not mc["mod"].get("prelude", False)
@@ -493,24 +501,41 @@ def _any_none(temps):
 def _literal_none(cg, mc, fc, e):
     return e["kind"] == "name" and e["id"] == "None" and cg["lookup"](mc, fc, "None", e["pos"])[0] == "const"
 
-def _guard(cg, mc, fc, e, keys):
+def _guard(cg, mc, fc, e, keys, takes = [], unless = None):
     """e, a node whose operands are e[key] for key in keys (those that
     are there), as a value: the first operand that is None, else the
-    operation."""
+    operation. takes: the keys of those that may be None, as what is
+    looked up; unless: only where the first operand is of this type (a
+    dict's key, but not a list's index)."""
     setup = []
     temps = []
     changes = {}
+    exempt = []
     for key in keys:
         if type(e[key]) == "NoneType":
             continue
-        _block(cg, mc, fc, e[key], _what(e))
+        if key not in takes:
+            _block(cg, mc, fc, e[key], _what(e))
         t = cg["temp"](fc, V)
         setup.append(set(t, cg["gen"](mc, fc, e[key])))
-        temps.append(t)
+        if key not in takes:
+            temps.append(t)
+        elif type(unless) != "NoneType":
+            exempt.append(t)
         changes[key] = _code(t, e[key])
-    strict = e["kind"] == "binop" and COMPARE.get(e["op"], False)
+    strict = e["kind"] == "binop" and STRICT.get(e["op"], False)
     spread = _spread(mc, _op_name(e), _op_pos(e))
-    return seq(seq_of(setup), _first_none(temps, _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, **changes)), strict = strict), spread))
+    code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, **changes)), strict = strict)
+    for t in exempt:
+        code = _unless(temps[0], unless, t, code, spread)
+    return seq(seq_of(setup), _first_none(temps, code, spread))
+
+def _unless(tx, kind, t, code, spread):
+    """code, an operation on the value in local tx, or the None in local t if
+    there is one and tx isn't a `kind` (which takes it)."""
+    if type(kind) == "NoneType":
+        return code
+    return if_(and_(_is_none(t), eqz(is_(kind, get(tx)))), _passed(get(t), spread), code, result = V)
 
 def _op_name(e):
     """How a trace names operation e."""
@@ -712,6 +737,11 @@ def expr(cg, mc, fc, e):
             _block(cg, mc, fc, e["x"], op_ + " after")
             t = cg["temp"](fc, V)
             return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), _passed(get(t), _spread(mc, op_, _op_pos(e))), cg["gen"](mc, fc, _core(e, x = _code(t, e["x"]))), result = V))
+        if LOOKUP.get(op_, False):
+            return _guard(cg, mc, fc, e, ["x", "y"], ["x"])
+        if op_ == "%":
+            # ("%s" % x: "None")
+            return _guard(cg, mc, fc, e, ["x", "y"], ["y"], "Str")
         return _guard(cg, mc, fc, e, ["x", "y"])
     if k == "unop":
         return _guard(cg, mc, fc, e, ["x"])
@@ -720,9 +750,9 @@ def expr(cg, mc, fc, e):
     if k == "index":
         if _flag(e, "gen"):
             return None  # generated (%reactive["x"])
-        return _guard(cg, mc, fc, e, ["x", "i"])
+        return _guard(cg, mc, fc, e, ["x", "i"], ["i"], "Dict")  # (a None is a key like any other)
     if k == "slice":
-        return _guard(cg, mc, fc, e, ["x", "lo", "hi", "step"])
+        return _guard(cg, mc, fc, e, ["x", "lo", "hi", "step"], ["lo", "hi", "step"])  # (None: not given)
     if k == "call":
         return _call(cg, mc, fc, e)
     return None
@@ -751,7 +781,9 @@ def cond(cg, mc, fc, e):
             none = _fail(cg, mc, e["pos"], must + ": the condition is None")
         return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), none, call("rt_truth", get(t)), result = I32))
     if k == "binop" and COMPARE.get(e["op"], False):
-        _block(cg, mc, fc, e["x"], e["op"])
+        lookup = LOOKUP.get(e["op"], False)
+        if not lookup:
+            _block(cg, mc, fc, e["x"], e["op"])
         _block(cg, mc, fc, e["y"], e["op"])
         tx = cg["temp"](fc, V)
         ty = cg["temp"](fc, V)
@@ -759,8 +791,8 @@ def cond(cg, mc, fc, e):
         return seq(
             set(tx, cg["gen"](mc, fc, e["x"])),
             set(ty, cg["gen"](mc, fc, e["y"])),
-            if_(or_(_is_none(tx), _is_none(ty)), i32(0),
-                _protect(cg, mc, fc, cg["gen_cond"](mc, fc, e2), result = I32, strict = True), result = I32),
+            if_(_is_none(ty) if lookup else or_(_is_none(tx), _is_none(ty)), i32(0),
+                _protect(cg, mc, fc, cg["gen_cond"](mc, fc, e2), result = I32, strict = not lookup), result = I32),
         )
     if k == "unop" and e["op"] == "not":
         _block(cg, mc, fc, e["x"], "not")
@@ -812,7 +844,8 @@ def stmt(cg, mc, fc, s):
         if k == "tuple" or k == "list":
             _block(cg, mc, fc, s["rhs"], "unpacking of")
         return None
-    _block(cg, mc, fc, s["rhs"], s["op"])
+    if s["op"] != "%=":
+        _block(cg, mc, fc, s["rhs"], s["op"])
     if k == "index" or k == "dot":
         _block(cg, mc, fc, t["x"], s["op"] + " to an item or field of")
     setup = []
@@ -836,10 +869,12 @@ def stmt(cg, mc, fc, s):
         return None  # codegen reports it
     a = cg["temp"](fc, V)
     b = cg["temp"](fc, V)
+    spread = _spread(mc, s["op"], s["oppos"])
+    done = _protect(cg, mc, fc, cg["callat"](mc, s["oppos"], cg["aug_fn"](s["op"], mc), get(a), get(b)))
     value = [
         set(a, cur),
         set(b, cg["gen"](mc, fc, s["rhs"])),
-        _first_none([a, b], _protect(cg, mc, fc, cg["callat"](mc, s["oppos"], cg["aug_fn"](s["op"], mc), get(a), get(b))), _spread(mc, s["op"], s["oppos"])),
+        _first_none([a] if s["op"] == "%=" else [a, b], _unless(a, "Str", b, done, spread) if s["op"] == "%=" else done, spread),
     ]
     return seq(seq_of(setup), cg["gen_assign"](mc, fc, target, seq_of(value), s["oppos"]))
 
@@ -1042,10 +1077,20 @@ def _reactive_op(cg, mc, fc, e, name):
     op = _val_of(args[0]["value"])  # (a string node: the builtin's name, or the operator)
     if name == "_r_conv" and _tolerant(op, args[1], 0):
         idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
-    strict = name == "_r_binop" and COMPARE.get(op, False)
+    strict = name == "_r_binop" and STRICT.get(op, False)
+    unless = None  # (as _guard's: argument i may be None if the one before is of this type)
+    if name == "_r_binop" and LOOKUP.get(op, False):
+        idxs = [2]
+    elif name == "_r_binop" and op == "%":
+        idxs = [1]
+        unless = "Str"
+    elif name == "_r_index":
+        idxs = [0]
+        unless = "Dict"
     what = op if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
     setup = []
     temps = []
+    exempt = []
     args2 = []
     for i, a in enumerate(args):
         v = a["value"]
@@ -1060,10 +1105,14 @@ def _reactive_op(cg, mc, fc, e, name):
             a2["value"] = _code(t, v)
             if i in idxs:
                 temps.append(t)
+            elif type(unless) != "NoneType" and i == idxs[0] + 1:
+                exempt.append(t)
         args2.append(a2)
     code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)), strict = strict)
     # (_r_truth: the conditional, and, or or around it says it spread)
     spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), _op_pos(e))
+    for t in exempt:
+        code = _unless(temps[0], unless, t, code, spread)
     return seq(seq_of(setup), _first_none(temps, code, spread))
 
 def _val_of(e):

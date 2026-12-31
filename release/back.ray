@@ -441,10 +441,10 @@ def _change(w, got, path, cur, write):
         if key is not None:
             take_in(file_of(w["path"], prev, key))
     program = take_in(program_file(w["path"], prev)) ?? ""
-    was = cur.get("number")
+    was = cur.get("number") ?? None
     of = dict_of(prev.get("rolledBack")).get("of")
     rec = {k: v for k, v in prev.items() if k not in ("number", "start", "through", "rolledBack", "upgraded", "pending")} | {
-        "date": utc(), "cwd": cur.get("cwd"), "rolledBack": {"number": was, "id": cur.get("id"), "of": of ?? prev["number"]},
+        "date": utc(), "cwd": cur.get("cwd") ?? None, "rolledBack": {"number": was, "id": cur.get("id") ?? None, "of": of ?? prev["number"]},
     }
     rel, why = switch_to(path, cur, rec, program, w["last"], w["old"], w["now"], got.writes, got.aside, write)
     say("Rolled back: %s is release %d's program. Starting release %d's runs this one instead, until the program is changed (--release runs it as it is)." % (

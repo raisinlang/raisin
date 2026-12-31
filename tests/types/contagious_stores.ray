@@ -51,10 +51,10 @@ def aliased():
 # A comparison looks inside lists, tuples and dicts: it is None if a None
 # is met there.
 def listed(d, k):
-    return [d.get(k) ?? None] == [1]
+    return ([d.get(k) ?? None] == [1]) ?? None
 
 def paired(d, k):
-    return (1, d.get(k)) != (1, 2)
+    return ((1, d.get(k)) != (1, 2)) ?? None
 
 def among(d, k):
     return 1 in [d.get(k) ?? None, 1]

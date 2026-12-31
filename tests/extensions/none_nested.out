@@ -20,8 +20,8 @@ eq: None ["literal None:65:5"]
 eq 2: None ["literal None:9:5"]
 ne: None ["literal None:65:5"]
 deep: None ["literal None:65:5"]
-in: None ["literal None:65:5"]
-not in: None ["literal None:65:5"]
+in: True []
+not in: True []
 lt: None ["literal None:65:5"]
 True True no None True 1
 [1, 2] 2 3 3 True a,b

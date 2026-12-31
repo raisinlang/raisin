@@ -50,7 +50,7 @@ a value:
     none: struct(a = 1).a if req.n > 100 else None
 
 def show(poke, vs):
-    return "\n".join([" ".join([str(poke), str(v.n), str(v.numbers), str(v.texts), str(v.held), str(depth(v.deep)), str(v.none)]) for v in vs])
+    return "\n".join([" ".join([str(poke), str(v.n), str(v.numbers), str(v.texts), str(v.held), str(depth(v.deep) ?? 0), str(v.none ?? None)]) for v in vs])
 
 take poke : 0
 shown : show(poke, [v for v in value])

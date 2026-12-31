@@ -1,0 +1,7 @@
+# A None written out in a reactive definition is meant: the variable, or the
+# field, is typed as one that may be None, and what reads it handles that.
+take n : 1
+limit : n if n > 0 else None
+more : (limit + 1) ?? 0
+shown : struct(over = None if n > 5 else "no", n = n)
+said : (shown.over + "!") ?? "over"

@@ -3,7 +3,7 @@
 
 def app[T: PassesNone & Iterable[U], U, V](t: T, f: (U) -> V) -> list[V]
 def by[T, U, V](key: (T) -> U, le: (U, U) -> V) -> (a: T, b: T) -> V
-def least[T: PassesNone & Iterable[U], U, V: Iterable[(U, U) -> W], W](t: T, les: V) -> list[U]
+def least[T: PassesNone & Iterable[U], U, V: Iterable[(U, U) -> W], W: NotNone](t: T, les: V) -> list[U]
 def avg[X: Sized & Iterable[float] & PassesNone](xs: X) -> float
 t: list[struct[m: int, n: int]]
 halves: list[float]

@@ -35,7 +35,7 @@ print(show(-x, +x, ~x, not x, not not x))
 print(show(x and 1, x or 1, 1 and x, 0 or x, x or x))
 
 # attributes, indexing, slicing, calling
-print(show(x.foo, x.foo.bar, x[0], l[x], d[x], x[1:2], l[x:2], l[0:x], "abc"[::x]))
+print(show(x.foo, x.foo.bar, x[0], l[x], {x: 7}[x], x[1:2], l[x:2], l[0:x], "abc"[::x]))
 print(show(x(), x(1, k = 2), x.foo(), x.upper(), x.foo(1).bar[2].baz))
 print(show(s.n, s.n.a, s.n(), s.n + 1, s.missing_is_error if False else "ok"))
 
@@ -46,7 +46,7 @@ print(show(s.n, s.n.a, s.n(), s.n + 1, s.missing_is_error if False else "ok"))
 print(show(abs(x), len(x), str(x), repr(x), type(x), bool(x), int(x), float(x), list(x), tuple(x), hash(x)))
 print(show(sorted(x), reversed(x), enumerate(x), zip(l, x), range(x), min(x, 1), max(1, x), any(x), all(x), dict(x)))
 print(show(getattr(x, "a"), getattr(x, "a", 1), getattr(s, x), hasattr(x, "a"), dir(x)))
-print(show("a,b".split(x), ",".join(x), "abc".startswith(x), "{}".format(x), l.index(x), l.extend(x), d.pop(x)))
+print(show("a,b".split(x), ",".join(x), "abc".startswith(x), "{}".format(x), [3, x].index(x), l.extend(x), d.pop(x, "gone")))
 print(show(len(*x), len(**x), ident(*x), ident(**x), s.f(*x)))
 
 # arguments that are only stored, printed or given back are no operation

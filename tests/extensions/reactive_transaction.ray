@@ -13,8 +13,8 @@
 
 def reason(e):
     where = e.variable + ("." + e.field if e.field else "")
-    member = " of %s %s" % (e.variable, e.variable_id) if e.variable_id is not None else ""
-    return "%s%s (%s): %s" % (where, member, e.trigger, provenance(e.value)[0][1])
+    member = " of %s %s" % (e.variable, e.variable_id ?? "") if e.variable_id is not None else ""
+    return "%s%s (%s): %s" % (where, member, e.trigger, provenance(e.value)[0][1] ?? "")
 
 VIEWS = {"open": "open"}
 COSTS = {2: 20, 5: 45}

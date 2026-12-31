@@ -202,7 +202,7 @@ def _field_reads(v, bound, out):
 def _struct(block, prefix):
     """struct(f = f, ...), of the local variables that are block's fields."""
     posn = block["pos"]
-    args = [{"name": a["name"], "value": {"kind": "name", "id": _local(prefix, _text(a["name"])), "pos": a["pos"]}, "star": "", "pos": a["pos"]}
+    args = [{"name": a["name"] ?? None, "value": {"kind": "name", "id": _local(prefix, _text(a["name"])), "pos": a["pos"] ?? None}, "star": "", "pos": a["pos"] ?? None}
             for a in _list(block["args"])]
     # ("was_block": its fields are still a component's, for the type checker)
     return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": args, "pos": posn, "lparen": posn, "was_block": True}

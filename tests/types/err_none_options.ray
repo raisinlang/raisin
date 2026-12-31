@@ -1,0 +1,40 @@
+# Where a possible None needs a ?? (design/none.md): an option of a builtin,
+# for which Starlark or Python takes a None as "not given"; a key that is
+# stored; a None that `and`, `or`, any and all come to; text made of one; a
+# comparison with one inside; a call on a line of its own.
+d = {"a": 1}
+s = {"a": "x"}
+l = [3, 1, 2]
+
+def slices(k): return [l[:d.get(k)], l[d.get(k):], l[::d.get(k)]]
+def finds(k): return ["abc".find("c", d.get(k)), "abc".count("c", 0, d.get(k))]
+def splits(k): return ["a b".split(s.get(k)), "a b".rsplit(s.get(k), 1)]
+def strips(k): return ["a b".strip(s.get(k)), "a b".strip(s.get(k) ?? None)]  # (Starlark takes no None here)
+def ordered(k): return sorted(l, reverse = d.get(k) == 1)
+
+def keys(k):
+    out = {}
+    out[s.get(k)] = 1
+    out.setdefault(s.get(k), 1)
+    return out
+
+def both(k, b): return b and d.get(k) == 1
+def some(k): return any([d.get(a) == 1 for a in k])
+def text(k): return str(d.get(k))
+def texts(k): return ["%s" % d.get(k), "{}".format(d.get(k)), repr(d.get(k))]
+def never(k): return str(d.get(k)) ?? "-"
+def inside(k): return (1, d.get(k)) == (1, 2)
+def starts(k): return "abc".startswith(s.get(k))
+def spread(k): return max(*({"a": [1, 2]}).get(k))
+
+def called(k):
+    f = {"a": lambda: 1}.get(k)
+    f()
+    {"a": [1]}.get(k).append(2)
+
+def small(x):
+    if x < 3.5:
+        return 1
+    return 2
+
+def sizes(k): return small(d.get(k))

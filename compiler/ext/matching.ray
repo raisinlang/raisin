@@ -103,7 +103,7 @@ def expand_previous(stmts, errors):
         if s["kind"] != "reactive":
             continue
         free = []
-        parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]
+        parts = [_get(s, "value") ?? None, _get(s, "on_expr") ?? None, _get(s, "cond") ?? None, _get(s, "loop") ?? None]
         for p in parts:
             free_names(p, {}, free)
         for u in free:
@@ -124,7 +124,7 @@ def _name_previous(x, errors):
         return
     if _kind_is(x, "call") and _name_of(x["fn"]) == PREVIOUS and _flag(x["fn"], "%free"):
         args = _list(_get(x, "args"))
-        posn = x["fn"]["pos"]
+        posn = x["fn"]["pos"] ?? None
         n = ""
         if len(args) == 1 and type(_get(args[0], "name")) == "NoneType" and _is(_get(args[0], "star"), ""):
             a = _get(args[0], "value")
@@ -150,7 +150,7 @@ def mark_lookups(stmts, relations):
     known = {n: True for n in relations}
     for s in stmts:
         if s["kind"] == "reactive":
-            parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]
+            parts = [_get(s, "value") ?? None, _get(s, "on_expr") ?? None, _get(s, "cond") ?? None]
         elif s["kind"] == "expr":
             parts = [s["x"]]
         elif s["kind"] == "assign":
@@ -197,7 +197,7 @@ def check_previous(info, s, errors):
     ext/loop.ray). Appends to errors (pos, message)s."""
     own = _str(s["name"])
     uses = []
-    for p in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
+    for p in [_get(s, "value") ?? None, _get(s, "on_expr") ?? None, _get(s, "cond") ?? None]:
         free_names(p, {}, uses)
     for u in uses:
         n = previous_of(_str(u["id"]))
@@ -345,12 +345,12 @@ def _expand(x, cx, stack):
     replaced by what the function returns."""
     t = type(x)
     if t == "list":
-        return [_expand(v, cx, stack) for v in x]
+        return [_expand(v, cx, stack) ?? None for v in x]
     if t == "tuple":
-        return tuple([_expand(v, cx, stack) for v in x])
+        return tuple([_expand(v, cx, stack) ?? None for v in x])
     if t != "dict":
         return x
-    e = {k: v if _is(k, "pos") else _expand(v, cx, stack) for k, v in x.items()}
+    e = {k: v if _is(k, "pos") else _expand(v, cx, stack) ?? None for k, v in x.items()}
     if not _kind_is(e, "call"):
         return e
     n = _name_of(_get(e, "fn"))
@@ -375,20 +375,20 @@ def _expand(x, cx, stack):
         if an == "" or an not in params or an in env:
             cx["errors"].append((e["pos"], n + " takes " + str(len(params)) + " arguments (" + ", ".join(params) + ")"))
             return {"kind": "name", "id": "False", "pos": e["pos"]}
-        env[an] = _get(a, "value")
+        env[an] = _get(a, "value") ?? None
     if "own" not in cx and n in cx["builtin"] and i == 1 and len(env) == 1:
         cx["errors"].append((e["pos"], n + "(y) is for the `on` of a relation, whose member it is asked of; in that of a lone variable, from(y) is True if y came"))
         return {"kind": "name", "id": "False", "pos": e["pos"]}
     for p in _list(_get(d, "params")):
         pn = _get(p, "name")
         if type(pn) != "NoneType" and _str(pn) not in env and type(_get(p, "default")) != "NoneType":
-            env[_str(pn)] = _get(p, "default")
+            env[_str(pn)] = _get(p, "default") ?? None
     if len(env) != len(params):
         cx["errors"].append((e["pos"], n + " takes " + str(len(params)) + " arguments (" + ", ".join(params) + "), got " + str(len(env))))
         return {"kind": "name", "id": "False", "pos": e["pos"]}
     body = _expand(_put(_returned(d), env, e["pos"]), cx, stack + [n])
     body["paren"] = True
-    return body
+    return body ?? None
 
 def _put(x, env, posn):
     """A copy of x, what a function returns, with its parameters (env)
@@ -396,9 +396,9 @@ def _put(x, env, posn):
     that a comprehension or lambda in it binds hides a parameter.)"""
     t = type(x)
     if t == "list":
-        return [_put(v, env, posn) for v in x]
+        return [_put(v, env, posn) ?? None for v in x]
     if t == "tuple":
-        return tuple([_put(v, env, posn) for v in x])
+        return tuple([_put(v, env, posn) ?? None for v in x])
     if t != "dict":
         return x
     given = env.get(_name_of(x))
@@ -412,16 +412,16 @@ def _put(x, env, posn):
             if _kind_is(c, "for"):
                 target_names(_sub(_get(c, "target")), hidden)
     seen = {k: v for k, v in env.items() if k not in hidden}
-    return {k: posn if _is(k, "pos") else _put(v, seen, posn) for k, v in x.items()}
+    return {k: posn if _is(k, "pos") else _put(v, seen, posn) ?? None for k, v in x.items()}
 
 def _copy(x):
     t = type(x)
     if t == "dict":
-        return {k: _copy(v) for k, v in x.items()}
+        return {k: _copy(v) ?? None for k, v in x.items()}
     if t == "list":
-        return [_copy(v) for v in x]
+        return [_copy(v) ?? None for v in x]
     if t == "tuple":
-        return tuple([_copy(v) for v in x])
+        return tuple([_copy(v) ?? None for v in x])
     return x
 
 def from_args(x, out):
@@ -452,7 +452,7 @@ def feeds_relations(stmts):
         for s in defs:
             if _str(_get(s, "name")) in fed:
                 uses = []
-                for part in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]:
+                for part in [_get(s, "value") ?? None, _get(s, "on_expr") ?? None, _get(s, "cond") ?? None, _get(s, "loop") ?? None]:
                     free_names(part, {}, uses)
                 for u in uses:
                     fed[plain_name(_str(u["id"]))] = True
@@ -629,7 +629,7 @@ def relation_of(info, e, x = None, seen = {}):
         s = info["defs"].get(n)
         if type(s) == "NoneType":
             return n if n in info["implicit"] else None
-        return n if s.get("relation", False) else None
+        return n if s.get("relation", False) ?? False else None
     if k == "dot" and _name_of(_get(e, "x")) != "":
         n = _name_of(_get(e, "x"))
         f = _str(e["name"])
@@ -778,9 +778,8 @@ def _check_from(info, s, e, errors):
     if not is_reactive(info, _str(y["id"])):
         errors.append((y["pos"], _str(y["id"]) + " is not a reactive variable: from (matching, new) matches a relation's members to one"))
         return
-    d = info["defs"].get(r)
-    if type(d) == "NoneType":
-        d = {"kind": "reactive", "name": r, "value": {"kind": "none", "args": []}, "pos": e["pos"]}
+    # (its definition, if it has one, as far as its id fields go)
+    d = {"name": r, "value": {"args": _list(_get(_get(info["defs"].get(r), "value"), "args"))}}
     if shares(info, d, _str(y["id"])) == "no":
         errors.append((e["pos"], r + " and " + _str(y["id"]) + " have no id field name in common: from (matching, new) needs a field of " + _str(y["id"]) + " named " +
                                  " or ".join([outside(r, f) for f in id_fields(d)]) + ", as an id field of " + r + " is"))

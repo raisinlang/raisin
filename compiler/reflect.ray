@@ -346,7 +346,7 @@ def template_lists(src, path, known):
     the variable, the fields it was expanded to)."""
     listed = []
     expand_field_templates(parse_file(src, path), known, listed)
-    return [((p[0], p[1]), var, list(fields)) for p, var, fields in listed]
+    return [((p[0] ?? None, p[1] ?? None), var, list(fields)) for p, var, fields in listed]
 
 def question(src, path):
     """The statements of src, what is typed at a server's prompt

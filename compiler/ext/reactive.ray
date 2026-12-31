@@ -1081,11 +1081,11 @@ def _copy(x):
     compiled twice)."""
     t = type(x)
     if t == "dict":
-        return {k: _copy(v) for k, v in x.items()}
+        return {k: _copy(v) ?? None for k, v in x.items()}
     if t == "list":
-        return [_copy(v) for v in x]
+        return [_copy(v) ?? None for v in x]
     if t == "tuple":
-        return tuple([_copy(v) for v in x])  # positions, dict entries
+        return tuple([_copy(v) ?? None for v in x])  # positions, dict entries
     return x
 
 def _on_of(a):
@@ -1740,7 +1740,7 @@ def _ask_def(cx, s):
     needed = {"kind": "tuple", "pos": posn, "elems": [_str(_text(p["name"]), posn) for p in s["params"] if type(p["default"]) == "NoneType"]}
     name = _text(s["name"])
     call = _prelude_call("_r_ask_def", [_name(STATE, posn), _str(name, posn), _name(name, posn), params, needed,
-                                          {"kind": "int", "val": min(lines), "pos": posn}, {"kind": "int", "val": max(lines), "pos": posn}, _str(why_not(s), posn)], posn)
+                                          {"kind": "int", "val": min(lines) ?? None, "pos": posn}, {"kind": "int", "val": max(lines) ?? None, "pos": posn}, _str(why_not(s), posn)], posn)
     return [s, {"kind": "expr", "pos": posn, "x": call}]
 
 def _ask_lookups(cx, x):
@@ -1788,7 +1788,7 @@ def _lines(x, out):
             _lines(v, out)
     elif t == "dict":
         if type(x.get("pos")) == "tuple":
-            out.append(x["pos"][0])
+            out.append(x["pos"][0] ?? None)
         for k, v in x.items():
             if not _is(k, "pos"):
                 _lines(v, out)
@@ -1884,7 +1884,7 @@ def _froms_in(cx, x, rel, events):
         return
     if t != "dict":
         return
-    posn = x.get("pos")
+    posn = x.get("pos") ?? None
     given = from_parts(x) if is_from(x) else None
     if type(given) != "NoneType":
         a, b = given
@@ -2730,7 +2730,9 @@ def _literal_nones(x, out):
     if t != "dict":
         return
     if _name_of(x) == "None" and type(x.get("pos")) == "tuple":
-        out[str(x["pos"][0]) + ":" + str(x["pos"][1])] = True
+        line, col = x["pos"]
+        if type(line) == "int" and type(col) == "int":
+            out[str(line) + ":" + str(col)] = True
         return
     if _kind(x) == "lambda":
         return
@@ -8685,9 +8687,9 @@ def _r_isnone(x):
     return type(x) == "NoneType"
 
 def _r_binop(op, x, y):
-    if _r_isnone(x):
+    if _r_isnone(x) and op != "in" and op != "not in":
         return x
-    if _r_isnone(y):
+    if _r_isnone(y) and op != "%":
         return y
     xi = _is_id(x)
     yi = _is_id(y)
@@ -8759,7 +8761,7 @@ def _r_attr(x, name):
     return _identity if _is_id(x) else x if _r_isnone(x) else _attr(x, name)
 
 def _r_index(x, i):
-    return _identity if _is_id(x) else x if _r_isnone(x) else i if _r_isnone(i) else x[i]
+    return _identity if _is_id(x) else x if _r_isnone(x) else i if _r_isnone(i) and type(x) != "dict" else x[i]
 
 def _r_slice(x, lo, hi, step):
     return _identity if _is_id(x) else x if _r_isnone(x) else x[lo:hi:step]

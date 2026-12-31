@@ -1,0 +1,85 @@
+tests/types/err_none_options.ray:9:28: error: a slice bound may be None (it is int | None): give a value that isn't None (x ?? default)
+    9 | def slices(k): return [l[:d.get(k)], l[d.get(k):], l[::d.get(k)]]
+      |                            ^
+tests/types/err_none_options.ray:9:41: error: a slice bound may be None (it is int | None): give a value that isn't None (x ?? default)
+    9 | def slices(k): return [l[:d.get(k)], l[d.get(k):], l[::d.get(k)]]
+      |                                         ^
+tests/types/err_none_options.ray:9:57: error: a slice bound may be None (it is int | None): give a value that isn't None (x ?? default)
+    9 | def slices(k): return [l[:d.get(k)], l[d.get(k):], l[::d.get(k)]]
+      |                                                         ^
+tests/types/err_none_options.ray:10:40: error: argument 2 of .find() may be None (it is int | None): give a value that isn't None (x ?? default)
+   10 | def finds(k): return ["abc".find("c", d.get(k)), "abc".count("c", 0, d.get(k))]
+      |                                        ^
+tests/types/err_none_options.ray:10:71: error: argument 3 of .count() may be None (it is int | None): give a value that isn't None (x ?? default)
+   10 | def finds(k): return ["abc".find("c", d.get(k)), "abc".count("c", 0, d.get(k))]
+      |                                                                       ^
+tests/types/err_none_options.ray:11:37: error: argument 1 of .split() may be None (it is str | None): give a value that isn't None (x ?? default)
+   11 | def splits(k): return ["a b".split(s.get(k)), "a b".rsplit(s.get(k), 1)]
+      |                                     ^
+tests/types/err_none_options.ray:11:61: error: argument 1 of .rsplit() may be None (it is str | None): give a value that isn't None (x ?? default)
+   11 | def splits(k): return ["a b".split(s.get(k)), "a b".rsplit(s.get(k), 1)]
+      |                                                             ^
+tests/types/err_none_options.ray:12:37: error: argument 1 of .strip() may be None (it is str | None): give a value that isn't None (x ?? default)
+   12 | def strips(k): return ["a b".strip(s.get(k)), "a b".strip(s.get(k) ?? None)]  # (Starlark takes no None here)
+      |                                     ^
+tests/types/err_none_options.ray:12:68: error: argument 1 of .strip() may be None (it is str | None): give a value that isn't None (x ?? default)
+   12 | def strips(k): return ["a b".strip(s.get(k)), "a b".strip(s.get(k) ?? None)]  # (Starlark takes no None here)
+      |                                                                    ^
+tests/types/err_none_options.ray:13:53: error: argument 'reverse' of sorted() may be None (it is bool | None): give a value that isn't None (x ?? default)
+   13 | def ordered(k): return sorted(l, reverse = d.get(k) == 1)
+      |                                                     ^
+tests/types/err_none_options.ray:17:10: error: the key stored by an item assignment may be None (it is str | None): give a default (x ?? default), or end it with ?? None to let it be None
+   17 |     out[s.get(k)] = 1
+      |          ^
+tests/types/err_none_options.ray:18:21: error: the value that .setdefault() stores may be None (it is str | None): give a default (x ?? default), or end it with ?? None to let it be None
+   18 |     out.setdefault(s.get(k), 1)
+      |                     ^
+tests/types/err_none_options.ray:21:31: error: the return value of both() may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   21 | def both(k, b): return b and d.get(k) == 1
+      |                               ^
+tests/types/err_none_options.ray:22:21: error: the return value of some() may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   22 | def some(k): return any([d.get(a) == 1 for a in k])
+      |                     ^
+tests/types/err_none_options.ray:22:27: error: an element of a list comprehension may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   22 | def some(k): return any([d.get(a) == 1 for a in k])
+      |                           ^
+tests/types/err_none_options.ray:23:26: error: the return value of text() may be the text "None" (it is str | None), made of a value that may be None: give that a default first, inside (str(x ?? default))
+   23 | def text(k): return str(d.get(k))
+      |                          ^
+tests/types/err_none_options.ray:24:31: error: an element of a list may be the text "None" (it is str | None), made of a value that may be None: give that a default first, inside (str(x ?? default))
+   24 | def texts(k): return ["%s" % d.get(k), "{}".format(d.get(k)), repr(d.get(k))]
+      |                               ^
+tests/types/err_none_options.ray:24:53: error: an element of a list may be the text "None" (it is str | None), made of a value that may be None: give that a default first, inside (str(x ?? default))
+   24 | def texts(k): return ["%s" % d.get(k), "{}".format(d.get(k)), repr(d.get(k))]
+      |                                                     ^
+tests/types/err_none_options.ray:24:69: error: an element of a list may be the text "None" (it is str | None), made of a value that may be None: give that a default first, inside (str(x ?? default))
+   24 | def texts(k): return ["%s" % d.get(k), "{}".format(d.get(k)), repr(d.get(k))]
+      |                                                                     ^
+tests/types/err_none_options.ray:25:22: error: the default is never used: a None is shown in the text, as "None". Put the default inside: str(x ?? default)
+   25 | def never(k): return str(d.get(k)) ?? "-"
+      |                      ^
+tests/types/err_none_options.ray:26:37: error: the return value of inside() may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 | def inside(k): return (1, d.get(k)) == (1, 2)
+      |                                     ^
+tests/types/err_none_options.ray:27:41: error: the return value of starts() may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   27 | def starts(k): return "abc".startswith(s.get(k))
+      |                                         ^
+tests/types/err_none_options.ray:28:23: error: the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   28 | def spread(k): return max(*({"a": [1, 2]}).get(k))
+      |                       ^
+tests/types/err_none_options.ray:28:43: error: the return value of spread() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   28 | def spread(k): return max(*({"a": [1, 2]}).get(k))
+      |                                           ^
+tests/types/err_none_options.ray:32:5: error: what is called may be None (it is (() -> int) | None): give a value that isn't None (x ?? default)
+   32 |     f()
+      |     ^
+tests/types/err_none_options.ray:33:15: error: the value whose .append() is called may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   33 |     {"a": [1]}.get(k).append(2)
+      |               ^
+tests/types/err_none_options.ray:40:29: error: argument 'x' of small(): the value may be None (it is int | None): give a value that isn't None (x ?? default)
+   40 | def sizes(k): return small(d.get(k))
+      |                             ^
+tests/types/err_none_options.ray:36:10: note: required here (the condition of if)
+   36 |     if x < 3.5:
+      |          ^
+27 type errors in tests/types/err_none_options.ray

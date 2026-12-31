@@ -337,9 +337,9 @@ def _instance(e, var, f, path):
 def _copy(x):
     t = type(x)
     if t == "dict":
-        return {k: _copy(v) for k, v in x.items()}
+        return {k: _copy(v) ?? None for k, v in x.items()}
     if t == "list":
-        return [_copy(v) for v in x]
+        return [_copy(v) ?? None for v in x]
     if t == "tuple":
-        return tuple([_copy(v) for v in x])
+        return tuple([_copy(v) ?? None for v in x])
     return x

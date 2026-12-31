@@ -113,6 +113,17 @@ don't ask for one):
 - An int beyond 64 bits as a count, an index of a slice, or the end of a
   `range`, and a string or list repeated so often that it doesn't fit.
 
+### 1.6 Text made of a field or an element of an unknown type
+
+`str(v)` is `str | None` where `v` may be None, and a def that returns the text
+of a parameter passes that on to its callers. The text of anything else whose
+type the def doesn't know is taken to be a `str`:
+
+```python
+def limit(o): return str(o.limit)      # -> str
+print(limit(struct(limit = {}.get("a") ?? None)))   # None
+```
+
 ---
 
 ## 2. In reactive programs
@@ -175,7 +186,7 @@ it infers one:
 | `proto` without `--descriptor_set`; the `time` module, always | typecheck/builtins.ray |
 | gRPC messages nested more than 6 levels; map entries without key or value types | typecheck/proto.ray |
 | the rest of an implicit relation's fields (`**Any`) | `_implicit_relations` |
-| after a reported error (a missing loaded name, a tuple index out of range, a bad unpacking, a call of a non-function), so that checking goes on | typecheck/infer.ray |
+| after a reported error (a missing loaded name, a tuple index out of range, a bad unpacking, a call of a non-function), so that checking goes on (some of these aren't taken to be None) | typecheck/infer.ray |
 
 An `Any` written in a `.ray_t` file (`dict[str, Any]`, and a bare `list`,
 `dict` or `tuple`) means a value that isn't None; `Any | None` one that

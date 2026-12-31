@@ -100,4 +100,4 @@ def read_state(path, segment, program):
     end = _size(file)
     if (hash(file, end, start) ?? "") != str_of(head.get("state")):
         return None
-    return {"offset": offset, "reads": head.get("reads"), "start": start, "end": end}
+    return {"offset": offset, "reads": head.get("reads") ?? None, "start": start, "end": end}

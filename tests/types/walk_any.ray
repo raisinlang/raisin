@@ -7,9 +7,9 @@
 def jsonable(v):
     t = type(v)
     if t == "dict":
-        return {(k if type(k) == "string" else str(k)): jsonable(x) for k, x in v.items()}
+        return {(k if type(k) == "string" else str(k ?? None)): jsonable(x) ?? None for k, x in v.items()}
     if t == "list" or t == "tuple":
-        return [jsonable(x) for x in v]
+        return [jsonable(x) ?? None for x in v]
     return v
 
 def count(x):

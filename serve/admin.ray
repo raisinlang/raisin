@@ -4,7 +4,7 @@
 
 def esc(v):
     """v as HTML text (or an attribute's value)."""
-    s = str(v) if type(v) != "string" else v
+    s = v if type(v) == "string" else str(v ?? None)
     return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
 
 _HEX = "0123456789ABCDEF"
@@ -12,7 +12,7 @@ _SAFE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~/"
 
 def quote(s):
     """s for a URL's path or query: %XX but for the characters that need none."""
-    s = str(s) if type(s) != "string" else s
+    s = s if type(s) == "string" else str(s ?? None)
     out = []
     for b in s.elem_ords():
         c = chr(b) if b < 128 else ""
@@ -94,7 +94,7 @@ def literal(v):
         return "(" + ", ".join([literal(x) for x in v]) + ("," if len(v) == 1 else "") + ")"
     if t == "dict":
         return "{" + ", ".join(["%s: %s" % (literal(k), literal(x)) for k, x in v.items()]) + "}"
-    return repr(v)
+    return repr(v ?? None)
 
 def cell(v, limit = 80):
     """A value in a table: booleans as icons, None as a dash, times as a

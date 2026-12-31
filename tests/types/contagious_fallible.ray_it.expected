@@ -2,8 +2,8 @@
 # Rewritten by every check: put annotations in contagious_fallible.ray_t instead.
 
 def formatted[T](fmt: str, n: T) -> str | None
-def filled[T: (int, float)](n: T) -> str
-def named[T](n: T) -> str
+def filled[T: PassesNone & (int, float)](n: T) -> str
+def named[T: PassesNone](n: T) -> str
 def parted(s: str, sep: str) -> str | None
 def parted_ok(s: str) -> str
 def popped[T, U](d: dict[T, U]) -> tuple[T, U] | None
@@ -15,7 +15,7 @@ def made[T: Contagious](xs: T) -> bytes | None
 def read(path: str) -> str | None
 def based[T](s: T, b: int) -> int | None
 def percent[T: (int, float) & Contagious](n: T) -> str
-def percent_s[T](x: T) -> str
+def percent_s[T: PassesNone](x: T) -> str
 def starts[T: Contagious](s: str, p: T) -> bool | None
 def ratio[T: GetItem[U, float], U: NoneFree](xs: T, i: U) -> float | None
 tick: int

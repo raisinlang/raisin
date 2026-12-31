@@ -260,7 +260,7 @@ def _written(config, src):
     releases = config.get("releases")
     recording = []
     if releases is not None:
-        recording = ["--releases"] + ["--release_with=" + f for f in list(releases) + _release_files(path, config["templates"])]
+        recording = ["--releases"] + [("--release_with=" + f) ?? "" for f in list(releases) + _release_files(path, config["templates"])]
     return recording + _feed_args(config) + [copy]
 
 def _feed_args(config):
@@ -731,9 +731,9 @@ def _no_passwords(v):
     """v, a component's answer, without the hashes of the users' passwords
     (_public)."""
     if type(v) == "dict":
-        return {k: _no_passwords(x) for k, x in v.items() if not (type(k) == "string" and k == "password")}
+        return {k: _no_passwords(x) ?? None for k, x in v.items() if not (type(k) == "string" and k == "password")}
     if type(v) == "list" or type(v) == "tuple":
-        return [_no_passwords(x) for x in v]
+        return [_no_passwords(x) ?? None for x in v]
     return v
 
 def _asker(server, me, name):
@@ -784,7 +784,7 @@ def _hear(server, got, changed, log, heard):
         server["refused"].append(_refusal(of, x[0] if x else None, heard["why"]))
         heard["told"] = True
         if name in server["why"] and x:
-            server["why"][name][repr(_id(x[0]))] = heard["why"]["said"]
+            server["why"][name][repr(_id(x[0]) ?? None)] = heard["why"]["said"]
     else:
         heard["why"] = {"said": [], "other": False}
         heard["told"] = False
@@ -908,7 +908,7 @@ def _keys_of(conf):
         "independent": [_text(f) for f in c.get("independent") ?? []],
         "other": other,
         "related": _text(c.get("related") ?? ""),
-        "spread": c.get("spread") == True,
+        "spread": (c.get("spread") == True) ?? False,
         "unknown": [_text(n) for n in c.get("unknown") ?? []],
         "broadcast": [_text(n) for n in c.get("broadcast") ?? []],
     }
@@ -1267,11 +1267,11 @@ def _source(v):
         return "(" + "".join([_source(x) + ", " for x in v]) + ")"
     if t == "dict":
         if len([k for k in v if type(k) != "string" or not _is_name(k)]) == 0:  # a struct
-            return "struct(" + ", ".join(["%s = %s" % (k, _source(x)) for k, x in v.items()]) + ")"
+            return "struct(" + ", ".join(["%s = %s" % (k ?? None, _source(x)) for k, x in v.items()]) + ")"
         return "{" + ", ".join(["%s: %s" % (_source(k), _source(x)) for k, x in v.items()]) + "}"
     if t == "struct":  # a case value (reflect.ray, _literal)
         return literal(v)
-    return repr(v)
+    return repr(v ?? None)
 
 def _shown(v):
     """Value v for a template, which can't substitute None: it is empty."""
@@ -1327,8 +1327,8 @@ def _static(server, path):
         return None
     types = dict(STATIC, **{".html": HTML["Content-Type"]}) if parts[0] == "static" else STATIC  # (static/'s pages aren't templates)
     for ext, ctype in types.items():
-        dir = server["data"] if path.endswith(DATA) and parts[0] != "static" else server["templates"]
-        if name.endswith(ext) and is_file(dir + "/" + name):
+        dir = (server["data"] if path.endswith(DATA) and parts[0] != "static" else server["templates"]) ?? ""
+        if name.endswith(ext ?? "?") and is_file(dir + "/" + name):
             return 200, {"Content-Type": ctype}, read_file(dir + "/" + name)
     return None
 
@@ -1370,7 +1370,7 @@ def _vars(server, query, me = None):
 
     def value_of(k):
         v = _mine(server, me, _value(server, k))
-        return [_public(m) for m in v ?? []] if k == USERS and server["users"] else v
+        return [_public(m) ?? None for m in v ?? []] if k == USERS and server["users"] else v
 
     names = [n for n in server["values"]]
 
@@ -1439,7 +1439,7 @@ def _member_values(server, name, id, me = None):
     None if there is no such member."""
     if id is None:
         return None
-    found = [m for m in _members_seen(server, me, _members(server, name)) if type(m) == "dict" and str(m.get("id")) == id]
+    found = [m for m in _members_seen(server, me, _members(server, name)) if type(m) == "dict" and str(m.get("id") ?? None) == id]
     if not found:
         return None
     out = {}
@@ -1563,10 +1563,10 @@ def _post(server, req, name, me = None):
             if type(m) == "dict" and same(m.get(key), id):
                 member = m
     if member is not None and not _members_seen(server, me, [member]):  # (someone else's: as if there were none)
-        return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
+        return _failed(server, req, name, me, ["no %s %s" % (name, id ?? None)], [], 404)
     if member is None and id is not None and name in server["forgotten"] and server["users"] and server["once"].get(name, "") != "id" and not _admin_allowed(server, me):
         # (it may have been someone else's: it can't be told any more)
-        return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
+        return _failed(server, req, name, me, ["no %s %s" % (name, id ?? None)], [], 404)
     signup = server["users"] and name == USERS
     if signup:
         status, refused = _users(server, form, member, me, problems, invalid)
@@ -1580,9 +1580,9 @@ def _post(server, req, name, me = None):
             problems.append("%s is not a relation" % r)
             continue
         cur = [m for m in _value(server, r) ?? [] if type(m) == "dict" and same(m.get("id"), id)]
-        if not cur or f not in cur[-1] or str(_shown(cur[-1][f]) if cur[-1][f] is not None else None) != form[k]:
+        if not cur or f not in cur[-1] or str((_shown(cur[-1][f]) if cur[-1][f] is not None else None) ?? None) != form[k]:
             problems.append("%s %s was changed by someone else: %s is now %s, not %s" % (
-                r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k]))
+                r, id ?? None, f, (cur[-1][f] if cur and f in cur[-1] else "gone") ?? None, form[k]))
             status = 409
     def bad(field, what):
         problems.append("%s %s" % (field, what))
@@ -1781,7 +1781,7 @@ def _said(server, changed):
     r = server["reactives"].get(MESSAGE)
     if r is None or r.relation or MESSAGE not in changed:
         return []
-    v = _value(server, MESSAGE)
+    v = _value(server, MESSAGE) ?? None
     lines = v if type(v) == "list" else [v]
     return [l for l in lines if type(l) == "string" and l.strip() != ""]
 
@@ -1819,7 +1819,7 @@ def _users(server, form, member, me, problems, invalid):
         problems.append("name is required")
         invalid.append("name")
     elif [m for m in _value(server, USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name) and not same(m.get("id"), (member ?? {}).get("id"))]:
-        problems.append("name %s is taken" % (name,))
+        problems.append("name %s is taken" % (name ?? None,))
         invalid.append("name")
     if "name" in form:
         form["name"] = name
@@ -1963,7 +1963,7 @@ def _label(m):
     for k, v in m.items():
         if type(v) == "string" and v.strip() != "" and not (type(k) == "string" and k in ("id", "password", "time", "user", "owner")) and not is_time(v):
             return v
-    return str(m.get("id")) if "id" in m else literal(m)
+    return str(m.get("id") ?? None) if "id" in m else literal(m)
 
 def _admin_fields(server, name):
     """The fields a form of relation name sends, each (field, kind), or
@@ -2046,10 +2046,10 @@ def _members(server, name):
     v = _value(server, name)
     if type(v) != "list":
         return []
-    return [_public(m) for m in v] if name == USERS else v
+    return [_public(m) ?? None for m in v] if name == USERS else v
 
 def _find(members, id):
-    found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+    found = [m for m in members if type(m) == "dict" and str(m.get("id") ?? None) == id]
     return found[-1] if found else None
 
 def _render(server, me, title, crumbs, body, current = None, messages = [], error = None, status = 200, headers = {}):
@@ -2116,7 +2116,7 @@ def _history(server, name, id):
     if src is not None:
         names.append(src)
     return [e for e in server["history"] if (e.get("name") ?? "") in names and
-            (str(e.get("id")) == str(id) if id is not None else e.get("id") is None)]
+            (str(e.get("id") ?? None) == str(id) if id is not None else e.get("id") is None)]
 
 def _admin_index(server, me, messages):
     data, computed, lone = _names(server)
@@ -2187,7 +2187,7 @@ def _filters(members, cols, query, now):
     for c in cols:
         if c in ("id", "password"):
             continue
-        values = [m.get(c) for m in members if type(m) == "dict"]
+        values = [m.get(c) ?? None for m in members if type(m) == "dict"]
         scalar = [v for v in values if type(v) in ("string", "int", "bool", "NoneType") or (type(v) == "struct" and not case_parts(v)[1])]
         if len(scalar) != len(values) or not values:
             continue
@@ -2256,7 +2256,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     show_all = query.get("all", "") != ""
     count = len(rows)
     npages = 1 if show_all else max(1, (count + PER_PAGE - 1) // PER_PAGE)
-    page = min(max(v if bad is None else 1, 1), npages)
+    page = int(min(max(v if bad is None else 1, 1), npages)) ?? 1
     shown = rows if show_all else rows[(page - 1) * PER_PAGE:page * PER_PAGE]
     base = "/admin/" + quote(name)
     def url_with(k, x):
@@ -2407,7 +2407,7 @@ def _widget(server, name, f, kind, adding):
     if (w ?? "") == "textarea":
         return '<textarea rows="4"%s></textarea>' % attrs
     if (w ?? "") in ("date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color"):
-        return '<input type="%s"%s>' % (w, attrs)
+        return '<input type="%s"%s>' % (w ?? "text", attrs)
     return '<input type="text"%s>' % attrs
 
 def _guess_widget(server, name, f):
@@ -2897,7 +2897,7 @@ def _admin_post(server, req, me):
         if action == "delete_selected" and _deleter(server, name) is not None:
             if (form.get("post") ?? "") != "yes":
                 return _delete_page(server, me, name, ids, bulk = True, query = qs(_params(req["query"], lambda k: True)))
-            done, problems = _admin_delete(server, req, me, name, [str(m["id"]) for m in chosen])
+            done, problems = _admin_delete(server, req, me, name, [str(m["id"] ?? None) for m in chosen])
             lines = (["Successfully deleted %d %s." % (done, noun(name, done))] if done else []) + (["Not deleted: " + p for p in problems])
             return 303, _flash({"Location": back}, lines), ""
         return 303, _flash({"Location": back}, ["No action selected."]), ""
@@ -2926,7 +2926,7 @@ def _doomed(server, name, form, member):
         for d in r.delete:
             if d[0] != name or not same(form.get(d[1]), d[2]):
                 continue
-            x = _find(_members(server, n), str(member.get("id")))
+            x = _find(_members(server, n), str(member.get("id") ?? None))
             if x is not None:
                 out.append((n, x))
     return out
@@ -2948,7 +2948,7 @@ def _log_post(server, req, name, before, doomed, me):
         return "The %s “%s” was deleted successfully." % (noun(doomed[0][0]), _label(doomed[0][1]))
     after = None
     if before is not None:
-        after = _find(v ?? [], str(before.get("id")))
+        after = _find(v ?? [], str(before.get("id") ?? None))
     elif type(v) == "list" and v:
         after = v[-1]
     m = after ?? before ?? {}
@@ -2959,7 +2959,7 @@ def _log_post(server, req, name, before, doomed, me):
         fields += [k for k in before if type(k) == "string" and k not in ("id", "time") and k not in (after ?? {})]
         change = ("Changed %s." % _and([humanize(f).lower() for f in fields])) if fields else "No fields changed."
     _record(server, {"time": req["time"], "user": user, "action": "added" if before is None else "changed", "name": name,
-                     "id": m.get("id"), "label": _label(_public(m) if name == USERS else m), "change": change, "via": via})
+                     "id": m.get("id") ?? None, "label": _label(_public(m) if name == USERS else m), "change": change, "via": via})
     said = "The %s “%s” was %s successfully." % (noun(name), _label(m), "added" if before is None else "changed")
     nxt = req["query"].get("next", "")
     if nxt.endswith("/new"):
@@ -2983,7 +2983,7 @@ def _jsonable(v):
     and no case values."""
     t = type(v)
     if t == "dict":
-        return {(k if type(k) == "string" else str(k)): _jsonable(x) for k, x in v.items()}
+        return {(k if type(k) == "string" else str(k ?? None)): _jsonable(x) ?? None for k, x in v.items()}
     if t == "list" or t == "tuple":
         return [_jsonable(x) for x in v]
     if t == "struct":  # a case value: as _shown has it
@@ -3042,7 +3042,7 @@ def _api(server, req, me):
     id = req["query"].get("id")
     if id is None:
         return _json(200, _jsonable(members))
-    found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+    found = [m for m in members if type(m) == "dict" and str(m.get("id") ?? None) == id]
     if not found:
         return _json(404, {"error": "no %s %s" % (name, id)})
     return _json(200, _jsonable(found[-1]))
@@ -3184,7 +3184,7 @@ def _handle(server, req):
     txn_token = req["cookies"].get(TRANSACTION) if TRANSACTION in vars else None
     txn = unsign(txn_token) if txn_token is not None else None
     if txn is not None:
-        vars[TRANSACTION] = json_decode(txn, default = None)
+        vars[TRANSACTION] = json_decode(txn, default = None) ?? None
     status, headers, body = _page(server, page, vars)
     cleared = ["%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % c for c, t in ((MESSAGES, token), (TRANSACTION, txn_token)) if t is not None]
     if cleared:

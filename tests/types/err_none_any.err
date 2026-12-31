@@ -1,0 +1,16 @@
+tests/types/err_none_any.ray:9:21: error: an element of a list may be None (it is Any): give a default (x ?? default), or end it with ?? None to let it be None
+    9 | def kept(): return [entry("a"), entry("a") ?? None]
+      |                     ^
+tests/types/err_none_any.ray:10:20: error: the return value of more() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   10 | def more(): return entry("a") + 1
+      |                    ^
+tests/types/err_none_any.ray:13:9: error: a value of a dict may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   13 |     n = entry("a") * 2
+      |         ^
+tests/types/err_none_any.ray:15:22: error: the return value of tested() may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   15 | def tested(): return entry("a") == 1
+      |                      ^
+tests/types/err_none_any.ray:17:27: error: an element of a list may be the text "None" (it is str | None), made of a value that may be None: give that a default first, inside (str(x ?? default))
+   17 | def parsed(): return [str(entry("a")), str(time.from_timestamp(0).year)]
+      |                           ^
+5 type errors in tests/types/err_none_any.ray

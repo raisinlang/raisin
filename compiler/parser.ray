@@ -736,16 +736,16 @@ def _came(p, n, x, triggers):
     from(y) (y is None in n if it didn't come), which triggers gets."""
     t = type(x)
     if t == "list":
-        return [_came(p, n, v, triggers) for v in x]
+        return [_came(p, n, v, triggers) ?? None for v in x]
     if t == "tuple":
-        return tuple([_came(p, n, v, triggers) for v in x])
+        return tuple([_came(p, n, v, triggers) ?? None for v in x])
     if t != "dict":
         return x
     if _is_from(x):
         y = _from_trigger(p, n, _node_of(x), triggers)
         none = {"kind": "name", "id": "None", "pos": x["pos"], "paren": False}
         return {"kind": "binop", "op": "is not", "x": y, "y": none, "pos": x["pos"], "paren": True}
-    return {k: v if _named(k, "pos") else _came(p, n, v, triggers) for k, v in x.items()}
+    return {k: v if _named(k, "pos") else _came(p, n, v, triggers) ?? None for k, v in x.items()}
 
 def starts_guarded_def(p):
     """At `name if` where a statement starts: no statement, but how a lone
@@ -1858,9 +1858,9 @@ def _put_names(x, names):
     where it means a variable around x, is that node instead."""
     t = type(x)
     if t == "list":
-        return [_put_names(y, names) for y in x]
+        return [_put_names(y, names) ?? None for y in x]
     if t == "tuple":
-        return tuple([_put_names(y, names) for y in x])
+        return tuple([_put_names(y, names) ?? None for y in x])
     if t != "dict":
         return x
     k = x.get("kind")
@@ -1896,7 +1896,7 @@ def _put_names(x, names):
         elif _is(k, "def") and _is(key, "name") and _text(y) in names:
             out[key] = _text(names[_text(y)].get("id"))
         else:
-            out[key] = _put_names(y, names if _is(key, "params") else inner)
+            out[key] = _put_names(y, names if _is(key, "params") else inner) ?? None
     return out
 
 def _put_in_clause(c, outer, inner):
@@ -1904,7 +1904,7 @@ def _put_in_clause(c, outer, inner):
     over, inner for the rest."""
     if type(c) != "dict":
         fail("match: not a clause: " + repr(c))
-    return {j: _put_names(z, outer if _is(j, "iter") else inner) for j, z in c.items()}
+    return {j: _put_names(z, outer if _is(j, "iter") else inner) ?? None for j, z in c.items()}
 
 def _bound_in(target, out):
     """out[name] = True for the names that assignment target binds."""

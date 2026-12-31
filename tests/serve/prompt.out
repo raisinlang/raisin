@@ -96,10 +96,7 @@ least = 6
 [o for o in order if big(o)]
   <pre class="errornote" role="alert">question:2:20: error: undefined: least (did you mean cast?)
     2 |     return o.qty &gt; least
-      |                    ^
-question:4:22: error: field &#39;answer&#39; of struct() may be None (it is list[struct[id: int, owner: str, product_id: int, qty: int]] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-    4 | [o for o in order if big(o)]
-      |                      ^</pre>
+      |                    ^</pre>
 == def big(o, least):
     return o.qty > least
 least = 6

@@ -4,7 +4,7 @@
 # iterates over isn't made a list of that type (a list of data, with a
 # None among them, can be given).
 def entries(xs):
-    return [x.get("k") for x in xs if type(x) == "dict"]
+    return [x.get("k") ?? None for x in xs if type(x) == "dict"]
 def lengths(xs):
     return [len(x) for x in xs if type(x) in ("list", "string")]
 def use(s):

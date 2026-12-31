@@ -417,7 +417,7 @@ def _shrinkable(x, name):
     if _is(k, "call") and _kind_is(x["fn"], "dot") and _names(x["fn"]["x"], name):
         if _among(x["fn"]["name"], ["pop", "remove", "clear"]):
             return True
-        return _shrinkable([a["value"] for a in _list(x["args"])], name)
+        return _shrinkable([a["value"] ?? None for a in _list(x["args"])], name)
     if (_is(k, "index") or _is(k, "dot")) and _names(x["x"], name):
         return _shrinkable(x.get("i"), name)
     for key, v in x.items():

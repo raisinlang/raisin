@@ -195,7 +195,7 @@ def _step(f, e, cx):
     # (a dict, and what is only here: its parts, each used as it is)
     def each(x):
         if type(x) == "list":
-            return [each(y) for y in x]
+            return [each(y) ?? None for y in x]
         return _use(f, as_node(x), cx).n if kind(x) != "" else x
 
     return _r({part: x if part == "at" else each(x) for part, x in e.items()}, ANY)
@@ -447,7 +447,7 @@ def _case_call(f, e, cx, name):
         return _r(n | {"args": subs(n, "args")[:1]}, FAILS)
     if _any_failed(args):
         return _r(n, FAILS)
-    of = str(unrepr(said(sub(subs(e, "args")[0 if name == "_case_new" else 1], "value"), "val")))
+    of = str(unrepr(said(sub(subs(e, "args")[0 if name == "_case_new" else 1], "value"), "val")) ?? None)
     if name == "_case_new":
         return _r(n, cases({of: [a.v for a in args[1:]]}))
     v = args[0].v
@@ -717,7 +717,7 @@ def _simple(e):
 def _put(x, n, e):
     """x with e in place of the name n."""
     if type(x) == "list":
-        return [_put(v, n, e) for v in x]
+        return [_put(v, n, e) ?? None for v in x]
     if not is_node(x):
         return x
     return e if is_name(x, n) else {k: v if k == "at" else _put(v, n, e) for k, v in as_node(x).items()}
