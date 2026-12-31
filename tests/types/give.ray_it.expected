@@ -4,7 +4,7 @@
 
 shop: proto.FileDescriptor["shop.proto"]
 open_count: int
-done: str
+done: str | None
 shown: str
 page: struct[id: int, title: str, first: int, next: str, unused: int]
 note: list[struct[id: int, text: str]]

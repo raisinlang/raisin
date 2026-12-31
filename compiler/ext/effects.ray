@@ -166,18 +166,18 @@ def effects(stmts, shown = [], streams = []):
                         more.append(r)
             todo = more
         why = ""
-        at = first.get("pos")
+        at = first.get("pos") ?? None
         for d in order:
             if d not in dep or d == n:
                 continue
             s = defs[d][0]
             if _text(s.get("kind")) == "reactive":
                 why = d + " depends on " + req
-                at = s.get("pos")
+                at = s.get("pos") ?? None
                 break
             if type(s) == "dict" and "give" in s:
                 why = "component " + d + " depends on " + req
-                at = s.get("pos")
+                at = s.get("pos") ?? None
                 break
         if why == "" and n in readers.get(n, []):
             why = n + " reads its own earlier answers"
@@ -198,7 +198,7 @@ def effects(stmts, shown = [], streams = []):
                     break
         f = once.get(req, "")
         level = "NO_SIDE_EFFECTS" if why == "" else "IDEMPOTENT" if f != "" else "IDEMPOTENCY_UNKNOWN"
-        out[meth] = {"level": level, "why": why, "at": at, "once": f, "pos": first.get("pos"), "late": _late(defs, order, n, req, streams)}
+        out[meth] = {"level": level, "why": why, "at": at, "once": f, "pos": first.get("pos") ?? None, "late": _late(defs, order, n, req, streams)}
     return out
 
 def describe(meth, e):

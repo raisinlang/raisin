@@ -1,0 +1,8 @@
+2 2 2 True False 3
+True False True True False True
+1 False True 2 False 0
+([1, 2], set([1, 2]), {None: 2, 5: 0})
+True None None False
+False None None True
+[1, 2, 3] ab ["a", "b"] ["a", "b c"] 2
+None None, None None -

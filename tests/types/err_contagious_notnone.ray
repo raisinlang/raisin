@@ -66,10 +66,11 @@ tt = total(d.get("a"))                         # (xs: Iterable)
 
 # fine: print and get's default only print or return it (as append and a list
 # store it, where ?? None says so); and
-# Starlark takes a None in str, repr, a split's separator (these give None)
+# Starlark takes a None in str, repr, a split's separator (where ?? None says
+# that it is meant)
 print(d.get("a"))
-s = str(d.get("b"))
-p = "a b".split(names.get(1))
+s = str(d.get("b") ?? None)
+p = "a b".split(names.get(1) ?? None)
 l = [d.get("a") ?? None]
 l.append(d.get("b") ?? None)
 g = flags.get("on", flags.get("q"))

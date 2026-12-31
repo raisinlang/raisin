@@ -4,7 +4,7 @@ tests/types/err_contagious_notnone.ray:33:16: error: the condition of while may 
 tests/types/err_contagious_notnone.ray:36:10: error: the value of global 'n' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    36 | n = len(d.get("a"))                            # a builtin's argument
       |          ^
-tests/types/err_contagious_notnone.ray:37:35: error: the value of global 'k' may be None (it is list[int] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+tests/types/err_contagious_notnone.ray:37:35: error: argument 'reverse' of sorted() may be None (it is _ | None): give a value that isn't None (x ?? default)
    37 | k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
       |                                   ^
 tests/types/err_contagious_notnone.ray:38:11: error: the value of global 'b' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
@@ -40,6 +40,12 @@ tests/types/err_contagious_notnone.ray:45:29: error: the value of global 'z' may
 tests/types/err_contagious_notnone.ray:46:7: error: the value of global 'w' may be None (it is bool | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    46 | w = (d.get("a") == [1]) and True               # a comparison that may be None
       |       ^
+tests/types/err_contagious_notnone.ray:47:10: error: the value of global 'u' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   47 | u = 1 if field("a") else 2                     # an Any that may be None
+      |          ^
+tests/types/err_contagious_notnone.ray:48:9: error: the value of global 'v' may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   48 | v = abs(field("a"))
+      |         ^
 tests/types/err_contagious_notnone.ray:50:9: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
    50 | if flags.get("on"):                            # if
       |         ^
@@ -64,7 +70,7 @@ tests/types/err_contagious_notnone.ray:65:13: error: argument 'xs' of total(): t
 tests/types/err_contagious_notnone.ray:62:14: note: required here (for loop over it)
    62 |     for x in xs:
       |              ^
-tests/types/err_contagious_notnone.ray:72:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   72 | p = "a b".split(names.get(1))
+tests/types/err_contagious_notnone.ray:73:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   73 | p = "a b".split(names.get(1) ?? None)
       |          ^
-19 type errors in tests/types/err_contagious_notnone.ray
+21 type errors in tests/types/err_contagious_notnone.ray

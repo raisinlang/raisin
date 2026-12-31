@@ -92,11 +92,11 @@ def _sub(x):
 def _copy(x):
     t = type(x)
     if t == "dict":
-        return {k: _copy(v) for k, v in x.items()}
+        return {k: _copy(v) ?? None for k, v in x.items()}
     if t == "list":
-        return [_copy(v) for v in x]
+        return [_copy(v) ?? None for v in x]
     if t == "tuple":
-        return tuple([_copy(v) for v in x])
+        return tuple([_copy(v) ?? None for v in x])
     return x
 
 def _name(n, posn):
@@ -121,7 +121,7 @@ def expand_loops(stmts, is_builtin, errors, repl = False):
     called = {}
     for s in stmts:
         if s["kind"] == "reactive":
-            parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]
+            parts = [_get(s, "value") ?? None, _get(s, "on_expr") ?? None, _get(s, "cond") ?? None, _get(s, "loop") ?? None]
             dotted_names(parts, dotted)
             called_names(parts, called)
     cx = {
@@ -344,7 +344,7 @@ def _take(x, hid, loop_vars, guarded, out):
         return
     if t != "dict":
         return
-    posn = x.get("pos")
+    posn = x.get("pos") ?? None
     if _kind_is(x, "dot") and _flag(x["x"], "%take"):
         n = _name_of(x["x"])
         f = _str(x["name"])

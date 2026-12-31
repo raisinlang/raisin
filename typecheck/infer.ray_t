@@ -21,4 +21,5 @@ def _pb_check_value(st, fc, f: Field, x, whole: bool = ...)
 # that an operation made
 def _unhandled(st, path: str, e, how: str, depth: int = ...) -> bool
 def _unhandled_call(st, path: str, e, how: str, depth: int) -> bool
+def _text_of(st, path: str, e, depth: int = ...) -> bool
 def _origin(st, path: str, e, how: str, depth: int = ...) -> Any

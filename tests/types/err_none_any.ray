@@ -1,0 +1,17 @@
+# An Any may be None (design/none.md, "Values of type Any"): stored, or where
+# an operation on one leaves, it needs a ??. Passed on as it is, it doesn't,
+# nor does a value of module time, which isn't None unless it failed.
+cfg = struct(a = 1, b = "x")
+def entry(name):
+    return getattr(cfg, name + "")  # (a field not known here)
+
+def passed(o): return o["n"]
+def kept(): return [entry("a"), entry("a") ?? None]
+def more(): return entry("a") + 1
+def fine(): return (entry("a") + 1) ?? 0
+def later():
+    n = entry("a") * 2
+    return {"n": n}
+def tested(): return entry("a") == 1
+def year(t): return [time.from_timestamp(t).year, time.from_timestamp(t).month + 1]
+def parsed(): return [str(entry("a")), str(time.from_timestamp(0).year)]

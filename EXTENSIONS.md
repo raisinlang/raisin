@@ -3167,8 +3167,9 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
   (the first one, left to right; the operands are all evaluated, and the
   operation itself isn't done). No operation on None stops the program.
   - Operations: the binary operators (arithmetic, `%`, bitwise,
-    comparisons, `in`, `not in`), the unary ones (`-`, `+`, `~`, `not`),
-    `x.name`, `x[i]`, `x[i:j:k]` (x or a bound that is written), a call
+    comparisons; `%`, but for the values that `%s` and `%r` show), the
+    unary ones (`-`, `+`, `~`, `not`), `v in x` and `v not in x` (x),
+    `x.name`, `x[i]` (x, and i but for a dict), `x[i:j:k]` (x), a call
     `x(...)` or `x.method(...)` of None, `f(*x)` and `f(**x)`, and a call
     of a builtin function or method with a None argument: `abs(x)`,
     `len(x)`, `bool(x)`, `",".join(x)` are all None, and the builtin
@@ -3183,7 +3184,7 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     None is always None (contagious None)` (the position is the
     `None`'s). All of the
     operations above are checked: `None + 1`, `x != None`, `x in None`,
-    `-None`, `not None`, `None.foo`, `None[0]`, `x[None]`, `x[None:]`,
+    `-None`, `not None`, `None.foo`, `None[0]`,
     `None()`, `None.upper()`, `f(*None)`, `f(**None)`, a builtin function
     or method given a `None` it doesn't just store nor take as Starlark
     does (`len(None)`, `",".join(None)`), and the statements below: `for v
@@ -3197,14 +3198,18 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     something (`[None][0] + 1`, `x == [None]`) are computed, to None, as
     ever. None written anywhere else is fine: `x = None`, `return None`,
     `[None]`, `{k: None}`, a default `v = None`, `f(None)` for a def,
-    `x or None`, `a if c else None`, `None ?? 1`, `x is None`, and the
-    arguments a builtin only stores (`l.append(None)`, `d.get(k, None)`).
+    `x or None`, `a if c else None`, `None ?? 1`, `x is None`, the
+    arguments a builtin only stores (`l.append(None)`, `d.get(k, None)`),
+    what is looked up (`d[None]`, `None in l`) and an option for which
+    Starlark takes a None (`x[None:2]`, `s.split(None, 1)`).
   - No coercion: a None is never taken for False, nor for an empty
     sequence. Where an expression tests a value's truth or iterates over
     it, and it is None, the expression is that None:
     - `x or y` and `x and y` are x when x is None (y isn't evaluated);
       `a if x else b` is x when x is None (neither a nor b is
       evaluated). `0 or x` and `a if c else x` just give x, as ever.
+    - `any` is a chain of `or` and `all` one of `and`: `any([1, x])` is
+      True, `any([x, 1])` and `any([0, x])` are None (lib/prelude.ray).
     - A comprehension whose iterable is None is that None, as `list(x)`
       is: `[v for v in x]`, `{k: 1 for k in x}`. So is one that meets a
       None further in, in the iterable of an inner `for` or in an `if`
@@ -3225,9 +3230,8 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     coalescing operator" below). So `x ?? default`, `if x ?? False:`,
     `for v in x ?? []:`, `[v for v in x] ?? []`, `(a.b.c + 1) ?? 0`.
   - Telling a None, then: `x is None` and `x is not None` (below), `x ??
-    default` for a value, or by what it does: everything computed from it
-    is None, its type too, so `type(x) ?? "NoneType"` names the type of
-    anything. `provenance(x)` says where a None comes from.
+    default` for a value, or `type(x) == "NoneType"`, which Starlark allows
+    too. `provenance(x)` says where a None comes from.
   - `x is None` is True if x is None, else False, and `x is not None` the
     opposite: a test, not an operation, so it is a bool even when x is
     None (`(x + 1) is None` is True when x is None), in every program,
@@ -3261,24 +3265,31 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     `"NoneType"`, `dir(x)` `[]`, `hasattr(x, n)` False, `getattr(x, n,
     d)` d; `s.split(x)` and `s.rsplit(x)` split at whitespace; a string
     method's start and end (`find`, `rfind`, `index`, `rindex`, `count`,
-    `startswith`, `endswith`; a list's `index`) are as if not given;
-    `.format` shows it; `d.get(x)` and `d.setdefault(x, v)` use the key
-    None (also `TOLERANT`; the type checker's `NONE_OK`). Through a value
+    `startswith`, `endswith`; a list's `index`) and the bounds and step of
+    a slice are as if not given; `.format` shows it, as `%s` and `%r` do
+    (also `TOLERANT`; the type checker's `NONE_OK`). Through a value
     (`f = abs; f(x)`, `m = l.append; m(x)`) it is the same, decided when
     the call happens: a builtin isn't called, a def is.
+  - Looking a None up is no operation: as a key or an element it is
+    found as any other value is, and there it equals every other None,
+    also inside a tuple: `d[x]`, `d.get(x)`, `d.setdefault(x, v)`,
+    `d.pop(x)`, `x in d`, `x in l`, `l.index(x)`, `l.remove(x)`,
+    `s.remove(x)`, `s.discard(x)` (`LOOKUP` in none.ray). If it isn't
+    there, it is missing as any other value would be. In `l[x]`, for a
+    list, x is a position, so that is None, and so is `"a" in x`.
   - Other statements: `a, b = x` gives each target that None; `x[i] = v` and
     `x.name = v` do nothing when x is None, nor does `l[x] = v` (but
     `d[x] = v` stores under the key None, in a dict); `y += x` makes y
     None.
 - Comparisons look inside: a comparison written in the program (`==`,
-  `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`) that meets a None among
+  `!=`, `<`, `<=`, `>`, `>=`) that meets a None among
   the elements of its operands, at any depth, is that None, exactly as if
   the None were an operand: `[x] == [None]`, `[x] == [y]`,
-  `(1, x) != (1, 2)`, `1 in [x, 1]` and `{"a": [x]} == {"a": [1]}` are
+  `(1, x) != (1, 2)` and `{"a": [x]} == {"a": [1]}` are
   all None when x is. So Nones are never equal to anything in a
-  comparison, however they are wrapped. A comparison that
-  ends before reaching the None is as ever (`[1, x] == [2, x]` is False,
-  `1 in [1, x]` True). (The runtime's rt_eq_d and rt_lt_d throw the None
+  comparison, however they are wrapped (`x in l` looks x up, above). A
+  comparison that ends before reaching the None is as ever (`[1, x] ==
+  [2, x]` is False). (The runtime's rt_eq_d and rt_lt_d throw the None
   they meet while the global `none_strict` is set, which it is only
   around such a comparison; the comparison's `try` catches it.)
 - None further in: a None inside a container handed to a builtin or an
@@ -3921,7 +3932,9 @@ types (but see None below, and "infinity") and no classes; types are structural.
   type(x) == "dict"` leaves it not None. With contagious None an
   assignment of a value that isn't None makes an `Any` variable not
   None from there on too (`s = str(s) if type(s) != "string" else s`
-  makes `s` a `str`). A def that tests the type of a parameter takes
+  makes `s` a `str`). A test that a default ends does too, where that
+  default counts as false: in `if (x > 1) ?? False:` and `if x ?? "":`,
+  `x` isn't None (`_defaulted_narrow`). A def that tests the type of a parameter takes
   values of any type there (`Any`), and if it returns that parameter, or
   values of different types (a walk over any value: `return {k:
   copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
@@ -4018,11 +4031,16 @@ types (but see None below, and "infinity") and no classes; types are structural.
   (`len(d.get(k))`, `int(xs[0])`, `abs(x)`, `sorted(xs, reverse = r)`,
   `write_file(path, d.get(k))`), which is every argument but those it only
   stores, prints or returns (`STORES`: `print`, `append`, `d.get(k,
-  default)`, ...) and those Starlark takes a None for (`NONE_OK`: `str`,
-  `repr`, `type`, `dir`, `hasattr`, `getattr` with a default, a string
-  method's start and end, `.split`'s separator, `.format`'s arguments,
-  `.get`'s and `.setdefault`'s key), which take it as Starlark does
-  (`TOLERANT` in compiler/ext/none.ray): `str(d.get(k))` is a `str`; what a `for` statement
+  default)`, ...), what it looks up (`LOOKS_UP`: `l.index(x)`,
+  `d.pop(x)`) and those Starlark takes a None for (`NONE_OK`: `str`,
+  `repr`, `type`, `dir`, `hasattr`, `getattr` with a default, `.format`'s
+  arguments), which take it as Starlark does (`TOLERANT` in
+  compiler/ext/none.ray); an option for which a None means "not given" in
+  Starlark or Python (`OPTIONS`: a slice's bounds and step, a string
+  method's start and end, `.split`'s separator, `.strip`'s characters,
+  `key`, `reverse`, `sep`), unless Starlark takes one (`NOT_GIVEN`: the
+  first three) and it is meant (`_meant`: `None` written out, `x ??
+  None`, a conditional of those); what a `for` statement
   or a comprehension iterates over (`for x in d.get(k):`); and the value
   whose method is called (`d.get(k).upper()`). A comparison of values
   that may be None is `bool | None`, so a test of one needs `??`: `if (x
@@ -4031,32 +4049,32 @@ types (but see None below, and "infinity") and no classes; types are structural.
   the bound `NotNone` (`def size[X: Sized & NotNone](x: X) -> int` for
   `len(x)`, `def test[T: NotNone](x: T) -> int` for `if x:`, `T: NotNone &
   HasAttr["pop", () -> U]` for `x.pop()`; not where
-  another bound excludes None already: `Iterable`, `(int, float)`), and a
+  another bound excludes None already: `Iterable`), and a
   call that may give it a None is an error, reported at the call, with a
   note where the def needs it. So is one of a def that tests a comparison
   of its parameters: `if a == b:` gives a and b the bound `NoneFree`, no
   None anywhere in them, since a None inside (`[d.get(k) ?? None]`) would make
-  the comparison None and the test fail (`def same[T: NoneFree, U:
+  the comparison None and the test fail (for a number, which has nothing
+  inside, that is `(int, float) & NotNone`; `def same[T: NoneFree, U:
   NoneFree](a: T, b: U) -> str`; a call `same([1, None], [1, None])` is
   an error: "a value compared may have a None in it (it holds int |
   None), which would make the comparison None, and a test of None
-  fails"). A membership test in a dict (`k in d`) looks only at `k`: a
-  None among the dict's values (or keys) doesn't make it None. A
+  fails"). A membership test (`k in d`, `x in l`) is None only if what is
+  looked in is. A
   comparison whose result is only kept, not tested, gives
   `Contagious` instead (below). A
   `.ray_t` annotation must give the bound where the def needs it ("type
   parameter 'T' may stand for a type with None, which the condition of
   if can't be: give it the bound NotNone"). (Code: `_not_none`,
   `NONE_OK` in typecheck/infer.ray; the `notnone` constraint,
-  `_not_none`, `EXCLUDE_NONE` in typecheck/unify.ray; tests:
+  `_not_none`, `_excludes` in typecheck/unify.ray; tests:
   tests/types/contagious_notnone.ray, err_contagious_notnone.ray,
   compare_inside.ray, err_compare_inside.ray; NoneFree: the `nonefree`
   constraint, `_none_free` in typecheck/unify.ray.) Comparing with None written out (`x == None`, `x !=
   None`) is an error, as the compiler has it. A comparison of a value
   whose type is only found out later to be optional is `bool | None` all
   the same, and so is one that meets a None inside its operands, as
-  the runtime's look inside (`[x] == [1]`, `(1, x) != (1, 2)`, `1 in [x,
-  1]`). So is a builtin that looks inside an argument where a None may be
+  the runtime's look inside (`[x] == [1]`, `(1, x) != (1, 2)`). So is a builtin that looks inside an argument where a None may be
   ("None further in"): `sorted` (and what its `key` returns), `min` and
   `max` (and of one sequence, which may be empty), `bytes`, `.join`,
   `.startswith` and `.endswith` with a tuple, `dict` of pairs, and `%`
@@ -4096,7 +4114,8 @@ types (but see None below, and "infinity") and no classes; types are structural.
   that entry optional. A list or dict literal used where one with optional
   elements is wanted gets them the same way. A reactive variable's type, and its struct
   block's fields', have no None unless its definition (or the field's)
-  ends in `?? None` (or is `None`): an update in which it would be None
+  ends in `?? None`, is `None`, or is a conditional with a None written out
+  (`n if n > 0 else None`): an update in which it would be None
   fails as a whole ("Atomic updates"). A field that allows None is
   `T | None` where the block reads it too, its own previous value
   included (`price: (new.price ?? price) ?? None`;
@@ -4155,7 +4174,7 @@ types (but see None below, and "infinity") and no classes; types are structural.
   is checked where a value leaves, not at each operation inside an
   expression. A value leaves as a def's return value, a lambda's value, a
   global's value (not in the REPL, which shows it at once), an element of a list or dict literal or comprehension,
-  a key or value of a dict, the value of an item assignment, a field of
+  a key or value of a dict, the key and the value of an item assignment, a field of
   `struct()`, and what `.append`, `.insert`, `.setdefault` and `.add`
   store. There it must not be an *unhandled* None: one that comes from an
   operation on a value that may be None, or from a fallible operation
@@ -4195,14 +4214,25 @@ types (but see None below, and "infinity") and no classes; types are structural.
   (`if`, `while`, `for` and unpacking fail on None), and so do a
   reactive definition's value, the receiver of a method that changes it
   (`MUTATORS`: `xs.append(x)` with `xs` None stores nothing) and
-  `write_file`'s arguments (`ACTS`). An `Any` isn't checked. Not yet
+  `write_file`'s arguments (`ACTS`), what an option of a builtin is given
+  (`OPTIONS`), and what is called where the call is the statement (`v()`).
+  An `Any` that may be None is checked as any other value is: stored, or
+  where an operation on one leaves. (But a value of module `time`, an
+  `Any` too, isn't None unless it failed: `_of_time`.) Text made of what
+  may be None is `str | None`, though it never is None but the text "None":
+  `str(x)`, `repr(x)`, `.format(x)`, `"%s" % x` (`TEXT`, `_text_of`,
+  `_text_passes`). There the default goes inside, `str(x ?? "-")`, or
+  `str(x ?? None)` where "None" is meant, and `str(x) ?? "-"` is an error,
+  as that default is never used (`_check_defaults`). A parameter counts as
+  having a value in its def, one whose `type()` is tested too: `str(v) if
+  type(v) != "string" else v` is a `str`. Not yet
   covered: narrowing through a field (`if r.x != None:`), and a tuple
   unpacked from a literal (`a, b = xs[0], xs[1]` makes `a` and `b`
   optional, but not unhandled). (Code: "What leaves" in
   typecheck/infer.ray: `_leaves`, `_lift`, `_unhandled`,
   `check_leaving`; `mark_contagious` with shallow, `passes_none` in
   typecheck/unify.ray; tests: tests/types/leaving.ray,
-  err_leaving.ray.)
+  err_leaving.ray, none_handled.ray, err_none_options.ray, err_none_any.ray.)
 - **Facts about numbers** (with contagious None): what the checker knows of
   a number's value says when `/`, `//` and `%` can't fail, nor `math.sqrt(x)`, nor an index. A
   *fact* is a lower and upper

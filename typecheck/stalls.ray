@@ -72,6 +72,10 @@ def _text(x):
         return x
     fail("stalls: not a name: " + repr(x))
 
+def _get(x, key):
+    """Entry key of x, any value, if it is a node that has it, else None."""
+    return x.get(key) if type(x) == "dict" else None
+
 def _sub(x):
     if type(x) != "dict":
         fail("stalls: not a node: " + repr(x))
@@ -136,7 +140,7 @@ def _with(info, n):
         if type(d) == "NoneType":
             break
         of = {}
-        for e in [d.get("value") ?? None, d.get("on_expr") ?? None]:
+        for e in [_get(d, "value") ?? None, _get(d, "on_expr") ?? None]:
             for u in _names(e):
                 m = _text(u["id"])
                 if m != out[-1] and _is_reactive(info, m):
@@ -223,8 +227,9 @@ def _made_from(info, n, known):
             continue
         seen[m] = True
         d = info["defs"].get(m)
-        if type(d) != "NoneType" and not _may_skip(_sub(d["value"])):
-            for u in _names(d["value"]):
+        value = _get(d, "value")
+        if type(value) == "dict" and not _may_skip(_sub(value)):
+            for u in _names(_sub(value)):
                 k = _text(u["id"])
                 if k != m and _is_reactive(info, k):
                     todo.append(k)

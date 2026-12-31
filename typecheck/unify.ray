@@ -146,6 +146,9 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "binds_at": {},  # name expression (_at_key) -> the binding it reads
         "leaving": [],  # [(path, expression, what)]
         "assigned": [],  # [(path, binding, expression)]: a local variable's values
+        "defaulted": [],  # [(path, expression)]: the left operands of ??
+        "time_at": {},  # name (_at_key) -> True: the builtin module time
+        "text_at": {},  # expression (_at_key) -> True: text, which shows a None as "None"
         "assigned_ops": [],  # [(path, binding, x, y)]: a local variable's x op= y
         "own_none_at": {},  # call (_at_key) -> True: of a def whose own result is optional
         "fallible_at": {},  # expression (_at_key) -> True: an operation that may fail, and give None
@@ -509,14 +512,18 @@ def attach(st, v, p):
                 unify(st, p["args"][1], q["args"][1], p["ctx"])
                 if q["kind"] == p["kind"]:
                     return
-    if p["kind"] == "notnone" and _excludes_none(v):
+    if p["kind"] == "notnone" and _excludes_none(st, v):
         return
+    # (a number, or a string, has nothing in it: NoneFree is NotNone)
     if p["kind"] == "nonefree" and len([q for q in v["preds"] if q["kind"] == "among"]) > 0:
-        return  # (a number, or a string: nothing in it, and never None)
+        attach(st, v, pred("notnone", v, [], p["ctx"]))
+        return
     if p["kind"] == "among":
-        v["preds"] = [q for q in v["preds"] if q["kind"] != "nonefree"]
-    if p["kind"] in EXCLUDE_NONE:
-        # (NotNone says no more: Iterable and (int, float) don't take a None)
+        for q in [q for q in v["preds"] if q["kind"] == "nonefree"]:
+            v["preds"] = [o for o in v["preds"] if o["kind"] != "nonefree" and o["kind"] != "notnone"]
+            v["preds"].append(pred("notnone", v, [], q["ctx"]))
+    if _excludes(st, p):
+        # (NotNone says no more)
         v["preds"] = [q for q in v["preds"] if q["kind"] != "notnone"]
     v["preds"].append(p)
     for x in _pred_types(p):
@@ -524,12 +531,15 @@ def attach(st, v, p):
     if p["kind"] in ("lbinop", "rbinop", "watch"):
         st["pending"].append(p)
 
-EXCLUDE_NONE = {"iter": True, "among": True}
+def _excludes(st, q):
+    """Does bound q exclude None? Iterable does, and (int, float) without
+    contagious None (with it, the bound is of what the value is otherwise)."""
+    return q["kind"] == "iter" or q["kind"] == "among" and not st["contagious"]
 
-def _excludes_none(v):
-    """Does a bound of variable v already exclude None (EXCLUDE_NONE)?"""
+def _excludes_none(st, v):
+    """Does a bound of variable v, other than NotNone, exclude None?"""
     for q in v["preds"]:
-        if q["kind"] in EXCLUDE_NONE:
+        if _excludes(st, q):
             return True
     return False
 
@@ -666,7 +676,7 @@ def _solve_watch(st, p):
             attach(st, r, p)
             return
     for r in parts:
-        if r["kind"] == "tvar" and r["rigid"] and r["sort"] == "type" and not _has_mark(r, False) and not _none_free_bound(r):
+        if r["kind"] == "tvar" and r["rigid"] and r["sort"] == "type" and not _has_mark(r, not p["deep"]) and not _none_free_bound(r) and (p["deep"] or not _not_none_bound(st, r)):
             # a type parameter of an annotation: whether it may be None is
             # the caller's, which the bound says
             report(st, p["ctx"], "type parameter '" + _shown_name(r) + "' may stand for a type with a None in it, " +
@@ -675,8 +685,14 @@ def _solve_watch(st, p):
     _watch_fire(st, p, False)
 
 def _none_free_bound(v):
-    """Has type parameter v the bound NoneFree (no None anywhere in it)?"""
-    return len([q for q in v["preds"] if q["kind"] == "nonefree"]) > 0
+    """Has type parameter v the bound NoneFree (no None anywhere in it), or
+    is it a number or a string, and NotNone?"""
+    kinds = [q["kind"] for q in v["preds"]]
+    return "nonefree" in kinds or "among" in kinds and "notnone" in kinds
+
+def _not_none_bound(st, v):
+    """Has type parameter v a bound by which it isn't None itself?"""
+    return _excludes_none(st, v) or len([q for q in v["preds"] if q["kind"] == "notnone"]) > 0
 
 def _watch_fire(st, p, opt):
     if p["kind"] != "watch":
@@ -1472,7 +1488,10 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
                         blocker = l
                         break
         if type(blocker) != "NoneType" and blocker["kind"] == "tvar" and not blocker["rigid"]:
-            attach(st, blocker, node("rows", blocker, [rec(row(a)), rec(row(b))], "flow" if flowing else "unify", ctx, None))
+            ra, rb = rec(row(a)), rec(row(b))
+            if ra["kind"] != "trec" or rb["kind"] != "trec":
+                fail("typecheck: rows that aren't records")
+            attach(st, blocker, pred("rows", blocker, [ra, rb], ctx, "flow" if flowing else "unify"))
             return None
         return failure(rec(r1), rec(r2), "it is not known whether their fields line up (they depend on type parameters)")
     return None
@@ -1670,7 +1689,7 @@ def _literal_widens(st, a, e, ctx):
                type(at) != "NoneType" and WIDENABLE.get(_role_of(at), False) and type(flow(st, ae, ee, ctx)) == "NoneType":
                 if i == 1 and type(unify(st, a["args"][0], e["args"][0], ctx)) != "NoneType":
                     return False
-                st["widen"][_file_of(at) + ":" + str(at["pos"])] = True
+                st["widen"][widen_key(at)] = True
                 return True
     return False
 
@@ -1851,9 +1870,9 @@ def add_pred(st, p, ctx):
         if s["rigid"] and k == "data":
             return  # (a type parameter: what it stands for is checked where it is used)
         if s["rigid"] and k == "nonefree" and len([q for q in s["preds"] if q["kind"] == "among"]) > 0:
-            return  # (a number, or a string: nothing in it, and never None)
+            k = "notnone"  # (a number, or a string: nothing in it)
         if s["rigid"] and k == "notnone":
-            if not _excludes_none(s) and len([q for q in s["preds"] if q["kind"] in ("notnone", "nonefree")]) == 0:
+            if not _excludes_none(st, s) and len([q for q in s["preds"] if q["kind"] in ("notnone", "nonefree")]) == 0:
                 # (a type parameter of an annotation: what it stands for may
                 # be None, unless a bound says it can't)
                 role = _role_of(p["ctx"])
@@ -2137,6 +2156,22 @@ def _check(st, p, ctx, actual, expected, role, flowing):
         report(st, ctx, msg, [note_at(pctx, "required here" + (" (" + r + ")" if r else ""))] + notes)
     return False
 
+def _check_looked_up(st, p, ctx, elem, role = ""):
+    """_check for what is looked up (p's first argument: k in d[k], x in x in
+    l) among keys or elements of type elem. With contagious None, a None is
+    looked up as any other value is, and isn't found among values that are
+    never None: only what else it may be has to be of their type."""
+    t = p["args"][0]
+    r = resolve(t)
+    if st["contagious"] and not is_con(resolve(elem), "opt"):
+        if is_con(r, "None"):
+            return
+        if maybe_any(st, r) and resolve(elem)["kind"] != "tvar":
+            return
+        if is_con(r, "opt"):
+            t = con_args(r)[0]
+    _check(st, p, ctx, t, elem, role, True)
+
 def dispatch(st, s, p, ctx):
     """Solve constraint p, whose subject is now known to be s. If it fails
     and its subject is a dict's entry holding a dict, list, tuple or
@@ -2378,6 +2413,13 @@ def fam_check(st):
 def _written(st, f, kind, name):
     return name in f["written"].get(kind, {})
 
+def widen_key(at):
+    """The key of a place (an origin) in st["widen"]."""
+    where = at["pos"]
+    if type(where) == "NoneType":
+        fail("typecheck: an origin without a position")
+    return _file_of(at) + ":" + str(where)
+
 def _structured(t):
     return (t["kind"] == "tcon" and t["name"] in ["dict", "list", "tuple", "vtuple", "set"]) or t["kind"] == "tfn"
 
@@ -2514,10 +2556,10 @@ def _dispatch(st, s, p, ctx):
                 _pred_error(st, p, ctx, "index " + str(i) + " is out of range for " + show(s))
         elif name == "dict" and s["kind"] == "tcon" and type(p["key"]) != "NoneType" and len(con_args(s)) == 3:
             # a dict used as a record, read by a key written out: its entry
-            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            _check_looked_up(st, p, ctx, con_args(s)[0], "dict key")
             _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
         elif name == "dict" or name == MAP:
-            _check(st, p, ctx, args[0], con_args(s)[0], "dict key" if name == "dict" else "map key", True)
+            _check_looked_up(st, p, ctx, con_args(s)[0], "dict key" if name == "dict" else "map key")
             _check(st, p, ctx, con_args(s)[1], args[1], None, True)
         elif name == REPEATED:
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
@@ -2607,13 +2649,13 @@ def _dispatch(st, s, p, ctx):
     elif k == "contains":
         if name == "list" or name == "set" or name == "vtuple" or name == "dict":
             # (an int is looked for among T | None, or floats, as well)
-            _check(st, p, ctx, args[0], con_args(s)[0], None, True)
+            _check_looked_up(st, p, ctx, con_args(s)[0])
         elif name == "str":
             _check(st, p, ctx, args[0], con("str"), None, False)
         elif name == "range":
             _check(st, p, ctx, args[0], con("int"), None, False)
         elif name == MAP:
-            _check(st, p, ctx, args[0], con_args(s)[0], "map key", True)
+            _check_looked_up(st, p, ctx, con_args(s)[0], "map key")
         elif name == REPEATED:
             _pred_error(st, p, ctx, "'in' does not work on " + show(s) + " (use list(...) first)")
         elif name != "tuple" and name != "bytes":
@@ -2954,6 +2996,10 @@ def solve_binop(st, p, ctx):
             return
     _binop_error(st, p, ctx, l, r)
 
+def _of_elements(p):
+    """Is pending constraint p the watch of the elements of any() or all()?"""
+    return p["kind"] == "watch" and p["then"] == "lift" and not p["deep"]
+
 def _default_watch(st, p, level):
     """Watch p, still waiting where its def is about to be generalized
     (default_pending): dropped, as if what it watches weren't None."""
@@ -2964,21 +3010,21 @@ def _default_watch(st, p, level):
     # them (NoneFree: a None inside would make it None, and
     # the test fail, not the call give None)
     r0 = p["result"]
-    res = resolve(r0) if p["then"] == "res" and type(r0) != "NoneType" else None
+    res = resolve(r0) if (p["then"] == "res" or _of_elements(p)) and type(r0) != "NoneType" else None
     nn = [q for q in res["preds"] if q["kind"] == "notnone"] if type(res) != "NoneType" and res["kind"] == "tvar" else []
     if nn:
         for t in p["args"]:
-            add_pred(st, pred("nonefree", t, [], nn[0]["ctx"]), nn[0]["ctx"])
+            add_pred(st, pred("nonefree" if p["deep"] else "notnone", t, [], nn[0]["ctx"]), nn[0]["ctx"])
     else:
         # the def about to be generalized can't tell if what it
         # watches will be None: it is marked Contagious, so that a
         # call where it may be makes the call None (apply_contagious)
         parts = []
         for t in p["args"]:
-            _parts(t, True, parts)
+            _parts(t, p["deep"], parts)
         for r in parts:
             if r["kind"] == "tvar" and r["sort"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
-                mark_contagious(st, r, p["ctx"])
+                mark_contagious(st, r, p["ctx"], _of_elements(p))
     _watch_fire(st, p, False)
 
 def _default_binop(st, p, s, level):
@@ -3036,7 +3082,9 @@ def default_pending(st, level):
     top level) it gets the known operand's type, or float for /."""
     for _ in range(4):
         again = False
-        todo = st["pending"]
+        # (any(...) and all(...) first: whether they are tested says so of
+        # the comparisons that they are of)
+        todo = [p for p in st["pending"] if _of_elements(p)] + [p for p in st["pending"] if not _of_elements(p)]
         st["pending"] = []
         keep = []
         for p in todo:
@@ -3091,6 +3139,11 @@ def _decide_conv(st, e):
     if is_con(h, "opt"):
         h = resolve(h["args"][0])
     number = (h["kind"] == "tvar" and (h["num"] or _numbers_only(h))) or is_con(h, "int") or is_con(h, "float") or is_con(h, "bool")
+    rr = resolve(r)
+    if not number and e["input"] and h["kind"] == "tvar" and rr["kind"] == "tvar" and _none_free_bound(rr):
+        # (in a reactive definition, of input that nothing tells the type of,
+        # where a None would make the update fail: that is where it is told)
+        number = True
     unify(st, r, t if number else mk_opt(t), ctx)
     return number
 
@@ -3708,13 +3761,13 @@ def _inst(st, t, level, memo):
                 fail("typecheck: a bound that isn't a constraint")
             q = dict(p)
             q["id"] = next_id(st)
-            q["subj"] = _inst(st, resolve(p["subj"]), level, memo)
-            q["args"] = [_inst(st, resolve(x), level, memo) for x in p["args"]]
+            q["subj"] = _inst(st, resolve(p["subj"]), level, memo) ?? None
+            q["args"] = [_inst(st, resolve(x), level, memo) ?? None for x in p["args"]]
             q["inst"] = True  # (a bound of a def, where it is used)
             if p["kind"] in ("lbinop", "rbinop"):
-                q["l"] = _inst(st, resolve(p["l"]), level, memo)
-                q["r"] = _inst(st, resolve(p["r"]), level, memo)
-                q["res"] = _inst(st, resolve(p["res"]), level, memo)
+                q["l"] = _inst(st, resolve(p["l"]), level, memo) ?? None
+                q["r"] = _inst(st, resolve(p["r"]), level, memo) ?? None
+                q["res"] = _inst(st, resolve(p["res"]), level, memo) ?? None
                 st["pending"].append(q)
             elif p["kind"] == "data":
                 q["walk"] = 0  # (each use is checked, and reported, on its own)
@@ -3777,5 +3830,5 @@ def _inst_soft(st, t, level, memo):
         out["ref"] = r
         return out
     out = soft_var(st, level)
-    out["ref"] = _inst(st, r, level, memo)
+    out["ref"] = _inst(st, r, level, memo) ?? None
     return out

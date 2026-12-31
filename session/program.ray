@@ -38,7 +38,7 @@ def loaded(j):
     """[the entry] that a journal holds as j, or [] if it isn't one."""
     if type(j) != "dict":
         return []
-    num, src, code, offset, state, lines, names = [j.get(k) for k in ("num", "src", "code", "offset", "snapshot", "lines", "names")]
+    num, src, code, offset, state, lines, names = [j.get(k) ?? None for k in ("num", "src", "code", "offset", "snapshot", "lines", "names")]
     if type(num) != "int":
         return []
     if type(state) == "string":

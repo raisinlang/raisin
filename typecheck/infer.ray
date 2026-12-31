@@ -149,6 +149,7 @@ load(
     "hint",
     "watch",
     "mark_contagious",
+    "widen_key",
     "contagious_vars",
     "deep_mark",
     "passes_none",
@@ -183,6 +184,7 @@ def var_binding(t, pos):
     b["case"] = False
     b["unhandled"] = []  # ([(how, expression)]: what it was assigned that is unhandled where it leaves so, LEAVING)
     b["const_fact"] = None
+    b["given"] = []  # (the expressions that a local variable was assigned: _text_of)
     return b
 
 def builtin_binding(t, pos):
@@ -570,7 +572,7 @@ def _implicit_relations(stmts, scope, bound, order):
     by = keep_fields(stmts)
     for s in readers:
         uses = []
-        parts = [s["value"], s.get("on_expr")]
+        parts = [s["value"], s.get("on_expr") ?? None]
         for part in parts:
             free_names(part, {}, uses)
         # only a name whose fields are read (or that `from` is given), and
@@ -881,7 +883,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if type(info["reactive"]) != "NoneType":
             _reactive_data(st, fc, t, pos, name)
     _check_annotated(st, cv, scope, _str(mod["path"]), "variable", {n: d["pos"] for n, d in ann_vars.items()}, bound, order, where)
-    _check_annotated(st, cv, scope, _str(mod["path"]), "function", {n: d["pos"] for n, d in _dict(ann_defs).items()}, bound, order, where)
+    _check_annotated(st, cv, scope, _str(mod["path"]), "function", {n: d["pos"] ?? None for n, d in _dict(ann_defs).items()}, bound, order, where)
     if where == "" and type(st["pb"]) != "NoneType":
         _grpc_inputs(st, fc, scope)
     if where == "" and type(st["forms"]) != "NoneType":
@@ -1601,6 +1603,8 @@ def lookup(st, fc, e):
     if type(t) != "NoneType":
         of = _find(fc["scope"], name) if e.get("iter", False) else None
         if type(of) == "NoneType" or of["kind"] != "relation":
+            if st["contagious"] and _given_time(st, _str(fc["mod"]["path"]), _find(fc["scope"], name)):
+                st["time_at"][_at_key(fc["mod"]["path"], e)] = True
             return t  # (else the list, not the member that came)
     sf = fc["self_full"]
     if type(sf) != "NoneType" and name in (sf[0], previous_name(sf[0])) and not e.get("iter", False):
@@ -1609,10 +1613,12 @@ def lookup(st, fc, e):
     if type(b) == "NoneType":
         h = nearest(name, _all_names(fc["scope"]))
         report(st, _ctx(fc, pos), "undefined: " + name + (" (did you mean " + h + "?)" if h else ""))
-        return T_ANY
+        return ANY_SOME  # (reported)
     b = b["to"] if b["kind"] == "alias" else b
     if st["contagious"]:
         st["binds_at"][_at_key(fc["mod"]["path"], e)] = b  # (what leaves: _unhandled)
+        if name == "time" and _builtin_module(fc, name):
+            st["time_at"][_at_key(fc["mod"]["path"], e)] = True
     return _binding_type(st, fc, e, b, name, pos)
 
 def _found_def(fc, name):
@@ -1975,6 +1981,8 @@ def _cond_narrow(st, fc, e):
         return no, yes
     if k == "binop":
         op = e["op"]
+        if op == "??":
+            return _defaulted_narrow(st, fc, e), {}
         if op == "is" or op == "is not":
             # (a test for None, in every mode)
             name, t = _narrowable(st, fc, e["x"])
@@ -2045,6 +2053,30 @@ def _cond_narrow(st, fc, e):
                         both[name] = t
             return both, n1
     return {}, {}
+
+def _defaulted_narrow(st, fc, e):
+    """What `x ?? False` (or another default that counts as false) tells
+    when it holds: x isn't None, so, with contagious None, neither is a
+    variable that it is, or is computed from: `if (v > 1) ?? False:`."""
+    y = e["y"]
+    if not (_is_none(y) or y["kind"] == "name" and y["id"] == "False" or y["kind"] in ("int", "float", "string") and not y["val"] or
+            y["kind"] in ("list", "tuple") and not y["elems"]):
+        return {}
+    known = {}
+    parts = [e["x"]]
+    for _ in range(1000):
+        if not parts:
+            break
+        x = parts.pop()
+        if x["kind"] == "name" or x["kind"] == "index":
+            name, t = _narrowable(st, fc, x)
+            if type(name) != "NoneType":
+                known[name] = t
+        elif st["contagious"] and x["kind"] == "binop" and x["op"] not in ("??", "and", "or", "in", "not in", "is", "is not"):
+            parts += [x["x"], x["y"]]
+        elif st["contagious"] and x["kind"] == "unop":
+            parts.append(x["x"])
+    return known
 
 def _kinds_in(fc, e):
     """If e is `k == "a" or k == "b" ...`, a test of one node's kind (or of
@@ -2143,7 +2175,7 @@ def _with_args(x, args, params, pos):
     parameter in args read as its argument, the others (and any other
     name, but True, False, None and type) as no variable of the caller's."""
     if type(x) == "list":
-        return [_with_args(v, args, params, pos) for v in x]
+        return [_with_args(v, args, params, pos) ?? None for v in x]
     if type(x) != "dict":
         return x
     n = _name_of(x)
@@ -2155,7 +2187,7 @@ def _with_args(x, args, params, pos):
         return {"kind": "name", "id": "%" + n, "pos": pos}
     out = {}
     for k, v in x.items():
-        out[k] = pos if _is(k, "pos") else _with_args(v, args, params, pos)
+        out[k] = pos if _is(k, "pos") else _with_args(v, args, params, pos) ?? None
     return out
 
 def _at_pos(x, pos):
@@ -2327,7 +2359,7 @@ def _type_names(e):
     elems = e.get("elems") if _kind_is(e, "tuple") or _kind_is(e, "list") else None
     if type(elems) != "list" or len(elems) == 0:
         return None
-    vals = [x.get("val") for x in elems if _kind_is(x, "string") and type(x) == "dict"]
+    vals = [x.get("val") ?? None for x in elems if _kind_is(x, "string") and type(x) == "dict"]
     out = [v for v in vals if type(v) == "string"]
     return out if len(out) == len(elems) else None
 
@@ -2403,7 +2435,12 @@ def _type_test(st, fc, e):
     if (type(name) == "NoneType" or type(t) == "NoneType") and "NoneType" not in names:
         name, t = _known_named(fc, subject)
     if type(name) == "NoneType" or type(t) == "NoneType":
-        return {}, {}
+        name, t = _unknown_named(fc, subject)
+        if type(name) == "NoneType" or type(t) == "NoneType" or "NoneType" in names and len(names) > 1:
+            return {}, {}
+        # (of a type not known yet: the same type, but tested, _tested)
+        holds, fails = ({}, {name: t}) if "NoneType" in names else ({name: t}, {})
+        return (holds, fails) if op in ("==", "in") else (fails, holds)
     if "NoneType" in names:
         if len(names) > 1:
             return {}, {}
@@ -2411,6 +2448,21 @@ def _type_test(st, fc, e):
     else:
         holds, fails = {name: _of_type_name(t, names)}, {}
     return (holds, fails) if op in ("==", "in") else (fails, holds)
+
+def _unknown_named(fc, e):
+    """If e is a variable whose type isn't known yet: (name, its type), else
+    (None, None)."""
+    if e["kind"] != "name":
+        return None, None
+    b = _find(fc["scope"], e["id"])
+    if type(b) == "NoneType" or b["kind"] != "var" or resolve(b["type"])["kind"] != "tvar":
+        return None, None
+    return e["id"], b["type"]
+
+def _tested(fc, e):
+    """Is e a variable that a test has shown not to be None, of a type not
+    known yet (_unknown_named)?"""
+    return e["kind"] == "name" and e["id"] in fc["narrow"] and resolve(fc["narrow"][e["id"]])["kind"] == "tvar"
 
 def _entry_none_tested(st, fc, e, pos):
     """If e is a variable of the def's own, assigned once, an entry of
@@ -3137,6 +3189,8 @@ def _assigned_value(st, fc, b, e, t):
     if st["contagious"]:
         _note(st, fc, e, t)
         st["assigned"].append((fc["mod"]["path"], b, e))
+        if not b["param"]:
+            b["given"].append(e)
 
 def _lift(st, fc, t, pos, what, lifted, e):
     """With contagious None: t, the type of e, a value (at pos, `what`) that
@@ -3161,7 +3215,8 @@ def _lift(st, fc, t, pos, what, lifted, e):
         return _not_none(st, fc, t, pos, what)
     s = maybe_none(st, t)
     if type(s) != "NoneType":
-        lifted["maybe"] = True
+        if not _has_time(st, fc, e):
+            lifted["maybe"] = True
         return s
     r = resolve(t)
     if fc["lift"] != "" and r["kind"] == "tvar" and r["sort"] == "type" and not r["num"] and type(r["lit"]) == "NoneType" and _lifts_param(fc, e, r):
@@ -3211,14 +3266,53 @@ def _typed_at(st, path, e):
     return st["types_at"].get(_at_key(path, e))
 
 def _may_be_none_at(st, path, e):
-    """May e be None? (Not an Any: what it holds isn't known, so neither is
-    whether an operation on it made a None.)"""
+    """May e be None? (An Any may be, unless it is known not to be:
+    ANY_SOME.)"""
+    if e["kind"] == "binop" and e["op"] == "??":
+        return _is_none(e["y"]) or _may_be_none_at(st, path, e["y"])
     t = _typed_at(st, path, e)
     if type(t) == "NoneType":
         return False
-    if is_con(resolve(t), "Any"):
-        return _failed_any_at(st, path, e)
-    return type(maybe_none(st, t)) != "NoneType"
+    if _failed_any_at(st, path, e):
+        return True
+    return type(maybe_none(st, t)) != "NoneType" and not (maybe_any(st, resolve(t)) and _of_time(st, path, e))
+
+def _of_time(st, path, e, depth = 0):
+    """Is e a value of module time, or an operation on one, or a variable
+    that is only ever that? It is an Any, but isn't None unless it failed
+    (_failed_any)."""
+    k = e["kind"]
+    if depth > 20:
+        return False
+    if k == "call":
+        return _of_time(st, path, e["fn"], depth + 1)
+    if k == "dot" or k == "unop":
+        return _of_time(st, path, e["x"], depth + 1)
+    if k == "binop":
+        if e["op"] == "??":
+            return _of_time(st, path, e["x"], depth + 1) and (_is_none(e["y"]) or _of_time(st, path, e["y"], depth + 1))
+        return e["op"] not in ("and", "or") and (_of_time(st, path, e["x"], depth + 1) or _of_time(st, path, e["y"], depth + 1))
+    if k != "name":
+        return False
+    if st["time_at"].get(_at_key(path, e), False):
+        return True
+    return _given_time(st, path, st["binds_at"].get(_at_key(path, e)), depth)
+
+def _given_time(st, path, b, depth = 0):
+    """Is binding b a local variable that is only ever a value of module
+    time (_of_time)?"""
+    given = b["given"] if type(b) != "NoneType" and b["kind"] == "var" else []
+    for x in given:
+        if not _of_time(st, path, x, depth + 1):
+            return False
+    return len(given) > 0
+
+def _typed_as(st, path, e, names):
+    """Is e's type (but for a None) one of names?"""
+    t = _typed_at(st, path, e)
+    if type(t) == "NoneType":
+        return False
+    return _type_name(st, t) in names
 
 def _failed_any(t):
     """T | None, of an operation of module time that may fail. Its values are
@@ -3290,8 +3384,12 @@ def _unhandled(st, path, e, how, depth = 0):
         if op == "??":
             return _unhandled(st, path, e["y"], how, depth + 1)
         if op == "and" or op == "or":
-            return _may_be_none_at(st, path, e["x"]) or _unhandled(st, path, e["y"], how, depth + 1)
-        return _none_in(st, path, [e["x"], e["y"]]) or (how != "returned" and _failed_at(st, path, e))
+            return _may_be_none_at(st, path, e["x"]) or (not _meant(st, e["y"]) and _may_be_none_at(st, path, e["y"]))
+        if op in ("in", "not in"):
+            return _may_be_none_at(st, path, e["y"]) or _typed_as(st, path, e["y"], ("str",)) and _may_be_none_at(st, path, e["x"])
+        # (a comparison: None also where it comes upon a None inside, as
+        # text made with % is)
+        return COMPARISONS.get(op, False) or (op == "%" and not _failed_at(st, path, e)) or _none_in(st, path, [e["x"], e["y"]]) or (how != "returned" and _failed_at(st, path, e))
     if k == "unop":
         return _may_be_none_at(st, path, e["x"])
     if k == "cond":
@@ -3302,13 +3400,11 @@ def _unhandled(st, path, e, how, depth = 0):
         return _may_be_none_at(st, path, e["x"])
     if k == "index":
         # (else an element or entry that is optional)
-        return _none_in(st, path, [e["x"], e["i"]]) or (how != "returned" and _failed_at(st, path, e))
+        looked = _typed_as(st, path, e["x"], ("dict", MAP))  # (a None is a key like any other)
+        return _none_in(st, path, [e["x"]] if looked else [e["x"], e["i"]]) or (how != "returned" and _failed_at(st, path, e))
     if k == "slice":
         if _may_be_none_at(st, path, e["x"]) or (how != "returned" and _failed_at(st, path, e)):
             return True
-        for part in [e["lo"], e["hi"], e["step"]]:
-            if type(part) != "NoneType" and _may_be_none_at(st, path, part):
-                return True
         return False
     if k == "call":
         return _unhandled_call(st, path, e, how, depth)
@@ -3322,7 +3418,7 @@ def _unhandled_call(st, path, e, how, depth):
     if how != "returned" and _failed_at(st, path, e):
         return True
     if f["kind"] == "dot":
-        if _may_be_none_at(st, path, f["x"]):
+        if _may_be_none_at(st, path, f["x"]) or st["text_at"].get(_at_key(path, e), False):
             return True
         if f["name"] in ("get", "setdefault", "pop") and len(positional) >= 2:
             return _unhandled(st, path, positional[1], how, depth + 1)  # (the default)
@@ -3338,16 +3434,34 @@ def _unhandled_call(st, path, e, how, depth):
         # (a builtin, or one that infer_call takes apart, not looked up)
         if f["id"] == "getattr" and len(positional) == 3:
             return _unhandled(st, path, positional[2], how, depth + 1)
+        if f["id"] == "any" or f["id"] == "all":
+            return True  # (None of an element: an `or`, or `and`, of them)
         if f["id"] in ("cast", "getattr") and positional:
             return _unhandled(st, path, positional[0], how, depth + 1)  # (it keeps the None)
         return _none_in(st, path, [a["value"] for a in e["args"]])
-    if b["kind"] != "fn":
+    if _str(b["kind"]) != "fn":
         # (a function in a variable: None if it is, or if it is given one;
         # what else it gives is its own)
         return how == "stored" or _may_be_none_at(st, path, f) or _none_in(st, path, [a["value"] for a in e["args"]])
     # a None passed in comes back out, unless the def's own result is
     # optional (own_none_at), and then it may not be stored
     return how == "stored" or (_none_in(st, path, [a["value"] for a in e["args"]]) and not st["own_none_at"].get(_at_key(path, e), False))
+
+def _text_of(st, path, e, depth = 0):
+    """Is e text made of values, "None" for one that is None: str(x),
+    repr(x), "...".format(x), "..." % x (text_at), or a local variable that
+    is only ever that? It is typed str | None but never None, so ?? around
+    it replaces nothing."""
+    if st["text_at"].get(_at_key(path, e), False):
+        return not _failed_at(st, path, e)  # (a format that may not fit the values: None)
+    if e["kind"] != "name" or depth > 8:
+        return False
+    b = st["binds_at"].get(_at_key(path, e))
+    given = b["given"] if type(b) != "NoneType" and b["kind"] == "var" else []
+    for x in given:
+        if not _text_of(st, path, x, depth + 1):
+            return False
+    return len(given) > 0
 
 def _origin(st, path, e, how, depth = 0):
     """Where e's None (_unhandled) comes from: the operation that may fail,
@@ -3400,6 +3514,14 @@ def _origin(st, path, e, how, depth = 0):
             return x
     return e
 
+def _check_defaults(st):
+    """Report each `str(x) ?? default`: it is "None" for a None, and the
+    default never used (_text_of)."""
+    for path, e in st["defaulted"]:
+        if _text_of(st, path, e) and _may_be_none_at(st, path, e):
+            report(st, {"file": path, "pos": e["pos"], "role": "the left operand of ??"},
+                   "the default is never used: a None is shown in the text, as \"None\". Put the default inside: str(x ?? default)")
+
 def check_leaving(st):
     """With contagious None, once the program is checked: report each value
     that leaves (a return value, what is stored, a global's value) and may
@@ -3407,6 +3529,7 @@ def check_leaving(st):
     leaves" above)."""
     if not st["contagious"]:
         return
+    _check_defaults(st)
     # a local variable is unhandled if it is assigned an unhandled value
     # (or one of another unhandled variable: until nothing changes)
     # (x op= y: an operation, unhandled if it may fail, or x or y be None)
@@ -3429,6 +3552,10 @@ def check_leaving(st):
             t = _typed_at(st, path, e)
             shown = " (it is " + show(t) + ")" if type(t) != "NoneType" and e["kind"] != "tuple" else ""
             o = _origin(st, path, e, how)  # (at what may be None, or may fail)
+            if _text_of(st, path, e):
+                report(st, {"file": path, "pos": o["pos"], "role": what},
+                       what + " may be the text \"None\"" + shown + ", made of a value that may be None: give that a default first, inside (str(x ?? default))")
+                continue
             report(st, {"file": path, "pos": o["pos"], "role": what},
                    what + " may be None" + shown + (" from an operation on a value that may be None, or one that may fail" if _unhandled(st, path, e, "global") else "") +
                    ": give a default (x ?? default), or end it with ?? None to let it be None")
@@ -3443,6 +3570,12 @@ def _infer_stmt(st, fc, s):
     if k == "expr":
         x = s["x"]
         t = infer_expr(st, fc, x)
+        if st["contagious"] and x["kind"] == "call":
+            f = x["fn"]["x"] if x["fn"]["kind"] == "dot" else x["fn"]
+            ft = _typed_at(st, fc["mod"]["path"], f)
+            told = x["fn"]["kind"] == "dot" and MUTATORS.get(_str(x["fn"]["name"]), False)  # (infer_call has reported it)
+            if not told and type(ft) != "NoneType" and type(maybe_none(st, ft)) != "NoneType":
+                _not_none(st, fc, ft, f["pos"], "what is called")
         if _fallible(st) and type(_def_of(fc)) != "NoneType":
             _dropped(st, fc, x, t)
     elif k == "assign":
@@ -3812,7 +3945,7 @@ def _widen_elements(st, ct, t):
     role = at.get("role") if type(at) != "NoneType" else None
     if type(role) == "NoneType" or not WIDENABLE.get(role, False):
         return t
-    st["widen"][_str(at["file"]) + ":" + str(at["pos"])] = True
+    st["widen"][widen_key(at)] = True
     return el
 
 def _widen_key(fc, pos):
@@ -3950,6 +4083,7 @@ def assign_target(st, fc, target, t, what, value = None):
         ctx = _ctx(fc, pos, "item assignment")
         if type(value) != "NoneType":
             _leaves(st, fc, value, vt, "the value stored by an item assignment")
+            _leaves(st, fc, target["i"], kt, "the key stored by an item assignment")
         key = entry_path(target)
         if type(key) != "NoneType" and key in fc["narrow"]:
             fc["narrow"].pop(key)
@@ -4140,7 +4274,7 @@ def _infer_previous(st, fc, s):
     none that matches), or a variable that s, a relation, matches by an id
     field. (Any other has x's type.)"""
     uses = []
-    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+    for part in [s["value"], s.get("on_expr") ?? None, s.get("cond") ?? None]:
         free_names(part, {}, uses)
     out = dict(fc)
     _copy_flow(out, _flow(fc))
@@ -4229,7 +4363,7 @@ def _infer_on_relation(st, fc, s, b, oi):
             _check_del(st, fc, a, t)
             continue
         if st["contagious"]:
-            _note_value(st, s["name"], a["name"], value, t)
+            _note_value(st, fc, s["name"], a["name"], value, t)
             t = _committed(st, value, t)
         if a["name"] == "id":
             items[0] = field(lit(a["name"]), t, at)
@@ -4388,7 +4522,7 @@ def _infer_reactive(st, fc, s):
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
         if type(s.get("of")) == "NoneType":
-            _note_value(st, s["name"], "", s["value"], t)
+            _note_value(st, fc, s["name"], "", s["value"], t)
         if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("of")) == "NoneType":
             t = _committed(st, s["value"], t)
         st["committed"].append(t)  # (_pin_committed)
@@ -4473,7 +4607,7 @@ def _pin(st, t, ctx, depth):
             if it["kind"] == "tf":
                 _pin(st, it["type"], ctx, depth + 1)
 
-def _note_value(st, name, path, e, t):
+def _note_value(st, fc, name, path, e, t):
     """Note t, the type of e, a reactive definition (name) or a field of its
     block (path), before the Nones that it may not have are taken out
     (_committed): definitions.ray says whether it may be one."""
@@ -4485,7 +4619,7 @@ def _note_value(st, name, path, e, t):
                 continue
             l = resolve_label(it["label"])
             if l["kind"] == "tlit" and l["name"] in fields:
-                _note_value(st, name, path + "." + l["name"] if path else l["name"], fields[l["name"]], it["type"])
+                _note_value(st, fc, name, path + "." + l["name"] if path else l["name"], fields[l["name"]], it["type"])
     elif not _marked_none(e):
         st["values"].append((name, path, t))
 
@@ -4493,10 +4627,10 @@ def _committed(st, e, t):
     """With contagious None: t, the type of reactive definition e, as the
     variable holds it: an update in which it is None, or a field of its
     struct block (a nested one's too) is, fails as a whole, unless that
-    definition or field allows it (_marked_none). So t without those
-    Nones."""
+    definition or field allows it (_meant: it ends in `?? None`, or None is
+    written out, also in a conditional). So t without those Nones."""
     if not (e["kind"] == "call" and _block(e)):
-        if _marked_none(e):
+        if _marked_none(e) or _meant(st, e):
             return t
         s = maybe_none(st, t)
         return s if type(s) != "NoneType" else t
@@ -4717,8 +4851,11 @@ def infer_expr(st, fc, e):
             i = e["i"]["val"]
             if i >= n or i < -n:
                 report(st, _ctx(fc, e["i"]["pos"]), "index " + str(i) + " is out of range for " + show(h) + " (" + str(n) + " elements)")
-                return T_ANY
+                return ANY_SOME  # (reported)
             return h["args"][i]
+        off = maybe_none(st, it) if h["kind"] == "tcon" and h["name"] in SEQUENCES else None
+        if type(off) != "NoneType":
+            it = off  # (a position that may be None: the element is None then. A dict's key is looked up)
         res = _fresh(st, fc)
         ctx = _ctx(fc, pos, "indexing")
         p = getitem_pred(ct, it, res, ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
@@ -4733,14 +4870,13 @@ def infer_expr(st, fc, e):
         if _fallible(st) and not _record_entry(fc, e) and not _in_range(st, fc, e, ct):
             st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
             return mk_opt(res)
-        return res
+        return res if type(off) == "NoneType" else mk_opt(res)
     if k == "slice":
         ct = infer_expr(st, fc, e["x"])
         _note(st, fc, e["x"], ct)
         for part in [e["lo"], e["hi"], e["step"]]:
             if type(part) != "NoneType" and not _is_none(part):
-                pt = infer_expr(st, fc, part)
-                _note(st, fc, part, pt)
+                pt = _option(st, fc, part, infer_expr(st, fc, part), "a slice bound", True)
                 unify_report(st, pt, con("int"), _ctx(fc, part["pos"], "slice index"))
         res = _fresh(st, fc)
         ctx = _ctx(fc, pos, "slicing")
@@ -4763,6 +4899,30 @@ def infer_expr(st, fc, e):
     if k == "lambda":
         return _infer_lambda(st, fc, e)
     return T_ANY
+
+SEQUENCES = {"list": True, "tuple": True, "vtuple": True, "str": True, "bytes": True, "range": True}
+
+def _meant(st, e):
+    """Does expression e say that it may be None: None written out, `x ??
+    None`, or a conditional of those and values that aren't None?"""
+    if e["kind"] == "binop" and e["op"] == "??":
+        return _is_none(e["y"]) or _meant(st, e["y"])
+    if e["kind"] == "cond":
+        return _meant(st, e["then"]) or _meant(st, e["else_"])
+    return _is_none(e)
+
+def _option(st, fc, e, t, what, takes):
+    """t, the type of e, an option of a builtin (`what`) for which a None
+    means "not given" in Starlark (takes), or only in Python: with
+    contagious None, it may be None only if it takes one and e says that
+    it is meant (_meant). t without the None."""
+    _note(st, fc, e, t)
+    if not st["contagious"]:
+        return t
+    s = maybe_none(st, t)
+    if takes and _meant(st, e):
+        return s if type(s) != "NoneType" else t
+    return _not_none(st, fc, t, e["pos"], what)
 
 def _family_of(st, fc, e):
     """If dict literal e makes the nodes of a family (unify.ray,
@@ -5167,6 +5327,9 @@ def _infer_binop(st, fc, e):
         fc["coalesce"] = "fallback"
         b = infer_expr(st, fc, e["y"])
         _note(st, fc, e["y"], b)
+        if st["contagious"]:
+            _note(st, fc, e["x"], a)
+            st["defaulted"].append((fc["mod"]["path"], e["x"]))
         fc["coalesce"] = was
         if e.get("lacks", False):
             return a  # (x~for's `order.note ?? None`: what reads it says what stands for it, compiler/ext/loop.ray)
@@ -5248,6 +5411,8 @@ def _infer_binop_rest(st, fc, e):
     _note(st, fc, e["x"], a)
     _note(st, fc, e["y"], b)
     maybe = False
+    text = False
+    sa = None
     if st["contagious"]:
         if (op == "==" or op == "!=") and (_is_none(e["x"]) or _is_none(e["y"])):
             # (as the compiler has it: ext/none.ray)
@@ -5257,9 +5422,18 @@ def _infer_binop_rest(st, fc, e):
             return con("bool", [], _ctx(fc, pos, "a comparison"))
         # an operand that may be None makes the result None (contagious
         # None): the operation is checked on what it is otherwise
+        a = ANY_SOME if _has_time(st, fc, e["x"]) else a
+        b = ANY_SOME if _has_time(st, fc, e["y"]) else b
         sa = maybe_none(st, a)
         sb = maybe_none(st, b)
-        maybe = type(sa) != "NoneType" or type(sb) != "NoneType"
+        if op in ("in", "not in"):
+            # (what is looked up may be None, unless it is in a string:
+            # _check_looked_up in unify.ray)
+            h = resolve(sb) if type(sb) != "NoneType" else resolve(b)
+            if not is_con(h, "str"):
+                sa = None
+        text = op == "%" and e["x"]["kind"] == "string" and not _formats(e["x"])
+        maybe = type(sa) != "NoneType" or type(sb) != "NoneType" and not (text and _shown(st, fc, e["y"])) or is_con(resolve(a), "None") and op not in ("in", "not in") or is_con(resolve(b), "None")
         a = sa if type(sa) != "NoneType" else a
         b = sb if type(sb) != "NoneType" else b
     if op in ("==", "!=") and ("case" in e["x"] or "case" in e["y"]) and not is_con(resolve(a), "Any") and not is_con(resolve(b), "Any"):
@@ -5271,26 +5445,43 @@ def _infer_binop_rest(st, fc, e):
     if _fallible(st) and (_fallible_op(st, fc, op, e["x"], e["y"], a) or pct):
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
         return _failed_any(t) if _is_duration(fc, e["x"]) else mk_opt(t)
+    if op == "%" and is_con(resolve(a), "str") and type(sa) == "NoneType":
+        st["text_at"][_at_key(fc["mod"]["path"], e)] = True
     if maybe:
         return mk_opt(t)
-    if st["contagious"] and op == "%" and _formats(e["x"]):
+    if st["contagious"] and op == "%" and not (_numeric(a) or _numeric(b)):
         # formatting with values that may have a None inside (in a tuple or
-        # dict of them), which a conversion other than %s and %r fails on
-        found, unknown = _inner_nones(st, b)
+        # dict of them), which %s and %r show as "None" (typed str | None,
+        # as str(None) is), and other conversions fail on
+        values = resolve(b)
+        if values["kind"] == "trec" or values["kind"] == "tcon" and values["name"] not in ("tuple", "vtuple", "dict") and not _formats(e["x"]):
+            return t  # (one value, which isn't None)
+        given = b
+        if e["y"]["kind"] == "tuple" and is_con(resolve(b), "tuple"):
+            # ("%s" % (v ?? None,): "None" is meant)
+            ts = con_args(resolve(b))
+            given = con("tuple", [ANY_SOME if _has_time(st, fc, x) or text and _shown(st, fc, x) else ts[i] for i, x in enumerate(e["y"]["elems"])], None)
+        found, unknown = _inner_nones(st, given)
         if found:
             return mk_opt(t)
+        if text:
+            for i, x in enumerate(e["y"]["elems"] if e["y"]["kind"] == "tuple" else [e["y"]]):
+                values = resolve(b)
+                _text_passes(st, fc, x, values["args"][i] if is_con(values, "tuple") else b)
+            return t
         return _lift_later(st, fc, unknown, t, pos)
     if st["contagious"] and op in COMPARISONS:
         # an operand, or something in one (a comparison looks inside), may
         # be None, or its type isn't known yet and may turn out to be
+        if op == "in" or op == "not in":
+            # (x in l: only if l is; a None in x or among l's elements is
+            # looked for, or passed over, as any other value)
+            lifted = _no_lift()
+            if not _tested(fc, e["y"]):
+                _lift(st, fc, b, e["y"]["pos"], "the right operand of " + op, lifted, e["y"])
+            return _lifted(st, fc, t, lifted, pos)
         res = _fresh(st, fc)
-        looked = [a, b]
-        h = resolve(b)
-        if op in ("in", "not in") and (is_rdict(h) or is_con(h, "dict")):
-            # (k in d: None only if k is, or holds one; a None among d's
-            # keys, or its values, doesn't make it None)
-            looked = [a]
-        watch(st, looked, "res", _ctx(fc, pos, "a comparison"), True, res = res)
+        watch(st, [a, b], "res", _ctx(fc, pos, "a comparison"), True, res = res)
         return res
     return t
 
@@ -5667,6 +5858,37 @@ def _takes_none(st, t):
     pt = r["params"][0]["type"]
     return type(maybe_none(st, pt)) != "NoneType" or maybe_any(st, resolve(pt))
 
+def _shown(st, fc, e):
+    """Is a None of e fine to be shown as "None" in text: is it meant
+    (_meant), or is e a parameter that may be anything (as one is whose
+    type() is tested, if it isn't tested against None), which counts as
+    having a value in its def?"""
+    if _meant(st, e):
+        return True
+    if _has_time(st, fc, e):
+        return True
+    if e["kind"] != "name":
+        return False
+    b = _find(fc["scope"], e["id"])
+    if type(b) == "NoneType" or b["kind"] != "var" or not b["param"]:
+        return False
+    s = maybe_none(st, b["type"])
+    return type(s) != "NoneType" and is_con(resolve(s), "Any")
+
+def _has_time(st, fc, e):
+    """Is e a value of module time (_of_time) that can't have failed?"""
+    path = _str(fc["mod"]["path"])
+    return _of_time(st, path, e) and not _failed_any_at(st, path, e)
+
+def _text_passes(st, fc, e, t):
+    """Text is made of e, of type t: where e is a parameter of a type not
+    known yet, and the text is in what the def returns, a None for it may
+    be in what the call gives (PassesNone, _lift). (Elsewhere, such as in a
+    message for fail(), text of an unknown type is taken to be str.)"""
+    r = resolve(t)
+    if fc["lift"] == "out" and r["kind"] == "tvar" and not r["rigid"] and r["sort"] == "type" and _lifts_param(fc, e, r) and not _tested(fc, e):
+        mark_contagious(st, r, _ctx(fc, e["pos"], "text made of it"), True)
+
 def _inner_nones(st, t):
     """(Is a type that t contains (not t itself) optional (or an Any, which
     may be None)?, the types it contains that aren't known yet, t itself
@@ -5719,16 +5941,16 @@ def _without_nones(t):
         return rec(row(items), t["at"])
     return t
 
-def _lift_later(st, fc, unknown, t, pos):
+def _lift_later(st, fc, unknown, t, pos, deep = True):
     """t, or, if some of the types unknown (not known yet) turn out to have
-    a None inside, t | None (a watch)."""
+    a None inside (deep) or to be optional, t | None (a watch)."""
     if not unknown:
         return t
     u = resolve(t)
     if is_inf(u):
-        return mk_inf(_lift_later(st, fc, unknown, u["args"][0], pos), infinities(u))
+        return mk_inf(_lift_later(st, fc, unknown, u["args"][0], pos, deep), infinities(u))
     r = _fresh(st, fc)
-    watch(st, unknown, "lift", _ctx(fc, pos, "a None met inside"), True, res = r, lift = t)
+    watch(st, unknown, "lift", _ctx(fc, pos, "a None met inside"), deep, res = r, lift = t)
     return r
 
 def _call_lifts(fc, f):
@@ -5748,7 +5970,7 @@ MUTATORS = {"append": True, "insert": True, "extend": True, "remove": True, "pop
 ACTS = {"write_file": True}
 
 # What a method stores (it leaves: "What leaves"): its positional arguments.
-STORED_ARGS = {"append": [0], "insert": [1], "setdefault": [1], "add": [0]}
+STORED_ARGS = {"append": [0], "insert": [1], "setdefault": [0, 1], "add": [0]}
 
 def _call_stores(st, fc, f, args):
     """Note what a call of method f stores (STORED_ARGS), of args (as
@@ -5769,6 +5991,7 @@ def infer_call(st, fc, e, lifted, outer):
         fail("typecheck: infer_call of a " + e["kind"])
     f = e["fn"]
     pos = e["pos"]
+    of = ""  # (what a method is of: the name of a builtin type, "?" for one not known yet, or "")
     if f["kind"] == "name" and f["id"] == PROBE and len(e["args"]) == 1:
         st["probe"] = infer_expr(st, fc, e["args"][0]["value"])
         return T_ANY
@@ -5828,7 +6051,7 @@ def infer_call(st, fc, e, lifted, outer):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 dt = infer_expr(st, fc, e["args"][1]["value"])
                 m_kt = maybe_none(st, kt)
-                if not st["contagious"] and type(m_kt) != "NoneType":
+                if type(m_kt) != "NoneType" and not is_con(resolve(h["args"][0]), "opt"):
                     kt = m_kt  # (a key that is None: the default, as for any key d doesn't have)
                 flow_report(st, kt, h["args"][0], _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of ." + name + "()"))
                 vt = h["args"][1]
@@ -5843,6 +6066,7 @@ def infer_call(st, fc, e, lifted, outer):
                 # d.setdefault(k) with no default stores None (and gives it
                 # back): as d[k] = None
                 kt = infer_expr(st, fc, e["args"][0]["value"])
+                _leaves(st, fc, e["args"][0]["value"], kt, "the key that .setdefault() stores")
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .setdefault()")
                 _dict_store(st, fc, h, kt, con("None", [], _ctx(fc, e["pos"], "the default of .setdefault(), None")), ctx)
                 return mk_opt(h["args"][1])
@@ -5852,6 +6076,7 @@ def infer_call(st, fc, e, lifted, outer):
             if type(ut) != "NoneType":
                 return ut
         ft = attr_type(st, rt, name, _ctx(fc, f["pos"], "." + name + " is used here"), fc["scope"]["level"])
+        of = _type_name(st, rt)
     else:
         ft = infer_expr(st, fc, f)
         _note(st, fc, f, ft)
@@ -5878,29 +6103,51 @@ def infer_call(st, fc, e, lifted, outer):
         if type(s) != "NoneType":
             args[0]["type"] = s
     maybe = False
+    unknown = []
+    shallow = []  # (as unknown, but a None inside them doesn't matter)
     if st["contagious"]:
+        for a in args:
+            s = maybe_none(st, a["type"]) if a["star"] != "" else None
+            if type(s) != "NoneType":
+                a["type"] = s  # (f(*v), f(**v): None)
+                maybe = True
         # an argument that may be None makes the result of a builtin None
         # (it isn't called), unless the builtin or method just stores it
         # (STORES): the call is checked on the argument without its None.
         # A def (or lambda, or any other function) is called with the None:
         # the argument goes in as it is, and the parameter must take it.
         stores = STORES.get(f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" else "", ())
-        builtin = _calls_builtin(fc, f, ft)
+        builtin = _calls_builtin(fc, f, ft) or f["kind"] == "dot" and _only_gives(st, of, _str(f["name"]))
         cname = _callee_name(f)
+        cid = _str(f["name"]) if f["kind"] == "dot" else f["id"] if f["kind"] == "name" else ""
         i = 0
         takes = NONE_OK.get(f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" else "", ())
+        if builtin and cid in TEXT and not is_con(resolve(ft), "opt"):
+            st["text_at"][_at_key(fc["mod"]["path"], e)] = True
         if f["kind"] == "name" and f["id"] == "getattr" and len(args) != 3:
             takes = ()  # (getattr(None, name) fails; with a default, it is the default)
+        finds = f["kind"] == "dot" and of in LOOKS_UP.get(cid, ())
         for a in args:
             positional = type(a["name"]) == "NoneType" and a["star"] == ""
+            optional = builtin or of == "?" and f["kind"] == "dot" and _str(f["name"]) in st["owners"]
+            if optional and a["star"] == "" and (i if positional else a["name"]) in OPTIONS.get(cid, ()):
+                what = "argument " + (str(i + 1) if positional else "'" + a["name"] + "'") + " of " + cname
+                a["type"] = _option(st, fc, a["x"], a["type"], what, cid in NOT_GIVEN)
+                i += 1 if positional else 0
+                continue
             kept = stores == "all" or (positional and i in stores) or (not positional and "kw" in stores)
-            took = takes == "all" or (positional and i in takes)
+            took = takes == "all" or (positional and i in takes) or finds and positional and i == 0
             s = maybe_none(st, a["type"])
             if builtin and took and not kept:
                 # (Starlark takes a None here, and so does the run time:
-                # str(None) is "None", s.split(None) splits at whitespace)
+                # str(None) is "None". Text made of what may be None is
+                # typed str | None, though)
                 if type(s) != "NoneType":
                     a["type"] = s
+                    if cid in TEXT and not _shown(st, fc, a["x"]):
+                        maybe = True  # (str(v ?? None): "None" is meant)
+                elif cid in TEXT:
+                    _text_passes(st, fc, a["x"], a["type"])
             elif builtin and not kept and a["star"] == "":
                 # (Starlark would fail on a None here: the builtin isn't
                 # called, and the call is None, _lift; but for one that does
@@ -5916,8 +6163,17 @@ def infer_call(st, fc, e, lifted, outer):
         if is_con(h, "opt"):
             ft = h["args"][0]  # (a method of a value that may be None)
             maybe = True
-    unknown = []
     callee = f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" and _special(fc, f["id"]) else ""
+    if st["contagious"] and callee in ("any", "all") and args and f["kind"] == "name":
+        # (chains of `or` and of `and`: None if they come to one)
+        el = _fresh(st, fc)
+        ctx = _ctx(fc, args[0]["pos"], "argument 1 of " + callee + "()")
+        add_pred(st, pred("iter", args[0]["type"], [el], ctx), ctx)
+        el = resolve(el)
+        if type(maybe_none(st, el)) != "NoneType" or is_con(el, "None"):
+            maybe = True
+        elif el["kind"] == "tvar":
+            shallow.append(el)
     if st["contagious"] and type(callee) != "NoneType" and callee in LOOKS_INSIDE:
         # a None inside an argument it looks inside makes the result None;
         # the call is checked on what it is otherwise
@@ -5958,7 +6214,7 @@ def infer_call(st, fc, e, lifted, outer):
         # (what leaves: does the def give None of its own, whatever it is
         # given? _unhandled_call)
         h0 = resolve(ft)
-        if h0["kind"] == "tfn" and type(maybe_none(st, h0["ret"])) != "NoneType":
+        if h0["kind"] == "tfn" and (type(maybe_none(st, h0["ret"])) != "NoneType" or maybe_any(st, resolve(h0["ret"]))):
             st["own_none_at"][_at_key(fc["mod"]["path"], e)] = True
     t = apply(st, fc, ft, args, pos, _callee_name(f))
     for v, deep in marked:
@@ -5981,6 +6237,7 @@ def infer_call(st, fc, e, lifted, outer):
             unknown += unk
     if not maybe:
         t = _lift_later(st, fc, unknown, t, pos)
+        t = _lift_later(st, fc, shallow, t, pos, False)
     _literal_args(st, fc, e, args)
     if st["contagious"]:
         _hashable_args(st, fc, e, f, args, t)
@@ -5999,7 +6256,7 @@ def infer_call(st, fc, e, lifted, outer):
         # default_pending, which may make it a number first)
         r = _fresh(st, fc)
         st["nconv"] = st["nconv"] + 1
-        st["later_conv"].append({"x": args[0]["type"], "t": t, "r": r, "ctx": _ctx(fc, pos, "conversion of what may be a string"), "n": st["nconv"]})
+        st["later_conv"].append({"x": args[0]["type"], "t": t, "r": r, "ctx": _ctx(fc, pos, "conversion of what may be a string"), "n": st["nconv"], "input": bool(fc["reactive"])})
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled, if it turns out to be a string)
         return r
     if (fails or pb_fails) and st["contagious"]:
@@ -6054,6 +6311,38 @@ def _calls_builtin(fc, f, ft):
         return True
     return f["kind"] == "name" and _special(fc, f["id"]) or _of_math(fc, f)
 
+def _type_name(st, t):
+    """The name of t, a builtin type (or that | None): "" for another, "?"
+    for one not known yet."""
+    s = maybe_none(st, t)
+    h = resolve(t) if type(s) == "NoneType" else resolve(s)
+    if is_rdict(h):
+        return "dict"
+    if h["kind"] == "tvar":
+        return "?"
+    return h["name"] if h["kind"] == "tcon" else ""
+
+def _only_gives(st, of, name):
+    """Is `name` a method of the builtin type `of` that only gives a value
+    (so that with a None for an argument it can be None, and not be called),
+    not one that changes what it is of (l.extend(v): v may not be None)?"""
+    return name in st["methods"].get(of, {}) and (name not in CHANGES or of in LOOKS_UP.get(name, ()))
+
+# The methods that change what they are of.
+CHANGES = {
+    "append": True,
+    "extend": True,
+    "insert": True,
+    "remove": True,
+    "discard": True,
+    "pop": True,
+    "popitem": True,
+    "clear": True,
+    "add": True,
+    "update": True,
+    "setdefault": True,
+}
+
 def _hashable_args(st, fc, e, f, args, t):
     """With contagious None: the elements of a set that set() makes must be
     hashable (else the call fails, and gives None). (Dicts: where they are
@@ -6080,7 +6369,7 @@ STORES = {
     "add": (0,),
     "insert": (1,),
     "get": (1,),
-    "setdefault": (1,),
+    "setdefault": (0, 1),
     "pop": (1,),
 }
 
@@ -6098,6 +6387,22 @@ NONE_OK = {
     "dir": (0,),
     "hasattr": (0,),
     "getattr": (0,),  # (with a default)
+    "format": "all",
+    "get": (0,),
+}
+
+# Those that make text of a None: "None", but typed str | None.
+TEXT = {"str": True, "repr": True, "format": True}
+
+# Methods whose first argument is looked up, a None as any other value is,
+# by the type they are of.
+LOOKS_UP = {"pop": ("dict",), "index": ("list",), "remove": ("list", "set"), "discard": ("set",)}
+
+# Options, for which a None means "not given" in Starlark (NOT_GIVEN) or in
+# Python: a value that may be None is refused there (_option), since that
+# would hide a missing value. By name, as STORES: the positions, and the
+# names of keyword arguments.
+OPTIONS = {
     "find": (1, 2),
     "rfind": (1, 2),
     "index": (1, 2),
@@ -6107,10 +6412,16 @@ NONE_OK = {
     "endswith": (1, 2),
     "split": (0,),
     "rsplit": (0,),
-    "format": "all",
-    "get": (0,),
-    "setdefault": (0,),
+    "strip": (0,),
+    "lstrip": (0,),
+    "rstrip": (0,),
+    "splitlines": (0,),
+    "sorted": ("key", "reverse"),
+    "min": ("key",),
+    "max": ("key",),
+    "print": ("sep",),
 }
+NOT_GIVEN = {"find": True, "rfind": True, "index": True, "rindex": True, "count": True, "startswith": True, "endswith": True, "split": True, "rsplit": True}
 
 # builtins and methods that can fail on arguments of the right types
 FALLIBLE_METHODS = {"index": True, "rindex": True, "remove": True, "pop": True, "popitem": True}
@@ -6529,7 +6840,7 @@ def apply(st, fc, ft, args, pos, fname):
     if h["kind"] == "tvar":
         if h["rigid"]:
             report(st, ctx, "cannot call " + fname + ": its type is the type parameter '" + (h["name"] or "?") + "', which stands for any type")
-            return T_ANY
+            return ANY_SOME  # (reported)
         # an unknown function: it takes what it is given. Its type is the
         # shape of its calls (shape): later calls may give more arguments,
         # or fewer (_widen_shape), and the function it turns out to be must
@@ -7192,7 +7503,7 @@ def _sp_cast(st, fc, e):
     xt = infer_expr(st, fc, x)
     if t["kind"] != "name" or t["id"] not in _CAST or not _special(fc, t["id"]):
         report(st, _ctx(fc, t["pos"]), "the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)")
-        return T_ANY
+        return ANY_SOME  # (reported)
     name = _CAST[t["id"]]
     st["casts"].append({"x": xt, "to": name, "ctx": _ctx(fc, x["pos"], "argument 'x' of cast()")})
     some = maybe_none(st, xt) if st["contagious"] else None
@@ -7876,7 +8187,7 @@ def _unguarded_read(x, name, f):
         if _kind_is(x, "dot") and _name_of(x.get("x")) == name and _is(x.get("name"), f):
             return x["pos"]
         if _kind_is(x, "binop") and _is(x.get("op"), "??"):
-            return _unguarded_read(x.get("y"), name, f)
+            return _unguarded_read(x.get("y"), name, f) ?? None
         for k, v in x.items():
             if not _is(k, "pos"):
                 p = _unguarded_read(v, name, f)

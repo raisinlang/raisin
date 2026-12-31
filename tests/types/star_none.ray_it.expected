@@ -7,7 +7,7 @@ def seq[T, U](*parts: ((T) -> U) | None) -> (out: T) -> None:
 def seq_of[T: Iterable[((U) -> V) | None], U, V](parts: T) -> (out: U) -> None:
     def emit(out: U) -> None:
         p: ((U) -> V) | None
-def code[T: (int, float)](n: T) -> (out: list[T]) -> None
-def code_of[T: (int, float)](n: T) -> (out: list[T]) -> None
+def code[T: (int, float) & NotNone](n: T) -> (out: list[T]) -> None
+def code_of[T: (int, float) & NotNone](n: T) -> (out: list[T]) -> None
 def run() -> list[int]:
     out: list[int]

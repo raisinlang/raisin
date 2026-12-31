@@ -11,7 +11,7 @@ def pair(a: Any | None, b: Any | None) -> int:
     ta: str
     tb: str
 def quote(s: Any | None) -> list[int]
-def has[T: Container[U] & Contagious, U: Contagious](d: T, k: U) -> bool
+def has[T: Container[U] & PassesNone, U](d: T, k: U) -> bool
 cells: dict[a: None, b: int]
 found: bool
 def first[T: GetItem[int, U], U](xs: T) -> U

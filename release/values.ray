@@ -305,4 +305,4 @@ def changed_type(had, has, path):
     return None if same_type(had, has) else path
 
 def same_type(a, b):
-    return repr(a) == repr(b)
+    return repr(a ?? None) == repr(b ?? None)

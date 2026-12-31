@@ -319,7 +319,7 @@ def main(first, count):
     for seed in range(first, first + count):
         w = world(seed)
         for k in ("elections", "snapshots", "restarts", "reads"):
-            sums[k] = sums.get(k, 0) + w[k]
+            sums[k] = (sums.get(k, 0) + w[k]) ?? 0
         sums["entries"] = sums.get("entries", 0) + len(w["agreed"])
     return "raft: ok (%d worlds; %s)" % (count, ", ".join(["%d %s" % (n, k) for k, n in sums.items()]))
 

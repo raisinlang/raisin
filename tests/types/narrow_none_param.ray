@@ -14,7 +14,7 @@ def size(xs):
 # Told apart from another type, it takes values of several: Any.
 def shown(v):
     if type(v) == "list":
-        return ", ".join([str(x) for x in v])
+        return ", ".join([str(x ?? None) for x in v])
     return str(v)
 
 print(first_word("a b"), first_word(None), size([1, 2]), size(None), shown([1, 2]), shown(3))

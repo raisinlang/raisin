@@ -3,7 +3,7 @@
 
 def size[X: Sized & PassesNone](x: X) -> int
 def elements[T: PassesNone & Iterable[U], U](x: T) -> list[U]
-def has[T: Container[U] & Contagious, U: Contagious](c: T, x: U) -> bool
+def has[T: Container[U] & PassesNone, U](c: T, x: U) -> bool
 def at[T: GetItem[U, V], U, V](c: T, i: U) -> V
 def put[T: SetItem[U, V], U, V](c: T, i: U, v: V) -> None
 def add[T: Add[U, V], U, V](a: T, b: U) -> V

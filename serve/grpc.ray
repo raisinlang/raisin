@@ -265,7 +265,7 @@ def request(server, m, fields):
         # the next one mustn't have its key, which an answer to it, made
         # from `transaction`, may have)
         rid = _next_id(server, m)
-        fields = list(fields) + [("id", repr(rid))]
+        fields = list(fields) + [("id", repr(rid ?? None))]
     changed, log = exchange(server, ["%s : %s" % (rel, _struct(fields))])
     id, refused = _requested(server, m, rid, came is not None, changed, log)
     return refused if refused is not None else id
@@ -309,7 +309,7 @@ def many(server, reqs):
     g = server["grpc"]
     rids = [_next_id(server, m) ?? None for m, _ in reqs]
     parts = printed_each(server, [
-        "%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rids[i])
+        "%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rids[i] ?? None)
         for i, (m, fields) in enumerate(reqs)
     ])
     # (after() may not have the program given another line meanwhile: what it
@@ -511,10 +511,10 @@ def _cases(v):
     if type(v) == "dict":
         if len(v) == 2 and "" in v and "values" in v:
             held = v["values"]
-            return struct(case = v[""], values = tuple([_cases(x) for x in held] if type(held) == "list" else []))
-        return {k: _cases(x) for k, x in v.items()}
+            return struct(case = v[""], values = tuple([_cases(x) ?? None for x in held] if type(held) == "list" else []))
+        return {k: _cases(x) ?? None for k, x in v.items()}
     if type(v) == "list":
-        return [_cases(x) for x in v]
+        return [_cases(x) ?? None for x in v]
     return v
 
 def _new(server, m, name, change):

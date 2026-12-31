@@ -34,4 +34,4 @@ a shipment on from(shipment, fill):
     of: order.qty
     del: (fill.qty ?? 0) <= 0
 
-shown1 : ("shipment errors", [(e.shipment_id, e.field, e.trigger, str(provenance(e.value)[0][:2])) for e in shipment_error])
+shown1 : ("shipment errors", [(e.shipment_id, e.field, e.trigger, str(provenance(e.value)[0][:2] ?? None)) for e in shipment_error])

@@ -1671,7 +1671,7 @@ def _methods(m):
             if_(eqz(is_null(b)), fail_(m, "pop: got 2 arguments, want at most 1")),
             set("l", as_("List", x)),
             check_mutable(m, field("List", "frozen", get("l")), "pop: cannot pop from frozen list", "pop: cannot pop from list during iteration"),
-            if_(_absent(a), seq(
+            if_(is_null(a), seq(
                 if_(eqz(field("List", "len", get("l"))), fail_(m, "pop: index -1 out of range: empty list")),
                 set("i", op("i32.sub", field("List", "len", get("l")), i32(1))),
             ), set("i", call("rt_norm_index", a, field("List", "len", get("l")), S(m, "pop: "), S(m, "list")))),

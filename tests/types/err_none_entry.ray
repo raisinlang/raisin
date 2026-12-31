@@ -22,5 +22,5 @@ def run():
 # the error: the parent may be None, or a node whose kind isn't known
 def parent_size(n):
     if n["kind"] == "link":
-        return n["parent"]["size"]
+        return n["parent"]["size"] ?? 0
     return 0

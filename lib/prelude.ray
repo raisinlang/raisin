@@ -94,11 +94,17 @@ def _iterable(name, x):
 
 # ---------------------------------------------------------------- builtins
 
+# Does a None make what is done on it None (contagious None: not with
+# --starlarkcompat)? The program sets it (compiler/codegen.ray). any is a
+# chain of `or` and all one of `and`, so the first None that they come to is
+# the answer.
+_CONTAGIOUS = False
+
 def all(x):
     _iterable("all", x)
     for v in x:
         if not v:
-            return False
+            return v if _CONTAGIOUS and type(v) == "NoneType" else False
     return True
 
 def any(x):
@@ -106,6 +112,8 @@ def any(x):
     for v in x:
         if v:
             return True
+        if _CONTAGIOUS and type(v) == "NoneType":
+            return v
     return False
 
 def sum(x, start = 0):

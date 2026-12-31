@@ -10,7 +10,7 @@ def shifted_ok(n: int) -> list[int]
 def mean[T: Div[U, V], U, V](total: T, n: U) -> int | None
 def mean_ok(n: float) -> list[int]
 def halved(x: float) -> list[int]
-def roots[X: (int, float) & Add[T, U], T, U: (int, float), V: Mul[V, T]](x: X, y: V) -> list[float]
+def roots[X: (int, float) & NotNone & Add[T, U], T, U: (int, float) & NotNone, V: Mul[V, T]](x: X, y: V) -> list[float]
 def root[X: (int, float) & PassesNone](x: X) -> float | None
 def angle(x: float) -> float
 def seconds[T](s: T) -> Any | None

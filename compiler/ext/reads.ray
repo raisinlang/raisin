@@ -28,7 +28,7 @@ def mark_reads(mods, stmts):
     for s in stmts:
         if s["kind"] != "reactive":
             continue
-        for e in [s["value"], s.get("on_expr")]:
+        for e in [s["value"], s.get("on_expr") ?? None]:
             bound = {}
             _bound_in(e, bound)
             calls = []
@@ -229,7 +229,7 @@ def _direct(cx, mod, d, param):
     for c in calls:
         for x, to in _handed(cx, mod, c, bound):
             if _is_name(x, param):
-                handed[x["pos"]] = True
+                handed[x["pos"] ?? None] = True
                 more.append(to)
     fields = {}
     todo = [d["body"]]

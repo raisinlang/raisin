@@ -1,0 +1,29 @@
+# A None is looked up as any other value: as a key, and as an element
+# (`v in l`, .index, .remove, .discard), also inside a tuple. any and all are
+# chains of `or` and `and`; and an option takes a None that is meant, as in
+# Starlark (design/none.md).
+d = {1: 1, None: 2}
+v = dict([("b", 1)]).get("k")
+pairs = {("x", v ?? None): 3}
+print(d[v ?? None], d[v], d.get(v), v in d, 5 in d, pairs[("x", v ?? None)])
+print(v in [1, None], v in [1], v not in [1], 1 in [None, 1], 3 in [None, 1], (1, v ?? None) in [(1, v ?? None)])
+print([1, None].index(v), v in set([1]), v in (None,), d.pop(v), v in d, d.pop(v, 0))
+
+def changed():
+    v = dict([("b", 1)]).get("k")
+    l = [1, None, 2]
+    l.remove(v)
+    s = set([1, 2, None])
+    s.discard(v)
+    s.discard(v)
+    ks = {None: 1, 5: 0}
+    ks[v ?? None] = 2
+    ks.setdefault(v ?? None, 3)
+    return (l, s, ks)
+
+print(changed())
+is_one = (v == 1) ?? None
+print(any([True, is_one ?? None]), any([is_one ?? None, True]), any([False, is_one ?? None]), any([False]))
+print(all([False, is_one ?? None]), all([is_one ?? None, False]), all([True, is_one ?? None]), all([True]))
+print([1, 2, 3][:v ?? None], "abc"[v ?? None:2], "a b".split({}.get("s") ?? None), "a b c".split(None, 1), "abc".find("c", v ?? None))
+print(str(v), "%s, %r" % (v, v), "{}".format(v), str(v ?? "-"))

@@ -9,7 +9,7 @@ def wrap(x, k, again):
     return again([x], k - 1, again)
 
 def fact(n, again):
-    return 1 if n <= 1 else n * again(n - 1, again)
+    return 1 if n <= 1 else (n * again(n - 1, again)) ?? None
 
 def run(obj, n):
     return obj.step(obj, n)    # in a struct it is given

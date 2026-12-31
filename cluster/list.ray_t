@@ -12,6 +12,7 @@ def _is_quiet(state: State, reports: dict[str, Report], k: int) -> bool
 def _move(state: State, reports: dict[str, Report], asked: Move) -> tuple[State, str]
 def _without(state: State, reports: dict[str, Report], server: str) -> str
 def asked_list(state: State, reports: dict[str, Report], what: str, value: str, n: int, was: str, move: Move | None, half: Half | None) -> tuple[State, str]
+def next_list(state: State, members: list[str], reports: dict[str, Report], lost: list[str], calm: bool) -> tuple[State | None, str]
 def _pending(state: State) -> Division | None
 def _with_division(state: State, d: Division) -> State
 def _undivided(state: State, d: Division, why: str) -> State

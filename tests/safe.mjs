@@ -121,7 +121,7 @@ const ORDERS_EDITS = {
     delTrap: [["    touched: (", "    del: order.canceled and order.qty == 1\n    touched: ("]],
     keep: [["take a note\n", "take a note on held id\n"]],
     viewTrap: [["o.qty >= int(least)]", "o.qty > int(least)]"]],
-    whole: [["top: opens[0].qty if", "top: opens[0].qty + len(str(opens[0])) * 0 if"]],
+    whole: [["top: opens[0].qty if", "top: opens[0].qty + len(str(opens[0] ?? None)) * 0 if"]],
     cur: [["    n: customer.n + 1", "    n: customer.n + 1\n    lastt: order.touched"]],
   },
 };

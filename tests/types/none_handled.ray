@@ -1,0 +1,36 @@
+# What a possible None is fine for, and how it is handled (design/none.md):
+# err_none_options.ray has what is refused.
+d = {"a": 1}
+s = {"a": "x"}
+l = [3, 1, 2]
+
+# looked up: as any other value
+def looked(k): return (d.get(s.get(k)) ?? None, s.get(k) in d, d.get(k) in l, d.get(k) not in [1, None], l.index(d.get(k)))
+def at(k): return {None: 1, "x": 2}[s.get(k)]
+
+# meant
+def slices(k): return [l[:d.get(k) ?? None], l[d.get(k) ?? None:], l[None:2], l[:None if k == "a" else 2]]
+def splits(k): return ["a b".split(s.get(k) ?? None), "a b".split(None, 1), ["a b".strip(s.get(k) ?? " ")]]
+def text(k): return [str(d.get(k) ?? None), str(d.get(k) ?? "-"), "%s" % (d.get(k) ?? None,), "{}".format(d.get(k) ?? None)]
+
+def keys(k):
+    out = {}
+    out[s.get(k) ?? None] = 1
+    return out
+
+# handled at the end
+def both(k, b): return (b and d.get(k) == 1) ?? False
+def some(k): return any([(d.get(a) == 1) ?? None for a in k]) ?? False
+def joined(k): return ("a, b".replace("a", s.get(k)) + "!") ?? ""
+
+# known not to be one, after a test
+m = {"a": 1}
+def more(k):
+    v = m.get(k)
+    if (v > 1) ?? False:
+        return [v]
+    if type(v) == "NoneType":
+        return []
+    return [v, v + 1]
+
+print(looked("a")[1:], at("a"), slices("b"), splits("b"), text("b"), keys("b"), both("a", True), some(["b"]), joined("b"), more("a"))

@@ -165,7 +165,7 @@ def called_names(x, out):
     t = type(x)
     if t == "dict":
         if _kind_is(x, "call") and _kind_is(x["fn"], "name"):
-            out[x["fn"]["id"]] = True
+            out[x["fn"]["id"] ?? None] = True
         for k, v in x.items():
             if not _is(k, "pos"):
                 called_names(v, out)
@@ -349,7 +349,9 @@ def read_fields(x, name, out, guarded = False):
     if t == "dict":
         of = read_through(x)
         if type(of) != "NoneType" and (_is(of["id"], name) or _is(of["id"], previous_name(name))):
-            out[x["name"]] = out.get(x["name"], True) and guarded
+            field = x["name"]
+            if type(field) == "string":
+                out[field] = out.get(field, True) and guarded
         if _kind_is(x, "binop") and _is(x.get("op"), "??"):
             read_fields(x["x"], name, out, True)
             read_fields(x["y"], name, out, guarded)

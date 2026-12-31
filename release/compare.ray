@@ -196,7 +196,7 @@ def _clocks(p):
         elif kind(x) not in ("def", "lambda"):
             e = as_node(x)
             if kind(e) == "dot" and said(e, "name") == "now" and is_name(sub(e, "x"), "time"):
-                out.append(e.get("at"))
+                out.append(e.get("at") ?? None)
             for _, v in children(e):
                 walk(v)
 
@@ -302,7 +302,7 @@ def _surely(c, d, field, e, why):
 def _mark(p, name):
     """The `keep` of input name: struct(field, at)."""
     m = p["marks"].get("keep " + name) ?? {}
-    return struct(field = said(m, "field"), at = m.get("at"))
+    return struct(field = said(m, "field"), at = m.get("at") ?? None)
 
 def _kept(name, m):
     return name if m.field == "" else name + "." + m.field
@@ -555,7 +555,7 @@ def _relation(c, name, d, before):
     unknown = {f: True for f in fields if not of_rows[f]}
 
     def over(f):
-        return [r.field for r in refs_of[f] if r.name == name and (r.field ?? "") in unknown and (r.field ?? "") != f]
+        return [r.field ?? "" for r in refs_of[f] if r.name == name and (r.field ?? "") in unknown and (r.field ?? "") != f]
 
     for _ in fields:
         for f in fields:
@@ -587,7 +587,7 @@ def _relation(c, name, d, before):
         if again and together:
             _bad(c, d["at"], name + ": its `on` takes rows that came together, which isn't known of those that are there, so its members can't be found again")
             return
-        asks = [r.field for r in own if (r.field ?? "") in copied]
+        asks = [r.field ?? "" for r in own if (r.field ?? "") in copied]
         if again and asks:
             _bad(c, d["at"], "%s: its `on` reads %s.%s, which keeps its old values, so its members can't be found again" % (name, name, asks[0]))
             return
@@ -612,7 +612,7 @@ def _relation(c, name, d, before):
             if not is_sent and not of_rows[f] and adds(f):
                 for r in refs_of[f]:
                     if r.name != name and not r.before and not r.iter and r.field is not None and is_relation(next, r.name) and r.name in c.changed and (r.field ?? "") in (c.changed[r.name]["fields"] ?? {}):
-                        _bad(c, a.at, "%s.%s keeps its old values, as it refers to %s, but adds up %s.%s, which is worked out again: they would no longer agree (add up each in a field of its own, and a third of the two)" % (name, f, why(f), r.name, r.field))
+                        _bad(c, a.at, "%s.%s keeps its old values, as it refers to %s, but adds up %s.%s, which is worked out again: they would no longer agree (add up each in a field of its own, and a third of the two)" % (name, f, why(f), r.name, r.field ?? ""))
                         break
             if differs(f):
                 _note(c, a.at, "%s.%s keeps its old values: %s" % (name, f, "they were sent to other systems" if is_sent else "it refers to " + why(f)))

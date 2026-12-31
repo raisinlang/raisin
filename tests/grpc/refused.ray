@@ -9,7 +9,7 @@ def known(sku):
     return sku
 
 def light(sku, qty):
-    if qty > 100:
+    if (qty > 100) ?? False:
         fail("%d %ss are too heavy" % (qty, sku))
     return qty
 

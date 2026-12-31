@@ -41,7 +41,7 @@ def pairs(d, k):
 def fmt(d, k):
     return ("%d items" % (d.get(k),)) ?? None
 def fmt_s(d, k):
-    return "%s and %r" % (d.get(k), 1)
+    return "%s and %r" % (d.get(k) ?? None, 1)
 def fmt_key(d, k):
     return ("%(sum)d" % {"sum": d.get(k) ?? None}) ?? None
 def fmt_ok(n):

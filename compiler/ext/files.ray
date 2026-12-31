@@ -84,7 +84,7 @@ def file_errors(stmts, names):
         if s["kind"] != "reactive":
             continue
         uses = []
-        for part in [s["value"], s.get("on_expr")]:
+        for part in [s["value"], s.get("on_expr") ?? None]:
             free_names(part, {}, uses)
         for u in uses:
             n = plain_name(_text(u["id"]))

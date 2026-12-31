@@ -118,7 +118,7 @@ def _started(c):
             c.bad(m.get("at"), "`%s` is new" % k)
 
     def starts(p):
-        return {text_of(p, s, path): struct(at = s.get("at")) for path, m in p["modules"].items() for ss in m["values"].values() for s in ss if said(s, "kind") not in ("assign", "keep", "once")}
+        return {text_of(p, s, path): struct(at = s.get("at") ?? None) for path, m in p["modules"].items() for ss in m["values"].values() for s in ss if said(s, "kind") not in ("assign", "keep", "once")}
 
     before, after = starts(old), starts(next)
     for t, s in after.items():
