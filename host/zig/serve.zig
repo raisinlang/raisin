@@ -296,6 +296,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     s.asked.site = site;
     s.began_at = files.now();
     Serve.readersOf = s;
+    if (o.group.len > 0 and o.upgrade == .no and !beside) (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, Serve.untilAlone, .{s})).detach();
     return (if (beside) s.runBeside() else if (o.upgrade == .ask or o.upgrade == .check) s.askUpgrade() else if (o.upgrade != .no) s.makeUpgrade() else s.run()) catch |e| {
         if (e != error.Failed) return e;
         say("{s}", .{std.mem.trimEnd(u8, s.why, "\n")});
@@ -450,6 +451,7 @@ pub const Serve = struct {
     locked: c.fd_t = -1, // the journal's lock
     room: ?*Room = null, // on the journal's disk
     keeper: balance.Keeper = undefined, // of one of several servers
+    is_up: std.atomic.Value(bool) = .init(false), // (a group) does it do what it is asked?
     is_full: bool = false, // does it end as its disk is?
     meter: load.Meter = .{},
     ledger: ?*load.Ledger = null, // null: nothing is kept, or the server in front does it
@@ -1163,7 +1165,7 @@ pub const Serve = struct {
                 for (try g.services(a)) |x| try all.print(a, " {s}", .{x});
                 std.debug.print("{s}{s}\n", .{ std.mem.trimEnd(u8, groups.SERVES, " "), all.items });
             }
-            (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, untilAlone, .{s})).detach();
+            s.is_up.store(true, .release);
         }
         if (!guest) try s.serves(&server, grpc_name);
         // (a rollback, or an upgrade, may be asked for while the program is served)
@@ -1173,6 +1175,7 @@ pub const Serve = struct {
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
         s.shared.tools.rests();
+        files.unread();
         const status = @max(s.work(), @intFromBool(s.is_full));
         if (s.ledger) |l| l.close() else s.meter.say();
         if (s.switches) |l| l.close();
@@ -1346,7 +1349,9 @@ pub const Serve = struct {
 
     // Says so if the program given isn't the one that the copies run, which this one is to run too.
     fn sayOther(s: *Serve) !void {
-        const a = s.a;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
         if (native) {
             const all = try with(a, s.o.journal, ".releases");
             const number = std.mem.trim(u8, files.read(a, try with(a, all, "/current")) catch return, " \n");
@@ -1404,7 +1409,9 @@ pub const Serve = struct {
     // is to run, this process goes on as that.
     // by: what asked for the switch to that.
     fn current(s: *Serve, always: bool, by: ?On) !bool {
-        const a = s.a;
+        var arena: std.heap.ArenaAllocator = .init(gpa); // (a native program is large)
+        defer arena.deinit();
+        const a = arena.allocator();
         const o = &s.o;
         if (!always) {
             if (o.@"resume") return true;
@@ -2239,7 +2246,7 @@ pub const Serve = struct {
         var b: [64]u8 = undefined;
         while (true) {
             const n = c.read(0, &b, b.len);
-            if (n == 0 or n < 0 and c.errno(n) != .INTR) return s.stop();
+            if (n == 0 or n < 0 and c.errno(n) != .INTR) return if (s.is_up.load(.acquire)) s.stop() else c._exit(1);
         }
     }
 
