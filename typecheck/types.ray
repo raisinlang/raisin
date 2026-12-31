@@ -713,15 +713,11 @@ def source_name(s):
     letters, digits and _, or is a keyword (EXTENSIONS.md)."""
     return s if _is_ident(s) and s not in _KEYWORDS else "@" + repr(s)
 
-def show_params(params, nm, nonzero = None):
-    """nonzero: the names of the parameters whose values may not be 0
-    (NonZero[T])."""
+def show_params(params, nm):
     parts = []
     star_seen = False
     for p in params:
         t = _show(resolve(p["type"]), nm, 0)
-        if type(nonzero) != "NoneType" and p["name"] in nonzero:
-            t = "NonZero[" + t + "]"
         if p["star"] != "":
             if p["star"] == "*":
                 star_seen = True

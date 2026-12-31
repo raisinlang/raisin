@@ -1,6 +1,6 @@
-# With contagious None (on here: the program has a reactive variable), the
-# divisor of // and % must be known not to be 0 (contagious_nonzero.ray
-# says how it is known).
+# With contagious None (on here: the program has a reactive variable), x // d
+# and x % d by a d that may be 0 are T | None, which is an error where it
+# leaves, as xs[i] is (contagious_nonzero.ray says how d is known not to be 0).
 def per(total, n):
     return total // n
 
@@ -8,11 +8,9 @@ def off_by_one(a, b):
     c = b - 1
     return a // c                       # c may be 0
 
-def defaulted(a, n = 0):                # a default of 0
-    return a // n
-
-def caller(x):
-    return per(10, x - 1)               # x - 1 may be 0
+def reduced(a, n):
+    a //= n
+    return a
 
 def emptied(xs):
     if xs:
@@ -20,7 +18,22 @@ def emptied(xs):
         return 10 % len(xs)
     return 0
 
-ops = [per]                             # per needs a NonZero n: only called
-f = lambda a, d: a // d                 # a lambda's parameter isn't NonZero
+def tested(a, n):
+    if a // n > 2:                      # what `if` tests may not be None
+        return 1
+    return 0
+
+def dangerous(x, y):
+    if x == 0:
+        return None                     # (this one doesn't excuse the other)
+    return x // y + 3
+
+def indexed(xs, i):
+    if i == 0:
+        return None
+    return xs[i] + 3
+
+f = lambda a, d: a // d
+half = 100 // len([])
 tick : 1
-print(per(1, 0), defaulted(1, 2), caller(3), emptied([1]))
+print(per(1, 0), off_by_one(1, 1), reduced(1, 2), emptied([1]), tested(1, 0))

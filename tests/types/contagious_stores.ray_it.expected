@@ -9,7 +9,7 @@ def rounded(x: float) -> int
 def first_two[X: Iterable[T], T](xs: X) -> T | None:
     a: T
     b: T
-def halved[T: FloorDiv[U, T], U](n: T, k: NonZero[U]) -> T
+def halved[T: FloorDiv[U, T], U](n: T | None, k: U) -> T | None
 def counter() -> () -> int | None:
     state: dict[str, int]
     def inc() -> int | None

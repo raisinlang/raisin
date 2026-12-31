@@ -611,8 +611,8 @@ diagnostics.
     updated: a change of it alone doesn't recompute the members). Only a relation's block has it (in a lone variable's,
     or a nested block, it is an error). The fields are all computed
     before the member is deleted, so they must make sense either way (a
-    division by a field that may be 0 needs a guard, as the type checker
-    requires: "Nonzero divisors"); a member deleted
+    division by a field that may be 0 needs a guard or a default, as the type
+    checker requires: "Fallible operations"); a member deleted
     is deleted before its None fields count, so `del` can say "no member
     while there is nothing to make it from" (`del: (fill.qty ?? 0) <=
     0`). The type checker requires a bool. Tests:
@@ -2772,6 +2772,10 @@ would be reported.
   and not used), or allowed (`?? None`) isn't reported at
   all. The runtime's host keeps each error's traceback until the
   transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
+- In a REPL session without reactive variables, an error is caught too
+  while an input runs, and `(1 // 0) ?? 5` is 5, as its type says. One that
+  nothing replaced ends the input, with its traceback: `1 // 0`, `y =
+  xs[9]`. (compiler/ext/none.ray, `_mark_caught`; tests/repl/fails.in.)
 - **Failed statements.** A None from an error isn't dropped by a
   statement that is only an expression: the statement fails with that
   error. So a check can be a call alone on its line, as in Starlark:
@@ -3851,7 +3855,7 @@ types (but see None below) and no classes; types are structural.
   there, so its type is `T | None`: `%` formatting (but of a format
   written out: below); indexing (but not a tuple by
   an int written out, nor a sequence by an index known to be in range
-  (see "Nonzero divisors"), nor a *record* by a key or index written out that
+  (see "Facts about numbers"), nor a *record* by a key or index written out that
   it has: a variable bound once, to a dict or list literal, that nothing
   calls `.pop`, `.remove` or `.clear` on and that is only ever indexed or
   has a method called on it (not passed on, returned or aliased), as in
@@ -3869,12 +3873,18 @@ types (but see None below) and no classes; types are structural.
   (not written out), `bytes` of anything but a string, `int` by a base not
   written out, `%` formatting with a format written out of values whose
   types aren't known (a `%d`'s value not known yet must be a number,
-  `(int, float)`), `.startswith` and `.endswith` by a prefix whose type
+  `(int, float)`), `//` and a number's `%` (and `//=`, `%=`) by a divisor
+  not known to be other than 0 (see "Facts about numbers"),
+  `.startswith` and `.endswith` by a prefix whose type
   isn't known, `read_file`, `getattr` without a default, `min` and `max`
   of one sequence that may be empty, and `fail`. So
   `def f(xs, i): return xs[i]` is `-> V | None`, and so is what calls it.
-  An arithmetic failure isn't a None in the type: see "Nonzero
-  divisors".
+  And `(1 // n) ?? 0` is an int, whatever `n` is. Not in the type, though
+  they fail at run time: a shift by a negative or too large count, and `int`
+  (or `math.floor`, `math.ceil`) of an infinity or nan. `/` doesn't fail: it
+  gives `+inf`, `-inf` or `nan` for a division by 0 (`rt_div_ieee`; with
+  `--starlarkcompat` it fails, as Starlark's does), and `math` functions
+  `nan` or an infinity for a domain error (`math.sqrt(-1)`).
   What is written out is checked instead, as a type error, since it fails
   whatever the values are: `int("zz")`, `int("12", 2)`, `float("1e")`,
   `chr(1114112)`, a `.format` whose fields the arguments can't fill or
@@ -4077,23 +4087,15 @@ types (but see None below) and no classes; types are structural.
   `check_leaving`; `mark_contagious` with shallow, `passes_none` in
   typecheck/unify.ray; tests: tests/types/leaving.ray,
   err_leaving.ray.)
-- **Nonzero divisors** (with contagious None, as "Fallible operations"):
-  arithmetic doesn't fail on data, as a None in the type would say, but
-  is checked or follows IEEE 754. `/` gives `+inf`, `-inf` or `nan` for
-  a division by 0 (`rt_div_ieee`; with `--starlarkcompat` it fails, as
-  Starlark's does); `math` functions give `nan` or an infinity for a
-  domain error (`math.sqrt(-1)`) and are typed (`math.sqrt(x)` is a
-  float, `math.floor(x)` an int). A shift by a negative or too large
-  count, and `int` (or `math.floor`, `math.ceil`) of an infinity or nan,
-  fail at run time, as errors, without a None in the type. The divisor
-  of `//` and of a number's `%` (and of `//=` and `%=`) must be known
-  not to be 0, a type error otherwise ("the divisor of // may be 0:
-  check it first (if d != 0: ...), or divide by a constant that isn't
-  0"). The checker knows a value isn't 0 from *facts*: a lower and upper
+- **Facts about numbers** (with contagious None): what the checker knows of
+  a number's value says when `//` and `%` can't fail, nor an index. A
+  *fact* is a lower and upper
   bound and whether it is nonzero, for a variable (its fact holds until
   it is assigned), `len(xs)` (until something may change `xs`'s length:
   a call of a method that does, or passing it on) and a field `p.x`, kept
-  with the narrowing of variables (above). A value is nonzero if it is:
+  with the narrowing of variables (above). So `return x // 2` and
+  `return k // n if n != 0 else 0` need no default, and `return k // n` is
+  an error, as `return xs[i]` is ("What leaves"). A value is nonzero if it is:
   - a nonzero number written out, or a module constant (a variable
     assigned once at the top level, from numbers written out and other
     constants: `TILE = 32`, `W = TILE * 4`);
@@ -4108,19 +4110,7 @@ types (but see None below) and no classes; types are structural.
     the bounds show it (`n + 1` of an `n >= 0`), `a * b` of nonzero ints,
     `max(1, n)`, `min` of positive values, a conditional of two nonzero
     values; the variable of a loop over `range(1, n)`;
-  - `len(xs)` after `if xs:` (or `if len(xs) > 0:`);
-  - a parameter of a `def` that it divides by, unassigned: then the
-    parameter's type is `NonZero[T]` (`def per(n: NonZero[int], k:
-    int) -> int`), and each call must pass a value known
-    not to be 0, or a parameter of its caller's own, which becomes
-    `NonZero` in turn ("argument 'n' of per() may be 0, and it divides
-    by it", with a note at the division). A default value must be
-    nonzero too. A `def` with a `NonZero` parameter can only be called
-    by name, not used as a value (passed, stored, returned), as its
-    callers couldn't be checked; a lambda's parameter can't be
-    `NonZero`, nor a declared `def`'s (in a `.ray_t` file) unless the
-    declaration says so: `NonZero[T]` is written only as a parameter's
-    type.
+  - `len(xs)` after `if xs:` (or `if len(xs) > 0:`).
   The same facts make an index known to be in range, so not fallible:
   `xs[0]` and `xs[-1]` of a list (or string, tuple, range) after `if
   xs:`, `xs[2]` after `if len(xs) > 2:` (while nothing changes its
@@ -4131,8 +4121,8 @@ types (but see None below) and no classes; types are structural.
   latest: fallible of a string, not of a number (and fallible where it
   stays unknown, in a generic `def`). Code: typecheck/facts.ray (the facts:
   `meet`, `join`, `add`, `mul`, `compared`, `may_mutate`),
-  typecheck/infer.ray (`_fact`, `_test_facts`, `_check_divisor`,
-  `_in_range`, `_check_nonzero_calls`, `_module_consts`). Tests:
+  typecheck/infer.ray (`_fact`, `_test_facts`, `_fallible_op`,
+  `_in_range`, `_module_consts`). Tests:
   tests/types/contagious_nonzero.ray, err_contagious_nonzero.ray.
 - **A reactive variable's value is data**: it (a relation's member, too)
   may not hold a function (a def, a lambda, a builtin, a bound method such

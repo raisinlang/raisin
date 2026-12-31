@@ -1,6 +1,6 @@
 # typecheck/facts.ray — what the checker knows about a number's value, for
-# nonzero divisors (EXTENSIONS.md, "Nonzero divisors"): `x // d` and
-# `x % d` need a d that can't be 0.
+# what can't fail (EXTENSIONS.md, "Facts about numbers"): `x // d` and
+# `x % d` by a d that can't be 0, `xs[i]` by an i in range.
 #
 # A fact is {lo, los, hi, his, nz}: d >= lo (d > lo if los), d <= hi (d < hi
 # if his), and, if nz, d != 0. A bound that isn't known is None; no fact at
