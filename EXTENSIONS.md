@@ -5797,7 +5797,7 @@ it on to the group's. A client may use one, or all.
 - Code: host/zig/fronts.zig (the list of the servers, which is one more log), cluster/list.ray and cluster/placing.ray (who gets what), host/zig/cluster.zig (the connections, each of which says
   its group first). Tests: tests/groups_servers.mjs, in which one server becomes four and then three
   under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
-  raisin-cluster; tests/groups_related_servers.mjs; tests/groups_keys.mjs; tests/placing.ray. It hasn't
+  raisin-cluster; tests/groups_related_servers.mjs; tests/groups_failover.mjs; tests/groups_keys.mjs; tests/placing.ray. It hasn't
   been run on several machines.
 
 ### A disk that is nearly full
