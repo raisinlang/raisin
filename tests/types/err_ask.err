@@ -7,9 +7,9 @@ tests/types/err_ask.ray:6:4: note: the struct is struct[id: int, cust: _, qty: _
 tests/types/err_ask.ray:23:17: error: field 'n' of struct() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    23 |         n: order[id].qty + 1
       |                 ^
-tests/types/err_ask.ray:27:19: error: the divisor of // may be 0: check it first (if n != 0: ...), or divide by a constant that isn't 0
+tests/types/err_ask.ray:27:16: error: field 'x' of struct() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    27 |         x: 100 // n
-      |                   ^
+      |                ^
 tests/types/err_ask.ray:31:14: error: cannot apply + to str and int
    31 |         x: s + 1
       |              ^

@@ -2360,6 +2360,15 @@ ends. With --optimize, 3 runs of 1,000 orders each, rests / trades: orders
 2.71 / 3.68 -> 2.77 / 3.81 (the next order waits for that rest of the
 call again: 0.7 to 0.85 ms).
 
+## Division by what may be 0 (December 2026)
+
+The type checker used to demand a divisor known not to be 0 for `//` and `%`,
+and gave a parameter that a def divides by the type `NonZero[T]`, checked at
+each call. So `(1 // inc(2)) ?? 0` was an error: `??` had nothing to replace.
+Now they are `T | None` like `xs[i]`, and `NonZero` with its following of
+calls is gone (some 230 lines); the facts about numbers stay. No program in
+examples/ needed a change, nor did raisin's own code.
+
 ## A base for many programs (December 2026)
 
 A small program is mostly runtime and prelude, compiled again each time. With

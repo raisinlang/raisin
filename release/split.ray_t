@@ -9,7 +9,7 @@ def check_split(path: str, program: dict[str, Any], keys: dict[str, Any | None],
 def _lines_of(path: str) -> list[str]
 def _run(program: dict[str, Any], args: list[str], lines: list[str]) -> list[list[str]]
 def _key_of(parts: list[Part], by: list[By]) -> Key | None
-def _groups_of(key: Key | None, related: str | None, n: NonZero[int], spread: Spread) -> list[int] | None
+def _groups_of(key: Key | None, related: str | None, n: int, spread: Spread) -> list[int] | None
 def _hash(s: str) -> int
 def _cut(s: str, sep: str) -> list[str]
 def _fields(text: str) -> dict[str, str] | None

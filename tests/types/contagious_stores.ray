@@ -5,9 +5,8 @@
 # Operations that can fail on values of the right types: ord of a string
 # that may not be one character, chr, a split by a separator that may be
 # empty, a range whose step may be 0, unpacking a list (of another
-# length). An arithmetic failure isn't a None: a shift by a negative count,
-# or int of a float that is infinite or not a number, fails at run time,
-# and // and % need a divisor that isn't 0 (NonZero, below).
+# length), // and % by what may be 0. Not a shift by a negative count, or int
+# of a float that is infinite or not a number: they fail at run time.
 def shifted(k):
     return 1 << k                    # int: a bad count fails at run time
 
@@ -28,8 +27,8 @@ def first_two(xs):
     return a
 
 def halved(n, k):
-    n //= k                          # k: NonZero (callers pass one that isn't 0)
-    return n
+    n //= k
+    return n ?? None
 
 # A record (a dict or list literal bound once, as closures share state) has
 # the entries it is written with; not once it is passed on or aliased, as

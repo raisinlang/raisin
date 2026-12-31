@@ -1361,8 +1361,7 @@ Record Types for Tabular Data". Types are structural. The types are:
 - An operator or builtin applied to a value of unknown type puts a
   *bound* on that type parameter: `Iterable[E]`, `GetItem[K, V]`,
   `Sized`, `Ordered`, `Add[B, R]`, `HasAttr["name", T]`, `(int, float)`,
-  `NotNone`, `NoneFree`, and so on. Bounds are checked at each call. A parameter's
-  type may be `NonZero[T]`: a value that isn't 0 (see below).
+  `NotNone`, `NoneFree`, and so on. Bounds are checked at each call.
 - With a descriptor set, values of the `proto` module get types from the
   schema. Message types are nominal. An enum's values and a `oneof` are
   [case values](#data-types-case-values), which the `.proto` files create.
@@ -1374,18 +1373,19 @@ Unless the program is checked with `--starlarkcompat`:
 - An operation that can fail on values of the right types, depending on
   the data, is *fallible*, and its result is `T | None`. Examples:
   indexing (except a tuple by a literal int, or a sequence by an index
-  known to be in range, below), `int` and `float` of a string, `min` and
+  known to be in range, below), `//` and `%` by what may be 0, `int` and
+  `float` of a string, `min` and
   `max` of a sequence that may be empty, `.index`, `.pop` without a
   default, `getattr` without a default, `%` formatting with a format not
   written out, unpacking a list, and `fail`. A `def` that contains one,
   or that unpacks a possibly-None value, returns `T | None`.
-- An arithmetic failure is not a None in the type. `/` follows IEEE 754:
+- `/` does not fail. It follows IEEE 754:
   `x / 0` is `+inf`, `-inf` or `nan`. A shift by a negative or too large
   count, and `int` (or `math.floor`, `math.ceil`) of an infinity or nan,
-  fail at run time. The functions of `math` give `nan` or an infinity for
-  a domain error (`math.sqrt(-1)`).
-- The divisor of `//` and `%` (a number's `%`, not formatting), and of
-  `//=` and `%=`, must be known not to be 0. It is if it is:
+  fail at run time, without a None in the type. The functions of `math` give
+  `nan` or an infinity for a domain error (`math.sqrt(-1)`).
+- `//` and `%` (a number's `%`, not formatting), and `//=` and `%=`, are
+  fallible unless the divisor is known not to be 0. It is if it is:
   - a nonzero number written out, or a module constant: a variable
     assigned once at the top level, from numbers written out and other
     constants (`TILE = 32`, `W = TILE * 4`);
@@ -1398,11 +1398,7 @@ Unless the program is checked with `--starlarkcompat`:
     `a * b` of nonzero ints, `max(1, n)`; a variable assigned one, and the
     variable of a loop over `range(1, n)`;
   - `len(xs)` where a test showed `xs` isn't empty (`if xs:`), unless
-    something since may have changed its length;
-  - a parameter of a `def`: then the parameter's type is `NonZero[T]`, and
-    each call must pass a value known not to be 0 (or a parameter of its
-    own, which becomes `NonZero` too). Such a `def` can only be called by
-    name, not used as a value; a lambda's parameter can't be `NonZero`.
+    something since may have changed its length.
   The same facts make an index of a sequence in range (`xs[0]` and
   `xs[-1]` after `if xs:`), and `min(xs)` and `max(xs)` not fallible.
 - An operation on a `T | None` gives `T | None`. Only `x ?? y` gives back
