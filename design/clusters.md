@@ -1,11 +1,11 @@
 # Clusters without Go
 
-**Status: steps 1 to 5 are built: one group with backups, upgraded and rolled back without a stop, and groups on one server, by `bin/raisin serve`. Groups on several servers are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: steps 1 to 6 are built, but for upgrades of groups: one group with backups, upgraded and rolled back without a stop, and groups on one server and on several, by `bin/raisin serve`. Upgrades of groups are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
 The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Groups on several servers"
-to "Trying groups on several machines"), and the tests that come back with it. A cluster whose events are in groups stays with that version until step 7.
+to "Trying groups on several machines"), and the tests that come back with it. A cluster whose events are in groups can stay with that version until step 7.
 
 ## What there was in Go
 
@@ -96,7 +96,7 @@ A copy that comes to that entry without the files gets another's whole journal.
 
 ## Groups on several servers
 
-(Not built yet.) **Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
+**Each group is a cluster of its own, of the kind above,** with a log, a leader and up to N backups. On each server that has a copy of it runs one process for it,
 as for the groups of a server alone. So all that is said above, from the lead given by hand to a copy that lacks too much, is there for each group already. What is new is in the process in front:
 
 - **The list.** The fronts agree on one more log, without a program: which servers there are, `--backups`, the keys, how many groups, and for each group which servers are to have a copy, the one that
@@ -123,11 +123,11 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 4. Without Go's server (done) | A checkout is built with Zig alone, from a stored compiler (compiler/stored.wasm), which the stock `starlark` command can build from source too | all but those of groups | small |
 | Without Node's host (done; [native.md](native.md), step 6) | The REPL and the type checker in `bin/raisin` | repl, types | medium |
 | 5. Groups on one server, `--readers` (done) | More cores for one program | groups, groups_keys, groups_related, many_readers | large |
-| 6. Groups on several servers | A split program on many servers | groups_servers, groups_related_servers, groups_file, groups_upgrade, and what groups_keys did with a cluster | large |
+| 6. Groups on several servers (done, but for upgrades) | A split program on many servers | groups_servers, groups_related_servers, groups_file, groups_upgrade, and what groups_keys did with a cluster | large |
 | 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
 
-Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7, a program in groups runs on one server, without backups,
-and is stopped for a new version. `--load` and balancing are missing.
+Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 6 is whole, a program in groups
+is stopped for a new version. Until step 7, groups go to servers by how many they are, not by how busy, and `--load` is missing.
 
 ## Guesses that can be changed
 

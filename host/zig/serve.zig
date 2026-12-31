@@ -135,9 +135,14 @@ pub const Options = struct {
             if (native) return false;
             o.readers = std.fmt.parseInt(u32, v, 10) catch return false;
             if (o.readers > 1000) return false;
+        } else if (after(x, "--%peers=")) |v| {
+            o.among.peers = v;
+        } else if (eql(u8, x, "--%founds")) {
+            o.among.founds = true;
         } else if (after(x, groups.GROUP)) |v| {
             if (native) return false;
             o.group = v;
+            o.among.group = std.fmt.parseInt(u16, v[0 .. std.mem.indexOfScalar(u8, v, '/') orelse v.len], 10) catch return false;
             try o.run.append(a, try with(a, "--keys=", v));
         } else if (!native and try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
@@ -219,7 +224,7 @@ const LACKS = [_][]const u8{ "--replace-after", "--balance", "--load", "--divide
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     var o = Options{};
     var site: ?*const sites.Site = null;
-    if (!native and groups.wanted(args)) return groups.run(a, args);
+    if (!native and (groups.wanted(args) or try groups.joins(a, args))) return groups.run(a, args);
     if (native) {
         const about = try a.create(abouts.About);
         about.* = try abouts.ofSelf(a) orelse return error.InvalidExe;
@@ -438,6 +443,9 @@ pub const Serve = struct {
     fn removed(w: *clusters.Work) void {
         const s = atWork(w);
         say("servers: {s} was removed: this server ends", .{s.cluster.?.address});
+        const until = h2.clock() + 5000;
+        if (s.grpc) |g| g.drain(until);
+        if (s.server) |x| x.close(5000);
         s.cluster.?.forgets();
         s.stop();
     }
@@ -770,7 +778,7 @@ pub const Serve = struct {
         const o = &s.o;
         if (o.templates.len == 0) o.templates = std.fs.path.dirname(o.program) orelse ".";
         if (!native) if (try s.nativeOne()) |x| return s.over(x);
-        const several = !native and !o.alone and !o.play and (o.among.join.len > 0 or files.exists(try clusters.fileOf(a, o.among, o.program)));
+        const several = !native and !o.alone and !o.play and try clusters.several(a, o.among, o.program, &s.why);
         if (o.now.len > 0) s.fixed = seconds(o.now);
         s.shared = try .init(a);
         const given = o.journal.len > 0;

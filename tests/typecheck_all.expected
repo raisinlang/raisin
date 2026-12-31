@@ -1269,6 +1269,7 @@ tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/many/orders.ray: ok
 tests/parser_test.ray: ok
+tests/placing.ray: ok
 tests/precedence_test.ray: ok
 tests/raft.ray: ok
 tests/reflect_test.ray: ok

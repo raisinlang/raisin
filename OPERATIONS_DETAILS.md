@@ -7,6 +7,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Installing](#installing)
 - [Starting one server](#starting-one-server)
 - [Starting a cluster](#starting-a-cluster)
+  - [Sharing the work](#sharing-the-work)
 - [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
 - [Using more cores](#using-more-cores)
@@ -101,7 +102,7 @@ More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
 
 **Backups.** One server leads: it takes the events. Others back it up: `--backups=N` of them. Each
 runs the program along, answers pages, and is ready to lead. More servers have no copy, and pass requests on. So more servers take
-no more events than one.
+no more events than one, unless they [share the work](#sharing-the-work).
 
 | `--backups=` | Servers with a copy | If the one that leads fails |
 | --- | --- | --- |
@@ -175,6 +176,33 @@ Those of [one server](#starting-one-server) work too, but for `--secret`.
     10.0.0.3:7000  backs up
 
 More: [Backups](EXTENSIONS.md#backups).
+
+### Sharing the work
+
+    raisin serve --independent-by=symbol --join=10.0.0.1:7000 order.ray      # the first server
+    raisin serve order.ray                                                    # any other, with raisin-cluster
+
+Each value of the [field](#choosing-the-field-to-split-by) belongs to one group of several. For each group the whole program is
+run once, with that group's events only. The servers share the groups evenly, and `--backups=N` is for each group: another server
+leads it if the one that does fails, and the other servers' groups don't notice.
+
+- **How many servers it takes.** Each server that backs up a group runs its program too. So with three servers and two backups each
+  has all groups, and shares only the answers. From four servers on, or with fewer backups, they share the program's work too.
+- `--groups=N` (one for each of the first server's cores otherwise, but at least 8) is only for the first server, the first
+  time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be.
+- A server that joins gets its share, two groups at a time, while all go on.
+- **A server with groups can become the first of a cluster:** start it again with `--join` added. One without `--independent-by` can't be split later.
+- **To add a key** ([when](#adding-a-key)), start one of the servers again with the longer `--independent-by`. The others take it in while they run.
+- **Memory:** about 500 MB for each group that a server leads or backs up, for a busy program like [the exchange](examples/exchange).
+
+`raisin serve --servers order.ray` shows who has what:
+
+    3 servers, --independent-by=symbol, 8 groups, --backups=2
+    10.0.0.1:7000  leads 1,4,5  backs up 2,3,6,7,8
+    10.0.0.2:7000  leads 2,3,6  backs up 1,4,5,7,8
+    10.0.0.3:7000  leads 7,8  backs up 1,2,3,4,5,6
+
+More: [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
 
 ## Modes
 
@@ -272,7 +300,7 @@ One server uses little more than one core, unless told otherwise.
   [the exchange](examples/exchange).
 - The events of a server that began without `--independent-by` can't be split later.
 - A program with users (a form that posts to `/user`) can't be split yet.
-- `--upgrade`, `--rollback`, `--backup`, `--restore` and `--join` don't work with groups yet.
+- `--upgrade`, `--rollback`, `--backup` and `--restore` don't work with groups yet.
 
 More: [Several cores](EXTENSIONS.md#several-cores), [Groups](EXTENSIONS.md#groups).
 
@@ -596,6 +624,7 @@ For `order.ray` with the journal `order.journal`. With `--independent-by`, each 
 | `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
 | `order.journal.lock` | keeps a second server away. It is empty |
 | `order.journal.groups` | how the events are split into groups |
+| `order.journal.servers.copies/` | which servers a cluster with groups has, and which groups each |
 | `order.journal.copies/` | what the servers of a cluster agreed on |
 | `raisin-cluster` | where the servers are, and their secret |
 | `order.release` | what the last version was like. Commit it |

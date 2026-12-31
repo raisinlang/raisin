@@ -151,6 +151,7 @@ def _won(r):
         _ask_votes(r, True)
         return
     _become(r, LEADER, r["me"])
+    r["due"] = r["now"] + r["silence"] // 5  # (not when it would have asked again: the others would by then)
     r["hand_to"] = ""
     r["reads"] = []
     r["next"], r["match"], r["said"], r["round_of"], r["waits"] = {}, {}, {}, {}, {}

@@ -228,8 +228,13 @@ pub const Passer = struct {
 
     fn dials(t: *h2.Target) ?c.fd_t {
         const f: *Far = @alignCast(@fieldParentPtr("target", t));
+        return reach(t.address, f.p.k.key, .grpc, copies.own_group);
+    }
+
+    /// A connection to another server for gRPC requests, or null.
+    pub fn reach(address: []const u8, key: links.Key, what: copies.For, group: u16) ?c.fd_t {
         const l = gpa.create(links.Link) catch return null;
-        copies.connect(l, t.address, f.p.k.key, .grpc) catch {
+        copies.connectTo(l, address, key, what, group) catch {
             gpa.destroy(l);
             return null;
         };
@@ -251,8 +256,17 @@ pub const Passer = struct {
 
     /// Another copy's connection, until it ends.
     pub fn serve(p: *Passer, l: *links.Link) void {
+        serveBy(&p.inside, l);
+    }
+
+    /// ... or that of a server which has no copy: its requests are answered as those of this one's clients.
+    pub fn front(p: *Passer, l: *links.Link) void {
+        if (p.g.server) |*x| serveBy(x, l);
+    }
+
+    pub fn serveBy(server: *h2.Server, l: *links.Link) void {
         const both = pair() catch return;
-        p.inside.take(both[0]);
+        server.take(both[0]);
         join(l, both[1]);
     }
 

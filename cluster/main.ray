@@ -2,6 +2,7 @@
 # happened in one call, and what it is to do then.
 
 load("../system/host.ray", "entry", "json_encode")
+load("list.ray", "asked_list", "list_text", "next_list")
 load("raft.ray", "HEARS", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "force", "hand_over", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "tick", "written")
 load("servers.ray", "asked", "next_plan")
 
@@ -127,5 +128,18 @@ def _said(r, new):
         "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
     }
 
+# ---- the list of the servers of groups (list.ray)
+
+def _next_list(_state, current, members, reports, calm):
+    new, gone = next_list(current, members, reports, calm)
+    return {"list": new, "gone": gone}, ""
+
+def _asked_list(_state, current, reports, what, value, n, was):
+    new, why = asked_list(current, reports, what, value, n, was)
+    return {"list": new, "why": why}, ""
+
+def _list_text(_state, current, reports, options, since):
+    return {"text": list_text(current, reports, options, since)}, ""
+
 # (the host keeps what test_catch is given: system/host.ray's entry)
-_kept = test_catch(entry({"start": _start, "go": _go}))
+_kept = test_catch(entry({"start": _start, "go": _go, "next_list": _next_list, "asked_list": _asked_list, "list_text": _list_text}))

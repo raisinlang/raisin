@@ -1,6 +1,6 @@
 # Taking more load
 
-**`bin/raisin serve` has this for one server** ([EXTENSIONS.md](../EXTENSIONS.md#groups), "Several cores" and "Groups"), and the backups of one group. For groups on several servers this is the plan: [clusters.md](clusters.md) says in which order it comes. "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
+**`bin/raisin serve` has this, but for balancing, dividing and `--load`** ([EXTENSIONS.md](../EXTENSIONS.md#groups), "Several cores", "Groups" and "Groups on several servers"). For those this is the plan: [clusters.md](clusters.md) says in which order it comes. "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
 
 **Status: built** ([its reference](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md), "Several cores", "Backups", "Groups"
 and "Groups on several servers"), but for what [is left](#what-is-left). Servers that go on when a
