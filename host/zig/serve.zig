@@ -695,7 +695,7 @@ pub const Serve = struct {
             if (k.lacks.load(.acquire)) {
                 s.end();
                 try k.refetch();
-                if (k.runs.load(.acquire)) try s.start() else {
+                if (k.runs.load(.acquire)) try s.startNext() else {
                     try k.keepsFrom();
                     s.seen = k.given.load(.acquire);
                 }
@@ -2091,7 +2091,7 @@ pub const Serve = struct {
         while (s.cluster.?.asked.load(.acquire) > 0 and h2.clock() < until) pause(5);
     }
 
-    // A copy that doesn't lead goes over to the release that all agreed on.
+    // A copy that doesn't lead goes on with what it got, which may be another release.
     fn startNext(s: *Serve) !void {
         if (!native) return s.start();
         // (as another process: requests that it still passes on have little time)

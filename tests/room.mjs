@@ -12,7 +12,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, enter, symbols } from "./groups/exchange.mjs";
+import { Server, enter, symbols, raisin, serve } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/room";
@@ -73,7 +73,7 @@ const names = [0, 1, 2].map((i) => `localhost:${base + 20 + i}`);
 const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--independent-by=symbol", "--groups=3"] : []), `--join=${names[0]}`, `--address=${address}`, `--cluster=${dir}/cluster`, "--backups_timeout=1s"));
 for (const s of servers) if (!(await s.start())) bad(`${s.name} doesn't start: ${log(s).slice(-600)}`);
 const spread = async () => {
-  const text = await new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
+  const text = await new Promise((done) => execFile(raisin, [...serve, `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
   return text.split("\n").filter((l) => /keeps the journal of \d/.test(l)).length === 3 && !text.includes("on the way");
 };
 await until("three servers share the groups", spread, 90000);
