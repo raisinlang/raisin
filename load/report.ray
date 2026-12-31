@@ -75,7 +75,7 @@ def load_sum(sources):
                 for i, v in enumerate(n["waits"]):
                     if i <= WAIT_STEPS:
                         g["waits"][i] += v
-                g["longest"] = max([g["longest"]] + n["longest"])
+                g["longest"] = max([g["longest"]] + n["longest"]) ?? None
                 _add_counts(g["keys"], n["keys"])
                 _add_counts(g["data"], n["data"])
                 g["named"] += n["of"]
