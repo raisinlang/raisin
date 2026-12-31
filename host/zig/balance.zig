@@ -155,7 +155,8 @@ pub const Keeper = struct {
         const status = x.status.swap(-1, .acq_rel);
         // (what moves takes a while to leave, so the next is after some more looks)
         if (status == NONE) x.from = now + HOUR else if (status >= 0) x.looks = @min(x.looks, 1);
-        if (x.looks >= LOOKS and now >= x.from) return x.begin(.room, leader);
+        const critical = disk == .critical or memory == .critical;
+        if (x.looks >= @as(usize, if (critical) 2 else LOOKS) and now >= x.from) return x.begin(.room, leader);
         if (!eql(u8, leader, k.address)) return;
         const minute = @divFloor(files.now(), 60 * std.time.ns_per_s);
         const hour = @divFloor(minute, 60);

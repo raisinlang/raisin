@@ -132,9 +132,10 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 7a. Lost servers are replaced (done) | Any one server can fail again some minutes after another has | groups_lost, placing | small |
 | 7b. `--load` (done) | One sees how busy each group and server is | load | medium |
 | 7c. Backups that only keep the journal (done) | Three servers have 1.5 times the room of one | copies, placing, groups_* | medium |
-| 7d. Balancing, dividing | All that Go did | balance, room, groups_divide | large |
+| 7d. Balancing (done) | Work moves to servers with room, for clusters without groups too | balance, balancing, moves, room | large |
+| 7e. Dividing | All that Go did | groups_divide | large |
 
-Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7d, groups go to servers by how many they are, not by how busy.
+Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice.
 
 ## Guesses that can be changed
 

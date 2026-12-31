@@ -5777,8 +5777,8 @@ it on to the group's. A client may use one, or all.
   for the list of the servers and for every group that nobody leads).
 - `--failover=HOST:PORT`, for a server that is there, has it hand over all that it leads. It leads nothing until it is started again.
 - **When servers come or go,** each gets as many groups to lead as the others, give or take one, runs as many programs, and has as many
-  backups, or, if they have more or fewer cores, as many for each core. As few as possible move for it. How busy
-  a group is doesn't count yet.
+  backups, or, if they have more or fewer cores, as many for each core. As few as possible move for it. After that
+  they move by how busy they are ("Moving work by itself").
 - **Which servers there are,** and which groups each has:
 
       $ raisin serve --servers exchange.ray
@@ -5837,7 +5837,13 @@ files beside it grew by in the fastest 20 minutes that it has seen this week:
       raisin: the disk is nearly full (150 MB free): events are refused until there is room again
       raisin: there is room on the disk again (2.0 GB free): events are taken
 
-So no event fails halfway, and nothing that was answered is lost. Code: host/zig/room.zig. Test:
+So no event fails halfway, and nothing that was answered is lost.
+
+One of several servers doesn't wait for room: if the others can go on without it, it hands what it leads to them, and ends (exit status 1). It
+doesn't start again before there is room. If they can't, it stays, and refuses events as above. Before it comes to that, work moves away from it
+("Moving work by itself").
+
+Code: host/zig/room.zig. Test:
 tests/room.mjs, which tells the server what is free (`RAISIN_ROOM=FILE`).
 
 ### How busy a server is
@@ -5874,6 +5880,52 @@ It costs an event a few counters. The numbers are in `JOURNAL.load`, a line of J
 each server has only its own. What a server noted is missing while it is away. Except on Linux, cores and memory
 aren't known. With `--mode=play`, or without a journal, nothing is noted.
 A server that `raisin build --serve` made notes it too, and `bin/raisin serve --load` says it. Test: tests/load.mjs.
+
+### Moving work by itself
+
+The servers of a cluster move the lead and the backups of their groups to where there is room, and those of a program without groups too. There is nothing to
+configure. `raisin serve --load oms.ray` also says what they did, and what they would do next:
+
+    changes of the last week:
+      Tue 2 Mar 03:04  group 1: b.example:7000 is its full backup, and c.example:7000 keeps only the journal, so that c.example:7000 is 48% busy in bursts, not 81%
+        99% of the clients waited 11 ms at most in the day after it, and 40 ms before
+
+    next change: group 4: b.example:7000 leads, and a.example:7000 is its full backup, so that a.example:7000 is 61% busy in bursts, not 70% (at about 03:00)
+
+**Once a night,** in the hour with the fewest events of the week, they change who does what for one group, if that makes the busiest server at least a tenth less busy
+in bursts, compared with the cores that it has. It is the cheapest of these that does:
+
+1. The leader and the full backup swap.
+2. A server that runs the program and one that keeps only the journal swap.
+3. What a server has of the group goes to a server that has nothing of it.
+
+- They need two days of measurements before the first change. What came on one day alone doesn't count, and nothing moves while no server is over
+  20% busy in bursts.
+- What other programs take of a machine's cores counts as gone. Cores are taken to be equally fast.
+- A server gets nothing that would make its disk or memory low.
+- A day later they compare how long 99% of the clients waited with the same day a week before, or, if nothing is known of that, the day before the change.
+  If it is over a fifth longer, with no more than a tenth more events, they take the change back, and don't try it again for four weeks.
+
+**When a server's disk or memory is low** for a minute, or critical, something moves away from there at once, one after the other until it isn't low:
+
+| | Low | Critical | What moves |
+| --- | --- | --- | --- |
+| Memory | Under 15% is free, or twice the most that it fell by in ten minutes this week | Under 5% | The program of a group: swapped with a journal backup elsewhere, or moved |
+| Disk | Under 10% is free, or what the server's files grew by in three days as fast as this week's fastest | Under 200 MB, or 20 minutes' growth: the server hands over and ends ("A disk that is nearly full") | The group with the biggest files, to a server that has nothing of it |
+
+- The files that a group leaves behind (`.left`) are deleted on a server whose disk is low, once every server that has the group is there and has all of it.
+- If no other server can take enough, the log says so, once an hour. With three servers and two backups every server has every journal, so
+  only a server more, or a bigger disk, helps.
+- What a program takes in the ten minutes after it is started here doesn't count as a fall or growth.
+
+**By hand:** `raisin serve --balance=now oms.ray` makes the night's change now, or says why there is none. `--balance=off` ends all this, moves for room
+included, and `--balance=on` begins it again: like `--backups`, it is given to any one server when it starts, and holds for all.
+
+Nothing moves for the load while a server is away or groups are on their way. A move costs what a server that joins costs: the group goes on taking events, a little slower,
+until the copy has caught up. What is to change is worked out by a process of its own (load/balance.ray, host/zig/balance.zig), which takes a second for a few
+groups, and about 15 for 64 groups on 8 servers. The server that leads the list of servers makes the change (cluster/list.ray), or, without groups, the one that leads
+(cluster/servers.ray). Tests: tests/balance.ray and tests/moves.ray, with made-up
+clusters; tests/balance.mjs, with four servers on one machine and made-up measurements. It hasn't been run on several machines, or for a real week.
 
 ## Names that something outside refers to
 
