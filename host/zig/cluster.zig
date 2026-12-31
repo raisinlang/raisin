@@ -1684,16 +1684,13 @@ pub const Cluster = struct {
                 for (x.plan.servers) |s| {
                     if (eql(u8, s, k.name)) break;
                 } else {
-                    // (what it still has to pass on goes there)
-                    k.mutex.lockUncancelable(files.io);
-                    k.led = gpa.dupe(u8, to) catch "";
-                    k.mutex.unlock(files.io);
+                    k.passesTo(to);
                     k.remember(x.plan);
-                    k.gone.store(true, .release);
                     return k.work.removed(k.work);
                 }
                 if (!x.plan.copies.map.contains(k.name)) {
                     // (without a log it would begin anew, if it is the only one that its file names)
+                    k.passesTo(to);
                     k.remember(x.plan);
                     return k.work.spare(k.work);
                 }
@@ -1775,6 +1772,14 @@ pub const Cluster = struct {
 
     pub fn isGuest(k: *Cluster) bool {
         return k.guest.load(.acquire);
+    }
+
+    // This server has no copy any more: what it still has to pass on goes there.
+    fn passesTo(k: *Cluster, to: []const u8) void {
+        k.mutex.lockUncancelable(files.io);
+        k.led = gpa.dupe(u8, to) catch "";
+        k.mutex.unlock(files.io);
+        k.gone.store(true, .release);
     }
 
     // The address of the one that leads, or "".

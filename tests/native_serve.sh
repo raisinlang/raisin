@@ -12,7 +12,7 @@ for x in "$@"; do
     --descriptor_set=*|--globalreassign|--recursion|--starlarkcompat) build="$build $x" ;;
     --journal=*) journal=$x ;;
     # (what asks the servers of a cluster, or only reads a journal, isn't served)
-    --servers|--load|--balance=now|--divide=*|--remove=*|--failover*|--independent-by=check*) exec "$root/bin/raisin" serve "$@" ;;
+    --servers|--load|--balance=now|--%balance=*|--divide=*|--remove=*|--failover*|--independent-by=check*) exec "$root/bin/raisin" serve "$@" ;;
     --*) ;;
     *) file=$x ;;
   esac

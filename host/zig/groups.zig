@@ -822,7 +822,7 @@ pub const Front = struct {
         try argv.append(a, if (!f.web) "--addr=none" else try with(a, "--addr=unix:", g.near.path));
         if (f.calls) try argv.append(a, try with(a, "--grpc=unix:", g.grpc_path));
         try argv.append(a, if (f.journal.len > 0) try std.fmt.allocPrint(a, "--journal={s}.group{d}", .{ f.journal, g.number }) else "--journal=none");
-        if (!native) try argv.append(a, f.o.program);
+        try argv.append(a, if (native) try with(a, serve.AT, f.o.at) else f.o.program);
         // (one that was here before may have left them)
         for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
         const child = std.process.spawn(files.io, .{ .argv = argv.items, .stdin = .pipe, .stderr = .pipe, .pgid = 0 }) catch |e| return f.failed("group {d} can't be started: {s}", .{ g.number, files.why(e) });

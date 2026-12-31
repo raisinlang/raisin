@@ -75,7 +75,7 @@ else
 const NO_PROMPT = "{\"error\": \"this server can't answer: a question is compiled, and a server that raisin build made has no compiler. `raisin serve` has\"}";
 
 const MAKE = "--%upgrade";
-const AT = "--%at=";
+pub const AT = "--%at=";
 const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
 
@@ -638,6 +638,12 @@ pub const Serve = struct {
         if (n <= 0) return error.InputOutput;
         var given = std.mem.splitScalar(u8, std.mem.trimEnd(u8, buf[0..@intCast(n)], "\x00"), 0);
         while (given.next()) |y| if (!starts(u8, y, On.OPTION)) try argv.append(a, try a.dupeSentinel(u8, y, 0));
+        if (native) {
+            const had = for (argv.items) |y| {
+                if (starts(u8, std.mem.span(y.?), AT)) break true;
+            } else false;
+            if (!had) try argv.append(a, try a.dupeSentinel(u8, try with(a, AT, try where(a, &s.o)), 0));
+        }
         try argv.append(a, null);
         var env: std.ArrayList(?[*:0]const u8) = .empty;
         var it = files.environ.iterator();

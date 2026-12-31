@@ -979,8 +979,11 @@ pub fn joins(a: Allocator, o: clusters.Options, program: []const u8, journal: []
     var why: []const u8 = "";
     const f = clusters.File.read(a, try clusters.fileOf(a, o, program), &why) catch return false; // (it is said later)
     const key = f.key orelse return false;
-    const at = if (o.join.len > 0) clusters.addresses(a, o.join) catch return false else f.join;
-    const own = if (o.address.len > 0) o.address else clusters.ownOf(at) orelse return false;
+    const given = if (o.join.len > 0) clusters.addresses(a, o.join) catch return false else f.join;
+    const own = if (o.address.len > 0) o.address else clusters.ownOf(given) orelse return false;
+    // (one that has no copy knows more of them: those given may be away)
+    const known = clusters.addresses(a, files.read(a, try std.fmt.allocPrint(a, "{s}.copies/others", .{journal})) catch "") catch &.{};
+    const at = try std.mem.concat(a, []const u8, &.{ given, known });
     var pool = clusters.Pool{};
     var n: usize = 0;
     while (true) : (n += 1) {

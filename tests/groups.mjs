@@ -93,8 +93,8 @@ if (all.length < 50) bad(`too few orders: ${all.length}`);
 // a group that ends ends the server, which would lack its symbols
 const children = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
   try {
-    const [, name, parent] = readFileSync(`/proc/${p}/stat`, "utf8").match(/^\d+ \((.*)\) \S+ (\d+)/);
-    return name === "raisin" && Number(parent) === split.proc.pid;
+    const [, parent] = readFileSync(`/proc/${p}/stat`, "utf8").match(/^\d+ \(.*\) \S+ (\d+)/);
+    return Number(parent) === split.proc.pid && readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--%group=");
   } catch {
     return false;
   }

@@ -17,7 +17,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Server, symbols, raisin, serve as own } from "./groups/exchange.mjs";
+import { Server, symbols, native, raisin, serve as own } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups_upgrade";
@@ -155,7 +155,7 @@ await right("before", one, 1);
 step("started, and 20 orders");
 const before = releases(one, 3);
 const wrong = await one.upgrade(put(one.files, 9, { fee: "order.price * 2" }));
-if (wrong.code !== 1 || !wrong.text.includes("Not upgraded: all groups go on as before.")) bad(`what can't take its place: ${JSON.stringify(wrong)}`);
+if (wrong.code !== 1 || !wrong.text.includes(native ? "not built" : "Not upgraded: all groups go on as before.")) bad(`what can't take its place: ${JSON.stringify(wrong)}`);
 same("the releases after a refusal", releases(one, 3), before);
 step("refused");
 let said = await one.upgrade(put(one.files, 2), "--upgrade=check");
