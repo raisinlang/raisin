@@ -1,6 +1,6 @@
 # Clusters without Go
 
-**Status: steps 1 to 5 are built: one group with backups, upgraded and rolled back without a stop, and groups on one server and on several, by `bin/raisin serve`. Upgrades of groups are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: steps 1 to 6 are built, but for upgrades of groups: one group with backups, upgraded and rolled back without a stop, and groups on one server and on several, by `bin/raisin serve`. Upgrades of groups are next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
