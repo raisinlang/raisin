@@ -26,20 +26,22 @@ In the examples, `d` is a dict, and `v` is a variable that may be None, as after
 
 ## Where a None comes from
 
-| | None when |
-| --- | --- |
-| `None`, or a function that returns nothing | Always |
-| `d.get(k)` | There is no such key |
-| An operation on a None | Always |
-| A row, as in `order.qty` or `customer[k].name` | There is no such row |
-| A trigger | It didn’t fire in this update |
-| An operation that fails: `d[k]`, `l[9]`, `1 / n`, `int(s)`, `fail(…)` | In a reactive program, at startup and during an update |
-| A value of type `Any`, such as an entry of decoded JSON | Unknown, so the checker takes it to be possible |
+- the `None` literal
+- a function that calls `return` without parameters, or that ends without a `return`
+- `d.get(k)`, if there is no such key
+- an operation on a None
+- a row that isn’t there, as in `order.qty` or `customer[k].name`
+- a trigger that didn’t fire in this update
+- in a reactive program, an operation that fails: `1 / 0`, `int(s)` of a text such as
+  `"abc"`, looking up an absent entry in a dict or list, or `fail(…)`
+- maybe, a value of type `Any`, such as an entry of decoded JSON: the checker can’t know, so it
+  asks for the same as if it may be None
 
-An operation that can’t fail is a `T`, not a `T | None`: `a / 2`, or `l[0]` after `if l:`.
+An operation that can’t fail has a type `T` (as opposed to a type `T | None`): `a / 2`, or
+`l[0]` after `if l:`.
 
 In a program without reactive variables, an operation that fails ends the program, so there
-its type is `T`. A float that would be infinite or NaN is such a failure, but one that is too
+it has a type `T`. A float that would be infinite or NaN is such a failure, but one that is too
 large isn’t in the type in a reactive program either.
 
 ## Testing for one, and replacing it
@@ -48,11 +50,12 @@ large isn’t in the type in a reactive program either.
   knows: in `if v is not None:`, `v` is a `T`. `type(v) == "NoneType"` does the same, and is
   the way to write a test that [Starlark allows too](#compared-with-starlark-and-python).
 - **`v ?? y`** is `v`, or `y` if `v` is None. Only a None is replaced: `0 ?? 1` is 0.
-- **`v ?? None`** changes nothing. It says that a None is meant.
+- **`v ?? None`** runs the same as `v`. It just tells the type checker that None is really
+  intended.
 - **`provenance(v)`** lists where a None started and what it passed through.
 
 `v == None` is refused, because it would always be None. So is any other operation on a
-`None` that is written out.
+`None` literal.
 
 ## Handling it once
 
@@ -89,25 +92,27 @@ def size(l):                    # size(v) is refused
     for a in l: …
 ```
 
-**An `Any` is held to the same.** Say `o` is a dict, never None itself, whose entries are
-`Any`, so that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes
-the entry on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`.
-If `o` itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
+**An `Any` is held to the same.** Say `o` is a non-None dict whose entries are `Any`, so
+that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes the entry
+on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
+itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
 
 ## Expressions
 
-| | |
-| --- | --- |
-| `v + 1`, `-v`, `v < 1`, `v == 1`, `not v` | None |
-| `v.name`, `v[0]`, `v()`, `v.upper()` | None |
-| `len(v)`, `int(v)`, `",".join(v)` | None |
-| `[a for a in v]`, `[a for a in l if v]`, `1 if v else 2` | None |
-| `[1, None] == [1, 2]`, `max([1, None])`, `sorted([1, None])` | None: the comparison or the builtin comes upon the None inside |
+Examples of operations on None which are None:
+
+- `v + 1`, `-v`, `v < 1`, `v == 1`, `not v`
+- `v.name`, `v[0]`, `v()`, `v.upper()`
+- `len(v)`, `int(v)`, `",".join(v)`
+- `[a for a in v]`, `[a for a in l if v]`, `1 if v else 2`
+- `[1, None] == [1, 2]`, `max([1, None])`, `sorted([1, None])`: the comparison or the builtin
+  comes upon the None inside
 
 ### `and`, `or`, `any` and `all`
 
-`and` and `or` go from left to right and stop when the answer is known. A None that they
-come to is the result.
+Raisin short-circuits logical evaluation, like Python and most imperative languages: `and`
+and `or` go from left to right and stop when the answer is known. If they arrive at a None,
+then the answer is None.
 
 | | |
 | --- | --- |
@@ -127,17 +132,18 @@ In a relation’s `on`, `and` and `or` have [a rule of their own](joins.md#and-a
 In Starlark or Python, a None given for some options means “not given”. For a `v` that
 may be None that hides a missing value, so it is refused there, inside an expression too:
 
-| Refused | Where a None would mean |
-| --- | --- |
-| `l[:v]`, `l[v:]`, `l[::v]` | From the start, to the end, or each one |
-| `s.find("c", v)`, and the start and end of `rfind`, `index`, `rindex`, `count`, `startswith`, `endswith` | The whole text or list |
-| `s.split(v)`, `s.rsplit(v)` | At white space |
-| `s.strip(v)`, `s.lstrip(v)`, `s.rstrip(v)` | White space (Python only) |
-| `sorted(l, key = v, reverse = v)`, `min` and `max` with `key = v`, `s.splitlines(v)`, `print(sep = v)` | The default (Python only) |
+| Refused | What a None would mean | How to get that |
+| --- | --- | --- |
+| `l[:v]`, `l[v:]`, `l[::v]` | To the end, from the start, each one | `l[:v ?? None]` |
+| `s.find("c", v)`, and the start and end of `rfind`, `index`, `rindex`, `count`, `startswith`, `endswith` | The whole text or list | `s.find("c", v ?? None)` |
+| `s.split(v)`, `s.rsplit(v)` | At white space | `s.split(v ?? None)` |
+| `s.strip(v)`, `s.lstrip(v)`, `s.rstrip(v)` | White space (Python only) | `s.strip(v ?? " \t\r\n")` |
+| `sorted(l, key = v)`, and `key` of `min` and `max` | The elements themselves (Python only) | `key = v ?? (lambda a: a)` |
+| `sorted(l, reverse = v)`, `s.splitlines(v)` | False (Python only) | `reverse = v ?? False` |
+| `print(sep = v)` | A space (Python only) | `sep = v ?? " "` |
 
-A default makes it a value: `rows[:limit ?? 10]`. In the first three rows a None that is
-meant is fine, and means “not given” as in Starlark: `s.split(None, 1)`,
-`rows[:limit ?? None]`.
+Another default works as well: `rows[:limit ?? 10]`. The first three rows take a None that is
+meant, as Starlark does, so `s.split(None, 1)` is fine too.
 
 The default of `d.get(k, v)`, `d.pop(k, v)`, `d.setdefault(k, v)` and `getattr(a, n, v)`
 isn’t such an option. It is a value that is passed on.
@@ -194,19 +200,19 @@ None. In `l[v]`, for a list, `v` is a position and not an element, so that is No
 
 ## In a reactive program
 
-Startup is a transaction, and so is each update.
+Each update is a **transaction**, and so is code executed on startup.
 
-- **An error becomes a None** that carries it: the expression that failed is None, or, if a
-  statement failed, the call of its function. The computation goes on, and `??` can replace
-  that None as any other.
-- **A reactive variable, or a field of a row, needs a value**, as data does:
-  `total: v ?? 0`, or `total: v ?? None` if a None is meant.
+- **An error becomes a None** that carries it: an expression which fails is None, and a statement
+  which fails causes its enclosing function call to be None. The computation goes on, and `??`
+  can replace that None as any other.
+- **A reactive variable, or a field of a row, needs a value**, [as data
+  does](#in-data): `total: v ?? 0`, or `total: v ?? None` if a None is meant.
 - **An unhandled None can’t stay.** The types show nearly all of them. If a transaction
   would still leave one in a reactive variable, a row or a global, or write it to a file, it
   is undone as a whole, and what went wrong is reported.
 - **In a variable of its own, a None that is waiting may stay:** for a row that isn’t there
   yet, or a trigger that hasn’t fired. The variable is worked out again when that comes. A
-  row is data and isn’t, so its fields need a `??`.
+  regular row is data and isn’t waiting, so its fields need a `??`.
 - **A missing row in `on`** means “not known yet”.
 
 The last two are explained in [joins.md](joins.md#where-a-none-may-stand).
@@ -230,7 +236,6 @@ which that would show, by asking for a `??`, which Starlark and Python don’t h
 
 These differences are left:
 
-- **What `print` and `fail` show** ([below](#addendum-diagnostics)).
 - **Failing later, or not at all.** Where `v + 1` ends the program in Starlark, Raisin goes
   on, and the None matters only if it is used.
 - **How a test for a None is written.** Starlark has no `is`, and Raisin refuses `v == None`.
@@ -241,6 +246,13 @@ These differences are left:
       total += v      # the checker knows that v isn’t None here
   ```
 - **Floats** that are too large are infinite in Starlark, and a failure in Raisin.
+- **What `print` and `fail` show:**
+
+  | | Starlark and Python | Raisin |
+  | --- | --- | --- |
+  | `print(v == 1)`, `print("found: " + str(v == 1))` | `False` | `None` |
+  | `print(v or 1)` | `1` | `None` |
+  | `print(v + 1)` | Fails | `None` |
 
 Starlark has no type checker. Python’s, such as mypy and Pyright, also write `T | None` and
 learn from `is not None`, but differ in this:
@@ -252,14 +264,6 @@ learn from `is not None`, but differ in this:
 | `[v]` | A list whose elements may be None | Refused, unless it says `v ?? None` |
 | `d[k]`, `l[i]`, `a / b` | A `T`: that it can fail isn’t in the type | A `T \| None` in a reactive program, unless it can’t fail |
 
-## Addendum: diagnostics
-
-| | Starlark and Python | Raisin |
-| --- | --- | --- |
-| `print(v == 1)`, `print("found: " + str(v == 1))` | `False` | `None` |
-| `print(v or 1)` | `1` | `None` |
-| `print(v + 1)` | Fails | `None` |
-
 ## Steps
 
 What is left to build, about medium in all. A step is taken out once it is done.
@@ -269,8 +273,8 @@ What is left to build, about medium in all. A step is taken out once it is done.
    without a `??`.
 2. **Storing a key:** `d[v] = 1` and `d.setdefault(v, 1)` need a `??`.
 3. **`any` and `all`** as chains of `or` and `and`.
-4. **Options of builtins:** the checker refuses a possible None in all of them, and a slice
-   takes one that is meant as “not given”.
+4. **Options of builtins:** the checker refuses a possible None in all of them, and `?? None`
+   works where the table says so, also in a slice.
 5. **`Any`:** one that is stored needs a `??`, and so does what an operation on one gives where
    it is stored or returned, also when the `Any` is a function’s result.
 6. **Text:** `str(v)`, `repr(v)`, `.format(v)` and `"%s" % v` are `str | None`, and
