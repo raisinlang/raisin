@@ -419,6 +419,7 @@ pub const Serve = struct {
     ledger: ?*load.Ledger = null, // null: nothing is kept, or the server in front does it
     readers: ?*Readers = null, // that make pages too
     conf: []const u8 = "", // what serve.ray was started with
+    ran: []const u8 = "", // the release that this is of ("": it is starting)
     began_at: i64 = 0,
 
     // of several copies of the server (cluster.zig)
@@ -701,13 +702,20 @@ pub const Serve = struct {
         if (!native) if (s.readers == null and s.o.readers > 0) {
             s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
         };
+        s.ran = "";
         s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
         if (s.readers) |r| r.starts_();
         _ = try s.call("start", .{config});
+        s.ran = try s.runsNow();
         if (s.readers) |r| {
             s.afterwards();
             try r.started(s.conf);
         }
+    }
+
+    // (another copy's journal can be there before the program is started from it)
+    fn runsNow(s: *Serve) ![]const u8 {
+        return if (s.o.journal.len == 0) "" else std.mem.trim(u8, files.read(s.a, try with(s.a, s.o.journal, ".releases/current")) catch "", " \n");
     }
 
     fn mend(s: *Serve) !void {
@@ -954,6 +962,7 @@ pub const Serve = struct {
         const keeps_ = if (s.cluster) |k| k.copies.?.keeps.load(.acquire) else false;
         if (keeps_) {
             s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
+            s.ran = try s.runsNow();
             try s.cluster.?.keepsFrom();
             s.seen = s.cluster.?.given.load(.acquire);
             if (s.grpc) |g| g.health.knows(try g.services(a), true);
@@ -1516,8 +1525,10 @@ pub const Serve = struct {
     // At the paths of groups.zig's, which only that process asks for.
     fn inside(s: *Serve, a: Allocator, r: *const web.Request) !?web.Answer {
         const what = r.path[groups.INSIDE.len..];
-        if (eql(u8, what, "config")) return .{ .body = try a.dupe(u8, s.conf) };
-        if (eql(u8, what, "methods")) return .{ .body = if (s.grpc != null) s.set else "" };
+        if (eql(u8, what, "config") or eql(u8, what, "methods")) {
+            const ran = try a.dupe(web.Header, &.{.{ .name = groups.RAN, .value = try a.dupe(u8, s.ran) }});
+            return .{ .headers = ran, .body = if (what[0] == 'c') try a.dupe(u8, s.conf) else if (s.grpc != null) s.set else "" };
+        }
         if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");
         const want = try std.json.parseFromSliceLeaky(Want, a, r.body, .{});
         for (want[1]) |x| if (!@import("readers.zig").asks(x)) return try web.Answer.text(a, 400, "only a component can be asked");

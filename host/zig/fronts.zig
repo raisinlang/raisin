@@ -675,7 +675,7 @@ pub const Fronts = struct {
         while (true) : (pause(50)) {
             const l = x.now().?;
             if (x.opened.load(.acquire)) x.f.takesKeys(gpa, l.split) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
-            if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
+            if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| if (e != error.NotYet) say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
             for (x.f.groups) |*g| {
                 const p = l.groups[g.number - 1];
                 if (!isIn(p.copies, x.k.address) or x.f.hasChild(g)) continue;

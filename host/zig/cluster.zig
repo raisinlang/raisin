@@ -1034,6 +1034,7 @@ pub const Cluster = struct {
         if (log == null) {
             files.remove(try with(a, k.dir, "/" ++ ADOPTED));
             files.remove(try with(a, k.dir, "/release"));
+            files.remove(try with(a, k.dir, "/kept"));
             // (without a log it is another copy than before: it may have voted)
             var b: [4]u8 = undefined;
             files.io.random(&b);
@@ -1089,6 +1090,8 @@ pub const Cluster = struct {
         }
         const n = fit(gpa, log, k.journal, &cut) catch |e| return if (e == error.Shorter) k.failed("{s} holds less than the copies' log says: is it another journal? (Remove it and {s}, and this copy gets the others')", .{ k.journal, k.dir }) else e;
         if (cut) say("copies: {s} ended with what was never agreed on, or not all of it was on disk: it gets those lines from the copies' log", .{k.journal});
+        // (where that ends now, also if it is another's journal: cut to where the former one ended, it would lack lines)
+        if (kept.len > 0) try k.isKept(if (files.stat(k.journal)) |st| st.size else 0);
         k.given.store(n, .release);
         k.owes = for (log.entries.items[@intCast(n - log.base.n)..]) |e| {
             if (e.kind == .line or e.kind == .adopt) break true;

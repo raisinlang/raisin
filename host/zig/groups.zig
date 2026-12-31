@@ -46,6 +46,7 @@ const starts = std.mem.startsWith;
 pub const GROUP = "--%group=";
 /// The paths at which a group answers the server in front, and no one else.
 pub const INSIDE = "/%group/";
+pub const RAN = "raisin-release"; // (a header) the release that what is asked there is of
 /// What a group says of the services that it has, to that server.
 pub const SERVES = "raisin: %serves ";
 
@@ -472,7 +473,7 @@ pub const Front = struct {
         };
         f.health.knows(services.items, true);
         if (f.among) |x| x.opened.store(true, .release);
-        f.release = f.releaseOf(a, &f.groups[n - 1]);
+        if (!f.web) f.release = f.releaseOf(a, &f.groups[n - 1]);
         if (journal.len > 0 and !o.play) f.switches = live.Listener.start(a, journal, &f.switcher) catch |e| blk: {
             say("warning: --upgrade and --rollback will need the server stopped: {s}", .{files.why(e)});
             break :blk null;
@@ -1166,21 +1167,31 @@ pub const Front = struct {
     /// The last of the groups runs that release now, and so all do: the pages are made with that one's.
     pub fn follows(f: *Front, release: []const u8) !void {
         if (release.len == 0 or eql(u8, release, f.release) or h2.clock() - f.tried < 2000) return;
-        const first = f.release.len == 0;
         const own = try gpa.dupe(u8, release);
-        if (!first) {
-            f.tried = h2.clock();
-            const g = &f.groups[f.groups.len - 1];
-            const set = (try f.fromLeader(f.a, g, "methods")).body;
-            const keys = if (set.len > 0) blk: {
-                const methods = (proto.Pool.init(f.a, set) catch return f.failed("its descriptor set can't be read", .{})).methods;
-                break :blk try Keys.of(f.a, f.keysNow().split, methods, &f.why);
-            } else f.keysNow();
-            if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
-            f.setKeys(keys);
-            f.tried = 0;
-        }
+        f.tried = h2.clock();
+        const g = &f.groups[f.groups.len - 1];
+        // (that server can have the release already, and not run it yet)
+        const set = (try f.ofRelease(f.a, g, "methods", release)).body;
+        _ = try f.ofRelease(f.a, g, "config", release);
+        const keys = if (set.len > 0) blk: {
+            const methods = (proto.Pool.init(f.a, set) catch return f.failed("its descriptor set can't be read", .{})).methods;
+            break :blk try Keys.of(f.a, f.keysNow().split, methods, &f.why);
+        } else f.keysNow();
+        if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
+        f.setKeys(keys);
+        f.tried = 0;
         f.release = own;
+    }
+
+    fn ofRelease(f: *Front, a: Allocator, g: *Group, comptime what: []const u8, release: []const u8) !web.Answer {
+        const got = try f.fromLeader(a, g, what);
+        return if (eql(u8, ranOf(&got), release)) got else error.NotYet;
+    }
+
+    fn ranOf(got: *const web.Answer) []const u8 {
+        return for (got.headers) |h| {
+            if (std.ascii.eqlIgnoreCase(h.name, RAN)) break h.value;
+        } else "";
     }
 
     fn fromLeader(f: *Front, a: Allocator, g: *Group, comptime what: []const u8) !web.Answer {
@@ -1211,6 +1222,7 @@ pub const Front = struct {
         const a = f.a;
         const n = @max(f.o.readers, 1);
         const got = f.fromLeader(a, &f.groups[f.groups.len - 1], "config") catch return f.failed("group {d} can't be reached", .{f.groups.len});
+        f.release = ranOf(&got);
         var conf = try std.json.parseFromSliceLeaky(Value, a, got.body, .{ .parse_numbers = false });
         // (as a group's, but that it runs nothing)
         for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes" }) |k| _ = conf.object.orderedRemove(k);
