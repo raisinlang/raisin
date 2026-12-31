@@ -419,10 +419,27 @@ def _return(e, ins):
 def _pos(e, ins):
     e["tag"] = ins[3] + 1
 
+_TAG = 1 << 20
+
+def _frame_id(name):
+    """What stands for the function name in a quick unit's marks: the same after an edit elsewhere."""
+    return (hash(name) & 0x3fffffff) | 0x40000000
+
 def _called(e, f, sig, more):
     args = _popn(e, len(sig["params"]))
     given = ", ".join([a[0] for a in args])
     text = "%s(%s)" % (f, given)
+    if e["z"]["quick"]:
+        if sig["results"]:
+            _put(e, text, sig["results"][0], _uses(args) + more)
+        else:
+            _line(e, text + ";", _uses(args) + more)
+        if e["frame"] >= 0:
+            if e["tag"] > 0 and e["first"][0] == 0:
+                e["first"][0] = e["tag"]
+            _line(e, "asm volatile (\"cmpl $%d, %%%%esp\\ncmpl $%d, %%%%esp\" ::: .{ .cc = true });" % (_frame_id(e["fname"]), _TAG + e["tag"] - e["first"][0] if e["tag"] > 0 else 2 * _TAG))
+        e["tag"] = 0
+        return
     if e["frame"] >= 0:
         text = "@call(.never_inline, %s, .{ %s })" % (f, given)
         _line(e, "own.before();")
@@ -769,7 +786,7 @@ def _render_lines(lines, used):
             used[n] = True
     return out
 
-def _function(z, lay, name, params, results, locals, code, frame, index):
+def _function(z, lay, name, params, results, locals, code, frame, index, fname = "", first = None):
     """The Zig function name, and those of its try bodies."""
     ltypes = [t for _, t in params] + [t for _, t in locals]
     names = {}
@@ -791,7 +808,7 @@ def _function(z, lay, name, params, results, locals, code, frame, index):
         "locals": names, "ltypes": ltypes, "in_place": in_place, "params_used": {},
         "at": "c.L" if has_try else "L",
         "frame": index if frame else -1,
-        "extra": [],
+        "extra": [], "fname": fname, "first": first if type(first) == "list" else [0],
     }
     _open(e, "fn", res, "")
     _run(e)
@@ -846,6 +863,96 @@ def _piece(slot, name):
     return ("const %s = own.piece(%d, \"%s\", b%s);\ncomptime {\n    own.publish(%d, \"%s\", &b%s);\n}\n" %
             (name, slot, name, name, slot, name, name))
 
+def _quick_base(m):
+    """What a quick unit calls and reads of the base, by its names there."""
+    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst base = @import(\"base\");\n"]
+    n = len(m["imports"])
+    for ename, kind, i in m["exports"]:
+        if kind == 0:
+            f = m["funcs"][i - n]
+            ps = [_zt(t) for _, t in f["params"]]
+            out.append("export fn @\"q %s\"(%s) %s {\n    return base.exports.@\"%s\"(%s);\n}\n" % (
+                ename, ", ".join(["p%d: %s" % (j, p) for j, p in enumerate(ps)]), _zt(f["results"][0]) if f["results"] else "void", ename, ", ".join(["p%d" % j for j in range(len(ps))])))
+        elif kind == 3:
+            out.append("export const @\"q %s\": *%s = base.exports.@\"%s\";\n" % (ename, _zt(m["globals"][i]["type"]), ename))
+    return out
+
+def _quick_source(m):
+    """Module m, compiled against a base, for a Zig compiler that stays and is given one program
+    after another, as edits of one file (host/zig/native/quick/): names, and what stands for a place
+    in the source, change as little as can be from one to the next. What is large or
+    slow is in the base and rt, which LLVM compiled."""
+    lay = _layout(m)
+    funcs = {}
+    taken = {}
+    out = ["// Made by Raisin's compiler (lib/zig.ray).\nconst rt = @import(\"rt\");\n"]
+
+    def named(kind, name):
+        z = kind + _word(name)
+        for i in range(1000):
+            if z not in taken:
+                break
+            z = kind + _word(name) + "_%d" % i
+        taken[z] = True
+        return z
+
+    for f in m["imports"]:
+        sig = m["types"][f["type"]]["comp"]
+        z = named("b_", f["field"])
+        out.append("const %s = @extern(*const %s, .{ .name = \"q %s\" });\n" % (z, _fn_type(sig), f["field"]))
+        funcs[f["name"]] = (z, sig)
+    for f in m["funcs"]:
+        funcs[f["name"]] = (named("f_", f["name"]), {"params": [t for _, t in f["params"]], "results": f["results"]})
+    globals_ = {}
+    for gname, t, _ in m["global_imports"]:
+        z = named("bg_", gname)
+        out.append("const %s = @extern(*const *%s, .{ .name = \"q g %s\" });\n" % (z, _zt(t), gname))
+        globals_[gname] = (z + ".*.*", t)
+    for g in m["globals"]:
+        globals_[g["name"]] = (named("g_", g["name"]), g["type"])
+    data = {}
+    for i, (dname, bytes) in enumerate(m["data"]):
+        data[dname] = "d%d" % i
+        out.append("const d%d = %s.*;\n" % (i, _string(bytes)))
+    for cname, bytes in m["customs"]:
+        if cname in ("raisin.debug", "raisin.pos"):
+            out.append("pub const %s = %s;\n" % (_word(cname), _string(bytes)))
+    z = {"funcs": funcs, "globals": globals_, "data": data, "unit": "main", "quick": True}
+    inits = [[]]
+    for g in m["globals"]:
+        name, t = globals_[g["name"]]
+        init = instructions(g["init"])
+        start = "0"
+        if len(init) == 1 and init[0][0] in ("i32.const", "i64.const"):
+            start = str(init[0][3])
+        elif len(init) != 1 or init[0][0] != "ref.null":
+            if len(inits[-1]) > 500:
+                inits.append([])
+            inits[-1].extend(init)
+            inits[-1].append(("global.set", g["name"], "", 0, _NONNULL, _NONNULL))
+        out.append("var %s: %s = %s;\n" % (name, _zt(t), start))
+    for i, code in enumerate(inits):
+        out.append(_function(z, lay, "init%d" % i, [], [], [], code, False, -1))
+    frames = []
+    ids = {}
+    n = len(m["imports"])
+    for i, f in enumerate(m["funcs"]):
+        shown = m["frames"].get(f["name"], False)
+        first = [0]
+        out.append(_function(z, lay, funcs[f["name"]][0], f["params"], f["results"], f["locals"], f["body"], shown, n + i, f["name"], first))
+        if shown:
+            k = _frame_id(f["name"])
+            if k in ids:
+                fail("zig: %s and %s have the same number" % (f["name"], ids[k]))
+            ids[k] = f["name"]
+            frames.append("%d, %d, %d,\n" % (k, n + i, first[0]))
+    out.append("pub const frames = [_]u32{\n" + "".join(frames) + "};\n")
+    out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\n")
+    for ename, kind, i in m["exports"]:
+        if kind == 0 and ename == "main":
+            out.append("pub const main = %s;\n" % funcs[m["funcs"][i - n]["name"]][0])
+    return out
+
 def zig_source(m, unit):
     """The Zig source of module m: a list of strings. unit: its name (own.zig).
 
@@ -853,6 +960,10 @@ def zig_source(m, unit):
     all of it, but of the functions that aren't small, each has some (native.zig
     leaves out the others' code), and calls the others'. A small one is in each part that calls it, so that it
     can be built into its callers."""
+    if unit == "base.quick":
+        return _quick_base(m)
+    if unit == "main.quick":
+        return _quick_source(m)
     lay = _layout(m)
     funcs = {}  # name -> (Zig's name, its signature)
     linked = any([f["module"] == "base" for f in m["imports"]])
@@ -886,7 +997,7 @@ def zig_source(m, unit):
     data = {}
     for i, (dname, _) in enumerate(m["data"]):
         data[dname] = "d%d" % i
-    z = {"funcs": funcs, "globals": globals_, "data": data, "unit": unit}
+    z = {"funcs": funcs, "globals": globals_, "data": data, "unit": unit, "quick": False}
     for dname, bytes in m["data"]:
         out.append("const %s = %s.*;\n" % (data[dname], _string(bytes)))
     if linked:
