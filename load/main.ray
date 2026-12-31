@@ -1,10 +1,17 @@
-# main.ray — how a host asks report.ray (raisin serve --load; host/zig/load.zig).
+# main.ray — how a host asks report.ray and balance.ray (raisin serve --load and --balance=now; host/zig/load.zig,
+# balance.zig).
 
 load("../system/host.ray", "entry")
+load("balance.ray", "moves_text", "next_change")
 load("report.ray", "load_text")
 
-def _text(_state, sources, about, away, now, zone):
-    return {"text": load_text(sources, about, away, now, zone)}, ""
+def _text(_state, sources, about, away, now, zone, cluster, rooms):
+    """cluster: what several servers agreed on (balance.ray's state), or None."""
+    moves = moves_text(cluster, sources, rooms, now, zone) if cluster is not None else ""
+    return {"text": load_text(sources, about, away, now, zone) + moves}, ""
+
+def _next(_state, sources, cluster, rooms, now, when):
+    return next_change(cluster, sources, rooms, now, when), ""
 
 # (the host keeps what test_catch is given: system/host.ray's entry)
-_kept = test_catch(entry({"text": _text}))
+_kept = test_catch(entry({"text": _text, "next": _next}))

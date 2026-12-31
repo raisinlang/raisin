@@ -60,6 +60,9 @@ raft                 together  bin/raisin --recursion tests/raft.ray
 
 # Which servers get which groups (cluster/placing.ray), in made-up clusters that servers join and leave.
 placing              together  bin/raisin --recursion tests/placing.ray
+# How a program's copies move between servers (cluster/servers.ray), and what is to move by load (load/balance.ray), in made-up clusters.
+moves                together  bin/raisin --recursion tests/moves.ray
+balancing            together  bin/raisin --recursion tests/balance.ray
 
 # What servers note of how busy they are.
 load                 together  node tests/load.mjs
@@ -147,8 +150,11 @@ groups_related_servers alone   node tests/groups_related_servers.mjs
 groups_file          alone     node tests/groups_file.mjs
 # Two servers share groups; one hands over by hand, and then is lost.
 groups_failover      alone     node tests/groups_failover.mjs
-# All groups upgraded and rolled back, on one server and several, with kills on the way.
+# A server stays away for long: others get what it had.
 groups_lost          alone     node tests/groups_lost.mjs
+# Work moves to servers that have room.
+balance              alone     node tests/balance.mjs
+# All groups upgraded and rolled back, on one server and several, with kills on the way.
 groups_upgrade       alone     node tests/groups_upgrade.mjs
 # A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs

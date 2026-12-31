@@ -59,7 +59,7 @@ def _arrange(state, r, now):
     """The plan that the copies are to agree on now in place of the last, or None: it stays."""
     plan = state["plan"]
     new = plan
-    for what, text, n in state["asks"]:
+    for what, text, n, move in state["asks"]:
         if what == "leaves":
             state["leaving"][text] = now + LEAVES
         elif what == "ready":
@@ -68,7 +68,7 @@ def _arrange(state, r, now):
             state["lead"] = text
             state["lead_by"] = now + LEAVES
         else:
-            new = asked(new, what, text, n)
+            new = asked(new, what, text, n, move)
     state["asks"] = []
     if now > state["lead_by"]:
         state["lead"] = ""
@@ -84,6 +84,7 @@ def _go(state, now, events, plan):
     happened. plan: the log's last, or None if it is the same as before."""
     r = state["raft"]
     if plan is not None:
+        plan = {"balance": True, "moves": [], "wants": []} | plan
         state["plan"] = plan
         r["patient"] = r["me"] in plan["keeps"]
         state["ready"] = {name: is_ for name, is_ in state["ready"].items() if name == r["me"] or name not in plan["keeps"]}
@@ -104,7 +105,7 @@ def _go(state, now, events, plan):
         elif what == "force":
             forced = r["role"] != LEADER
         else:
-            state["asks"].append((what, text, n))
+            state["asks"].append((what, text, n, m if what == "move" else None))
     tick(r, now)
     new = None
     if forced and r["role"] != LEADER:
@@ -143,8 +144,8 @@ def _next_list(_state, current, members, reports, lost, calm):
     new, gone = next_list(current, members, reports, lost, calm)
     return {"list": new, "gone": gone}, ""
 
-def _asked_list(_state, current, reports, what, value, n, was):
-    new, why = asked_list(current, reports, what, value, n, was)
+def _asked_list(_state, current, reports, what, value, n, was, move):
+    new, why = asked_list(current, reports, what, value, n, was, move)
     return {"list": new, "why": why}, ""
 
 def _list_text(_state, current, reports, options, since):

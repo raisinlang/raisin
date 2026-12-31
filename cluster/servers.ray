@@ -8,6 +8,10 @@
 #   replace_after  how many ms one with a copy can be away until another gets one in its place, or 0: for ever
 #   copies    {name: whether it has a vote, or what counts waits for it (raft.ray's VOTES, STEP)}
 #   keeps     those of them that only keep the journal: their programs don't run
+#   balance   whether what the servers do goes to one with room (--balance)
+#   moves     the changes that were made for that (moves.ray)
+#   wants     the addresses that are to have a copy, as balancing said: the one that is to lead first, then the one that is to run the program too;
+#             or [], once that is so
 #   full      where the program is to run besides the one that leads: an address, "" (any of them) or "*" (all)
 #
 # With three copies or more, all have a vote, so another leads if the one that does fails.
@@ -18,6 +22,7 @@
 # have what is to be worked through, which costs next to nothing. If one of these has to lead, as it is the only one
 # left, it starts the program first, from the last state that was saved.
 
+load("moves.ray", "moved")
 load("raft.ray", "HEARS", "STEP", "VOTES")
 
 NEAR = 200  # how many entries a copy may lack that is to have a vote
@@ -25,8 +30,8 @@ NEAR = 200  # how many entries a copy may lack that is to have a vote
 def _address(name):
     return name.partition("#")[0]
 
-def asked(plan, what, value, n):
-    """The plan, once somebody asked for that."""
+def asked(plan, what, value, n, move = None):
+    """The plan, once somebody asked for that. move: of moves.ray, or None."""
     servers = plan["servers"]
     if what == "join" and value not in servers:
         was = [s for s in servers if _address(s) == _address(value)]
@@ -39,7 +44,31 @@ def asked(plan, what, value, n):
         return dict(plan, replace_after = n)
     if what == "full":
         return dict(plan, full = value)
+    if what == "balance":
+        return dict(plan, balance = n > 0)
+    if move is not None:
+        return _move(plan, move)
     return plan
+
+def _move(plan, asked):
+    """With a change that balancing chose, unless the copies are others by now."""
+    if asked["change"] is None:
+        return dict(plan, moves = moved(plan["moves"], asked))
+    known = [_address(n) for n in plan["servers"]]
+    if not plan["balance"] or plan["wants"] or sorted([_address(n) for n in plan["copies"]]) != sorted(asked["was"]) or [a for a in asked["copies"] if a not in known]:
+        return plan
+    return dict(plan, moves = moved(plan["moves"], asked), wants = asked["copies"])
+
+def _wanted(plan, me, away, lost):
+    """The plan with who is to have copies as balancing said, or without that: it is so, or can't be."""
+    wants, copies = plan["wants"], plan["copies"]
+    at = {_address(n): n for n in plan["servers"]}
+    if [a for a in wants if a not in at] or [a for a in wants if at[a] in lost or at[a] in away and at[a] not in copies]:
+        return dict(plan, wants = [])
+    if _address(me) == wants[0] and sorted(copies) == sorted([at[a] for a in wants]) and (len(wants) < 3 or sorted(plan["keeps"]) == sorted([at[a] for a in wants[2:]])):
+        return dict(plan, wants = [])
+    # (the one that is to lead runs the program first)
+    return dict(plan, full = wants[0] if _address(me) != wants[0] else wants[1] if len(wants) > 1 else "")
 
 def next_plan(plan, me, lead, lacks, away, lost = [], ready = []):
     """The plan that is to follow, one change of the copies at a time, or the same. me leads.
@@ -47,7 +76,10 @@ def next_plan(plan, me, lead, lacks, away, lost = [], ready = []):
     hasn't said yet that it has}, of those that have said something. away: those that don't answer.
     lost: those of them that haven't for so long that others are to have their copies. ready: those whose
     program runs, and has nearly all."""
+    if plan["wants"] and (_wanted(plan, me, away, lost) != plan) == True:
+        return _wanted(plan, me, away, lost)
     servers, copies = plan["servers"], plan["copies"]
+    wanted = [n for n in servers if _address(n) in plan["wants"]]
     near = [n for n in copies if n != me and n not in away and lacks.get(n, NEAR + 1) <= NEAR]
     want = min(len(servers), plan["backups"] + 1)
     by_itself = want > 2  # does another lead if this one fails?
@@ -87,11 +119,22 @@ def next_plan(plan, me, lead, lacks, away, lost = [], ready = []):
         if is_ != should:
             return but(name, should)
     if len(copies) - len(lost) < want:
-        for name in servers:
+        for name in wanted + servers:
+            if name not in copies:
+                return but(name, HEARS)
+    if wanted and not lost:
+        for name in wanted:
             if name not in copies:
                 return but(name, HEARS)
     if len(copies) > want:
         others = [n for n in servers if n in copies and n != me]
+        if wanted and not lost:
+            # (those that are to have them first, and the program too where it is to run)
+            runs = [n for n in wanted if _address(n) == plan["full"]]
+            spare = [n for n in others if n not in wanted]
+            if not spare or [n for n in wanted if n != me and n not in near] or by_itself and [n for n in runs if n in plan["keeps"] or n not in ready]:
+                return _next_keeps(plan, me, lead, near, away, ready)
+            return but(spare[-1])
         if lost:
             # (not before those in their place have all, as they are still needed for what counts)
             return but(lost[-1]) if len([n for n in others if n in near]) + 1 >= want else _next_keeps(plan, me, lead, near, away, ready)
@@ -116,7 +159,8 @@ def _next_keeps(plan, me, lead, near, away, ready):
     to = first[0]
     if to in keeps:
         return dict(plan, keeps = [n for n in keeps if n != to])
-    rest = [n for n in others if n != to]
+    # (one that is to run it after a change that is on its way goes on)
+    rest = [n for n in others if n != to and (n in keeps or _address(n) not in plan["wants"][:2])]
     if to in ready and sorted(rest) != sorted(keeps):
         return dict(plan, keeps = rest)
     return plan

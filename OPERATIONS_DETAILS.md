@@ -161,6 +161,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--backups=N` | `2` | how many servers back up the one that leads, `0` to `4`. For all servers, from any one of them |
+| `--balance=on\|off` | `on` | whether work moves to servers that have room, once a night, and at once when a disk or the memory is low ([Moving work by itself](EXTENSIONS.md#moving-work-by-itself)). For all servers. `raisin serve --balance=now PROGRAM` makes the night's change now |
 | `--replace-after=DURATION` | `5m` | how long a server with a copy may be away until another gets one in its place, or `off`. For all servers, from any one of them |
 | `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 | `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
