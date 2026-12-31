@@ -182,7 +182,18 @@ None doesn’t end up in stored text unnoticed. `print` and `fail` take it as it
 
 ## Compared with Starlark and Python
 
-When running, Starlark and Python treat a None alike:
+**A program without reactive variables that passes the type checker, and that runs in
+Starlark too, gives the same result in both.** Where they treat a None differently,
+the checker asks for the None to be handled before the difference can decide a test,
+or be stored or returned. Two things are left:
+
+- **Diagnostics**: what `print` and `fail` show ([below](#addendum-diagnostics)).
+- **A value whose type is `Any`**, such as decoded JSON. The checker can’t see what an
+  operation on it may give, except in a test, where it asks for a `??`.
+
+The same, checked or not: storing, passing and showing a None, keys and elements,
+slices, `for v in x:`, and the statements that would change a None. The rest differs,
+and is what the checker asks about:
 
 | | Starlark and Python | Raisin |
 | --- | --- | --- |
@@ -193,13 +204,9 @@ When running, Starlark and Python treat a None alike:
 | `x or 1`, `1 if x else 2`, `[v for v in l if x]` | None counts as false | None |
 | `any([False, x])`, `all([True, x])` | False | None |
 | `if x:` | None counts as false | Fails |
-| `x == None` | True | Compile error |
-| `x is None` | Python only | True |
-| `x ?? 1` | Neither has it | 1 |
-| `1 / 0`, `d["no such key"]` | Fails | Fails; in a reactive program, None |
 
-The same in all three: storing, passing and showing a None, keys and elements,
-slices, `for v in x:`, and the statements that would change a None.
+A test for a None is `x is None`, as in Python. Starlark has only `x == None`, which
+is a compile error here. Neither has `??`.
 
 Starlark has no type checker. Python’s, such as mypy and Pyright, also write
 `T | None` and learn from `is not None`. They differ in this:
@@ -210,3 +217,13 @@ Starlark has no type checker. Python’s, such as mypy and Pyright, also write
 | `if v:` | Fine: a None counts as false | An error |
 | `[v]` | A list whose elements may be None | An error, unless it says `v ?? None` |
 | `d[k]`, `l[i]`, `a / b` | A `T`: that it can fail isn’t in the type | A `T \| None`, unless it can’t fail |
+
+## Addendum: diagnostics
+
+`print` and `fail` take a None, so what they show can differ from Starlark and Python:
+
+| | Starlark and Python | Raisin |
+| --- | --- | --- |
+| `print(x == 1)`, `print("found: " + str(x == 1))` | `False` | `None` |
+| `print(x or 1)` | `1` | `None` |
+| `print(x + 1)` | Fails | `None` |
