@@ -154,6 +154,8 @@ groups_file          alone     node tests/groups_file.mjs
 groups_failover      alone     node tests/groups_failover.mjs
 # A server stays away for long: others get what it had.
 groups_lost          alone     node tests/groups_lost.mjs
+# Groups are divided under load, while servers are killed at each point of it.
+groups_divide        alone     node tests/groups_divide.mjs
 # Work moves to servers that have room.
 balance              alone     node tests/balance.mjs
 # All groups upgraded and rolled back, on one server and several, with kills on the way.
