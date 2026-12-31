@@ -23,7 +23,9 @@ const Values = if (native) struct { // (none yet: it is told in text)
 const Signer = @import("auth.zig").Signer;
 const auth = @import("auth.zig");
 const live = @import("live.zig");
-const Room = @import("room.zig").Room;
+const rooms = @import("room.zig");
+const Room = rooms.Room;
+const balance = @import("balance.zig");
 const Grpc = @import("grpc.zig").Grpc;
 const h2 = @import("h2.zig");
 const clusters = @import("cluster.zig");
@@ -57,9 +59,9 @@ else
     \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
     \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
     \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
-    \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
+    \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--balance=on|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
-    \\       raisin serve --servers|--load|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
+    \\       raisin serve --servers|--load|--balance=now|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -209,6 +211,12 @@ pub const Options = struct {
             y.accept_loss = true;
         } else if (eql(u8, x, "--servers")) {
             y.servers = true;
+        } else if (eql(u8, x, "--balance=on") or eql(u8, x, "--balance=off")) {
+            y.balance = @intFromBool(eql(u8, x, "--balance=on"));
+        } else if (eql(u8, x, "--balance=now")) {
+            y.balances = .now;
+        } else if (after(x, balance.STARTED)) |v| {
+            y.balances = std.meta.stringToEnum(balance.When, v) orelse return false;
         } else if (eql(u8, x, "--load")) {
             y.load = true;
         } else return false;
@@ -229,7 +237,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--balance", "--divide" } ++ (if (native) [_][]const u8{ "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
+const LACKS = [_][]const u8{"--divide"} ++ (if (native) [_][]const u8{ "--balance", "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -263,7 +271,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     }
-    if (!native and (o.among.servers or o.among.load or o.among.remove.len > 0 or o.among.failover != null)) {
+    if (!native and (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null)) {
         const journal = if (o.journal.len > 0) o.journal else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
         if (o.among.load and !try clusters.knows(a, o.among, o.program)) return load.reportOf(a, journal);
         return clusters.command(a, o.among, o.program, journal);
@@ -405,6 +413,8 @@ pub const Serve = struct {
     grpc_at: ?On.At = null, // where gRPC is served
     locked: c.fd_t = -1, // the journal's lock
     room: ?*Room = null, // on the journal's disk
+    keeper: balance.Keeper = undefined, // of one of several servers
+    is_full: bool = false, // does it end as its disk is?
     meter: load.Meter = .{},
     ledger: ?*load.Ledger = null, // null: nothing is kept, or the server in front does it
     readers: ?*Readers = null, // that make pages too
@@ -883,6 +893,7 @@ pub const Serve = struct {
         try s.check("not serving");
         if (several) {
             if (o.journal.len == 0) return s.failed("several servers need a journal", .{});
+            if (o.group.len == 0) if (try rooms.fullAt(a, o.journal)) |why| return s.failed("{s}", .{why});
             if (files.env(AGAIN) != null) o.among.backups = null; // (it was asked for)
             s.cluster = Cluster.enter(gpa, o.among, o.program, o.journal, s.shared.tools.root, &s.clustered, &s.why) catch |e| return e;
             s.shared.among = true;
@@ -917,6 +928,18 @@ pub const Serve = struct {
         if (o.group.len > 0) {
             (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, load.Meter.tells, .{&s.meter})).detach();
         } else if (o.journal.len > 0 and !o.play) s.ledger = try .start(o.journal, s, runsHere, &s.meter);
+        if (o.journal.len > 0) {
+            const room = try Room.init(o.journal, if (o.group.len > 0) .group else .alone);
+            s.room = room;
+            if (!native) if (s.cluster) |k| if (o.group.len == 0) {
+                s.keeper = .{ .k = k, .room = room, .program = o.program, .ends = fullDisk };
+                try s.keeper.start();
+            };
+            if (s.cluster == null or o.group.len > 0) {
+                room.look(say);
+                (try std.Thread.spawn(.{}, watchRoom, .{room})).detach();
+            }
+        }
         const guest = s.cluster != null and s.cluster.?.isGuest();
         if (guest) {
             try s.watch();
@@ -956,19 +979,13 @@ pub const Serve = struct {
             (try std.Thread.spawn(.{ .stack_size = 1 << 20 }, untilAlone, .{s})).detach();
         }
         if (!guest) try s.serves(&server, grpc_name);
-        if (o.journal.len > 0) {
-            const room = try Room.init(o.journal);
-            room.look(say);
-            s.room = room;
-            (try std.Thread.spawn(.{}, watchRoom, .{room})).detach();
-        }
         // (a rollback, or an upgrade, may be asked for while the program is served)
         if (o.journal.len > 0) s.switches = live.Listener.start(a, o.journal, &s.switcher) catch |e| blk: {
             say("warning: --rollback will need the server stopped: {s}", .{files.why(e)});
             break :blk null;
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
-        const status = s.work();
+        const status = @max(s.work(), @intFromBool(s.is_full));
         if (s.ledger) |l| l.close() else s.meter.say();
         if (s.switches) |l| l.close();
         s.end();
@@ -1909,6 +1926,11 @@ pub const Serve = struct {
     }
 
     // ---- the other threads
+
+    fn fullDisk(x: *balance.Keeper) void {
+        @as(*Serve, @alignCast(@fieldParentPtr("keeper", x))).is_full = true;
+        _ = c.write(signals[1], "t", 1);
+    }
 
     // An alarm that is due is noticed 10 ms later at most.
     fn watchRoom(room: *Room) void {

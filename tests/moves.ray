@@ -1,0 +1,93 @@
+# moves.ray — cluster/servers.ray in made-up clusters of a program with some backups, when balancing (load/balance.ray) has
+# another server lead it, run it too, or keep its journal: step by step it comes to be so, there are always as
+# many copies as there are to be, and one that runs the program besides the one that leads.
+#
+#   --recursion moves.ray [first SEED] [how many]
+
+load("../cluster/servers.ray", "asked", "next_plan")
+load("../load/balance.ray", "changed")
+
+HEARS, VOTES, STEP = 0, 1, 2
+
+def new_random(seed):
+    state = [seed * 7919 + 17]
+    def random(n):
+        state[0] = (state[0] * 1103515245 + 12345) % 2147483648
+        return (state[0] // 65536) % n
+    return random
+
+def wrong(seed, plan, text):
+    fail("cluster %d: %s: %s" % (seed, text, plan))
+
+def address(name):
+    return name.partition("#")[0]
+
+def has_all(w, name):
+    return name == w["me"] or (w["near"].get(name) ?? False)
+
+def settle(seed, random, w, want):
+    """Steps until nothing changes: how many."""
+    plan = w["plan"]
+    for i in range(500):
+        new = next_plan(plan, w["me"], w["lead"], {n: 0 if has_all(w, n) else 1000 for n in plan["copies"] if n != w["me"]}, [], [], [n for n in w["near"] if has_all(w, n) and n not in plan["keeps"]])
+        if new == plan:
+            slow = [n for n in plan["copies"] if not has_all(w, n)]
+            lead = [n for n in plan["copies"] if plan["wants"] and address(n) == plan["wants"][0] and n != w["me"]]
+            if slow:
+                w["near"][slow[random(len(slow))]] = True
+            elif lead and lead[0] not in plan["keeps"] and (plan["copies"][lead[0]] == VOTES or w["lead"] == lead[0]):
+                w["near"][w["me"]] = True
+                w["me"], w["lead"] = lead[0], ""
+            elif lead and lead[0] not in plan["keeps"]:
+                w["lead"] = lead[0]
+            else:
+                w["plan"] = plan
+                return i
+        for n in new["copies"]:
+            if n not in plan["copies"]:
+                w["near"][n] = False
+        had = [n for n in new["copies"] if has_all(w, n)]
+        if len(had) < want and len([n for n in plan["copies"] if has_all(w, n)]) >= want:
+            wrong(seed, new, "too few copies have all")
+        if want > 1 and w["began"] and not [n for n in had if n != w["me"] and n not in new["keeps"]]:
+            wrong(seed, new, "nobody runs the program but the one that leads")
+        plan = new
+    wrong(seed, plan, "no end")
+
+def cluster(seed):
+    random = new_random(seed)
+    names = ["s%d#%d" % (i, i) for i in range(2 + random(4))]
+    backups = 1 + random(3)
+    want = min(len(names), backups + 1)
+    w = {"plan": {"servers": names, "backups": backups, "replace_after": 0, "balance": True, "moves": [], "wants": [], "copies": {names[0]: VOTES}, "keeps": [], "full": ""}, "me": names[0], "lead": "", "near": {}, "began": False}
+    settle(seed, random, w, want)
+    w["began"] = True
+    steps = 0
+    for turn in range(6):
+        plan = w["plan"]
+        runs = [n for n in plan["copies"] if n not in plan["keeps"] and n != w["me"]]
+        was = [address(n) for n in [w["me"]] + runs + plan["keeps"]]
+        if len(was) != want or len(runs) != 1:
+            wrong(seed, plan, "before the change")
+        can = [(kind, a, b, to) for kind in ("lead", "full", "give") for a in was for b in [address(n) for n in names] for to in [changed(was, kind, a, b) ?? []] if to]
+        if not can:
+            return steps
+        kind, a, b, to = can[random(len(can))]
+        m = {"at": turn, "group": 1, "kind": kind, "gives": a, "gets": b, "what": "", "reason": "", "then": "", "back": False}
+        w["plan"] = asked(plan, "move", "", 0, {"change": m, "judged": None, "was": was, "copies": to})
+        steps += settle(seed, random, w, want)
+        plan = w["plan"]
+        now = [address(n) for n in plan["copies"]]
+        if plan["wants"] != [] or address(w["me"]) != to[0] or sorted(now) != sorted(to) or sorted([address(n) for n in plan["keeps"]]) != sorted(to[2:]):
+            wrong(seed, plan, "%s leads; %s from %s to %s should give %s" % (w["me"], kind, a, b, to))
+        if len(plan["moves"]) != turn + 1:
+            wrong(seed, plan, "the change isn't remembered")
+    return steps
+
+def main(first, count):
+    steps = 0
+    for seed in range(first, first + count):
+        steps += cluster(seed)
+    return "moves: ok (%d clusters, %d steps)" % (count, steps)
+
+print(main(int(argv[0]) if argv else 1, int(argv[1]) if len(argv) > 1 else 300))

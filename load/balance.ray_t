@@ -29,5 +29,6 @@ def for_room(b: Known) -> tuple[Change | None, str]
 def judge(b: Known, sources: list[Source]) -> tuple[Change | None, bool, str]
 def quietest(sources: list[Source]) -> int
 def _undone(b: Known, m: Change) -> Change | None
-def next_change(state: State, sources: list[Source], rooms: dict[str, Room], now: int, when: str) -> dict[change: Change | None, said: str, judged: Judged | None]
+def next_change(state: State, sources: list[Source], rooms: dict[str, Room], now: int, when: str) -> dict[change: Change | None, said: str, judged: Judged | None, was: list[str], copies: list[str]]
+def _next(state: State, sources: list[Source], rooms: dict[str, Room], now: int, when: str) -> dict[change: Change | None, said: str, judged: Judged | None]
 def moves_text(state: State, sources: list[Source], rooms: dict[str, Room], now: int, zone: int) -> str

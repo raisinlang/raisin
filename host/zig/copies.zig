@@ -54,6 +54,9 @@ pub const Is = enum(u8) {
     }
 };
 
+/// A change that balancing made (load/balance.ray).
+pub const Moved = struct { at: i64, group: u32, kind: []const u8, gives: []const u8, gets: []const u8, what: []const u8, reason: []const u8, then: []const u8, back: bool };
+
 /// cluster/servers.ray's: the text of an entry of kind members.
 pub const Plan = struct {
     servers: []const []const u8,
@@ -62,6 +65,9 @@ pub const Plan = struct {
     copies: Members,
     keeps: []const []const u8 = &.{}, // those that only keep the journal
     full: []const u8 = "",
+    balance: bool = true,
+    moves: []const Moved = &.{},
+    wants: []const []const u8 = &.{},
 };
 
 const Msg = struct {
@@ -101,7 +107,7 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
-pub const Ask = enum { join, remove, backups, replace_after, lead, leaves, full, ready };
+pub const Ask = enum { join, remove, backups, replace_after, lead, leaves, full, ready, balance, move };
 
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
@@ -421,7 +427,9 @@ pub const Copies = struct {
                 .force => try text.appendSlice(a, "[\"force\",0,\"\",null]"),
                 .drop => |y| try text.print(a, "[\"drop_through\",{d},\"\",null]", .{y.n}),
                 .ask => |y| {
-                    try text.print(a, "[\"{s}\",{d},{f},null]", .{ @tagName(y.what), y.n, std.json.fmt(y.name, .{}) });
+                    // (a move's name is all of it, as JSON)
+                    if (y.what == .move) try text.print(a, "[\"move\",0,\"\",{s}]", .{y.name}) //
+                    else try text.print(a, "[\"{s}\",{d},{f},null]", .{ @tagName(y.what), y.n, std.json.fmt(y.name, .{}) });
                     gpa.free(y.name);
                 },
             }

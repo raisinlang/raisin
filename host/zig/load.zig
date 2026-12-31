@@ -482,23 +482,32 @@ pub fn reportOf(a: Allocator, journal: []const u8) !i32 {
         const is = try std.json.parseFromSliceLeaky(struct { split: []const u8, groups: u32 }, a, text, .{ .ignore_unknown_fields = true });
         about = try std.fmt.allocPrint(a, "1 server, {s}, {d} groups", .{ try @import("keys.zig").optionsOf(a, is.split), is.groups });
     } else |_| {}
-    return report(a, try std.fmt.allocPrint(a, "{{\"server\":\"\",\"lines\":{s}}}", .{try noted(a, journal)}), about, &.{});
+    return report(a, try std.fmt.allocPrint(a, "[{{\"server\":\"\",\"lines\":{s}}}]", .{try noted(a, journal)}), about, &.{}, "null", "{}");
 }
 
-/// Says what servers noted. sources: load/report.ray's, as JSON, but for the brackets around them.
-pub fn report(a: Allocator, sources: []const u8, about: []const u8, away: []const []const u8) !i32 {
-    const t = try gpa.create(@import("tools.zig").Tools);
-    t.* = .{ .a = a, .root = try @import("command.zig").root(a), .engine = engine.Engine.init() };
-    const d = try gpa.create(@import("disk.zig").Disk);
-    d.* = .{};
-    const r = Raisin.start(t, "load", d) catch |e| return if (e == error.Failed) failed(t.why) else e;
+/// Says what servers noted. sources: load/report.ray's, as JSON.
+/// state and rooms: load/balance.ray's, of several servers ("null": there is one).
+pub fn report(a: Allocator, sources: []const u8, about: []const u8, away: []const []const u8, state: []const u8, rooms_: []const u8) !i32 {
+    const r = program(a) catch |e| return if (e == error.Failed) 1 else e;
     var b: [100]u8 = undefined;
     var q: [40]u8 = undefined;
     const now = seconds();
     var zone = std.mem.tokenizeScalar(u8, @import("zones.zig").answer(&b, try std.fmt.bufPrint(&q, "zone Local {d}", .{now})) orelse "0", ' ');
-    const got = r.get(struct { text: []const u8 }, a, "text", .{ Raw{ .text = try std.fmt.allocPrint(a, "[{s}]", .{sources}) }, about, away, now, std.fmt.parseInt(i64, zone.next() orelse "0", 10) catch 0 }) catch |e| return if (e == error.Failed) failed(r.why) else e;
+    const got = r.get(struct { text: []const u8 }, a, "text", .{ Raw{ .text = sources }, about, away, now, std.fmt.parseInt(i64, zone.next() orelse "0", 10) catch 0, Raw{ .text = state }, Raw{ .text = rooms_ } }) catch |e| return if (e == error.Failed) failed(r.why) else e;
     files.put(1, got.text);
     return 0;
+}
+
+/// load/main.ray. error.Failed: it is said why.
+pub fn program(a: Allocator) !*Raisin {
+    const t = try gpa.create(@import("tools.zig").Tools);
+    t.* = .{ .a = a, .root = try @import("command.zig").root(a), .engine = engine.Engine.init() };
+    const d = try gpa.create(@import("disk.zig").Disk);
+    d.* = .{};
+    return Raisin.start(t, "load", d) catch |e| {
+        if (e == error.Failed) _ = failed(t.why);
+        return e;
+    };
 }
 
 fn failed(why: []const u8) i32 {
@@ -506,7 +515,7 @@ fn failed(why: []const u8) i32 {
     return 1;
 }
 
-const Raw = struct {
+pub const Raw = struct {
     text: []const u8,
     pub fn jsonStringify(x: Raw, w: *std.json.Stringify) !void {
         try w.print("{s}", .{x.text});

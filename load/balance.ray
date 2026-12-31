@@ -24,7 +24,6 @@ IDLE = 0.2  # a server that is less busy than that needs no help
 KEEPING = 0.1  # what a copy that only keeps the journal costs, of what the leader does
 MEASURED = 48 * 60  # how many minutes there have to be before the first change
 BARRED = 28 * DAY  # how long a change that was taken back isn't tried again
-KEPT = 60  # how many changes are remembered at most
 DAY_MINUTES = 24 * 60
 
 def _change(at, group, kind, from_, to, what = "", reason = ""):
@@ -332,6 +331,13 @@ def _undone(b, m):
     return dict(back, what = "taken back: " + text_of(b, back), then = "-")
 
 def next_change(state, sources, rooms, now, when):
+    """_next's, with the group's copies as they are, "was", and after the change, "copies"."""
+    got = _next(state, sources, rooms, now, when)
+    m = got["change"]
+    was = state["groups"][m["group"] - 1] if m is not None else []
+    return dict(got, was = was, copies = changed(was, m["kind"], m["gives"], m["gets"]) ?? was if m is not None else was)
+
+def _next(state, sources, rooms, now, when):
     """{"change": what is to be done, or None; "said": it for people, or why there is none; "judged": what came of the last one, or None:
     {"at": when it was made, "group", "then": what to say of it, "back": whether it is taken back}}.
     when: "night": if it is the hour for it, and none was made lately; "now"; or "room": only what a server needs whose disk or memory is low."""

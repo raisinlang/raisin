@@ -37,6 +37,8 @@ const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 const gpa = std.heap.c_allocator;
 const load = @import("load.zig");
+const Room = @import("room.zig").Room;
+const Keeper = @import("balance.zig").Keeper;
 const eql = std.mem.eql;
 const starts = std.mem.startsWith;
 
@@ -78,9 +80,11 @@ pub fn joins(a: Allocator, args: []const [:0]const u8) !bool {
         o.program = x;
     } else if (!(o.take(a, x) catch false)) return false;
     if (o.program.len == 0 or o.group.len > 0 or o.alone or o.play or o.upgrade != .no or o.rollback.len > 0 or o.backup.items.len > 0) return false;
-    if (o.among.servers or o.among.remove.len > 0 or o.among.failover != null) return false;
+    if (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
     return @import("fronts.zig").joins(a, o.among, o.program, try serve.journalOf(a, &o));
 }
+
+const full = @import("room.zig").fullAt;
 
 fn say(comptime f: []const u8, args: anytype) void {
     std.debug.print("raisin: " ++ f ++ "\n", args);
@@ -114,7 +118,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         } else {
             for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} is given without --independent-by and the like: the server knows them", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after", "--balance" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }
@@ -328,6 +332,8 @@ pub const Front = struct {
     web: bool = false, // is there an --addr, and a --grpc?
     calls: bool = false,
     ledger: ?*load.Ledger = null, // null: nothing is kept
+    room: ?*Room = null, // of several servers
+    keeper: Keeper = undefined,
     relating: std.Io.Mutex = .init, // held while groups are given a request that several take
 
     fn lock(f: *Front) void {
@@ -362,6 +368,7 @@ pub const Front = struct {
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
         if (several and journal.len == 0) return f.failed("several servers need a journal", .{});
+        if (several) if (try full(a, journal)) |why| return f.failed("{s}", .{why});
         if (several and o.secret.len > 0) return f.failed("--secret isn't for several servers: the secret is in their {s}", .{@import("cluster.zig").FILE});
         if (checks) return f.check(keys, if (n == 0) 8 else n, journal);
         var was: ?*const Keys = null;
@@ -431,6 +438,11 @@ pub const Front = struct {
         if (journal.len > 0 and !o.play) f.ledger = try .start(journal, f, ledgerGroups, null);
         defer if (f.ledger) |l| l.close();
         if (f.among) |x| {
+            f.room = try .init(journal, .front);
+            f.keeper = .{ .k = x.k, .room = f.room.?, .program = o.program, .front = x, .ends = fullDisk };
+            try f.keeper.start();
+        }
+        if (f.among) |x| {
             for (f.groups) |*g| g.peers = try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, g.number });
             x.pass = pass;
             (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, Fronts.starts, .{x})).detach();
@@ -485,15 +497,19 @@ pub const Front = struct {
             return f.failed("group {d} has ended", .{g.number});
         }
         if (b == 'x') return f.failed("this server can't go on", .{});
-        if (b == 't' or b == 'r') {
+        if (b == 't' or b == 'r' or b == 'f') {
             (try std.Thread.spawn(.{}, drain, .{ f, if (server) |*x| x else null, if (calls) |*x| x else null })).detach();
             if (heard() == 'd') {
                 f.tidy();
-                return 0;
+                return @intFromBool(b == 'f');
             }
         }
         f.end(.INT);
-        return 0;
+        return @intFromBool(b == 'f');
+    }
+
+    fn fullDisk(x: *Keeper) void {
+        @as(*Front, @alignCast(@fieldParentPtr("keeper", x))).notes('f');
     }
 
     // The groups that run here, for the ledger.
@@ -535,6 +551,7 @@ pub const Front = struct {
 
     /// Starts a group's process. more: what it is told of other servers.
     pub fn startGroup(f: *Front, a: Allocator, g: *Group, more: []const []const u8, pass: []const []const u8) !void {
+        if (f.room) |r| r.arrives();
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}/{d}", .{ GROUP, g.number, f.groups.len }) });
         try argv.appendSlice(a, more);
