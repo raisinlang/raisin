@@ -90,10 +90,28 @@ Today breaks the rule in these places:
 - **A list or struct in a field**, `n: [order.qty, 1]`, is stored as `[None, 1]`,
   and typed `list[int]`. It should be a type error, as `[d.get(k), 1]` is.
 - **Text**, `n: str(order.qty)`, is stored as `"None"`. This is so for any None, in
-  `str(x)`, `.format(x)` and `"%s %s" % (a, x)`. It should be a type error, as in a
-  list. `repr(x)`, `%r` and `print(x)` are there to show a None, and stay.
+  `str(x)`, `.format(x)` and `"%s %s" % (a, x)`. Their type should be `str | None`
+  where x may be None, though the text stays `"None"` (“None in text”, below).
 - **A def with an `if`**, `box: size(order.qty)`, can end the program at startup,
   where every relation is empty. It should be a type error.
+
+### None in text
+
+```python
+def str[T: PassesNone](x: T) -> str
+```
+
+So `str(3)` is a `str`, and `str(order.qty)` a `str | None`, which can’t be stored
+or returned. `.format(x)` and `%s` follow the same rule. `print` and `fail` take a
+None, so a message such as `fail("bad order " + str(id))` needs nothing.
+
+- **Only the type changes.** When running, `str(None)` is still `"None"`, so that
+  messages keep their text.
+- **The default goes inside**: `str(x ?? "-")`. In `str(x) ?? "-"` it would never be
+  used, so that is an error, also by way of a variable: `s = str(x)`, then
+  `s ?? "-"`.
+- **An `Any` doesn’t count** as a value that may be None here.
+- `repr(x)`, `%r` and `type(x)` are there to show a None, and stay `str`.
 
 ## Which customer
 
@@ -212,10 +230,10 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
 5. **A missing row in a block** (small), as under “Where a None may stand”. In a
    trial, 22 fields in 14 programs of this repository needed a `??`, and 4 other
    places in 3. Lookups add 5 fields, all in tests.
-6. **None in text** (small to medium). In a trial, 86 places in this repository
-   put a value into text that may be None, not counting the compiler and the type
-   checker: 32 in its own code, 2 in an example and 52 in tests. Those with `%r`
-   would stay. It is useful without the others.
+6. **None in text** (small to medium). In a trial, 10 places in this repository’s
+   own code needed a `??`, about 10 in tests, and none in the examples. None was a
+   bug. In a row’s fields it works only together with 5. Following a text through
+   variables, for the error on `??`, worked in a trial too.
 7. **`**row`** (small to medium). It is useful without the others.
 
 ## To check when building
