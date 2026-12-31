@@ -987,6 +987,7 @@ async function spare() {
   c.start(1, ["--backups=2"]);
   await doing("--backups=2", c, ([x, ...y]) => x === "leads" && y.sort().join() === "backs up,keeps the journal");
   await journals(c, "--backups=2", [0, 1, 2], had);
+  await c.settled();
   await c.stop(0);
   const next = await c.leader(0);
   had = had.concat(await orders(c, "e", [1, 2]));

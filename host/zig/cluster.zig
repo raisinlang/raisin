@@ -558,7 +558,7 @@ fn list(a: Allocator, x: About, lost: bool) !void {
     if (x.plan.backups != EVERY) try out.print(a, ", --backups={d}", .{x.plan.backups}); // (it is of the list of the groups)
     try out.append(a, '\n');
     for (x.plan.servers) |s| {
-        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (isAmong(x.plan.keeps, s)) "keeps the journal" else if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
+        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (isAmong(x.plan.keeps, s)) (if (is != .hears) "keeps the journal" else "keeps the journal: on the way") else if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
         const away = for (x.away) |w| {
             if (eql(u8, w, s)) break true;
         } else false;

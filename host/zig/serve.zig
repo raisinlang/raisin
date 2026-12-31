@@ -481,7 +481,14 @@ pub const Serve = struct {
     fn spare(w: *clusters.Work) void {
         const s = atWork(w);
         say("servers: {s} is to have no copy any more", .{s.cluster.?.address});
-        if (s.grpc) |g| g.idle(h2.clock() + 2000);
+        // (those that come now wait until it was started again: it listens all the time)
+        const until = h2.clock() + 2000;
+        if (s.grpc) |g| {
+            g.hold(until);
+            if (g.passer) |p| p.stop(until);
+            if (g.server) |*x| while (x.open() > 0 and h2.clock() < until) pause(5);
+        }
+        if (s.server) |x| x.hold(@intCast(@max(until - h2.clock(), 0)));
         var j = Job{ .kind = .spare };
         s.do(&j) catch {};
     }
@@ -928,7 +935,7 @@ pub const Serve = struct {
         };
         if (o.grpc.len > 0) {
             var called: web.Server = if (on_grpc) |x| .has(x.fd, x.name, &s.handler) else try .listen(a, o.grpc, &s.handler, &s.why);
-            s.grpc.?.server = .{ .fd = called.fd, .handler = &s.grpc.?.handler, .bell = if (native) try .init() else .{} };
+            s.grpc.?.server = .{ .fd = called.fd, .handler = &s.grpc.?.handler, .bell = try .init() };
             s.grpc_at = .{ .fd = called.fd, .name = called.name };
             grpc_name = if (starts(u8, called.name, "unix:")) called.name else std.mem.trimEnd(u8, called.name["http://".len..], "/");
             called = undefined;
