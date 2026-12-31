@@ -116,7 +116,7 @@ def cell(v, limit = 80):
     return esc(s[:limit * 2] + ("…" if len(s) > limit * 2 else ""))
 
 def numeric(v):
-    return type(v) in ("int", "float")
+    return type(v) in ("int", "float", "infinity")
 
 def csv(cols, rows):
     """A CSV file (RFC 4180) of rows (dicts) by cols. A text that starts as

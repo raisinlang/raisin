@@ -207,6 +207,8 @@ pub fn Host(comptime E: type) type {
         pub fn caught(h: *Self, ptr: i32, len: i32, plain: i32, report_: i32) Stop!i32 {
             _ = h.scratch.reset(.retain_capacity);
             const a = h.scratch.allocator();
+            // (before the names, which are read through the same memory)
+            const message = if (report_ != 0) try a.dupe(u8, h.mem(ptr, len)) else "";
             const names = try h.engine.callnames(a);
             // (most of these errors are never shown: only the innermost frames
             // are looked at, enough for where it happened, nearly always)
@@ -220,7 +222,6 @@ pub fn Host(comptime E: type) type {
             const at: trace.Frame = if (all.len > 0) all[all.len - 1] else .{ .file = "", .line = 0, .col = 0, .name = "", .builtin = null };
             if (report_ != 0) {
                 const k = h.kept_arena.allocator();
-                const message = h.mem(ptr, len);
                 const key = try std.fmt.allocPrint(k, "{s}:{d}:{d}: {s}", .{ at.file, at.line, at.col, message });
                 const slot = try h.kept.getOrPut(gpa, key);
                 // (the first: the same error at the same place, made again

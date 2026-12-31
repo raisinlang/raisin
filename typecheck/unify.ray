@@ -50,6 +50,7 @@ load(
     "plain_names",
     "lab",
     "lit",
+    "mk_inf",
     "mk_opt",
     "new_namer",
     "new_var",
@@ -427,6 +428,10 @@ def bind(st, v, t, ctx):
             # v is v | None: v may be None, w | None (not a type that
             # contains itself, below)
             t = con("opt", [new_var(st, "type", v["level"])], r.get("at"))
+    if v["sort"] == "type" and type(v["lit"]) == "NoneType" and not v["num"] and r["kind"] == "tcon" and r["name"] == "inf":
+        x = resolve(r["args"][0])
+        if x["kind"] == "tvar" and x["id"] == v["id"]:
+            t = con("inf", [new_var(st, "type", v["level"])], r.get("at"))  # (as v | None above)
     rets = []  # (the results of functions that are given themselves)
     if not lower(st, t, v):
         if v["sort"] != "type" or type(v["lit"]) != "NoneType" or v["num"]:
@@ -624,7 +629,7 @@ def _parts(t, deep, out):
     out.append(t)
     if not deep or len(out) > 1000:
         return
-    if t["kind"] == "tcon" and t["name"] != "opt":
+    if t["kind"] == "tcon" and t["name"] not in ("opt", "inf"):
         for a in t["args"]:
             _parts(a, deep, out)
     elif t["kind"] == "trec":
@@ -973,6 +978,8 @@ def _unify(st, a0, b0, ctx):
             if an == "None" or bn == "None":
                 return None
             return failure(a0, b0, "only one of them may be None")
+        if an == "inf" or bn == "inf":
+            return failure(a0, b0, "only one of them may be infinity")
         if an == "tuple" and bn == "tuple":
             return failure(a0, b0, "tuples of " + str(len(a["args"])) + " and " + str(len(b["args"])) + " elements")
         return failure(a0, b0)
@@ -1555,6 +1562,19 @@ def _flow(st, actual, expected, ctx):
                     return err
             return bind(st, e, a, ctx)
         return failure(actual, expected, "the value may be None")
+    if is_con(e, "inf"):
+        return flow(st, con_args(a)[0] if is_con(a, "inf") else a, con_args(e)[0], ctx)
+    if is_con(a, "inf"):
+        if e["kind"] == "tvar" and not e["rigid"] and type(e["lit"]) == "NoneType":
+            if e["num"]:
+                # (x = 0, then x = infinity: a number of x's kind)
+                k = new_var(st, "type", e["level"])
+                k["num"] = True
+                err = unify(st, con_args(a)[0], k, ctx)
+                if type(err) != "NoneType":
+                    return err
+            return bind(st, e, a, ctx)
+        return failure(actual, expected, "the value may be infinity, which only compares: test it first (x < infinity)")
     if (is_con(a, "int") or _is_num(a)) and is_con(e, "float"):
         return None  # (an int literal stays an int when used as a float)
     if is_con(a, "tuple") and is_con(e, "tuple") and len(a["args"]) == len(e["args"]):
@@ -1675,6 +1695,10 @@ def join(st, a, b, ctx):
         x = ra["args"][0] if is_con(ra, "opt") else ra
         y = rb["args"][0] if is_con(rb, "opt") else rb
         return mk_opt(join(st, x, y, ctx))
+    if is_con(ra, "inf") or is_con(rb, "inf"):
+        x = ra["args"][0] if is_con(ra, "inf") else ra
+        y = rb["args"][0] if is_con(rb, "inf") else rb
+        return mk_inf(join(st, x, y, ctx))
     if is_con(ra, "int") and is_con(rb, "float"):
         return rb
     if is_con(ra, "float") and is_con(rb, "int"):
@@ -2398,6 +2422,11 @@ def _dispatch(st, s, p, ctx):
             else:
                 unify(st, args[out], T_ANY, pctx)
         return
+    if name == "inf" and k == "ordered":
+        return  # (a number, or infinity)
+    if name == "inf" and k == "among":
+        _pred_error(st, p, ctx, "the value may be infinity (it is " + show(s) + "), which only compares: test it first (x < infinity)")
+        return
     if name == "opt" and k in ["among", "ordered"] and st["contagious"]:
         # contagious None: checked on what the value is otherwise
         inner = head(st, con_args(s)[0])
@@ -2824,6 +2853,10 @@ def solve_binop(st, p, ctx):
     if ln == "opt" or is_con(r, "opt"):
         _pred_error(st, p, ctx, ("left" if ln == "opt" else "right") + " operand of " + op + " may be None (it is " +
                                 show(l if ln == "opt" else r) + "): test it against None first")
+        return
+    if ln == "inf" or (is_con(r, "inf") and ln in ("int", "float")):
+        _pred_error(st, p, ctx, ("left" if ln == "inf" else "right") + " operand of " + op + " may be infinity (it is " +
+                                show(l if ln == "inf" else r) + "), which only compares: test it first (x < infinity)")
         return
     if ln == "int" or ln == "float":
         if op in NUMERIC_OPS:

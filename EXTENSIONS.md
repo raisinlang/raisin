@@ -87,7 +87,7 @@ the same type and with the same repr, for every value repr writes as a
 literal. Python has no such builtin (`ast.literal_eval` comes close).
 
 - Values: None, True, False; ints (any size, with a sign); floats as
-  repr writes them (with `--starlarkcompat` also `+inf`, `-inf` and `nan`); strings and bytes
+  repr writes them (with `--starlarkcompat` also `+inf`, `-inf` and `nan`), `infinity` and `-infinity`; strings and bytes
   with repr's escapes (`\n`, `\t`, `\"`, `\\`, `\xNN`, `\uXXXX`,
   `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
   writes a string that isn't valid UTF-8), in double or single quotes;
@@ -124,7 +124,7 @@ does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
 
 ## Floats are finite
 
-A float is always a number: there is no infinity and no NaN. What would be one
+A float is always a number: no float is infinite or NaN ([`infinity`](#infinity) is a value of its own, not a float). What would be one
 fails, and so is None where a failure is ("Contagious None"):
 
 - a division by 0: `x / 0`, as `x // 0` and `x % 0`;
@@ -156,6 +156,56 @@ float can be written as JSON.
   lib/math.ray and lib/prelude.ray (`_finite`), lib/proto.ray
   (`_pr_to_value1`), typecheck/infer.ray (`_fallible_op`, `_fallible_math`).
   Tests: tests/extensions/finite.ray, finite_proto.ray, tests/types/fallible_more.ray.
+
+## infinity
+
+`infinity` is a value above every number, int or float, and `-infinity` one
+below every number: where a search for the least starts, or a limit that there
+isn't.
+
+```python
+def nearest(distances):         # -> float | Infinity, for floats
+    best = infinity
+    for d in distances:
+        if d < best:
+            best = d
+    return best
+
+take limit : infinity
+left : limit - used if limit < infinity else infinity
+```
+
+- It only compares, with ints, floats and itself (`<`, `>`, `<=`, `>=`, `==`,
+  `!=`), and so `min`, `max`, `sorted`, `in` and dict keys work. Unary `-` works.
+  There is no arithmetic on it: `infinity + 1`, `x / infinity` and
+  `sum([infinity])` are type errors, and, where the types don't say that a value
+  is infinity, fail, and so give None.
+- Its type goes with the kind of number that a value is otherwise: `int |
+  Infinity`, `float | Infinity` (in a .ray_t too; with None, `int | Infinity |
+  None`). A variable that is assigned infinity somewhere has such a type, and so
+  has a def that returns it on some path. An `int` is accepted where an `int |
+  Infinity` is wanted, but not the other way round.
+- A comparison with infinity written out narrows a variable to a number:
+  after `if x < infinity:`, `if x != infinity:`, or an early `if x == infinity:
+  return`, x is an `int`. So does one with a number written out (`x < 100`), and
+  assigning a number. Comparing two variables doesn't, and neither does testing an entry or a
+  field: assign it to a variable first.
+- `x < infinity` narrows x although x may be `-infinity`, which the type doesn't
+  tell apart; arithmetic on it then fails.
+- A def takes infinity if it only compares its parameter (`def clamp(n, lo, hi)`,
+  so `clamp(n, 0, infinity)`). One that does arithmetic on it takes only numbers,
+  unless it tests for infinity itself.
+- `type(infinity)` is `"infinity"`; str and repr write `infinity`, and unrepr and
+  standard input read it. A variable given on standard input may be infinity if
+  its definition is `infinity`, `-infinity` or `x ?? infinity`. In JSON it is the
+  string `"infinity"`. A protobuf field can't hold it.
+- `infinity` is a builtin name, which a program may bind itself. There is none with
+  `--starlarkcompat`.
+- Code: a Float whose value is infinite, which no float of a program is:
+  `rt_infinite` in lib/runtime.ray, `_INFINITY` in lib/prelude.ray. In the type
+  checker `T | Infinity` is a type constructor, `inf`, as `T | None` is `opt`
+  (types.ray, `mk_inf`); narrowing is `_finite_when` in infer.ray. Tests:
+  tests/extensions/infinity.ray, tests/types/infinity.ray, err_infinity.ray.
 
 ## cast()
 
@@ -3700,7 +3750,7 @@ the record calculus of Adam Paszke and Ningning Xie, "Infix-Extensible
 Record Types for Tabular Data" (TyDe '23), for structs; Max Bernstein's
 "Adding row polymorphism to Damas-Hindley-Milner" is a gentler
 introduction to rows. Subtyping is not part of it: there are no union
-types (but see None below) and no classes; types are structural.
+types (but see None below, and "infinity") and no classes; types are structural.
 
 - **Basic types**: `int float str bytes bool None`, `list[T]`, `dict[K,
   V]`, `set[T]`, `range`, tuples `tuple[A, B]` (`tuple[()]`, and `tuple[T,
@@ -4428,7 +4478,8 @@ Comments, strings and indentation are Starlark's.
   type, ..., **R]` (a dict used as a record: its entries), cases
   (`.draft | .email(str) | None`; `| _` for others too), function types
   `(A, B) -> R` with parameters as in a def or just types
-  (parenthesized in a union: `((int) -> int) | None`), `Literal["name"]`
+  (parenthesized in a union: `((int) -> int) | None`), `int | Infinity` and
+  `float | Infinity` ("infinity"), `Literal["name"]`
   (a field name), type parameters, and aliases. PEP 484's `List`, `Dict`,
   `Set`, `Tuple`, `Optional[T]` and `Callable[[A, B], R]` are understood
   too.
@@ -4453,7 +4504,7 @@ Comments, strings and indentation are Starlark's.
 - What differs from PEP 484, since the files are separate from the code
   and types are structural: no classes, protocols or `TypeVar`
   declarations; unannotated things are inferred, not `Any`; unions only
-  with `None`; struct types (rows) and field name types are new; function
+  with `None` and `Infinity`; struct types (rows) and field name types are new; function
   types are written with `->`.
 - A row parameter must end some struct type of the signature, and a field
   name parameter must be the type of a parameter or the last field of a
@@ -4649,7 +4700,7 @@ reads as empty, and the exit status).
 
 ### Not covered
 
-- Union types other than `T | None`, and recursive types: a type that
+- Union types other than `T | None` and `T | Infinity`, and recursive types: a type that
   would contain itself (a tree of dicts, a node whose `body` holds nodes)
   is `Any` where it would. A value that is one of several types (an
   instruction that is a str or a tuple) needs to be one type, or `Any`;

@@ -708,7 +708,7 @@ def _run(name, vars, read, prog, escape):
                 fail("%s: $%s is not defined" % (where, ".".join(tok["path"])))
             t = type(v)
             if t != "string":
-                if t not in ("int", "float", "bool"):
+                if t not in ("int", "float", "infinity", "bool"):
                     fail("%s: $%s is a %s: only strings and numbers can be substituted" % (where, ".".join(tok["path"]), t))
                 v = str(v)
             elif escape:

@@ -2395,7 +2395,9 @@ which `r = total / n; int(r)` escaped. Now an infinity or nan is None
 (tests/frp/c09_bounce.ray). The prelude still computes with infinities:
 its operators are other functions (`rt_add`, against the program's
 `rt_add_fin`). system/host.ray's JSON writer was the one place in raisin's own
-programs that tested for an infinity. A loop of nothing but float arithmetic takes
+programs that tested for an infinity. `infinity` (EXTENSIONS.md) is a value of its own for what
+infinities were still wanted for, comparing; it is a Float at run time, since no
+other Float is infinite, so that comparisons needed no change. A loop of nothing but float arithmetic takes
 about 10% longer for the test of each result; one of ints takes no longer.
 
 Module `math`'s functions took a `float | None` without the None showing in

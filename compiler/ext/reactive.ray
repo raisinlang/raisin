@@ -2561,14 +2561,25 @@ def _marked_none(e):
 def _nullable(value, prefix, out):
     """Append to out the paths ("" for the value itself, "f" for a field
     of a struct block, "f.g" in a nested one) of value, a definition, that
-    may be None (_marked_none)."""
+    may be None (_marked_none); and those that are written as infinite,
+    after "infinity "."""
     if not _flag(value, "block"):
         if _marked_none(value):
             out.append(prefix)
+        if _writes_infinity(value):
+            out.append("infinity " + prefix)
         return
     for a in value["args"]:
         if type(a["name"]) != "NoneType":
             _nullable(a["value"], prefix + "." + _text(a["name"]) if prefix else _text(a["name"]), out)
+
+def _writes_infinity(value):
+    """Is value `infinity`, `-infinity` or `x ?? infinity`?"""
+    if value["kind"] == "unop":
+        return _writes_infinity(value["x"])
+    if value["kind"] == "binop" and value["op"] == "??":
+        return _writes_infinity(value["y"])
+    return value["kind"] == "name" and value["id"] == "infinity"
 
 def _nullable_tuple(value, posn):
     out = []
@@ -3867,6 +3878,8 @@ def _r_up_fits(v, t):
         args = t["args"]
         if con == "opt":
             return _n_none(v) or _r_up_fits(v, args[0])
+        if con == "inf":
+            return kind == "infinity" or _r_up_fits(v, args[0])
         if con == "str":
             return kind == "string"
         if con == "float":
@@ -5199,7 +5212,7 @@ def _r_input_bad(values, state, name, v):
     else:
         old = values[name]
     if not why and old != None and not _is_unset(old) and not _is_id(old):
-        m = _r_mismatch(old, v, "")
+        m = _r_mismatch(old, v, "", nullable)
         if m:
             why, wpath = m
             why = name + ("" if not wpath or wpath.startswith("[") else ".") + wpath + " " + why
@@ -5273,34 +5286,38 @@ def _r_like(v):
 def _r_a(word):
     return ("an " if word[0] in "aeiou" else "a ") + word
 
-def _r_mismatch(old, new, path):
+def _r_mismatch(old, new, path, may = ()):
     """Why new, a value from standard input, isn't of the type of old, the
     value it replaces, and where in it (the path of the part that isn't):
     ("should be a string, not an int like 123", path); None if it is, as far as old shows: an int may be
-    given for a float, an empty list or dict says nothing of its elements;
+    given for a float, a number for infinity (and infinity for a number at
+    a path that the definition writes one at: may, _nullable), an empty list or dict says nothing of its elements;
     of a struct, the fields both have)."""
     if _n_none(old) or _n_none(new) or _is_id(old):
         return None
     to = type(old)
     tn = type(new)
+    if to == "infinity" and tn in ("int", "float") or tn == "infinity" and to in ("int", "float") and "infinity " + path in may:
+        return None
     if to != tn and not (to == "float" and tn == "int"):
-        return ("should be " + _r_a(to) + ", not " + _r_a(tn) + " like " + _r_like(new), path)
+        return ("should be " + ("a number or infinity" if to == "infinity" else _r_a(to)) + ", not " +
+                (repr(new) if tn == "infinity" else _r_a(tn) + " like " + _r_like(new)), path)
     if to == "list" and old:
         for i, x in enumerate(new):
-            m = _r_mismatch(old[0], x, path + "[" + str(i) + "]")
+            m = _r_mismatch(old[0], x, path + "[" + str(i) + "]", may)
             if m:
                 return m
     elif to == "tuple":
         if len(old) != len(new):
             return ("should be a tuple of " + str(len(old)) + ", not of " + str(len(new)) + " like " + _r_like(new), path)
         for i, x in enumerate(new):
-            m = _r_mismatch(old[i], x, path + "[" + str(i) + "]")
+            m = _r_mismatch(old[i], x, path + "[" + str(i) + "]", may)
             if m:
                 return m
     elif to == "dict" and old:
         k0, x0 = old.items()[0]
         for k, x in new.items():
-            m = _r_mismatch(k0, k, path + "[key]") or _r_mismatch(x0, x, path + "[" + repr(k) + "]")
+            m = _r_mismatch(k0, k, path + "[key]", may) or _r_mismatch(x0, x, path + "[" + repr(k) + "]", may)
             if m:
                 return m
     elif to == "struct":
@@ -5308,13 +5325,13 @@ def _r_mismatch(old, new, path):
         # it must have, the constructor gives it, or state["need"] asks)
         for f in dir(new):
             if hasattr(old, f):
-                m = _r_mismatch(getattr(old, f), getattr(new, f), path + "." + f if path else f)
+                m = _r_mismatch(getattr(old, f), getattr(new, f), path + "." + f if path else f, may)
                 if m:
                     return m
     elif to == "case" and _case_name(old) == _case_name(new):
         olds = _case_values(old)
         for i, x in enumerate(_case_values(new)):
-            m = _r_mismatch(olds[i], x, path + "." + _case_name(new) + "[" + str(i) + "]")
+            m = _r_mismatch(olds[i], x, path + "." + _case_name(new) + "[" + str(i) + "]", may)
             if m:
                 return m
     return None
@@ -9068,12 +9085,12 @@ def _r_expect(p, v):
         return _r_fail(p, "want " + v + (" here" if t["k"] == "end" else ", got " + repr(t["v"])), t["pos"])
     return _r_next(p)
 
-_R_KINDS = "a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)"
+_R_KINDS = "a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)"
 
 def _r_value(p, path):
     """A value as standard input writes it: an int or float (with a sign),
-    a string, True, False, None, a list of values, struct(name = value,
-    ...), or a case value .name(value, ...), of a case the program
+    infinity (or -infinity), a string, True, False, None, a list of values,
+    struct(name = value, ...), or a case value .name(value, ...), of a case the program
     creates. Nothing else: no expressions, names, tuples, dicts or bytes.
     Notes in p["at"] where it starts, by path ("", "f", "f.g", "f[0]":
     _r_col)."""
@@ -9089,10 +9106,16 @@ def _r_value(p, path):
     if t["k"] == "op" and t["v"] in ("-", "+"):
         _r_next(p)
         n = _r_tok(p)
+        if n["k"] == "name" and n["v"] == "infinity":
+            _r_next(p)
+            return -_INFINITY if t["v"] == "-" else _INFINITY
         if n["k"] != "const" or type(n["v"]) not in ("int", "float"):
             return _r_fail(p, "want a number after " + t["v"], n["pos"])
         _r_next(p)
         return -n["v"] if t["v"] == "-" else n["v"]
+    if t["k"] == "name" and t["v"] == "infinity":
+        _r_next(p)
+        return _INFINITY
     if t["k"] == "kw" and t["v"] in ("None", "True", "False"):
         _r_next(p)
         if t["v"] == "None":

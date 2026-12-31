@@ -483,6 +483,8 @@ def lookup(mc, fc, name, posn, early = None):
         return r
     if type(CONSTANTS.get(name)) != "NoneType":
         return ("const", CONSTANTS[name])
+    if name == "infinity" and mc["contagious_none"]:
+        return ("const", "g_prelude._INFINITY")
     in_prelude = mc["mod"].get("prelude", False)
     pre = mc["prelude"]
     if name.startswith("%prelude."):
@@ -502,7 +504,7 @@ def lookup(mc, fc, name, posn, early = None):
 def is_builtin(mc, name):
     """Would name, bound by no module, be a builtin (as lookup finds them)
     and not "undefined"? For extensions, before the prelude is added."""
-    if type(CONSTANTS.get(name)) != "NoneType" or name == "proto" or name == "time" or name == "math":
+    if type(CONSTANTS.get(name)) != "NoneType" or name == "proto" or name == "time" or name == "math" or name == "infinity" and mc["contagious_none"]:
         return True
     if name.startswith("_"):
         return False

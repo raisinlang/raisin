@@ -21,6 +21,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
 - [Dialects and options](#dialects-and-options)
 - [Lexical elements](#lexical-elements)
 - [Data types: None](#data-types-none)
+- [Data types: infinity](#data-types-infinity)
 - [Data types: case values](#data-types-case-values)
 - [Expressions](#expressions)
   - [Operator precedence](#operator-precedence)
@@ -151,6 +152,23 @@ The types are Starlark's. Unless the program is compiled with
   Nones with different traces are the same value in every other respect:
   `type` gives `"NoneType"`, and they are equal as dict keys and set
   elements.
+
+## Data types: infinity
+
+`infinity` is a value greater than every int and float, and `-infinity` one
+less than every int and float. Neither is an int or a float. They are compared
+with numbers and each other by `<`, `>`, `<=`, `>=`, `==` and `!=`, and unary `-`
+gives one from the other. Any other operation of arithmetic on one is an
+error. `type` gives `"infinity"`, and `str` and `repr` give `infinity` and
+`-infinity`. They are hashable. `infinity` is a predeclared name, not a keyword.
+There is none with `--starlarkcompat`.
+
+Its static type is `T | Infinity`, a T that may be infinity, where T is `int`
+or `float`. A `T` is accepted where a `T | Infinity` is wanted, but not the
+reverse. A variable of type `T | Infinity` is a `T` where a comparison of it with
+`infinity`, `-infinity` or a number written out has shown that it isn't
+infinity (`x < infinity`, `x != infinity`, not `x == infinity`), and after a `T`
+is assigned to it. `x < infinity` shows it although x may be `-infinity`.
 
 ## Data types: case values
 
@@ -1276,7 +1294,7 @@ programs" and "gRPC").
 
     InputLine  = [Assignment {';' Assignment}] .
     Assignment = identifier ':' Value .
-    Value      = int | float | string | 'True' | 'False' | 'None'
+    Value      = int | float | ['-'] 'infinity' | string | 'True' | 'False' | 'None'
                | '[' [Value {',' Value} [',']] ']'
                | 'struct' '(' [identifier '=' Value {',' identifier '=' Value} [',']] ')'
                | '.' identifier ['(' Value {',' Value} [','] ')'] .
@@ -1298,7 +1316,8 @@ without its key gets one, as the block would give it.
 
 A value must not contain a None, unless its definition allows one there.
 It must also be of the type of the value it replaces, as far as that
-value shows. Otherwise the update fails, as for an unhandled None.
+value shows (a number may replace infinity, and infinity a number if the
+variable's definition is `infinity`, `-infinity` or `x ?? infinity`). Otherwise the update fails, as for an unhandled None.
 
 ### Time
 
@@ -1383,7 +1402,7 @@ Unless the program is checked with `--starlarkcompat`:
   default, `getattr` without a default, `%` formatting with a format not
   written out, unpacking a list, and `fail`. A `def` that contains one,
   or that unpacks a possibly-None value, returns `T | None`.
-- Every float is a finite number: there is no infinity or NaN. What would be
+- Every float is a finite number: none is infinite or NaN ([`infinity`](#data-types-infinity) is no float). What would be
   one fails. A result too large for a float (`1e308 * 10`) fails too, without
   a None in the type.
 - `/`, `//` and `%` (a number's `%`, not formatting), and `/=`, `//=` and `%=`, are
@@ -1496,7 +1515,7 @@ These are added to Starlark's built-ins:
 | name | description |
 | --- | --- |
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
-| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (with `--starlarkcompat` also `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program (or a `.proto` file of its descriptor set) creates. The result is new and not frozen. Anything else is an error. |
+| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (with `--starlarkcompat` also `+inf`, `-inf` and `nan`), `infinity`, strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program (or a `.proto` file of its descriptor set) creates. The result is new and not frozen. Anything else is an error. |
 | `sum(x, start = 0)` | The numbers of iterable `x`, ints or floats, added to `start`; floats exactly, rounded once (as Python's `math.fsum`), None if too large for a float. A None among them is the result. `sum([])` is the int 0. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
 | `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). A reactive definition can't read one (see [Static types](#static-types)). |

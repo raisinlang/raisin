@@ -2,8 +2,8 @@
 <stdin>:3:5: invalid int literal: 05 (no leading zeros)
 <stdin>:5:5: a should be an int, not a float like 1000.0
 <stdin>:6:5: invalid int literal: 1_0
-<stdin>:8:5: want a value (a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "("
-<stdin>:9:5: want a value (a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "{"
+<stdin>:8:5: want a value (a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "("
+<stdin>:9:5: want a value (a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "{"
 <stdin>:10: update not applied: a would be None: None at <stdin>:10:5
 <stdin>:11:19: field x given twice
 <stdin>:12:12: want a field name (struct(name = value, ...))
@@ -22,7 +22,7 @@
 <stdin>:25:5: l should be an int, not a float like -0.0
 <stdin>:26:5: l should be an int, not a float like 0.5
 <stdin>:27:8: want ,, got 2
-<stdin>:28:6: want a value (a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got ","
+<stdin>:28:6: want a value (a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got ","
 <stdin>:29:12: want a field name (struct(name = value, ...))
 <stdin>:30:5: want a value here
 <stdin>:31:5: l should be an int, not a string like "é"
@@ -37,6 +37,6 @@
 <stdin>:41:5: c should be a struct, not a list like [3, ["t"], .foo(1)]
 <stdin>:42:21: c.n should be a struct, not a list like [8]
 <stdin>:43:1: log is computed from other reactive variables (a, s, l, c): it can't be given a new value
-<stdin>:44:5: want a value (a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "("
+<stdin>:44:5: want a value (a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "("
 <stdin>:46:12: want a field name (struct(name = value, ...))
 <stdin>:47:5: l should be an int, not a list like [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[...

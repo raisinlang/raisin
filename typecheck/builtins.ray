@@ -12,7 +12,8 @@
 
 load("stubs.ray", "declare_tparams", "new_scope", "parse_stubs", "to_params", "to_type")
 load("proto.ray", "MEMBERS", "MODULE")
-load("types.ray", "GENERIC", "T_ANY", "any_of", "con", "fn")
+load("types.ray", "GENERIC", "T_ANY", "any_of", "con", "fn", "new_var")
+load("unify.ray", "pred")
 
 FUNCTIONS = """
 def len[X: Sized](x: X) -> int
@@ -224,6 +225,11 @@ def load_builtins(st):
     # the math module: math.Module, whose members are methods (owning no
     # method names, like proto.Module's), and the floats pi and e
     out["math"] = ("var", con("math.Module"))
+    if st["contagious"]:
+        # infinity: an int's or a float's, whichever each use turns out to be
+        n = new_var(st, "type", GENERIC)
+        n["preds"].append(pred("among", n, [], {"file": "<builtins>", "pos": (0, 0), "role": "infinity"}, None, ["int", "float"]))
+        out["infinity"] = ("def", con("inf", [n]))
     methods = {"math.Module": {d["name"]: _scheme(st, d, "<builtins:math>") for d in parse_stubs(MATH, "<builtins:math>")}}
     owners = {}
     for tyname, text in METHODS.items():

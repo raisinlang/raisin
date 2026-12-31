@@ -375,9 +375,10 @@ def _check_case(st, t, f, what, at):
                 _check_inside(st, held[0], f["type_name"], what + "." + f["name"], at)
 
 def _plain(st, t):
-    """Type t, without its None."""
+    """Type t, without its None, or infinity."""
     t = head(st, t)
-    return head(st, con_args(t)[0]) if is_con(t, "opt") else t
+    t = head(st, con_args(t)[0]) if is_con(t, "opt") else t
+    return head(st, con_args(t)[0]) if is_con(t, "inf") else t
 
 # ---- pages
 
