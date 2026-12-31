@@ -1742,8 +1742,9 @@ pub const Serve = struct {
     // At the paths of groups.zig's, which only that process asks for.
     fn inside(s: *Serve, a: Allocator, r: *const web.Request) !?web.Answer {
         const what = r.path[groups.INSIDE.len..];
-        if (eql(u8, what, "config") or eql(u8, what, "methods")) {
+        if (eql(u8, what, "config") or eql(u8, what, "methods") or eql(u8, what, "site")) {
             const ran = try a.dupe(web.Header, &.{.{ .name = groups.RAN, .value = try a.dupe(u8, s.ran) }});
+            if (what[0] == 's') return .{ .headers = ran, .body = if (native) try abouts.endOfSelf(a) orelse "" else "" };
             return .{ .headers = ran, .body = if (what[0] == 'c') try a.dupe(u8, s.conf) else if (s.grpc != null) s.set else "" };
         }
         if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");

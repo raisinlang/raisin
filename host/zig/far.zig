@@ -3,7 +3,7 @@
 //! `PROGRAM --%program=NAME`, which answers what system.zig's Raisin is asked, over two pipes, and ends when they do.
 //!
 //! What goes over them is a letter, a length in 4 bytes, and that many bytes. To the process: a
-//! request (c), or the answer to a question of its program's (a). From there: a question (q), text that it prints (p),
+//! request (c), the answer to a question of its program's (a), or, first, what is served (s). From there: a question (q), text that it prints (p),
 //! whether something may leave (l), and how a request ended (d).
 const std = @import("std");
 const files = @import("files.zig");
@@ -39,6 +39,8 @@ pub const Far = struct {
         });
         const f = try gpa.create(Far);
         f.* = .{ .in = child.stdout.?.handle, .out = child.stdin.?.handle };
+        // (what is served may be another release's)
+        if (asked) |x| try send(f.out, 's', &.{if (x.site) |site| try (abouts.About{ .file = "", .site = site.* }).bytes(a) else ""});
         return .{ f, try f.did(a, asked) };
     }
 
@@ -190,11 +192,15 @@ pub fn serve(a: Allocator, what: []const u8) !i32 {
     for ([_]std.posix.SIG{ .INT, .TERM, .HUP }) |s| std.posix.sigaction(s, &.{ .handler = .{ .handler = std.posix.SIG.IGN }, .mask = std.posix.sigemptyset(), .flags = 0 }, null);
     const asks = std.mem.endsWith(u8, what, ASKED);
     var s = Asks{};
-    if (asks) if (try abouts.ofSelf(a)) |about| if (about.site) |site| {
-        const own = try a.create(sites.Site);
-        own.* = site;
-        s.asked.site = own;
-    };
+    if (asks) {
+        var given: std.ArrayList(u8) = .empty;
+        if (try receive(0, &given) != 's') return error.InvalidData;
+        if (try abouts.of(a, given.items)) |about| if (about.site) |site| {
+            const own = try a.create(sites.Site);
+            own.* = site;
+            s.asked.site = own;
+        };
+    }
     var t = engines.Tools{ .a = a };
     var d = disk.Disk{};
     const r = Raisin.startWith(&t, if (asks) what[0 .. what.len - ASKED.len] else what, &d, if (asks) &s.asked else null) catch |e| {

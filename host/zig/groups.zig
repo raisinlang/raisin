@@ -21,6 +21,7 @@ const proto = @import("proto.zig");
 const pages = @import("pages.zig");
 const engines = @import("engine.zig");
 const native = engines.native;
+const abouts = @import("about.zig");
 const auth = @import("auth.zig");
 const keys_ = @import("keys.zig");
 const Keys = keys_.Keys;
@@ -1566,9 +1567,18 @@ pub const Front = struct {
         const v = try a.create(Views);
         v.* = .{ .f = f, .keys = keys, .conf = try std.fmt.allocPrint(a, "[{f}]", .{std.json.fmt(conf, .{})}), .pages = try a.alloc(Page, n) };
         for (v.pages) |*p| p.* = .{ .has = &.{} };
-        v.pool = .{ .root = try engines.rootOf(a), .signer = &f.signer, .fixed = if (f.o.now.len > 0) serve.seconds(f.o.now) else null, .site = f.site, .answer = answer, .ready = ready };
+        v.pool = .{ .root = try engines.rootOf(a), .signer = &f.signer, .fixed = if (f.o.now.len > 0) serve.seconds(f.o.now) else null, .site = try f.siteNow(a), .answer = answer, .ready = ready };
         v.pool.start(n) catch |e| return if (e == error.Failed) f.failed("{s}", .{v.pool.why}) else e;
         return v;
+    }
+
+    // What the groups' release is served from, if that is a native program.
+    fn siteNow(f: *Front, a: Allocator) !?*const @import("site.zig").Site {
+        if (!native) return null;
+        const got = f.fromLeader(a, f.latest(), "site") catch return f.site;
+        const about = try a.create(abouts.About);
+        about.* = try abouts.of(a, got.body) orelse return f.site;
+        return if (about.site) |*x| x else f.site;
     }
 
     fn ready(p: *pages.Pool, m: *pages.Maker) anyerror!void {

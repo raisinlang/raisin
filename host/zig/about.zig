@@ -17,18 +17,26 @@ pub const About = struct {
 
     /// Adds it to the end of the file at path.
     pub fn write(x: About, a: Allocator, path: []const u8) !void {
+        try files.add(path, try x.bytes(a));
+    }
+
+    /// What is written, which of reads.
+    pub fn bytes(x: About, a: Allocator) ![]const u8 {
+        var out: std.ArrayList(u8) = .empty;
         var said = x;
         if (said.site) |*site| {
             site.files = try a.dupe(@import("site.zig").File, site.files);
             for (site.files) |*f| {
-                try files.add(path, f.data);
+                try out.appendSlice(a, f.data);
                 f.data = "";
             }
         }
-        const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(said, .{})});
-        var length: [8]u8 = undefined;
-        std.mem.writeInt(u64, &length, text.len, .little);
-        try files.add(path, try std.mem.concat(a, u8, &.{ text, &length, MARK }));
+        const from = out.items.len;
+        try out.print(a, "{f}", .{std.json.fmt(said, .{})});
+        const n = out.items.len - from;
+        try out.appendSlice(a, &std.mem.toBytes(std.mem.nativeToLittle(u64, n)));
+        try out.appendSlice(a, MARK);
+        return out.items;
     }
 };
 
@@ -37,38 +45,52 @@ pub fn isNative(bytes: []const u8) bool {
     return std.mem.startsWith(u8, bytes, "\x7fELF");
 }
 
-/// null: it isn't one that "raisin build" made (or an older one did).
+/// null: it isn't one that "raisin build" made (or an older one did). bytes: its end is enough.
 pub fn of(a: Allocator, bytes: []const u8) !?About {
     if (!std.mem.endsWith(u8, bytes, MARK) or bytes.len < MARK.len + 8) return null;
     const end = bytes.len - MARK.len - 8;
     const n = std.mem.readInt(u64, bytes[end..][0..8], .little);
     if (n > end) return null;
-    return try std.json.parseFromSliceLeaky(About, a, bytes[end - n .. end], .{ .ignore_unknown_fields = true });
-}
-
-/// This program's own; null: as of's.
-pub fn ofSelf(a: Allocator) !?About {
-    var buf: [8 + MARK.len]u8 = undefined;
-    const size = (files.stat("/proc/self/exe") orelse return null).size;
-    const f = try std.Io.Dir.cwd().openFile(files.io, "/proc/self/exe", .{});
-    defer f.close(files.io);
-    if (size < buf.len or try f.readPositionalAll(files.io, &buf, size - buf.len) != buf.len or !std.mem.endsWith(u8, &buf, MARK)) return null;
-    const n = std.mem.readInt(u64, buf[0..8], .little);
-    if (n > size - buf.len) return null;
-    const text = try a.alloc(u8, n);
-    _ = try f.readPositionalAll(files.io, text, size - buf.len - n);
-    var x = try std.json.parseFromSliceLeaky(About, a, text, .{ .ignore_unknown_fields = true });
+    var x = try std.json.parseFromSliceLeaky(About, a, bytes[end - n .. end], .{ .ignore_unknown_fields = true });
     if (x.site) |*site| {
-        var at = size - buf.len - n;
-        for (site.files) |y| at -= y.size;
+        var at = end - n;
+        for (site.files) |y| at = std.math.sub(u64, at, y.size) catch return null;
         for (site.files) |*y| {
-            const data = try a.alloc(u8, y.size);
-            _ = try f.readPositionalAll(files.io, data, at);
-            y.data = data;
+            y.data = bytes[at..][0..y.size];
             at += y.size;
         }
     }
     return x;
+}
+
+/// This program's own; null: as of's.
+pub fn ofSelf(a: Allocator) !?About {
+    return of(a, try endOfSelf(a) orelse return null);
+}
+
+/// What write added to this program's file; null: nothing did.
+pub fn endOfSelf(a: Allocator) !?[]const u8 {
+    const size = (files.stat("/proc/self/exe") orelse return null).size;
+    const f = try std.Io.Dir.cwd().openFile(files.io, "/proc/self/exe", .{});
+    defer f.close(files.io);
+    var n: u64 = 8 + MARK.len;
+    // (first the numbers at the end say how long the text before them is, then that says how long the files are)
+    for (0..3) |k| {
+        if (n > size) return null;
+        const got = try a.alloc(u8, n);
+        if (try f.readPositionalAll(files.io, got, size - n) != n or !std.mem.endsWith(u8, got, MARK)) return null;
+        switch (k) {
+            0 => n += std.mem.readInt(u64, got[0..8], .little),
+            1 => {
+                const x = try std.json.parseFromSliceLeaky(About, a, got[0 .. n - 8 - MARK.len], .{ .ignore_unknown_fields = true });
+                if (x.site) |site| for (site.files) |y| {
+                    n += y.size;
+                };
+            },
+            else => return got,
+        }
+    }
+    unreachable;
 }
 
 const linux = std.os.linux;
