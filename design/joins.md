@@ -58,16 +58,18 @@ another row is the one that just arrived.
 
 ### What triggered the update
 
-As today, a block compares with `previous` to see what changed:
+As today, a block compares with `previous` to see what changed. This counts how
+often the customer was renamed:
 
 ```python
-    renamed: customer.name != previous(customer).name
+    renames: (previous(line).renames ?? 0) + (1 if ((customer.name != previous(customer).name) ?? False) else 0)
 ```
 
 `previous(customer)` is the customer with the same key, as it was before the
 update. `from(order)` in a block doesn’t say it for a stored row, today either:
 it is True whenever the order belongs to the line. An event is None unless it
-came in this update.
+came in this update. A field is only worked out again when something that it
+reads changes, so a plain flag (`renamed: …`) can stay True after that.
 
 To read the customer without following it, leave it out of `on` and look it up
 in the block, as `customer[order.buyer]`.
