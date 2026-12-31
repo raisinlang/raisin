@@ -2480,6 +2480,10 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 - **One port for all.** A connection's first two bytes are its group's number. The server in front reads those, and passes the socket itself to the group's process (SCM_RIGHTS). So no byte between copies goes through it.
 - **Who does what:** every 0.2 s each server says which groups it leads and who has them. The one that leads the list moves two groups at a time, one copy at a time, and the group's own leader does it.
 - **A lead is handed over only to a copy that has nearly all.** Without that, a group that had just come to a server went back and forth between two leaders under load, and requests waited over 2 s.
+- **Two mistakes that one group had too.** A new leader kept the time at which it would have asked for votes again as the time of its next message, up to two timeouts
+  away; with nothing to send, the others gave up on it, and the lead went back and forth. The made-up worlds hadn't seen it, as they only check that somebody leads in the end. And a
+  leader that was held (SIGSTOP) while another led got, in one message, the entries in place of its own and that they count, and took its own event of that number for agreed on: one
+  line in its journal that no other copy has. tests/copies.mjs had met that by chance.
 
 ## Quick native builds (December 2026)
 
