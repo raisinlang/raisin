@@ -1,0 +1,4 @@
+def m(x: int | Infinity, y: int) -> int
+def o(x: int | -Infinity) -> int
+def q(x: int | Infinity, y: int | Infinity) -> tuple[int, int]
+def r(x: int | Infinity, y: int | Infinity) -> int

@@ -40,5 +40,32 @@ tests/types/err_infinity.ray:27:16: error: right operand of // may be infinity (
 tests/types/err_infinity.ray:28:21: error: argument 'x' of .sqrt(): the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
    28 | import_ = math.sqrt(infinity)
       |                     ^
+tests/types/err_infinity.ray:32:18: error: left operand of + may be -infinity (it is int | -Infinity), which only compares: test it first (x > -infinity)
+   32 |         return x + 1  # may be -infinity
+      |                  ^
+tests/types/err_infinity.ray:34:18: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   34 |         return x + 1
+      |                  ^
+tests/types/err_infinity.ray:38:18: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   38 |         return x + 1
+      |                  ^
+tests/types/err_infinity.ray:41:15: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   41 |     return -x + 1
+      |               ^
+tests/types/err_infinity.ray:45:22: error: left operand of - may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   45 |     return min(x, y) - 1, max(x, 3) - 1
+      |                      ^
+tests/types/err_infinity.ray:45:37: error: left operand of - may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   45 |     return min(x, y) - 1, max(x, 3) - 1
+      |                                     ^
+tests/types/err_infinity.ray:48:18: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   48 |         return x + 1  # y may be infinity too
+      |                  ^
+tests/types/err_infinity.ray:50:48: error: argument 'x' of p(): expected int | Infinity, got int | -Infinity: the value may be -infinity
+   50 | print(k(True), m(infinity, 1), o(-infinity), p(-infinity), q(infinity, infinity), r(infinity, infinity))
+      |                                                ^
+tests/types/err_infinity.ray:43:23: note: int | Infinity is expected because of this (operand of <)
+   43 |     return x + 1 if x < infinity else 0
+      |                       ^
 <builtins>:22:12: error: bound of X: the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
-14 type errors in tests/types/err_infinity.ray
+22 type errors in tests/types/err_infinity.ray

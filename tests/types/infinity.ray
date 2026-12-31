@@ -27,6 +27,32 @@ def show_it(limit = infinity):
         return "no limit"
     return str(limit + 1)
 
+def largest(xs):
+    best = -infinity
+    for x in xs:
+        if x > best:  # never true of an x that is -infinity
+            best = x
+    return best
+
+def range_of(xs):
+    lo, hi = infinity, -infinity
+    for x in xs:
+        lo, hi = min(lo, x), max(hi, x)
+    return lo, hi
+
+def end(up):
+    return infinity if up else -infinity
+
+def inside(x):
+    if x > -infinity and x < infinity:
+        return x + 1
+    return 0
+
+def width(lo, hi):
+    if lo > -infinity and hi < infinity:
+        return hi - lo
+    return infinity
+
 def ident(x):
     return x
 
@@ -41,6 +67,7 @@ def main(k):
     g = -infinity
     return (a, b, c, d, e, d2, g, room(infinity, 3), room(5, 2), later([1, 4]), show_it(), show_it(5), ident(infinity) == a)
 print(main(4))
+print(largest([3, 1]), range_of([3, 1]), end(True), inside(-infinity), inside(4), width(-infinity, 3), width(2, 3), -end(False))
 limit : 5
 cap : infinity
 best : min(previous(best) ?? infinity, limit)
@@ -72,4 +99,15 @@ def distances(edges, start):
                     dist[v] = d + w
     return dist
 
+def headroom(limit, used):
+    return min(limit, 100) - used  # an int: at most 100
+
+def both(x, y):
+    if x == y:
+        return x + 1  # y is a number, so x is
+    if not (x >= infinity) and not (x <= -infinity):
+        return x + 2
+    return 0
+
+print(headroom(infinity, 3), both(4, 4), both(infinity, 4), both(5, 4), both(-infinity, 4))
 print(budget(infinity, 3), soonest([1, 2]), distances({"a": [("b", 2)], "b": [("c", 1), ("a", 1)], "c": [], "d": []}, "a"))

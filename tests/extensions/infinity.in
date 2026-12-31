@@ -6,3 +6,7 @@ n : infinity
 limit : "a"
 limit : 2.5
 limit : nan
+floor: infinity
+floor: 2
+floor: -infinity
+limit: -infinity

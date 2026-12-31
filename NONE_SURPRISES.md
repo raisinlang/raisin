@@ -79,10 +79,6 @@ types them as `float`. So does a result that is too large (`1e308 * 10`,
 A protobuf field of type `double` that holds an infinity or NaN also reads as
 None, and its type is `float`.
 
-Arithmetic on `-infinity` gives None too. The checker refuses arithmetic on what
-may be infinity, but takes `x < infinity` to say that x is a number, though x may
-be `-infinity`.
-
 ### 1.4 A statement that calls a function value, or stores in what is looped over (update)
 
 A call alone on a line that fails makes the def around it give None

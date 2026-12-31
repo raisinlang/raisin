@@ -8,6 +8,8 @@ infinity -infinity True True
 %limit = infinity
 %n_error = []
 %n = 5
+%floor_error = []
+%floor = -infinity
 %best_error = []
 %best = 5
 %most_error = []
@@ -28,3 +30,7 @@ infinity -infinity True True
 %limit = 2.5
 %most = 7
 %left = -4.5
+%floor_error + struct(field = "", floor_id = None, id = 1, trigger = "floor", value = None)
+%floor = 2
+%floor = -infinity
+%limit_error + struct(field = "", id = 2, limit_id = None, trigger = "limit", value = None)

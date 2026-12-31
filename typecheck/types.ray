@@ -441,8 +441,7 @@ def con_args(t):
 
 def resolve(t):
     """t with solved variables followed; T | None is kept normal (never
-    around None, Any or another optional), and T | Infinity ("inf": a
-    number or infinity) too (never around Any, None or another one, and
+    around None, Any or another optional), and T | Infinity (INFINITIES) too (never around Any, None or another one, and
     inside a T | None: int | Infinity | None)."""
     t = _followed(t)
     if t["kind"] == "tcon" and t["name"] == "opt":
@@ -451,11 +450,13 @@ def resolve(t):
             return _any_none(a)  # (Any | None: Any, which may be None)
         if a["kind"] == "tcon" and (a["name"] == "opt" or a["name"] == "None"):
             return a
-    if t["kind"] == "tcon" and t["name"] == "inf":
+    if t["kind"] == "tcon" and t["name"] in INFINITIES:
         a = resolve(t["args"][0])
         if a["kind"] == "tcon" and a["name"] == "opt":
-            return con("opt", [con("inf", a["args"], t["at"])], a["at"])
-        if a["kind"] == "tcon" and a["name"] in ("Any", "None", "inf"):
+            return con("opt", [con(t["name"], a["args"], t["at"])], a["at"])
+        if a["kind"] == "tcon" and a["name"] in INFINITIES and a["name"] != t["name"]:
+            return con("infs", a["args"], t["at"])
+        if a["kind"] == "tcon" and (a["name"] in ("Any", "None") or a["name"] in INFINITIES):
             return a
     return t
 
@@ -483,9 +484,41 @@ def mk_opt(t, at = None):
         return r
     return con("opt", [t], at)
 
-def mk_inf(t, at = None):
-    """T | Infinity, for T t: a T or infinity (or -infinity)."""
-    return resolve(con("inf", [t], at))
+# The types T | Infinity, T | -Infinity and T | Infinity | -Infinity, of a
+# number that may be infinity: constructors of T. Which infinities the value
+# may be is a number, the sum of ABOVE and BELOW.
+ABOVE = 1
+BELOW = 2
+INFINITIES = {"inf": ABOVE, "ninf": BELOW, "infs": ABOVE + BELOW}
+_INFINITE = [None, "inf", "ninf", "infs"]
+
+def infinities(t):
+    """Which infinities a value of type t may be, None aside (0: none)."""
+    t = resolve(t)
+    if t["kind"] == "tcon" and t["name"] == "opt":
+        t = resolve(t["args"][0])
+    return INFINITIES.get(t["name"], 0) if t["kind"] == "tcon" else 0
+
+def is_inf(t):
+    """Is the resolved type t a number's that may be infinity?"""
+    return t["kind"] == "tcon" and t["name"] in INFINITIES
+
+def without_inf(t):
+    """t, not infinity."""
+    r = resolve(t)
+    return r["args"][0] if r["kind"] == "tcon" and r["name"] in INFINITIES else t
+
+def mk_inf(t, which, at = None):
+    """T | Infinity and the like, for T t: a T, or one of the infinities
+    `which`."""
+    return resolve(con(_INFINITE[which], [t], at)) if which != 0 else t
+
+def infinity_name(t):
+    return "-infinity" if infinities(t) == BELOW else "infinity"
+
+def infinity_test(t):
+    """What shows that a value of type t is a number."""
+    return ["", "x < infinity", "x > -infinity", "x > -infinity and x < infinity"][infinities(t)]
 
 def flatten(r):
     """The items of row r, in order, with solved row variables expanded:
@@ -665,11 +698,11 @@ def _show(t, nm, prec):
             if nm["sig"] and a0["kind"] == "tvar" and type(a0["lit"]) == "NoneType" and not a0["num"] and not _named(nm, a0):
                 return "None"  # nothing but None was ever seen
             return _show(a0, nm, 1) + " | None"
-        if name == "inf":
+        if name in INFINITIES:
             a0 = resolve(args[0])
-            if a0["kind"] == "tvar" and not a0["num"] and not _named(nm, a0):
-                return "int | Infinity"  # nothing but infinity was ever seen
-            return _show(a0, nm, 1) + " | Infinity"
+            # (int: nothing but infinity was ever seen)
+            of = "int" if a0["kind"] == "tvar" and not a0["num"] and not _named(nm, a0) else _show(a0, nm, 1)
+            return of + {"inf": " | Infinity", "ninf": " | -Infinity", "infs": " | Infinity | -Infinity"}[name]
         if name == "tuple":
             if not args:
                 return "tuple[()]"
