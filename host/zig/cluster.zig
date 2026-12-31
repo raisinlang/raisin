@@ -191,6 +191,7 @@ pub const About = struct {
     last: [2]u64 = .{ 0, 0 }, // the term and the number of the last entry that the one asked has
     split: []const u8 = "", // how the events are split, if they are
     groups: u32 = 0,
+    base: u32 = 0, // ... before any was divided
     text: []const u8 = "", // what is said of the servers then, or the answer to a report
     why: []const u8 = "", // ... it isn't done
     room: ?@import("room.zig").Said = null, // of a load

@@ -494,6 +494,9 @@ pub const Serve = struct {
         const own = s.cluster.?.address;
         divide.at_("going", own);
         const began_ = files.now();
+        // (--readers may have it before the call is over)
+        s.cluster.?.epoch.store(x.new, .release);
+        errdefer s.cluster.?.epoch.store(s.epoch, .release);
         _ = try s.call("line", .{try x.text(a, divide.LINE, 0)});
         try s.halved(&x);
         if (s.grpc) |g| g.after();
@@ -510,7 +513,7 @@ pub const Serve = struct {
 
     /// Does whoever asks not know yet that the group was divided?
     pub fn isStale(s: *const Serve, epoch: ?u32) bool {
-        return if (epoch) |n| n < s.epoch else false;
+        return if (epoch) |n| if (s.cluster) |k| n < k.epoch.load(.acquire) else false else false;
     }
 
     fn splits(w: *clusters.Work, text: []const u8) void {
@@ -1711,7 +1714,7 @@ pub const Serve = struct {
         if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");
         const want = try std.json.parseFromSliceLeaky(Want, a, r.body, .{});
         for (want[1]) |x| if (!@import("readers.zig").asks(x)) return try web.Answer.text(a, 400, "only a component can be asked");
-        if (want[1].len == 0) if (s.readers) |x| if (s.cluster == null or s.cluster.?.takes()) if (try x.call(a, "part", want)) |got| return .{ .body = try s.partOf(a, got.at, got.body) };
+        if (want[1].len == 0) if (s.readers) |x| if (s.cluster == null or s.cluster.?.takes()) if (try x.call(a, "part", want)) |got| return if (s.isStale(epochOf(r))) stale() else .{ .body = try s.partOf(a, got.at, got.body) };
         var j = Job{ .kind = .part, .a = a, .text = r.body, .epoch = epochOf(r) };
         try s.do(&j);
         return if (j.elsewhere) null else j.answer;

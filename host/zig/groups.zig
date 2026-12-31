@@ -6,7 +6,7 @@
 //! (keys.zig) and passes it on. A page it makes itself (pages.zig): the relations that it lists are
 //! those of all groups, and a component is asked of the group of the key that it is given.
 //!
-//! A group is told which one it is (--%group=K/N), so that the keys that it gives are no other's:
+//! A group is told which one it is (--%group), so that the keys that it gives are no other's:
 //! K, K + N, K + 2N, ...
 //!
 //! A request that names only the --related-by field goes to every group that has the data of its
@@ -24,7 +24,9 @@ const keys_ = @import("keys.zig");
 const Keys = keys_.Keys;
 const grpc = @import("grpc.zig");
 const serve = @import("serve.zig");
-const Fronts = @import("fronts.zig").Fronts;
+const fronts = @import("fronts.zig");
+const Fronts = fronts.Fronts;
+const divide = @import("divide.zig");
 const command = @import("command.zig");
 const live = @import("live.zig");
 const asks = @import("readers.zig").asks;
@@ -42,7 +44,8 @@ const Keeper = @import("balance.zig").Keeper;
 const eql = std.mem.eql;
 const starts = std.mem.startsWith;
 
-/// Which group a server is: --%group=K/N.
+/// Which group a server is, and which keys it gives: --%group=NUMBER:K/N. (The new half of a group that was divided gives those that that one would,
+/// but for the half that a key's hash says.)
 pub const GROUP = "--%group=";
 /// The paths at which a group answers the server in front, and no one else.
 pub const INSIDE = "/%group/";
@@ -58,6 +61,10 @@ const MEMORY = 700;
 const LEAVING = 200;
 /// How long a request waits for a group that is on its way between servers, in ms.
 const HOLDING = 2000;
+/// ... for the servers' list to say that the group was divided, as the group said.
+const DIVIDING = 20_000;
+/// ... until those that were sent to a group that was divided are answered, before others are, that several groups take.
+const ANSWERING = 5000;
 
 const Said = struct {
     split: []const u8 = "",
@@ -244,6 +251,71 @@ pub const Group = struct {
     }
 };
 
+/// Which groups there are, and what each has: `base` of them by the hash of a key, and for each that was divided since another one,
+/// with half of what it had (divide.zig). It doesn't change: when a group is divided, there is another.
+const Layout = struct {
+    base: u32,
+    done: []const fronts.Division = &.{},
+
+    // How many take requests: the first ones.
+    fn live(l: *const Layout) u32 {
+        return l.base + @as(u32, @intCast(l.done.len));
+    }
+
+    // (groups are counted from 0 here, but in `done`)
+    fn epoch(l: *const Layout, g: u32) u32 {
+        return fronts.epochOf(l.done, g + 1);
+    }
+
+    /// The group that has what has the value v of key i, and r of the related key.
+    fn one(l: *const Layout, k: *const Keys, i: usize, v: []const u8, r: []const u8) u32 {
+        var g = k.group(i, v, r, l.base);
+        for (l.done) |*d| if (d.of == g + 1 and d.split().half(i, k.keys[i].field, v, r)) {
+            g = d.new - 1;
+        };
+        return g;
+    }
+
+    /// Those that have data of the related key's value r, or, if that is null, all.
+    fn some(l: *const Layout, a: Allocator, k: *const Keys, r: ?[]const u8) ![]u32 {
+        const of: Keys.Some = if (r) |x| k.withData(x, l.base) else .{ .n = l.base, .count = l.base };
+        var out: std.ArrayList(u32) = .empty;
+        for (0..of.count) |i| try out.append(a, of.at(@intCast(i)));
+        try l.halves(a, &out, r, 0);
+        return out.items;
+    }
+
+    // Adds those that got half of what one of these had, by divisions after `since`.
+    fn halves(l: *const Layout, a: Allocator, to: *std.ArrayList(u32), r: ?[]const u8, since: u32) !void {
+        for (l.done) |d| {
+            if (d.new <= since or r != null and d.only.len > 0 and !eql(u8, d.only, r.?)) continue;
+            for (to.items) |g| if (g + 1 == d.of) {
+                try to.append(a, d.new - 1);
+                break;
+            };
+        }
+    }
+};
+
+/// What says which groups a request is for.
+const Route = struct {
+    kind: enum { one, related, every },
+    of: usize = 0, // which key, of one
+    v: []const u8 = "", // ... and its value
+    r: []const u8 = "", // the related key's
+
+    fn to(x: *const Route, a: Allocator, l: *const Layout, k: *const Keys) ![]u32 {
+        if (x.kind != .one) return l.some(a, k, x.related());
+        const out = try a.alloc(u32, 1);
+        out[0] = l.one(k, x.of, x.v, x.r);
+        return out;
+    }
+
+    fn related(x: *const Route) ?[]const u8 {
+        return if (x.kind == .related) x.r else null;
+    }
+};
+
 /// A client's request, that groups answer.
 const Passing = struct {
     f: *Front,
@@ -251,9 +323,11 @@ const Passing = struct {
     path: []const u8,
     data: []const u8,
     streaming: bool,
-    to: Keys.Some,
+    route: Route, // (gpa's)
+    to: []const u32, // the groups that it was for when it came (gpa's)
+    n: u64, // more than that of those before it that several groups take
     began: i64, // when it came, in ns; 0: another server's client waits for it
-    parts: []Part,
+    parts: std.ArrayList(*Part) = .empty, // (with f.mutex)
     // with f.mutex:
     left: usize, // the parts that aren't over
     waits: usize, // ... that weren't taken
@@ -261,6 +335,11 @@ const Passing = struct {
     ended: bool = false, // it has its answer
     failure: ?h2.Status = null, // the first (its text is gpa's)
     reply: ?[]const u8 = null, // the first group's
+
+    // (as others that several groups take: these take them in one order)
+    fn ordered(x: *const Passing) bool {
+        return x.route.kind == .related and !x.streaming;
+    }
 };
 
 const Part = struct {
@@ -269,6 +348,8 @@ const Part = struct {
     first: bool,
     tries: usize = 0,
     until: i64 = 0, // it isn't tried any more
+    epoch: ?u32 = null, // what was known of the group's divisions when this was sent
+    counted: bool = false, // is it one of f.unanswered? (with f.mutex)
     taken: bool = false,
     far: ?*h2.Stream = null, // held
 };
@@ -277,7 +358,9 @@ const Part = struct {
 const Page = struct {
     arena: std.heap.ArenaAllocator = .init(gpa),
     has: []?State, // by group
+    layout: *const Layout = undefined,
     next: ?*Group = null, // the one that its next component is asked of
+    stale: bool = false, // was a group divided meanwhile?
     moved: bool = false, // did a group go on since it was asked first?
     gone: ?*Group = null, // it can't be reached
 };
@@ -312,7 +395,12 @@ pub const Front = struct {
     leader: Group = undefined, // (group 0)
     keys: *const Keys = undefined, // (others, once some are added)
     methods: []const proto.Method = &.{},
-    groups: []Group = &.{},
+    groups: []Group = &.{}, // (with room for those that divided ones get)
+    count: std.atomic.Value(u32) = .init(0), // how many of these there are
+    layout: *const Layout = undefined, // (others, once some are divided)
+    staled: std.ArrayList(*Part) = .empty, // those that a group didn't take, as it was divided: they wait for that layout (with mutex)
+    unanswered: usize = 0, // the parts of requests that several groups take that are on their way (with mutex)
+    ordered: u64 = 0, // how many of these there were (with relating)
     dir: []const u8 = "", // where the groups' sockets are
     signer: auth.Signer = undefined,
     health: grpc.Health = .{},
@@ -343,6 +431,163 @@ pub const Front = struct {
 
     fn unlock(f: *Front) void {
         f.mutex.unlock(files.io);
+    }
+
+    /// The groups, also one that is only on its way to be one.
+    pub fn everyone(f: *const Front) []Group {
+        return f.groups[0..f.count.load(.acquire)];
+    }
+
+    fn layoutNow(f: *const Front) *const Layout {
+        return @atomicLoad(*const Layout, &f.layout, .acquire);
+    }
+
+    /// Those that take requests.
+    fn live_(f: *const Front) []Group {
+        return f.groups[0..f.layoutNow().live()];
+    }
+
+    // The one that goes over to another release last.
+    fn latest(f: *const Front) *Group {
+        const some = f.live_();
+        return &some[some.len - 1];
+    }
+
+    fn grows(f: *Front, n: usize) !void {
+        const a = f.a;
+        for (f.everyone().len..n) |i| {
+            const k = i + 1;
+            const path = try std.fmt.allocPrint(a, "{s}/{d}.grpc", .{ f.dir, k });
+            f.groups[i] = .{ .f = f, .number = @intCast(k), .grpc_path = path, .grpc = .{ .address = path, .handler = &f.far, .dials = Group.dials }, .near = .{ .path = try std.fmt.allocPrint(a, "{s}/{d}.web", .{ f.dir, k }) }, .peers = if (f.among != null) try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, k }) else "" };
+            f.count.store(@intCast(k), .release);
+        }
+    }
+
+    /// (by one thread, again and again) What the servers' list says of the groups: from here on requests go by that.
+    pub fn learns(f: *Front, l: *const fronts.List) !void {
+        try f.grows(l.groups.len);
+        const done = l.divisions[0 .. l.divisions.len - @intFromBool(l.pending() != null)];
+        if (done.len > f.layoutNow().done.len) {
+            const x = try f.a.create(Layout);
+            x.* = .{ .base = l.base(), .done = done };
+            // (what several groups take is held for a moment, until the divided group has said of all that it was sent whether it took it: then
+            // its halves get the rest in the same order)
+            f.relating.lockUncancelable(files.io);
+            defer f.relating.unlock(files.io);
+            const until = h2.clock() + ANSWERING;
+            while (h2.clock() < until) : (pause(1)) {
+                f.lock();
+                const n = f.unanswered;
+                f.unlock();
+                if (n == 0) break;
+            }
+            f.lock();
+            @atomicStore(*const Layout, &f.layout, x, .release);
+            f.change.broadcast(files.io);
+            f.unlock();
+            try f.resends();
+        }
+        f.lock();
+        const waits = f.staled.items.len > 0;
+        f.unlock();
+        if (!waits) return;
+        f.relating.lockUncancelable(files.io);
+        defer f.relating.unlock(files.io);
+        try f.resends();
+    }
+
+    // (with relating) Those that a group didn't take go to its halves, once it is known which these are.
+    fn resends(f: *Front) !void {
+        const l = f.layoutNow();
+        var now: std.ArrayList(*Part) = .empty;
+        defer now.deinit(gpa);
+        var late: std.ArrayList(*Part) = .empty;
+        defer late.deinit(gpa);
+        f.lock();
+        var n: usize = 0;
+        for (f.staled.items) |p| {
+            if (p.x.gone or l.epoch(p.g.number - 1) > p.epoch.?) {
+                try now.append(gpa, p);
+            } else if (h2.clock() > p.until) {
+                try late.append(gpa, p);
+            } else {
+                f.staled.items[n] = p;
+                n += 1;
+            }
+        }
+        f.staled.shrinkRetainingCapacity(n);
+        f.unlock();
+        for (late.items) |p| f.over(p, .{ .code = .UNAVAILABLE, .message = "the group is being divided" });
+        std.mem.sort(*Part, now.items, {}, struct {
+            fn before(_: void, p: *Part, q: *Part) bool {
+                return p.x.n < q.x.n;
+            }
+        }.before);
+        for (now.items) |p| {
+            const x = p.x;
+            f.lock();
+            const gone = x.gone;
+            f.unlock();
+            if (gone) {
+                f.over(p, .{ .code = .UNAVAILABLE, .message = "" });
+                continue;
+            }
+            var to: std.ArrayList(u32) = .empty;
+            defer to.deinit(gpa);
+            if (x.route.kind == .one) try to.append(gpa, l.one(f.keysNow(), x.route.of, x.route.v, x.route.r)) else {
+                try to.append(gpa, p.g.number - 1);
+                try l.halves(gpa, &to, x.route.related(), p.epoch.?);
+            }
+            var some: std.ArrayList(*Part) = .empty;
+            defer some.deinit(gpa);
+            try some.append(gpa, p);
+            // (the server that leads says in which order several groups take it: see passOn)
+            if (x.ordered() and to.items.len > 1 and f.among != null and !f.among.?.leads()) {
+                p.g = &f.leader;
+                p.epoch = null;
+            } else for (to.items, 0..) |g, i| {
+                const q = if (i == 0) p else try gpa.create(Part);
+                if (i > 0) {
+                    q.* = .{ .x = x, .g = undefined, .first = false };
+                    try some.append(gpa, q);
+                }
+                q.g = &f.groups[g];
+                q.epoch = l.epoch(g);
+            }
+            f.lock();
+            for (some.items, 0..) |q, i| {
+                q.tries = 0;
+                q.until = h2.clock() + HOLDING;
+                f.counts(q);
+                if (i == 0) continue;
+                try x.parts.append(gpa, q);
+                x.left += 1;
+                x.waits += 1;
+            }
+            f.unlock();
+            for (some.items) |q| f.calls_(q);
+        }
+    }
+
+    // (with mutex)
+    fn counts(f: *Front, p: *Part) void {
+        if (!p.x.ordered() or p.g.number == 0) return;
+        p.counted = true;
+        f.unanswered += 1;
+    }
+
+    fn uncounts(f: *Front, p: *Part) void {
+        if (p.counted) f.unanswered -= 1;
+        p.counted = false;
+    }
+
+    // Waits until the groups are others than l has: whether they are.
+    fn newer(f: *Front, l: *const Layout, until: i64) bool {
+        while (f.layoutNow() == l) {
+            if (h2.clock() > until or f.stopped()) return false;
+            pause(2);
+        }
+        return true;
     }
 
     fn failed(f: *Front, comptime t: []const u8, args: anytype) error{ Failed, OutOfMemory } {
@@ -395,8 +640,13 @@ pub const Front = struct {
             f.among = Fronts.enter(f, journal, want, if (n == 0) best(a) else n, try command.root(a), &f.why) catch |e| return e;
             const l = f.among.?.wait();
             split = l.split;
-            try f.unfit(a, split, @intCast(l.groups.len));
-            n = @intCast(l.groups.len);
+            try f.unfit(a, split, l.base());
+            n = l.base();
+            f.layout = blk: {
+                const x = try a.create(Layout);
+                x.* = .{ .base = n, .done = l.divisions[0 .. l.divisions.len - @intFromBool(l.pending() != null)] };
+                break :blk x;
+            };
             if (want.len == 0) keys = try .of(a, split, f.methods, &f.why) else if (!eql(u8, split, want)) {
                 was = try .of(a, split, f.methods, &f.why);
                 split = want;
@@ -404,6 +654,11 @@ pub const Front = struct {
         } else if (files.exists(try with(a, journal, ".servers.copies")) and !o.play)
             return f.failed("{s} was one of several servers', which may have gone on without it: give --join, or their {s}", .{ journal, @import("cluster.zig").FILE });
         if (n == 0) n = best(a);
+        if (f.among == null) {
+            const x = try a.create(Layout);
+            x.* = .{ .base = n };
+            f.layout = x;
+        }
         f.setKeys(keys);
         const dir = try std.fmt.allocPrintSentinel(a, "/tmp/raisinXXXXXX", .{}, 0); // (short, as the paths of sockets must be)
         if (mkdtemp(dir) == null) return f.failed("{s} can't be made", .{dir});
@@ -426,11 +681,8 @@ pub const Front = struct {
         if (journal.len > 0 and !o.play and was == null and !several) try f.note(journal, want, n);
         try f.watch();
 
-        f.groups = try a.alloc(Group, n);
-        for (f.groups, 1..) |*g, k| {
-            const path = try std.fmt.allocPrint(a, "{s}/{d}.grpc", .{ f.dir, k });
-            g.* = .{ .f = f, .number = @intCast(k), .grpc_path = path, .grpc = .{ .address = path, .handler = &f.far, .dials = Group.dials }, .near = .{ .path = try std.fmt.allocPrint(a, "{s}/{d}.web", .{ f.dir, k }) } };
-        }
+        f.groups = try a.alloc(Group, if (f.among != null) MOST else n);
+        try f.grows(f.layout.live());
         f.leader = .{ .f = f, .number = 0, .grpc_path = "", .near = undefined, .grpc = undefined };
         f.secret = secret;
         f.journal = journal;
@@ -444,13 +696,12 @@ pub const Front = struct {
             try f.keeper.start();
         }
         if (f.among) |x| {
-            for (f.groups) |*g| g.peers = try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, g.number });
             x.pass = pass;
             (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, Fronts.starts, .{x})).detach();
             while (!x.reaches() and !f.stopped()) pause(20);
         } else {
             for (f.groups) |*g| {
-                try f.startGroup(a, g, &.{ try with(a, "--secret=", secret), "--join=none" }, pass);
+                try f.startGroup(a, g, g.number, n, &.{ try with(a, "--secret=", secret), "--join=none" }, pass);
                 // (the first alone, which may compile the program: the others find it done)
                 if (g.number == 1) try f.waitFor(f.groups[0..1]);
             }
@@ -473,7 +724,7 @@ pub const Front = struct {
         };
         f.health.knows(services.items, true);
         if (f.among) |x| x.opened.store(true, .release);
-        if (!f.web) f.release = f.releaseOf(a, &f.groups[n - 1]);
+        if (!f.web) f.release = f.releaseOf(a, f.latest());
         if (journal.len > 0 and !o.play) f.switches = live.Listener.start(a, journal, &f.switcher) catch |e| blk: {
             say("warning: --upgrade and --rollback will need the server stopped: {s}", .{files.why(e)});
             break :blk null;
@@ -492,7 +743,7 @@ pub const Front = struct {
         // a second signal: at once.
         const b = heard();
         if (b == 'g') {
-            const g = for (f.groups) |*g| {
+            const g = for (f.everyone()) |*g| {
                 if (g.over) break g;
             } else unreachable;
             return f.failed("group {d} has ended", .{g.number});
@@ -517,7 +768,7 @@ pub const Front = struct {
     fn ledgerGroups(owner: *anyopaque, a: Allocator) anyerror![]const load.Here {
         const f: *Front = @ptrCast(@alignCast(owner));
         var out: std.ArrayList(load.Here) = .empty;
-        for (f.groups) |*g| {
+        for (f.everyone()) |*g| {
             f.lock();
             const pid = if (g.child) |x| x.id else null;
             f.unlock();
@@ -550,11 +801,11 @@ pub const Front = struct {
         f.notes('d');
     }
 
-    /// Starts a group's process. more: what it is told of other servers.
-    pub fn startGroup(f: *Front, a: Allocator, g: *Group, more: []const []const u8, pass: []const []const u8) !void {
+    /// Starts a group's process. It gives the keys root, root + of, and so on. more: what it is told of other servers.
+    pub fn startGroup(f: *Front, a: Allocator, g: *Group, root: u32, of: u32, more: []const []const u8, pass: []const []const u8) !void {
         if (f.room) |r| r.arrives();
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}/{d}", .{ GROUP, g.number, f.groups.len }) });
+        try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}:{d}/{d}", .{ GROUP, g.number, root, of }) });
         try argv.appendSlice(a, more);
         try argv.appendSlice(a, pass);
         var related: std.ArrayList(u8) = .empty;
@@ -618,17 +869,17 @@ pub const Front = struct {
         f.lock();
         f.stopping = true;
         f.change.broadcast(files.io);
-        for (f.groups) |*g| if (g.child) |x| {
+        for (f.everyone()) |*g| if (g.child) |x| {
             if (!g.over) _ = c.kill(x.id.?, sig);
         };
-        for (f.groups) |*g| while (g.child != null and !g.over) f.change.waitUncancelable(files.io, &f.mutex);
+        for (f.everyone()) |*g| while (g.child != null and !g.over) f.change.waitUncancelable(files.io, &f.mutex);
         f.unlock();
         f.tidy();
     }
 
     fn tidy(f: *Front) void {
         if (f.dir.len == 0) return;
-        for (f.groups) |g| for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
+        for (f.everyone()) |g| for ([_][]const u8{ g.near.path, g.grpc_path, g.peers }) |x| if (x.len > 0) files.remove(x);
         files.remove(with(f.a, f.dir, "/secret") catch return);
         _ = c.rmdir(f.a.dupeSentinel(u8, f.dir, 0) catch return);
         f.dir = "";
@@ -731,7 +982,6 @@ pub const Front = struct {
         const m = for (f.keysNow().methods) |*m| {
             if (eql(u8, m.path, path)) break m;
         } else return s.end(null, .{ .code = .UNIMPLEMENTED, .message = try std.fmt.allocPrint(a, "{s}: there is no such method", .{path}) });
-        const n: u32 = @intCast(f.groups.len);
         const k = f.keysNow();
         const place = k.place(m);
         const related = keys_.has(m, k.related);
@@ -750,42 +1000,56 @@ pub const Front = struct {
                     .{ .code = .UNIMPLEMENTED, .message = try std.fmt.allocPrint(a, "{s}: its request has no field {s}, which this server, with --spread, needs as well as {s} to tell which group it is for", .{ path, k.related, x.field }) }
                 else
                     .{ .code = .INVALID_ARGUMENT, .message = try std.fmt.allocPrint(a, "{s}: its request names no {s}, which this server, with --spread, needs as well as {s} to tell which group it is for", .{ path, k.related, x.field }) });
-                const to = k.group(x.of, values[0], r, n);
-                if (!s.conn.ordered) {
-                    f.named(a, k, to + 1, x.of, values[0]);
-                    if (r.len > 0) f.named(a, k, to + 1, null, r);
-                }
-                return f.passOn(s, m, data, .{ .n = n, .first = to, .count = 1 });
+                return f.passOn(s, m, data, .{ .kind = .one, .of = x.of, .v = values[0], .r = r });
             },
-            .related => {
-                const to = k.withData(values[0], n);
-                if (!s.conn.ordered) for (0..to.count) |i| f.named(a, k, to.at(@intCast(i)) + 1, null, values[0]);
-                return f.passOn(s, m, data, to);
-            },
-            .every => return f.passOn(s, m, data, .{ .n = n, .count = n }),
+            .related => return f.passOn(s, m, data, .{ .kind = .related, .r = values[0] }),
+            .every => return f.passOn(s, m, data, .{ .kind = .every }),
             .none => return s.end(null, .{ .code = .UNIMPLEMENTED, .message = try std.fmt.allocPrint(a, "{s}: its request has no field {s}, so this server, which is split by it, can't tell which group it is for", .{ path, try k.names(a) }) }),
         }
     }
 
-    fn passOn(f: *Front, s: *h2.Stream, m: *const proto.Method, data: []const u8, to: Keys.Some) !void {
+    fn passOn(f: *Front, s: *h2.Stream, m: *const proto.Method, data: []const u8, route: Route) !void {
+        const ordered = route.kind == .related and !m.streaming;
+        if (ordered) f.relating.lockUncancelable(files.io);
+        defer if (ordered) f.relating.unlock(files.io);
+        const l = f.layoutNow();
+        const k = f.keysNow();
+        const to = try route.to(gpa, l, k);
+        if (!s.conn.ordered) {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            for (to) |g| {
+                if (route.kind == .one) f.named(arena.allocator(), k, g + 1, route.of, route.v);
+                if (route.r.len > 0 or route.kind == .related) f.named(arena.allocator(), k, g + 1, null, route.r);
+            }
+        }
         const x = try gpa.create(Passing);
         // (of several servers, the one that leads says in which order the groups take what several of them do)
-        const elsewhere = to.count > 1 and !m.streaming and f.among != null and !f.among.?.leads();
-        const parts = try gpa.alloc(Part, if (elsewhere) 1 else to.count);
-        for (parts, 0..) |*p, i| p.* = .{ .x = x, .g = if (elsewhere) &f.leader else &f.groups[to.at(@intCast(i))], .first = i == 0, .until = h2.clock() + HOLDING };
-        x.* = .{ .f = f, .s = s.keep(), .path = m.path, .data = try gpa.dupe(u8, data), .streaming = m.streaming, .to = to, .began = if (s.conn.ordered) 0 else files.now(), .parts = parts, .left = parts.len, .waits = parts.len };
+        const elsewhere = to.len > 1 and ordered and f.among != null and !f.among.?.leads();
+        const n = if (elsewhere) 1 else to.len;
+        if (ordered) f.ordered += 1;
+        x.* = .{ .f = f, .s = s.keep(), .path = m.path, .data = try gpa.dupe(u8, data), .streaming = m.streaming, .route = route, .to = to, .n = f.ordered, .began = if (s.conn.ordered) 0 else files.now(), .left = n, .waits = n };
+        x.route.v = try gpa.dupe(u8, route.v);
+        x.route.r = try gpa.dupe(u8, route.r);
+        const parts = try gpa.alloc(*Part, n);
+        defer gpa.free(parts);
+        for (parts, to[0..n], 0..) |*p, g, i| {
+            p.* = try gpa.create(Part);
+            p.*.* = .{ .x = x, .g = if (elsewhere) &f.leader else &f.groups[g], .first = i == 0, .until = h2.clock() + HOLDING, .epoch = if (elsewhere) null else l.epoch(g) };
+        }
+        f.lock();
+        try x.parts.appendSlice(gpa, parts);
+        for (parts) |p| f.counts(p);
+        f.unlock();
         if (!m.streaming) _ = f.busy.fetchAdd(1, .acq_rel);
         s.owner = x;
-        const several = parts.len > 1 and !m.streaming;
-        if (several) f.relating.lockUncancelable(files.io);
-        defer if (several) f.relating.unlock(files.io);
-        for (parts) |*p| f.calls_(p);
+        for (parts) |p| f.calls_(p);
     }
 
     fn calls_(f: *Front, p: *Part) void {
         const x = p.x;
         const to = if (f.among == null or f.isHere(p.g)) &p.g.grpc else f.among.?.target(p.g.number, p.tries) orelse return made(p, error.Unavailable, "");
-        to.call(.{ .path = x.path, .data = x.data, .timeout = x.s.timeout, .owner = p, .made = made }) catch f.over(p, .{ .code = .UNAVAILABLE, .message = "no memory" });
+        to.call(.{ .path = x.path, .data = x.data, .timeout = x.s.timeout, .epoch = p.epoch, .owner = p, .made = made }) catch f.over(p, .{ .code = .UNAVAILABLE, .message = "no memory" });
     }
 
     // (with locks of the connection's)
@@ -845,7 +1109,14 @@ pub const Front = struct {
                     if (!(x.s.send(data) catch false)) f.fails(x, .{ .code = .RESOURCE_EXHAUSTED, .message = "too many messages behind" });
                 } else if (p.first and x.reply == null) x.reply = gpa.dupe(u8, data) catch null;
             },
-            .closed => |how| if (how.retry and !p.taken and f.among != null) again_(p) else f.over(p, how.status),
+            .closed => |how| if (p.epoch != null and how.status.code == .UNAVAILABLE and eql(u8, how.status.message, divide.STALE)) {
+                // (see resends)
+                f.lock();
+                defer f.unlock();
+                f.uncounts(p);
+                p.until = h2.clock() + DIVIDING;
+                f.staled.append(gpa, p) catch @panic("no memory");
+            } else if (how.retry and !p.taken and f.among != null) again_(p) else f.over(p, how.status),
         }
     }
 
@@ -860,7 +1131,7 @@ pub const Front = struct {
         var some: std.ArrayList(*h2.Stream) = .empty;
         defer some.deinit(gpa);
         f.lock();
-        for (x.parts) |p| if (p.far) |s| some.append(gpa, s.keep()) catch s.drop();
+        for (x.parts.items) |p| if (p.far) |s| some.append(gpa, s.keep()) catch s.drop();
         f.unlock();
         for (some.items) |s| cancels(s);
     }
@@ -870,23 +1141,24 @@ pub const Front = struct {
         const x = p.x;
         if (f.ledger) |l| if (!x.streaming and x.began > 0) {
             const ns = files.now() - x.began;
-            if (p.g.number > 0) l.waited(p.g.number, ns) else for (0..x.to.count) |i| l.waited(x.to.at(@intCast(i)) + 1, ns);
+            if (p.g.number > 0) l.waited(p.g.number, ns) else for (x.to) |g| l.waited(g + 1, ns);
         };
         f.lock();
+        f.uncounts(p);
         x.left -= 1;
-        const last = x.left == 0;
+        const ends_all = x.left == 0;
         const fresh = how.code != .OK and x.failure == null;
         if (fresh) x.failure = .{ .code = how.code, .message = gpa.dupe(u8, how.message) catch "" };
-        // (once last, nobody else has it but the client's stream)
-        const ends = !x.ended and (last or x.streaming and fresh);
+        // (once all are over, nobody else has it but the client's stream)
+        const ends = !x.ended and (ends_all or x.streaming and fresh);
         if (ends) x.ended = true;
         f.unlock();
         if (ends) {
             x.s.end(if (x.streaming or x.failure != null) null else x.reply, x.failure orelse .{}) catch {};
             if (!x.streaming) _ = f.busy.fetchSub(1, .acq_rel);
         }
-        if (fresh and x.streaming and !last) f.lets(x);
-        if (!last) return;
+        if (fresh and x.streaming and !ends_all) f.lets(x);
+        if (!ends_all) return;
         f.lock();
         const gone = x.gone;
         x.left = std.math.maxInt(usize); // (all is over, and so said)
@@ -904,12 +1176,18 @@ pub const Front = struct {
     }
 
     fn forget(_: *Front, x: *Passing) void {
-        for (x.parts) |p| if (p.far) |s| s.drop();
+        for (x.parts.items) |p| {
+            if (p.far) |s| s.drop();
+            gpa.destroy(p);
+        }
         if (x.reply) |r| gpa.free(r);
         if (x.failure) |e| gpa.free(e.message);
         x.s.drop();
         gpa.free(x.data);
-        gpa.free(x.parts);
+        x.parts.deinit(gpa);
+        gpa.free(x.to);
+        gpa.free(x.route.v);
+        gpa.free(x.route.r);
         gpa.destroy(x);
     }
 
@@ -919,10 +1197,9 @@ pub const Front = struct {
         const f: *Front = @alignCast(@fieldParentPtr("handler", h));
         if (starts(u8, r.path, INSIDE)) return web.Answer.text(a, 404, "404 page not found");
         const reads = eql(u8, r.method, "GET") or eql(u8, r.method, "HEAD");
-        const last = r.path[(if (std.mem.lastIndexOfScalar(u8, r.path, '/')) |i| i + 1 else 0)..];
-        if (serve.Serve.reads(r.*) or reads and std.mem.indexOfScalar(u8, last, '.') != null) return f.page(a, r); // (/admin/style.css)
+        const name_ = r.path[(if (std.mem.lastIndexOfScalar(u8, r.path, '/')) |i| i + 1 else 0)..];
+        if (serve.Serve.reads(r.*) or reads and std.mem.indexOfScalar(u8, name_, '.') != null) return f.page(a, r); // (/admin/style.css)
         const k = f.keysNow();
-        const n: u32 = @intCast(f.groups.len);
         const name = postedTo(r.path);
         const query = serve.pairs(a, r.query) catch |e| return serve.Serve.notRead(a, e);
         const posted = Posted{ .a = a, .query = query, .r = r, .form = if (reads) &.{} else serve.pairs(a, if (isForm(r)) r.body else "") catch |e| return serve.Serve.notRead(a, e) };
@@ -939,21 +1216,28 @@ pub const Front = struct {
         } else null;
         const related = if (reads or k.related.len == 0) null else posted.get(k.related);
         if (v == null) if (related) |b| {
-            const to = k.withData(b, n);
-            for (0..to.count) |i| f.named(a, k, to.at(@intCast(i)) + 1, null, b);
+            const l = f.layoutNow();
+            const to = try l.some(a, k, b);
+            for (to) |g| f.named(a, k, g + 1, null, b);
             if (f.among) |x| if (try x.k.pass(a, r)) |got| return got; // (see passOn)
-            return f.toAll(a, r, to);
+            return f.toAll(a, r, l, to, b);
         };
         const field = if (said) |x| x.field else k.keys[of].field;
         if (v == null) return web.Answer.text(a, 400, try std.fmt.allocPrint(a, "This server is split by {s}: say which, as in {s}?{s}=...", .{ try k.names(a), r.path, field }));
         if (k.needsRelated(of) and (related orelse @as([]const u8, "")).len == 0)
             return web.Answer.text(a, 400, try std.fmt.allocPrint(a, "This server is split by {s}, with --spread: say {s} as well, as in {s}?{s}=...&{s}=...", .{ try k.names(a), k.related, r.path, field, k.related }));
-        const to = k.group(of, v.?, related orelse "", n);
-        if (!reads) {
-            f.named(a, k, to + 1, of, v.?);
-            if (related) |b| f.named(a, k, to + 1, null, b);
+        const until = h2.clock() + DIVIDING;
+        while (true) {
+            const l = f.layoutNow();
+            const to = l.one(k, of, v.?, related orelse "");
+            if (!reads) {
+                f.named(a, k, to + 1, of, v.?);
+                if (related) |b| f.named(a, k, to + 1, null, b);
+            }
+            const got = try toOne(a, r, &f.groups[to], l.epoch(to));
+            if (!isStale(&got)) return got;
+            if (!f.newer(l, until)) return unavailable(a, "the group is being divided");
         }
-        return toOne(a, r, &f.groups[to]);
     }
 
     // What a form or POST at a path is for: /NAME or /api/NAME.
@@ -986,8 +1270,23 @@ pub const Front = struct {
         }
     };
 
-    fn toOne(a: Allocator, r: *const web.Request, g: *Group) !web.Answer {
+    // Did a group not take it, as it was divided, and this server doesn't know that yet?
+    fn isStale(x: *const web.Answer) bool {
+        if (x.status != 503) return false;
+        return for (x.headers) |h| {
+            if (std.ascii.eqlIgnoreCase(h.name, divide.EPOCH)) break true;
+        } else false;
+    }
+
+    // epoch: what is known of the group's divisions, or null: that makes no difference.
+    fn toOne(a: Allocator, asked: *const web.Request, g: *Group, epoch: ?u32) !web.Answer {
         const f = g.f;
+        var headers: std.ArrayList(web.Header) = .empty;
+        for (asked.headers) |h| if (!std.ascii.eqlIgnoreCase(h.name, divide.EPOCH)) try headers.append(a, h);
+        if (epoch) |n| try headers.append(a, .{ .name = divide.EPOCH, .value = try std.fmt.allocPrint(a, "{d}", .{n}) });
+        var own = asked.*;
+        own.headers = headers.items;
+        const r = &own;
         const began = files.now();
         defer if (f.ledger) |l| if (!eql(u8, r.method, "GET") and !eql(u8, r.method, "HEAD")) l.waited(g.number, files.now() - began);
         if (f.among == null or f.isHere(g)) if (g.near.ask(a, r)) |got| return got else |e| if (e != error.Gone or f.among == null) return if (e == error.Gone) gone_(a, g) else e;
@@ -1011,24 +1310,46 @@ pub const Front = struct {
 
     // Has several groups take a form or POST that names only the --related-by field: it is answered once all
     // have, with the first one's answer, or the first that failed.
-    fn toAll(f: *Front, a: Allocator, r: *const web.Request, to: Keys.Some) !web.Answer {
+    // r_: that field's value.
+    fn toAll(f: *Front, a: Allocator, r: *const web.Request, first: *const Layout, some: []const u32, r_: []const u8) !web.Answer {
         const Each = struct {
             f: *Front,
             r: *const web.Request,
-            to: Keys.Some,
+            l: *const Layout,
+            to: []const u32,
             arenas: []std.heap.ArenaAllocator,
             got: []web.Answer,
             fn does(x: @This(), i: usize) void {
-                x.got[i] = toOne(x.arenas[i].allocator(), x.r, &x.f.groups[x.to.at(@intCast(i))]) catch .{ .status = 500 };
+                x.got[i] = toOne(x.arenas[i].allocator(), x.r, &x.f.groups[x.to[i]], x.l.epoch(x.to[i])) catch .{ .status = 500 };
             }
         };
-        const x = Each{ .f = f, .r = r, .to = to, .arenas = try a.alloc(std.heap.ArenaAllocator, to.count), .got = try a.alloc(web.Answer, to.count) };
-        for (x.arenas) |*y| y.* = .init(gpa);
-        defer for (x.arenas) |y| y.deinit();
-        each(to.count, x, Each.does);
-        const best_ = for (x.got) |y| {
-            if (y.status >= 400) break y;
-        } else x.got[0];
+        const until = h2.clock() + DIVIDING;
+        var l = first;
+        var to = some;
+        var had: ?web.Answer = null; // the answer so far
+        while (true) {
+            const x = Each{ .f = f, .r = r, .l = l, .to = to, .arenas = try a.alloc(std.heap.ArenaAllocator, to.len), .got = try a.alloc(web.Answer, to.len) };
+            for (x.arenas) |*y| y.* = .init(gpa);
+            defer for (x.arenas) |y| y.deinit();
+            each(to.len, x, Each.does);
+            var again_to: std.ArrayList(u32) = .empty;
+            for (x.got, to) |*y, g| {
+                if (isStale(y)) {
+                    try again_to.append(a, g);
+                } else if (had == null or had.?.status < 400 and y.status >= 400) had = try copied(a, y);
+            }
+            if (again_to.items.len == 0) return had.?;
+            const was = l;
+            if (!f.newer(l, until)) return unavailable(a, "a group is being divided");
+            l = f.layoutNow();
+            var since: u32 = 0;
+            for (was.done) |d| since = d.new;
+            try l.halves(a, &again_to, r_, since);
+            to = again_to.items;
+        }
+    }
+
+    fn copied(a: Allocator, best_: *const web.Answer) !web.Answer {
         const headers = try a.alloc(web.Header, best_.headers.len);
         for (headers, best_.headers) |*to_, h| to_.* = .{ .name = try a.dupe(u8, h.name), .value = try a.dupe(u8, h.value) };
         return .{ .status = best_.status, .headers = headers, .body = try a.dupe(u8, best_.body) };
@@ -1036,7 +1357,7 @@ pub const Front = struct {
 
     // ---- pages made of what all groups have
 
-    fn keysNow(f: *const Front) *const Keys {
+    pub fn keysNow(f: *const Front) *const Keys {
         return @atomicLoad(*const Keys, &f.keys, .acquire);
     }
 
@@ -1064,6 +1385,11 @@ pub const Front = struct {
 
     fn changes(f: *Front, a: Allocator, asked: []const u8, what: live.What, fd: c.fd_t) !i32 {
         var line_ = asked;
+        if (f.among) |x| {
+            // (no division begins from here on, once the server that leads was told of this: list.ray's _may_divide)
+            pause(500);
+            if (x.now()) |l| if (l.pending()) |d| return f.failed("group {d} is being divided: ask again once that is done", .{d.of});
+        }
         if (what == .note or what == .key) return error.InvalidArgument;
         if (what == .upgrade) {
             const u = what.upgrade;
@@ -1076,7 +1402,7 @@ pub const Front = struct {
                 if (try now.moves(a, was)) |why| return f.failed("{s}\nNot upgraded: all groups go on as before.", .{why});
             }
             // (others are to have the same program)
-            if (f.among != null) line_ = for (f.groups) |*g| {
+            if (f.among != null) line_ = for (f.live_()) |*g| {
                 if (!f.isHere(g)) continue;
                 const got = try live.askText(a, try f.journalOf(a, g), try std.fmt.allocPrint(a, "--key {f}", .{std.json.fmt(u, .{})})) orelse continue;
                 if (got.status != 0) return f.failed("{s}", .{std.mem.trim(u8, after(got.text, "raisin: ") orelse got.text, " \n")});
@@ -1089,9 +1415,9 @@ pub const Front = struct {
         const away: []const []const u8 = if (f.among) |x| try x.away(a) else &.{};
         var rounds: std.ArrayList([]const Round) = .empty;
         while (true) {
-            const got = k.askRelease(struct { text: []const u8, ask: []const Ask, status: i32 }, a, warns, "all_groups", .{ line_, @as(u32, @intCast(f.groups.len)), rounds.items, away }) catch |e| return if (e == error.Failed) f.failed("{s}", .{k.why}) else e;
+            const got = k.askRelease(struct { text: []const u8, ask: []const Ask, status: i32 }, a, warns, "all_groups", .{ line_, f.layoutNow().live(), rounds.items, away }) catch |e| return if (e == error.Failed) f.failed("{s}", .{k.why}) else e;
             if (got.ask.len == 0) {
-                if (f.among == null) f.follows(f.releaseOf(a, &f.groups[f.groups.len - 1])) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) f.why else files.why(e)});
+                if (f.among == null) f.follows(f.releaseOf(a, f.latest())) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) f.why else files.why(e)});
                 live.tell(a, fd, "{s}", .{got.text});
                 return got.status;
             }
@@ -1169,7 +1495,7 @@ pub const Front = struct {
         if (release.len == 0 or eql(u8, release, f.release) or h2.clock() - f.tried < 2000) return;
         const own = try gpa.dupe(u8, release);
         f.tried = h2.clock();
-        const g = &f.groups[f.groups.len - 1];
+        const g = f.latest();
         // (that server can have the release already, and not run it yet)
         const set = (try f.ofRelease(f.a, g, "methods", release)).body;
         _ = try f.ofRelease(f.a, g, "config", release);
@@ -1196,7 +1522,7 @@ pub const Front = struct {
 
     fn fromLeader(f: *Front, a: Allocator, g: *Group, comptime what: []const u8) !web.Answer {
         const r = web.Request{ .method = "GET", .path = INSIDE ++ what, .target = "/%25group/" ++ what, .headers = &.{} };
-        const got = if (f.among) |x| (if (eql(u8, x.leaderOf(g.number), x.k.address)) try toOne(a, &r, g) else try x.page(a, &r, g.number) orelse return error.Gone) else try toOne(a, &r, g);
+        const got = if (f.among) |x| (if (eql(u8, x.leaderOf(g.number), x.k.address)) try toOne(a, &r, g, null) else try x.page(a, &r, g.number) orelse return error.Gone) else try toOne(a, &r, g, null);
         return if (got.status == 200) got else error.Gone;
     }
 
@@ -1221,17 +1547,17 @@ pub const Front = struct {
     fn startPages(f: *Front, keys: *const Keys, was: ?*const Keys) !*Views {
         const a = f.a;
         const n = @max(f.o.readers, 1);
-        const got = f.fromLeader(a, &f.groups[f.groups.len - 1], "config") catch return f.failed("group {d} can't be reached", .{f.groups.len});
+        const got = f.fromLeader(a, f.latest(), "config") catch return f.failed("group {d} can't be reached", .{f.latest().number});
         f.release = ranOf(&got);
         var conf = try std.json.parseFromSliceLeaky(Value, a, got.body, .{ .parse_numbers = false });
         // (as a group's, but that it runs nothing)
-        for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes" }) |k| _ = conf.object.orderedRemove(k);
+        for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes", "divided" }) |k| _ = conf.object.orderedRemove(k);
         try conf.object.put(a, "id", .{ .string = try std.fmt.allocPrint(a, "{x}", .{@as(u64, @intCast(files.now()))}) });
         try conf.object.put(a, "journal", .{ .string = "" });
         try conf.object.put(a, "split", try std.json.parseFromSliceLeaky(Value, a, try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(try keys.conf(a, was), .{ .emit_strings_as_arrays = false })}), .{}));
         const v = try a.create(Views);
         v.* = .{ .f = f, .keys = keys, .conf = try std.fmt.allocPrint(a, "[{f}]", .{std.json.fmt(conf, .{})}), .pages = try a.alloc(Page, n) };
-        for (v.pages) |*p| p.* = .{ .has = try a.alloc(?State, f.groups.len) };
+        for (v.pages) |*p| p.* = .{ .has = &.{} };
         v.pool = .{ .root = try command.root(a), .signer = &f.signer, .fixed = if (f.o.now.len > 0) serve.seconds(f.o.now) else null, .answer = answer, .ready = ready };
         v.pool.start(n) catch |e| return if (e == error.Failed) f.failed("{s}", .{v.pool.why}) else e;
         return v;
@@ -1259,9 +1585,13 @@ pub const Front = struct {
         const v: *Views = @alignCast(@fieldParentPtr("pool", m.pool));
         const p = &v.pages[m.n];
         _ = p.arena.reset(.{ .retain_with_limit = 16 << 20 });
-        @memset(p.has, null);
         p.next = null;
         p.gone = null;
+        p.stale = false;
+        p.layout = f.layoutNow();
+        p.has = try p.arena.allocator().alloc(?State, p.layout.live());
+        @memset(p.has, null);
+        const until = h2.clock() + DIVIDING;
         const request = serve.Serve.pageRequest(a, r, f.o.proxy, f.o.now) catch |e| return serve.Serve.notRead(a, e);
         // Each group is asked for what the page needs as it turns out to. If one took an event in between, the
         // page is made again, and gets all of that at once.
@@ -1269,6 +1599,17 @@ pub const Front = struct {
         while (true) : (tries += 1) {
             p.moved = false;
             const got = m.ray.call("handle", .{request}) catch |e| {
+                if (p.stale) {
+                    if (!f.newer(p.layout, until)) return unavailable(a, "a group is being divided");
+                    p.stale = false;
+                    p.gone = null;
+                    p.next = null;
+                    p.layout = f.layoutNow();
+                    p.has = try p.arena.allocator().alloc(?State, p.layout.live());
+                    @memset(p.has, null);
+                    tries = 0;
+                    continue;
+                }
                 if (p.gone) |g| return unavailable(a, try std.fmt.allocPrint(a, "group {d} can't be reached", .{g.number}));
                 if (p.moved and tries < 10) {
                     f.again(p) catch |e2| if (e2 != error.Failed) return e2;
@@ -1288,10 +1629,9 @@ pub const Front = struct {
         const v: *Views = @alignCast(@fieldParentPtr("pool", pool));
         const f = v.f;
         const p = &v.pages[m.n];
-        const n: u32 = @intCast(f.groups.len);
         const first = eql(u8, q, "first_members_of"); // (of a relation that each group has a copy of)
         if (first or eql(u8, q, "members_of")) {
-            const of = f.groups[0..if (first) 1 else n];
+            const of = f.groups[0..if (first) 1 else p.layout.live()];
             try f.need(m, p, of, arg, "");
             var texts: std.ArrayList([]const u8) = .empty;
             for (of) |g| try texts.append(a, p.has[g.number - 1].?.members.get(arg).?);
@@ -1307,7 +1647,7 @@ pub const Front = struct {
                 m.asked.why = try std.fmt.allocPrint(p.arena.allocator(), "with --spread, a component is asked by {s} as well as {s}", .{ v.keys.related, v.keys.keys[i].field });
                 return error.Failed;
             }
-            p.next = &f.groups[v.keys.group(i, value, r, n)];
+            p.next = &f.groups[p.layout.one(v.keys, i, value, r)];
             return .{ .said = "" };
         }
         if (eql(u8, q, "converse")) { // (a component: ".ask ...", and an echo of until)
@@ -1325,14 +1665,15 @@ pub const Front = struct {
 
     const Needs = struct {
         of: []Group,
+        layout: *const Layout,
         body: []const []const u8, // what each is asked ("": nothing)
         got: []?web.Answer,
         arenas: []std.heap.ArenaAllocator,
 
         fn does(x: Needs, i: usize) void {
             if (x.body[i].len == 0) return;
-            x.got[i] = toOne(x.arenas[i].allocator(), &.{ .method = "POST", .path = INSIDE ++ "state", .target = "/%25group/state", .headers = &.{}, .body = x.body[i] }, &x.of[i]) catch null;
-            if (x.got[i]) |y| if (y.status == 503) {
+            x.got[i] = toOne(x.arenas[i].allocator(), &.{ .method = "POST", .path = INSIDE ++ "state", .target = "/%25group/state", .headers = &.{}, .body = x.body[i] }, &x.of[i], x.layout.epoch(x.of[i].number - 1)) catch null;
+            if (x.got[i]) |*y| if (y.status == 503 and !isStale(y)) {
                 x.got[i] = null; // (it can't be reached)
             };
         }
@@ -1358,14 +1699,14 @@ pub const Front = struct {
     // Asks each group anew for all that it was asked for the page.
     fn again(f: *Front, p: *Page) !void {
         const a = p.arena.allocator();
-        const body = try a.alloc([]const u8, f.groups.len);
+        const body = try a.alloc([]const u8, p.has.len);
         for (body, p.has) |*b, x| b.* = if (x) |y| try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ y.members.keys(), y.said.keys() }, .{ .emit_strings_as_arrays = false })}) else "";
-        try f.ask(p, f.groups, body, true);
+        try f.ask(p, f.groups[0..p.has.len], body, true);
     }
 
     fn ask(_: *Front, p: *Page, of: []Group, body: []const []const u8, anew: bool) !void {
         const a = p.arena.allocator();
-        const x = Needs{ .of = of, .body = body, .got = try a.alloc(?web.Answer, of.len), .arenas = try a.alloc(std.heap.ArenaAllocator, of.len) };
+        const x = Needs{ .of = of, .layout = p.layout, .body = body, .got = try a.alloc(?web.Answer, of.len), .arenas = try a.alloc(std.heap.ArenaAllocator, of.len) };
         @memset(x.got, null);
         for (x.arenas) |*y| y.* = .init(gpa);
         defer for (x.arenas) |y| y.deinit();
@@ -1378,6 +1719,10 @@ pub const Front = struct {
                 p.gone = g;
                 return error.Failed;
             };
+            if (isStale(&y)) {
+                p.stale = true;
+                return error.Failed;
+            }
             if (y.status != 200) {
                 std.debug.print("group {d}: {s}", .{ g.number, y.body });
                 return error.Failed;
