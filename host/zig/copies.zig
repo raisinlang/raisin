@@ -489,6 +489,14 @@ pub const Copies = struct {
                         },
                         .cut => {
                             try x.log.cut(n);
+                            // (another leader's entries come in the place of what this one proposed, and may
+                            // count before this is done: they aren't those)
+                            while (x.pending.getLastOrNull()) |p| {
+                                if (p.n <= n) break;
+                                p.state = .lost;
+                                _ = x.pending.pop();
+                            }
+                            tells = true;
                             members = true;
                             y.unsynced = true;
                             y.first = true;
