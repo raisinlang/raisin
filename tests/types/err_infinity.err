@@ -19,6 +19,9 @@ tests/types/err_infinity.ray:15:36: error: right operand of - may be infinity (i
 tests/types/err_infinity.ray:15:54: error: argument 'start_or_stop' of range(): expected int, got int | Infinity: the value may be infinity, which only compares: test it first (x < infinity)
    15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
       |                                                      ^
+tests/types/err_infinity.ray:15:69: error: argument 'x' of sum(): the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |                                                                     ^
 tests/types/err_infinity.ray:15:93: error: int | Infinity has no field or method 'x'
    15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
       |                                                                                             ^
@@ -67,5 +70,4 @@ tests/types/err_infinity.ray:50:48: error: argument 'x' of p(): expected int | I
 tests/types/err_infinity.ray:43:23: note: int | Infinity is expected because of this (operand of <)
    43 |     return x + 1 if x < infinity else 0
       |                       ^
-<builtins>:22:12: error: bound of X: the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
 22 type errors in tests/types/err_infinity.ray

@@ -1896,9 +1896,20 @@ def _number_hint(p):
             "annotate the def in a .ray_t with a type parameter bounded by the operator, " + BINOP_NAMES[op] +
             "[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)")
 
+def _use_of(st, p, ctx):
+    """Where to report that constraint p failed while checking ctx: where
+    the def is used, if ctx is in its signature (a builtin's, or in a
+    .ray_t), which is no code of the program. (In sum(["a"]), ctx is the
+    bound X: Iterable[T] of sum, which made T a str; the bound of T is p.)"""
+    file = _file_of(ctx)
+    if p["inst"] and st["outer"] and (file.startswith("<builtins") or file.endswith("_t")):
+        return st["outer"][0]
+    return ctx
+
 def _pred_error(st, p, ctx, msg):
     """A constraint failed while checking ctx."""
     notes = []
+    ctx = _use_of(st, p, ctx)
     if not _same_place(p["ctx"], ctx):
         r = _role_of(p["ctx"])
         notes.append(note_at(p["ctx"], "required here" + (" (" + r + ")" if r else "")))
@@ -2113,6 +2124,7 @@ def _check(st, p, ctx, actual, expected, role, flowing):
     into (or is) `expected`. A failure is reported at ctx (with a note at
     p's origin if that is elsewhere)."""
     pctx = p["ctx"]
+    ctx = _use_of(st, p, ctx)
     err = flow(st, actual, expected, pctx) if flowing else unify(st, actual, expected, pctx)
     if type(err) == "NoneType":
         return True

@@ -1387,7 +1387,7 @@ tests/types/err_some_fields.ray: 9 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
 tests/types/err_struct.ray: 12 type errors
-tests/types/err_sum.ray: 2 type errors
+tests/types/err_sum.ray: 4 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
 tests/types/err_take.ray: 7 type errors
 tests/types/err_two_families.ray: 2 type errors
