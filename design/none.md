@@ -32,7 +32,7 @@ In the examples, `d` is a dict, and `v` is a variable that may be None, as after
 - a row that isn’t there, as in `order.qty` or `customer[k].name`
 - a trigger that didn’t fire in this update
 - in a reactive program, an operation that fails: `1 / 0`, `int("abc")`, looking up an absent entry in a dict or list, or `fail(…)`
-- maybe, a value of type `Any`, such as an entry of decoded JSON: the checker can’t know, so it
+- possibly a value of type `Any`, such as an entry of decoded JSON: the checker can’t know, so it
   asks for the same as if it may be None
 
 An operation that can’t fail has a type `T` (as opposed to a type `T | None`): `a / 2`, or
@@ -117,7 +117,9 @@ that stays changed.
 
 ### Values of type `Any`
 
-An `Any` is held to the same rules as other possible Nones. Say `o` is a non-None dict whose entries are `Any`, so
+An `Any` is held to the same rules as other possible Nones. Raisin uses the `Any` type when it
+can't figure out a specific type, for decode JSON for example.
+Say `o` is a non-None dict whose entries are `Any`, so
 that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes the entry
 on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
 itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
