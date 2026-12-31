@@ -1,0 +1,44 @@
+tests/types/err_infinity.ray:7:15: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+    7 |         z = x + 1
+      |               ^
+tests/types/err_infinity.ray:13:11: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   13 |     m = l + 1
+      |           ^
+tests/types/err_infinity.ray:15:9: error: argument 'limit' of f(): the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |         ^
+tests/types/err_infinity.ray:3:18: note: required here (operand of *)
+    3 |     return limit * 2
+      |                  ^
+tests/types/err_infinity.ray:15:29: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |                             ^
+tests/types/err_infinity.ray:15:36: error: right operand of - may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |                                    ^
+tests/types/err_infinity.ray:15:54: error: argument 'start_or_stop' of range(): expected int, got int | Infinity: the value may be infinity, which only compares: test it first (x < infinity)
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |                                                      ^
+tests/types/err_infinity.ray:15:93: error: int | Infinity has no field or method 'x'
+   15 | print(f(infinity), infinity + 1, 2 - infinity, range(infinity), sum([1, infinity]), infinity.x)
+      |                                                                                             ^
+tests/types/err_infinity.ray:16:25: error: operands of < have different types: expected int or float, got str
+   16 | print(g([1]), h(3), "a" < infinity, [1][infinity], infinity + "a", int(infinity), float(infinity), "%s" % infinity)
+      |                         ^
+tests/types/err_infinity.ray:16:40: error: index of list[int]: expected int, got int | Infinity: the value may be infinity, which only compares: test it first (x < infinity)
+   16 | print(g([1]), h(3), "a" < infinity, [1][infinity], infinity + "a", int(infinity), float(infinity), "%s" % infinity)
+      |                                        ^
+tests/types/err_infinity.ray:16:61: error: left operand of + may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   16 | print(g([1]), h(3), "a" < infinity, [1][infinity], infinity + "a", int(infinity), float(infinity), "%s" % infinity)
+      |                                                             ^
+tests/types/err_infinity.ray:22:19: error: left operand of * may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   22 | print(lowest([1]) * 2)
+      |                   ^
+tests/types/err_infinity.ray:27:16: error: right operand of // may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   27 | print(j(3), 10 // infinity)
+      |                ^
+tests/types/err_infinity.ray:28:21: error: argument 'x' of .sqrt(): the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+   28 | import_ = math.sqrt(infinity)
+      |                     ^
+<builtins>:22:12: error: bound of X: the value may be infinity (it is int | Infinity), which only compares: test it first (x < infinity)
+14 type errors in tests/types/err_infinity.ray

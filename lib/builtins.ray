@@ -422,7 +422,7 @@ def _conversions(m):
 
     # float(x)
     add_func(m, "rt_float_of", [("x", V)], [V], seq(
-        if_(is_("Float", x), ret(x)),
+        if_(is_("Float", x), ret(call("rt_finite", x))),
         if_(call("rt_is_int", x), ret(call("rt_float", call("rt_f64", x)))),
         if_(is_("Bool", x), ret(call("rt_float", op("f64.convert_i64_s", op("i64.extend_i32_u", field("Bool", "v", as_("Bool", x))))))),
         if_(is_("Str", x), ret(call("rt_parse_float", as_("Str", x)))),

@@ -1,0 +1,40 @@
+# Types inferred from infinity.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in infinity.ray_t instead.
+
+def lowest(xs: list[float]) -> float | Infinity:
+    best: float | Infinity
+    x: float
+def clamp[T: Ordered & NoneFree](n: T, lo: T, hi: T) -> T
+def room[T: (int, float) & Ordered & Sub[U, T], U](limit: T | Infinity, used: U) -> T | Infinity
+def later[T: Iterable[U], U: (int, float)](xs: T) -> int | Infinity:
+    x: int | Infinity
+    y: U
+def show_it(limit: int | Infinity = ...) -> str
+def ident[T](x: T) -> T
+def main[T: (int, float), U: (int, float), V: (int, float) & Ordered](k: T) -> tuple[float | Infinity, float | Infinity, T | Infinity, T | Infinity, list[T | Infinity], list[T | Infinity], U | Infinity, V | Infinity, int | Infinity, int | Infinity, str, str, bool]:
+    n: T
+    a: float | Infinity
+    b: float | Infinity
+    c: T | Infinity
+    d: T | Infinity
+    e: list[T | Infinity]
+    d2: list[T | Infinity]
+    g: U | Infinity
+limit: int
+cap: int | Infinity
+best: int | Infinity
+def budget(limit: int | Infinity, spent: int) -> int | Infinity
+def soonest(xs: list[int]) -> float | Infinity | None:
+    t: int | Infinity | None
+    x: int
+def distances[X: Sized & Iterable[T] & GetItem[T, list[tuple[T, int]]], T: Hashable](edges: X, start: T) -> dict[T, int | Infinity] | None:
+    dist: dict[T, int | Infinity]
+    left: list[T]
+    _: int
+    u: T
+    d: int | Infinity
+    v: T
+    w: int
+limit_error: list[struct[id: int, limit_id: int | None, trigger: str, field: str, value: None]]
+cap_error: list[struct[id: int, cap_id: int | None, trigger: str, field: str, value: None]]
+best_error: list[struct[id: int, best_id: int | None, trigger: str, field: str, value: None]]

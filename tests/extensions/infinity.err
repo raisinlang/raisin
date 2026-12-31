@@ -1,0 +1,3 @@
+<stdin>:5:5: n should be an int, not infinity
+<stdin>:6:9: limit should be a number or infinity, not a string like "a"
+<stdin>:8:9: want a value (a number, infinity, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)), got "nan"

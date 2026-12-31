@@ -1999,6 +1999,8 @@ def _sort_key(v):
     """A key that orders values of any type: by type, then value."""
     if type(v) in ("int", "float", "bool"):
         return (0, float(v), "")
+    if type(v) == "infinity":
+        return (0, infinity if str(v) == "infinity" else -infinity, "")
     if type(v) == "string":
         return (1, 0.0, v.lower())
     return (2, 0.0, literal(v))

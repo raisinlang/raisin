@@ -117,9 +117,10 @@ def _grpc_inputs(pool):
     return [m + suffix for m in pool["methods"] for suffix in _GRPC_IN if type(grpc_role(pool, m + suffix)) != "NoneType"]
 
 def _plain(st, t):
-    """Type t, without its None."""
+    """Type t, without its None, or infinity."""
     t = head(st, t)
-    return head(st, con_args(t)[0]) if is_con(t, "opt") else t
+    t = head(st, con_args(t)[0]) if is_con(t, "opt") else t
+    return head(st, con_args(t)[0]) if is_con(t, "inf") else t
 
 def _unsure(t):
     """Is type t one of which nothing can be said here?"""
