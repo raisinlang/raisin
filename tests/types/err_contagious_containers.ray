@@ -3,7 +3,7 @@
 
 e = {0: 1}
 s = set([1])
-s.update([e.get(1)])
+s.update([e.get(1) ?? None])
 t = s.union(["a"])
 
 tick : 1

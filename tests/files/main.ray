@@ -37,8 +37,8 @@ def _close(state):
 
 def _look(state, path):
     i = info(path)
-    return {"info": None if i is None else (i.kind, i.size if i.kind == "file" else 0), "read": read(path) if i is not None and i.kind == "file" else None,
-            "names": names(path) if i is None or i.kind == "dir" else None, "whole": whole_size(path) if i is None or i.kind == "file" else 0}, ""
+    return {"info": None if i is None else (i.kind, i.size if i.kind == "file" else 0), "read": (read(path) ?? None) if i is not None and i.kind == "file" else None,
+            "names": (names(path) ?? None) if i is None or i.kind == "dir" else None, "whole": whole_size(path) if i is None or i.kind == "file" else 0}, ""
 
 def _tell(state, path, event):
     """Tells rotate.ray an event."""

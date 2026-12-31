@@ -1,5 +1,6 @@
 # Where a value leaves (leaving.ray) and may be None from an operation on
-# a value that may be None, or one that may fail, without ?? to say so.
+# a value that may be None, or one that may fail, without ?? to say so. In
+# data (a list, a dict, a struct), any other None but a written one, too.
 def add_first(x, y, z):
     return x + y.get("a") + z                 # the return value
 
@@ -54,6 +55,39 @@ def dangerous(x, y):
 
 def read(d):
     return int(d.get("a"))
+
+def asked(d, k):
+    return [0, d.get(k)]                      # in data, not even a None asked for
+
+def by_call(x, y):
+    return {"n": halved(x, y)}                # nor one that a def may give
+
+def halved(x, y):
+    return x // y
+
+def by_local(d, k):
+    n = d.get(k)
+    return struct(n = n)
+
+def set_asked(d, e, k):
+    d[k] = e.get(k)
+    return d
+
+def appended_asked(xs, d, k):
+    xs.append(d.get(k) if k != "" else 0)
+    return xs
+
+def in_tuple(d, k):
+    return [(k, d.get(k))]                    # a tuple in a list
+
+def listed_all(d, ks):
+    return [d.get(k) for k in ks]
+
+def largest(xs):
+    return max(xs[0], 3)                      # max of what may be None
+
+def largest_in(xs):
+    return [max(xs)]                          # (xs may be empty)
 
 made = lambda d: d.get("a") + 1               # a lambda's value
 total = {"a": 1}.get("b") + 2                 # a global's value

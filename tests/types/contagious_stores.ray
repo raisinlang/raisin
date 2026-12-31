@@ -50,30 +50,30 @@ def aliased():
 # A comparison looks inside lists, tuples and dicts: it is None if a None
 # is met there.
 def listed(d, k):
-    return [d.get(k)] == [1]
+    return [d.get(k) ?? None] == [1]
 
 def paired(d, k):
     return (1, d.get(k)) != (1, 2)
 
 def among(d, k):
-    return 1 in [d.get(k), 1]
+    return 1 in [d.get(k) ?? None, 1]
 
 # A None stored in a list or dict makes its elements optional, from where
 # the list or dict is made: the module is checked again so.
 def stored(d, k):
     xs = ["a"]
-    xs[0] = d.get(k)
+    xs[0] = d.get(k) ?? None
     return xs
 
 def recorded(d, k):
     state = {"n": 0}
-    state["n"] = d.get(k)
+    state["n"] = d.get(k) ?? None
     return state["n"]
 
 def filled(d, ks):
     out = [0 for _ in ks]
     for i, k in enumerate(ks):
-        out[i] = d.get(k)
+        out[i] = d.get(k) ?? None
     total = 0
     for v in out:
         if (v > 0) ?? False:         # v may be None: so may v > 0

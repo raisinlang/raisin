@@ -4,9 +4,10 @@
 # is fine: None is checked only where a value leaves, as a def's return
 # value, a lambda's value, a global's, an element of a list or dict, a
 # field of a struct() or what a method stores. There it may be None only
-# where the program says so: None itself, d.get(k), a parameter, a call of a
-# def that may give None of its own, or an expression ended with ?? (a
-# default, or ?? None). (err_leaving.ray: where it isn't.)
+# where the program says so: None itself, a parameter, or an expression ended
+# with ?? (a default, or ?? None). What isn't stored in data may also be
+# d.get(k), or a call of a def that may give None of its own.
+# (err_leaving.ray: where it isn't.)
 def add(x, y):
     return x + y                      # a parameter: add(None, 1) is None
 
@@ -42,6 +43,29 @@ def stored(d, k):
     xs = [d.get(k) ?? 0]
     xs.append((d.get(k) + 1) ?? 0)
     return {"n": len(xs), "first": xs[0] ?? 0}
+
+def stored_none(d, k, x):
+    # None itself, a parameter, what is None already, and ?? None
+    opt = {"a": None if k == "a" else 1}
+    row = struct(a = None, b = x, c = opt["a"] ?? None, d = d.get(k) ?? None)
+    xs = [None, x, row.a, row.d]
+    n = None
+    xs.append(n)
+    if d.get(k) is not None:
+        n = d.get(k) ?? None
+    return {k: n, "xs": xs, "f": find(k) ?? None}
+
+def find(k):
+    return None if k == "" else k
+
+def tested(d, k):
+    n = d.get(k)
+    if n is None:
+        return [0]
+    return [n]                        # (not None here)
+
+def both(d, k):
+    return d.get(k), 1                # a tuple that isn't stored
 
 def div(x, y):
     return x // y                     # what may fail, returned as it is: T | None

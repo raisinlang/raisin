@@ -1379,9 +1379,9 @@ def gen_function(mc, node, wasm_name, has_env, is_lambda):
         ))
     if node["kind"] == "lambda":  # (is_lambda)
         t = temp(fc, V)
-        body = [set(t, gen(mc, fc, node["body"])), depth_leave(fc), get(t)]
+        body = [set(t, gen(mc, fc, node["body"])), depth_leave(fc) ?? None, get(t)]
     else:
-        body = [gen_block(mc, fc, node["body"]), depth_leave(fc), NONE]
+        body = [gen_block(mc, fc, node["body"]), depth_leave(fc) ?? None, NONE]
     add_func(mc["m"], wasm_name, params, [V], seq(seq_of(prologue), seq_of(body)), locals = fc["wlocals"])
 
 def depth_leave(fc):

@@ -51,7 +51,7 @@ def begin(run, before, reads, clock, segment, size, ended = None):
             fail("journal %s: this program is another release, which couldn't be rolled back: the state of the one before it can't be saved: %s (to run it all the same, remove %s.releases)" % (path, why.removeprefix("fail: "), path))
         state = kept["state"]
     rel = _begin(path, before, new_record(run, reads, clock) | {
-        "start": {"segment": segment, "offset": size, "check": check_at(path, size)}, "through": snapshot_through(path),
+        "start": {"segment": segment, "offset": size, "check": check_at(path, size) ?? None}, "through": snapshot_through(path),
     }, str_of(run["bytes"]), ended = state)  # (this removes the segments that only the release before it needed)
     announce(path, run, before, rel)
     return rel
