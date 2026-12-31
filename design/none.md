@@ -13,9 +13,8 @@ below:
 3. **It can be stored, but only on purpose.** `?? None` says so.
 4. **Stored, passed or looked up, it is a value like any other.**
 
-The type checker holds a program to them. It knows where a None can come from, and gives
-such a value the type `T | None`. This document is about programs that pass it: of what the
-checker refuses, it doesn’t say what it would do when run.
+The type checker holds a program to the rules. It knows where a None can come from, and gives
+such a value the type `T | None`.
 
 **A program that both Raisin and Starlark allow does fundamentally the same in both.**
 [The differences](#compared-with-starlark-and-python) are in programs that one of them
@@ -28,12 +27,11 @@ In the examples, `d` is a dict, and `v` is a variable that may be None, as after
 
 - the `None` literal
 - a function that calls `return` without parameters, or that ends without a `return`
-- `d.get(k)`, if there is no such key
+- `d.get(k)`, if there is no such key in d
 - an operation on a None
 - a row that isn’t there, as in `order.qty` or `customer[k].name`
 - a trigger that didn’t fire in this update
-- in a reactive program, an operation that fails: `1 / 0`, `int(s)` of a text such as
-  `"abc"`, looking up an absent entry in a dict or list, or `fail(…)`
+- in a reactive program, an operation that fails: `1 / 0`, `int("abc")`, looking up an absent entry in a dict or list, or `fail(…)`
 - maybe, a value of type `Any`, such as an entry of decoded JSON: the checker can’t know, so it
   asks for the same as if it may be None
 
@@ -119,7 +117,7 @@ that stays changed.
 
 ### Values of type `Any`
 
-An `Any` is held to the same. Say `o` is a non-None dict whose entries are `Any`, so
+An `Any` is held to the same rules as other possible Nones. Say `o` is a non-None dict whose entries are `Any`, so
 that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes the entry
 on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
 itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
@@ -137,7 +135,7 @@ Examples of operations on None which are None:
 
 ### `and`, `or`, `any` and `all`
 
-Raisin short-circuits logical evaluation, like Python and most imperative languages: `and`
+Generally Raisin short-circuits logical evaluation, like Python and most imperative languages: `and`
 and `or` go from left to right and stop when the answer is known. If they arrive at a None,
 then the answer is None.
 
