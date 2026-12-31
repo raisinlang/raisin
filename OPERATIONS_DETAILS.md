@@ -176,7 +176,9 @@ Those of [one server](#starting-one-server) work too, but for `--secret`.
     3 servers, --backups=2
     10.0.0.1:7000  leads
     10.0.0.2:7000  backs up
-    10.0.0.3:7000  backs up
+    10.0.0.3:7000  keeps the journal
+
+The one that `backs up` runs the program too, and leads if the first fails. The one that `keeps the journal` only has the events on its disk, and needs little else.
 
 More: [Backups](EXTENSIONS.md#backups).
 
@@ -189,21 +191,20 @@ Each value of the [field](#choosing-the-field-to-split-by) belongs to one group 
 run once, with that group's events only. The servers share the groups evenly, and `--backups=N` is for each group: another server
 leads it if the one that does fails, and the other servers' groups don't notice.
 
-- **How many servers it takes.** Each server that backs up a group runs its program too. So with three servers and two backups each
-  has all groups, and shares only the answers. From four servers on, or with fewer backups, they share the program's work too.
+- **How many servers it takes.** Each group's program runs on two servers, and a third only keeps its journal. So three servers have about 1.5 times the room of one, four twice.
 - `--groups=N` (one for each of the first server's cores otherwise, but at least 8) is only for the first server, the first
   time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be.
 - A server that joins gets its share, two groups at a time, while all go on.
 - **A server with groups can become the first of a cluster:** start it again with `--join` added. One without `--independent-by` can't be split later.
 - **To add a key** ([when](#adding-a-key)), start one of the servers again with the longer `--independent-by`. The others take it in while they run.
-- **Memory:** about 500 MB for each group that a server leads or backs up, for a busy program like [the exchange](examples/exchange).
+- **Memory:** about 500 MB for each group that a server leads or backs up (`keeps the journal of` needs about 200 MB), for a busy program like [the exchange](examples/exchange).
 
 `raisin serve --servers order.ray` shows who has what:
 
     3 servers, --independent-by=symbol, 8 groups, --backups=2
-    10.0.0.1:7000  leads 1,4,5  backs up 2,3,6,7,8
-    10.0.0.2:7000  leads 2,3,6  backs up 1,4,5,7,8
-    10.0.0.3:7000  leads 7,8  backs up 1,2,3,4,5,6
+    10.0.0.1:7000  leads 1,4,5  backs up 2,3,7  keeps the journal of 6,8
+    10.0.0.2:7000  leads 2,3,6  backs up 1,8  keeps the journal of 4,5,7
+    10.0.0.3:7000  leads 7,8  backs up 4,5,6  keeps the journal of 1,2,3
 
 More: [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
 

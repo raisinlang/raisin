@@ -139,7 +139,7 @@ for (const s of [b, c]) {
 }
 same("the events that one had", readFileSync(`${b.journal}.left/shop.journal`, "utf8").includes('"other"'), true);
 const about = () => run("--servers", b.program).text;
-await until("three copies", () => /^3 servers, --backups=2\n(\S+  (leads|backs up)\n){3}$/.test(about()));
+await until("three copies", () => about().startsWith("3 servers, --backups=2\n") && ["leads", "backs up", "keeps the journal"].every((what) => about().includes(`  ${what}\n`)));
 await have("three", a, b, c);
 await orders(b, "four");
 await orders(c, "five");
@@ -166,12 +166,12 @@ await first.start(`--address=${first.address}`);
 await sleep(1500);
 on = false;
 await load;
-await until("three again", () => !about().includes("away") && !!does("leads") && !!does("backs up"));
+await until("three again", () => !about().includes("away") && !!does("leads") && !!does("backs up$") && !!does("keeps the journal"));
 await have("after a kill", ...at);
 if (names.length < 50) bad(`only ${names.length} orders`);
 
 // an upgrade and a rollback, asked beside one that doesn't lead
-const back = does("backs up"), other = at.find((s) => s !== back && s !== does("leads"));
+const back = does("backs up$"), other = at.find((s) => s !== back && s !== does("leads"));
 {
 for (const s of at) writeFileSync(`${s.dir}/index.html`, page.replace("<h1>", "<b>new</b><h1>"));
 const up = run(...["--upgrade", back.program]);

@@ -7,10 +7,16 @@
 #   backups   how many of them are to have a copy besides the one that leads (--backups)
 #   replace_after  how many ms one with a copy can be away until another gets one in its place, or 0: for ever
 #   copies    {name: whether it has a vote, or what counts waits for it (raft.ray's VOTES, STEP)}
+#   keeps     those of them that only keep the journal: their programs don't run
+#   full      where the program is to run besides the one that leads: an address, "" (any of them) or "*" (all)
 #
 # With three copies or more, all have a vote, so another leads if the one that does fails.
 # Two can't tell which of them failed. So only one has a vote, and leads; what counts waits
 # for the other for as long as that one is there; and somebody has to say that it is to lead (--failover).
+#
+# One besides the one that leads runs the program too, and is ready to take its place at once. The others only
+# have what is to be worked through, which costs next to nothing. If one of these has to lead, as it is the only one
+# left, it starts the program first, from the last state that was saved.
 
 load("raft.ray", "HEARS", "STEP", "VOTES")
 
@@ -31,13 +37,16 @@ def asked(plan, what, value, n):
         return dict(plan, backups = n)
     if what == "replace_after":
         return dict(plan, replace_after = n)
+    if what == "full":
+        return dict(plan, full = value)
     return plan
 
-def next_plan(plan, me, lead, lacks, away, lost = []):
+def next_plan(plan, me, lead, lacks, away, lost = [], ready = []):
     """The plan that is to follow, one change of the copies at a time, or the same. me leads.
     lead: the one that is to have a vote, to lead next, or "". lacks: {name: how many entries that copy
     hasn't said yet that it has}, of those that have said something. away: those that don't answer.
-    lost: those of them that haven't for so long that others are to have their copies."""
+    lost: those of them that haven't for so long that others are to have their copies. ready: those whose
+    program runs, and has nearly all."""
     servers, copies = plan["servers"], plan["copies"]
     near = [n for n in copies if n != me and n not in away and lacks.get(n, NEAR + 1) <= NEAR]
     want = min(len(servers), plan["backups"] + 1)
@@ -46,8 +55,10 @@ def next_plan(plan, me, lead, lacks, away, lost = []):
     def but(name, is_ = None):
         """The plan with that copy so, or without it."""
         if is_ is None:
-            return dict(plan, copies = {n: v for n, v in copies.items() if n != name})
-        return dict(plan, copies = copies | {name: is_})
+            return dict(plan, copies = {n: v for n, v in copies.items() if n != name}, keeps = [n for n in plan["keeps"] if n != name])
+        # (one that is new needn't start the program if another runs it)
+        keeps = by_itself and plan["full"] != "*" and name not in copies and [n for n in copies if n not in plan["keeps"] + away + [me]] != []
+        return dict(plan, copies = copies | {name: is_}, keeps = plan["keeps"] + ([name] if keeps else []))
 
     for name in copies:
         if name != me and name not in servers:
@@ -83,6 +94,29 @@ def next_plan(plan, me, lead, lacks, away, lost = []):
         others = [n for n in servers if n in copies and n != me]
         if lost:
             # (not before those in their place have all, as they are still needed for what counts)
-            return but(lost[-1]) if len([n for n in others if n in near]) + 1 >= want else plan
+            return but(lost[-1]) if len([n for n in others if n in near]) + 1 >= want else _next_keeps(plan, me, lead, near, away, ready)
         return but(([n for n in others if n not in near] or others)[-1])
+    return _next_keeps(plan, me, lead, near, away, ready)
+
+def _next_keeps(plan, me, lead, near, away, ready):
+    """The plan with another choice of those that only keep the journal, or the same. The one that is to run the program
+    has begun to, and is ready, before another stops."""
+    keeps, ready = [n for n in plan["keeps"]], [n for n in ready]
+    others = [n for n in plan["copies"] if n != me]
+    if len(others) < 2 or plan["full"] == "*":
+        return dict(plan, keeps = []) if keeps else plan
+    if me in keeps:
+        # (it leads as nobody else can, or until another does)
+        return dict(plan, keeps = [n for n in keeps if n != me]) if me in ready else plan
+    there = [n for n in others if n not in away]
+    runs = [n for n in there if n not in keeps]
+    first = [n for n in there if n == lead or not lead and _address(n) == plan["full"]] + [n for n in runs if n in ready] + runs + [n for n in there if n in near]
+    if len(first) == 0:
+        return plan
+    to = first[0]
+    if to in keeps:
+        return dict(plan, keeps = [n for n in keeps if n != to])
+    rest = [n for n in others if n != to]
+    if to in ready and sorted(rest) != sorted(keeps):
+        return dict(plan, keeps = rest)
     return plan

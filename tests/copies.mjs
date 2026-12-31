@@ -88,9 +88,11 @@ class Copies {
   // which copy leads, says the list of the servers, and which two back it up
   places() {
     const { stdout } = spawnSync(command, [...first_, "--servers", `--cluster=${this.cluster}`, "x.ray"], { encoding: "utf8" });
-    const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
+    const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up|keeps the journal)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
     if (at.length !== 3 || !at.some((x) => x[1] === "leads")) return null;
-    const [backup, third] = at.filter((x) => x[1] !== "leads").map((x) => x[0]);
+    // (one of them only keeps the journal, once the other one's program runs)
+    const [backup, third] = at.filter((x) => x[1] !== "leads").sort((x, y) => x[1].localeCompare(y[1])).map((x) => x[0]);
+    if (!at.some((x) => x[1] === "keeps the journal")) return null;
     return { settled: true, first: at.find((x) => x[1] === "leads")[0], backup, third };
   }
   // waits until the one leads that is to
@@ -98,6 +100,13 @@ class Copies {
     const { first } = this.places();
     await until(() => this.leads() === first, `${this.name}: ${first} leads`);
     return this.places();
+  }
+  // waits until one leads, and another is ready to: which leads
+  async whole() {
+    await this.up();
+    await until(() => this.places(), `${this.name}: three copies with a vote`);
+    await sleep(500);
+    return this.leader();
   }
   // a signal for all processes of server i, as if it were for the machine
   signal(i, signal) {
@@ -253,19 +262,19 @@ async function ledger() {
   await c.stop(at); // the leader, killed
   await c.leader(at);
   c.start(at);
-  at = await c.up();
-  await sleep(1000);
+  // (once another runs the program: else the clients would wait until one has started it)
+  at = await c.whole();
   c.signal(at, "SIGSTOP"); // the leader, held while another takes over
   const next = await c.leader(at);
   await sleep(500);
   c.signal(at, "SIGCONT");
   await sleep(1500);
+  await c.whole();
   const follower = [0, 1, 2].find((i) => i !== next);
   await c.stop(follower); // another
   await sleep(500);
   c.start(follower);
-  at = await c.up();
-  await sleep(1000);
+  at = await c.whole();
   same("the exit status of a leader that is stopped", await c.stop(at, "SIGTERM"), 0);
   await c.leader(at);
   c.start(at);
@@ -492,7 +501,8 @@ async function pages() {
     const i = [backup, third][k % 2];
     if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
     const from = performance.now();
-    same("pages: right after a post", await read(i), { by: i, says: "first", note });
+    // (the third only keeps the journal: the one that leads answers for it)
+    same("pages: right after a post", await read(i), { by: i === backup ? i : lead, says: "first", note });
     slow.push(performance.now() - from);
     await sleep(k % 5 * 30);
   }
@@ -555,7 +565,8 @@ async function pages() {
     [0, 1, 2].forEach((i) => console.log(c.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
   }
   const { by, says } = await read(newer) ?? {};
-  same("pages: with other pages", { by, says }, { by: newer, says: "first" });
+  same("pages: with other pages", says, "first");
+  if (by !== newer && by !== await c.leader()) bad(`pages: ${by} answered what ${newer} was asked`);
   await c.settled();
 
   // two of three gone: the one that is left can't know what was posted
@@ -787,7 +798,7 @@ const does = async (c) => {
 };
 const doing = async (what, c, want) => {
   let got;
-  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want)) return;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want) || typeof want === "function" && want(got)) return;
   bad(`${what}: the servers are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 };
 const failover = (c, i, ...options) => c.ask(i, `--cluster=${c.cluster}`, ...options, "x.ray");
@@ -974,7 +985,7 @@ async function spare() {
   had = had.concat(await orders(c, "d", [1, 2]));
   await c.stop(1, "SIGTERM");
   c.start(1, ["--backups=2"]);
-  await doing("--backups=2", c, ["leads", "backs up", "backs up"]);
+  await doing("--backups=2", c, ([x, ...y]) => x === "leads" && y.sort().join() === "backs up,keeps the journal");
   await journals(c, "--backups=2", [0, 1, 2], had);
   await c.stop(0);
   const next = await c.leader(0);

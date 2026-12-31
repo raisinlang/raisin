@@ -207,6 +207,15 @@ pub const Tools = struct {
         return t.base_bytes;
     }
 
+    /// Nothing is to be compiled or checked for long: these programs and what they took is given back.
+    pub fn rests(t: *Tools) void {
+        for ([_]*?*engine.Module{ &t.compiler, &t.checker }) |m| if (m.*) |x| {
+            x.unload();
+            m.* = null;
+        };
+        t.engine.tidies();
+    }
+
     /// The compiler, to run as any program.
     pub fn ownCompilerModule(t: *Tools) !*engine.Module {
         if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());

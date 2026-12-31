@@ -35,7 +35,7 @@ They run with `--join`. With three or more servers:
 - **Without `--independent-by`,** the whole program is one group with at least three copies: a leader, a full backup, and one that only keeps the journal. The journal is the server's own file, so a server that ran alone can become the first of several, and go back.
 - **With `--independent-by=FIELD`,** each group has three copies of its own, on different servers. The groups are spread, so each server leads some, backs up others, and keeps the journal of the rest.
 
-Any server can be asked for any page: it gets each group's part from a copy that runs the program. With only two servers, each has only one backp. With only one server, it has no backup.
+Any server can be asked for any page: it gets each group's part from a copy that runs the program. With only two servers, each has only one backup. With only one server, it has no backup.
 
 | `--backups=` | Copies of each group | If the leader's server fails |
 | --- | --- | --- |
@@ -151,8 +151,8 @@ What it gives up is little:
 
 It can't answer pages, as it has events and no state. Its server does, for the groups that it leads or backs up.
 
-It needs a fast disk rather than a fast processor. Which server has which copy goes by their number today;
-Then the servers move them by load: [balance.md](balance.md#rearranging).
+It needs a fast disk rather than a fast processor. Which server has which copy goes by their number today.
+Later the servers are to move them by load: [balance.md](balance.md#rearranging).
 
 ## Pages from every copy
 
