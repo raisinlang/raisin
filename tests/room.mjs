@@ -6,8 +6,9 @@
 //
 // A server refuses events while there
 // are under 200 MB, with RESOURCE_EXHAUSTED (gRPC) or 503, before the program
-// gets them; pages go on; and once there is room they take events again by
-// itself.
+// gets them; pages go on; and once there is room it takes events again by
+// itself. One of three servers that share groups hands over and ends instead, and starts again once there is room.
+import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,5 +68,32 @@ for (const name of ["alone"]) {
   await s.stop("SIGTERM");
 }
 
+// three that share groups: the one whose disk is full hands over and ends
+const names = [0, 1, 2].map((i) => `localhost:${base + 20 + i}`);
+const servers = names.map((address, i) => make(`s${i + 1}`, base + 4 + 2 * i, ...(i === 0 ? ["--independent-by=symbol", "--groups=3"] : []), `--join=${names[0]}`, `--address=${address}`, `--cluster=${dir}/cluster`, "--backups_timeout=1s"));
+for (const s of servers) if (!(await s.start())) bad(`${s.name} doesn't start: ${log(s).slice(-600)}`);
+const spread = async () => {
+  const text = await new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
+  return text.split("\n").filter((l) => /keeps the journal of \d/.test(l)).length === 3 && !text.includes("on the way");
+};
+await until("three servers share the groups", spread, 90000);
+const last = servers[2];
+free(last, 100 * 2 ** 20);
+const ended = await Promise.race([last.ended, sleep(30000).then(() => "running")]);
+if (ended !== 1) bad(`the server whose disk is full: ended with ${ended}, not 1`);
+if (!log(last).includes("this server hands what it leads to the others, and ends")) bad(`it doesn't say why it ends: ${log(last).slice(-600)}`);
+let taken = 0;
+for (let k = 0; k < 30; k++) {
+  const { code } = await order(servers[k % 2], symbols[k % symbols.length]);
+  if (code === 0) taken++;
+  else await sleep(200);
+}
+if (taken < 25) bad(`only ${taken} of 30 orders taken by the other two`);
+if (await last.start()) bad("it starts again while its disk is full");
+if (!log(last).includes("the disk is nearly full (100 MB free): make room, then start it again")) bad(`it doesn't say why it doesn't start: ${log(last).slice(-400)}`);
+free(last, 50 * GB);
+if (!(await last.start())) bad(`it doesn't start once there is room: ${log(last).slice(-600)}`);
+await until("the third has its groups again", spread, 90000);
+await Promise.all(servers.map((s) => s.stop("SIGTERM")));
 console.log(failed ? "room: FAILED" : "room: ok");
 process.exit(failed ? 1 : 0);

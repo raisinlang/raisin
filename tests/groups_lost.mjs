@@ -173,6 +173,8 @@ for (const backups of [2, 1]) {
     servers[0].args.unshift("--backups=1");
     await start(servers[0]);
     await until("--backups=1", settled(all, 1));
+    await orders(servers[3]);
+    await check("--backups=1", all);
     step("one backup");
   }
 }
@@ -203,7 +205,8 @@ for (let k = 0; k < 2; k++) {
   const spare = was.findIndex((r) => !has_copy(r));
   await kill(whole[gone]);
   await wholeUntil(`without a server that ${was[gone]}, the spare one has a copy`, (now) => has_copy(now[spare]));
-  await wholeUntil("two of those that are there back up", (now) => full(now));
+  // (back before it is replaced, it would keep its copy)
+  await wholeUntil("two of those that are there back up", (now) => full(now) && now[gone].startsWith("has no copy"));
   for (const i of all.filter((i) => i !== gone)) {
     const { code, text } = await order(whole[i]);
     if (code !== 0) bad(`an order at w${i + 1} is refused: ${code} ${text}`);

@@ -1,0 +1,34 @@
+# Type annotations for balance.ray.
+type Count = dict[v: str, n: int, b: int]
+type Line = dict[t: int, group: int, role: str, events: list[int], busy: list[int], related: list[int], reads: list[int], longest: list[int],
+                 waits: list[int], keys: list[Count], data: list[Count], of: int, of_data: int, memory: int, disk: int,
+                 cores: int, own: list[int], other: list[int], free: list[int], memory_all: int, disk_free: int, disk_all: int]
+type Source = dict[server: str, lines: list[Line]]
+type Change = dict[at: int, group: int, kind: str, gives: str, gets: str, what: str, reason: str, then: str, back: bool]
+type Judged = dict[at: int, group: int, then: str, back: bool]
+type State = dict[servers: list[dict[address: str, cores: int]], groups: list[list[str]], names: bool, moves: list[Change], off: bool]
+type Room = dict[disk: int, disk_low: int, disk_is: int, memory: int, memory_low: int, memory_is: int]
+type Known = dict[state: State, now: int, names: list[str], groups: list[list[str]], rooms: dict[str, Room], sources: list[Source], moves: list[Change],
+                  seen: int, free: dict[str, list[float]], busy: list[list[float]], back: list[float], reads: list[dict[str, float]],
+                  disk: list[int], runs: list[int], keeps: list[int], per_ms: float, does: dict[str, list[float]], pages: dict[str, float]]
+def _change(at: int, group: int, kind: str, from_: str, to: str, what: str, reason: str) -> Change
+def changed(copies: list[str], kind: str, from_: str, to: str) -> list[str] | None
+def bursts_of(v: list[float]) -> float
+def balancer(state: State, sources: list[Source], rooms: dict[str, Room], now: int) -> Known
+def how_busy(b: Known, server: str, k: int, copies: list[str]) -> float
+def _part(b: Known, k: int, copies: list[str], server: str) -> float
+def _pages(b: Known, k: int, copies: list[str], server: str) -> float
+def _all(b: Known, kind: str) -> list[tuple[Change, list[str]]]
+def _needs(b: Known, m: Change) -> tuple[int, int]
+def _is_low(r: Room | None) -> bool
+def _takes(r: Room | None, disk: int, memory: int, times: int) -> bool
+def _is_barred(b: Known, m: Change) -> bool
+def text_of(b: Known, m: Change) -> str
+def by_load(b: Known) -> tuple[Change | None, str]
+def for_room(b: Known) -> tuple[Change | None, str]
+def judge(b: Known, sources: list[Source]) -> tuple[Change | None, bool, str]
+def quietest(sources: list[Source]) -> int
+def _undone(b: Known, m: Change) -> Change | None
+def next_change(state: State, sources: list[Source], rooms: dict[str, Room], now: int, when: str) -> dict[change: Change | None, said: str, judged: Judged | None, was: list[str], copies: list[str]]
+def _next(state: State, sources: list[Source], rooms: dict[str, Room], now: int, when: str) -> dict[change: Change | None, said: str, judged: Judged | None]
+def moves_text(state: State, sources: list[Source], rooms: dict[str, Room], now: int, zone: int) -> str

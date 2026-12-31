@@ -2568,6 +2568,18 @@ Raisin (load/report.ray, tests/load.mjs), started for the command alone. The fil
 - **What is not used was half of the memory.** An idle copy of the exchange took 440 to 760 MB, whether it ran the program or not: the compiler, the type checker and what they
   had used stayed in V8's heap, which only collects when it needs room, and in malloc's. Now both are let go before a server begins to serve (tools.zig, `rests`): 265 MB for the one that leads,
   207 for the backup that runs the program, 197 for one that keeps the journal. So what a journal backup saves is what the program's data takes, and its work, not the process.
+- Six answered orders were lost by one backup, which then led: such a backup remembers where its journal ended when its program did, and cuts it back to there before the program
+  starts again. It left its group, joined again with a newer journal, and still remembered the old end, which was before what its log begins with. Now the end is noted anew
+  whenever a copy goes on from another's journal. Only tests/groups_lost.mjs found it, as it compares every answered order after servers left and came back.
+
+**Work that moves by itself** (`--balance`) was Go's too. The choice is Raisin (load/balance.ray), made by a command that the server starts each night, as `--balance=now` does,
+and that asks the cluster for one move at a time.
+
+- For 64 groups on 8 servers it thinks for 17 s, one core. In the server itself that would have been 17 s of the list's own work; a process of its own can take that long.
+- Leads and backups are placed by their number, evenly. After a move for load that would have been undone at once, so the list says that numbers don't count any more
+  (`evens`) until a server comes or goes for good.
+- A lead moves by being handed over, and with groups the copies did that by themselves only for evenness. The plan now says who is wanted (`wants`), also for a program without groups.
+- tests/moves.ray tries 300 made-up clusters with 10,000 steps: every group keeps its copies all the way, and nothing goes back and forth.
 
 ## Quick native builds (December 2026)
 

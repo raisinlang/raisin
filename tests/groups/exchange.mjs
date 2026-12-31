@@ -68,9 +68,12 @@ export class Server {
       if (p.exitCode !== null) return false;
       await sleep(100);
     }
+    this.connect();
+    return true;
+  }
+  connect() {
     this.session = http2.connect(this.grpc);
     this.session.on("error", () => {});
-    return true;
   }
   stop(signal) {
     this.proc.kill(signal);
@@ -82,6 +85,8 @@ export class Server {
       const body = encode(fields);
       const head = Buffer.alloc(5);
       head.writeUInt32BE(body.length, 1);
+      // (a server that is given another part closes its connections: a client makes another)
+      if (this.session.closed || this.session.destroyed) this.connect();
       let r;
       try {
         r = this.session.request({ ":method": "POST", ":path": `/${this.service}/${method}`, "content-type": "application/grpc", te: "trailers" });

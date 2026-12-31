@@ -37,6 +37,8 @@ const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
 const gpa = std.heap.c_allocator;
 const load = @import("load.zig");
+const Room = @import("room.zig").Room;
+const Keeper = @import("balance.zig").Keeper;
 const eql = std.mem.eql;
 const starts = std.mem.startsWith;
 
@@ -44,6 +46,7 @@ const starts = std.mem.startsWith;
 pub const GROUP = "--%group=";
 /// The paths at which a group answers the server in front, and no one else.
 pub const INSIDE = "/%group/";
+pub const RAN = "raisin-release"; // (a header) the release that what is asked there is of
 /// What a group says of the services that it has, to that server.
 pub const SERVES = "raisin: %serves ";
 
@@ -78,9 +81,11 @@ pub fn joins(a: Allocator, args: []const [:0]const u8) !bool {
         o.program = x;
     } else if (!(o.take(a, x) catch false)) return false;
     if (o.program.len == 0 or o.group.len > 0 or o.alone or o.play or o.upgrade != .no or o.rollback.len > 0 or o.backup.items.len > 0) return false;
-    if (o.among.servers or o.among.remove.len > 0 or o.among.failover != null) return false;
+    if (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
     return @import("fronts.zig").joins(a, o.among, o.program, try serve.journalOf(a, &o));
 }
+
+const full = @import("room.zig").fullAt;
 
 fn say(comptime f: []const u8, args: anytype) void {
     std.debug.print("raisin: " ++ f ++ "\n", args);
@@ -114,7 +119,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         } else {
             for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} is given without --independent-by and the like: the server knows them", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after", "--balance" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }
@@ -328,6 +333,8 @@ pub const Front = struct {
     web: bool = false, // is there an --addr, and a --grpc?
     calls: bool = false,
     ledger: ?*load.Ledger = null, // null: nothing is kept
+    room: ?*Room = null, // of several servers
+    keeper: Keeper = undefined,
     relating: std.Io.Mutex = .init, // held while groups are given a request that several take
 
     fn lock(f: *Front) void {
@@ -362,6 +369,7 @@ pub const Front = struct {
         const given = o.journal.len > 0;
         const journal = try serve.journalOf(a, o);
         if (several and journal.len == 0) return f.failed("several servers need a journal", .{});
+        if (several) if (try full(a, journal)) |why| return f.failed("{s}", .{why});
         if (several and o.secret.len > 0) return f.failed("--secret isn't for several servers: the secret is in their {s}", .{@import("cluster.zig").FILE});
         if (checks) return f.check(keys, if (n == 0) 8 else n, journal);
         var was: ?*const Keys = null;
@@ -431,6 +439,11 @@ pub const Front = struct {
         if (journal.len > 0 and !o.play) f.ledger = try .start(journal, f, ledgerGroups, null);
         defer if (f.ledger) |l| l.close();
         if (f.among) |x| {
+            f.room = try .init(journal, .front);
+            f.keeper = .{ .k = x.k, .room = f.room.?, .program = o.program, .front = x, .ends = fullDisk };
+            try f.keeper.start();
+        }
+        if (f.among) |x| {
             for (f.groups) |*g| g.peers = try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, g.number });
             x.pass = pass;
             (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, Fronts.starts, .{x})).detach();
@@ -460,7 +473,7 @@ pub const Front = struct {
         };
         f.health.knows(services.items, true);
         if (f.among) |x| x.opened.store(true, .release);
-        f.release = f.releaseOf(a, &f.groups[n - 1]);
+        if (!f.web) f.release = f.releaseOf(a, &f.groups[n - 1]);
         if (journal.len > 0 and !o.play) f.switches = live.Listener.start(a, journal, &f.switcher) catch |e| blk: {
             say("warning: --upgrade and --rollback will need the server stopped: {s}", .{files.why(e)});
             break :blk null;
@@ -485,15 +498,19 @@ pub const Front = struct {
             return f.failed("group {d} has ended", .{g.number});
         }
         if (b == 'x') return f.failed("this server can't go on", .{});
-        if (b == 't' or b == 'r') {
+        if (b == 't' or b == 'r' or b == 'f') {
             (try std.Thread.spawn(.{}, drain, .{ f, if (server) |*x| x else null, if (calls) |*x| x else null })).detach();
             if (heard() == 'd') {
                 f.tidy();
-                return 0;
+                return @intFromBool(b == 'f');
             }
         }
         f.end(.INT);
-        return 0;
+        return @intFromBool(b == 'f');
+    }
+
+    fn fullDisk(x: *Keeper) void {
+        @as(*Front, @alignCast(@fieldParentPtr("keeper", x))).notes('f');
     }
 
     // The groups that run here, for the ledger.
@@ -535,6 +552,7 @@ pub const Front = struct {
 
     /// Starts a group's process. more: what it is told of other servers.
     pub fn startGroup(f: *Front, a: Allocator, g: *Group, more: []const []const u8, pass: []const []const u8) !void {
+        if (f.room) |r| r.arrives();
         var argv: std.ArrayList([]const u8) = .empty;
         try argv.appendSlice(a, &.{ try std.process.executablePathAlloc(files.io, a), "serve", try std.fmt.allocPrint(a, "{s}{d}/{d}", .{ GROUP, g.number, f.groups.len }) });
         try argv.appendSlice(a, more);
@@ -1149,21 +1167,31 @@ pub const Front = struct {
     /// The last of the groups runs that release now, and so all do: the pages are made with that one's.
     pub fn follows(f: *Front, release: []const u8) !void {
         if (release.len == 0 or eql(u8, release, f.release) or h2.clock() - f.tried < 2000) return;
-        const first = f.release.len == 0;
         const own = try gpa.dupe(u8, release);
-        if (!first) {
-            f.tried = h2.clock();
-            const g = &f.groups[f.groups.len - 1];
-            const set = (try f.fromLeader(f.a, g, "methods")).body;
-            const keys = if (set.len > 0) blk: {
-                const methods = (proto.Pool.init(f.a, set) catch return f.failed("its descriptor set can't be read", .{})).methods;
-                break :blk try Keys.of(f.a, f.keysNow().split, methods, &f.why);
-            } else f.keysNow();
-            if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
-            f.setKeys(keys);
-            f.tried = 0;
-        }
+        f.tried = h2.clock();
+        const g = &f.groups[f.groups.len - 1];
+        // (that server can have the release already, and not run it yet)
+        const set = (try f.ofRelease(f.a, g, "methods", release)).body;
+        _ = try f.ofRelease(f.a, g, "config", release);
+        const keys = if (set.len > 0) blk: {
+            const methods = (proto.Pool.init(f.a, set) catch return f.failed("its descriptor set can't be read", .{})).methods;
+            break :blk try Keys.of(f.a, f.keysNow().split, methods, &f.why);
+        } else f.keysNow();
+        if (f.web) @atomicStore(*Views, &f.views, try f.startPages(keys, null), .release);
+        f.setKeys(keys);
+        f.tried = 0;
         f.release = own;
+    }
+
+    fn ofRelease(f: *Front, a: Allocator, g: *Group, comptime what: []const u8, release: []const u8) !web.Answer {
+        const got = try f.fromLeader(a, g, what);
+        return if (eql(u8, ranOf(&got), release)) got else error.NotYet;
+    }
+
+    fn ranOf(got: *const web.Answer) []const u8 {
+        return for (got.headers) |h| {
+            if (std.ascii.eqlIgnoreCase(h.name, RAN)) break h.value;
+        } else "";
     }
 
     fn fromLeader(f: *Front, a: Allocator, g: *Group, comptime what: []const u8) !web.Answer {
@@ -1194,6 +1222,7 @@ pub const Front = struct {
         const a = f.a;
         const n = @max(f.o.readers, 1);
         const got = f.fromLeader(a, &f.groups[f.groups.len - 1], "config") catch return f.failed("group {d} can't be reached", .{f.groups.len});
+        f.release = ranOf(&got);
         var conf = try std.json.parseFromSliceLeaky(Value, a, got.body, .{ .parse_numbers = false });
         // (as a group's, but that it runs nothing)
         for ([_][]const u8{ "keys", "releases", "resume", "feed", "lazy", "follows", "tells", "proposes" }) |k| _ = conf.object.orderedRemove(k);

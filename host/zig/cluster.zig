@@ -47,6 +47,8 @@ pub const Options = struct {
     backups: ?u32 = null,
     replace_after: ?u32 = null, // ms, 0: never
     load: bool = false, // --load
+    balance: ?u32 = null, // 0: off
+    balances: ?@import("balance.zig").When = null, // --balance=now
     timeout: u32 = 300, // ms: how long one that leads may be silent
     check: u32 = 1000, // after how many lines the copies compare what they came to
     log: u32 = 10_000, // about how many entries are kept for a copy that is away
@@ -168,10 +170,10 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load, full, ready },
+    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load, full, ready, balance, move, list, without },
     name: []const u8 = "",
     n: u32 = 0,
-    text: []const u8 = "", // of a report; or how the events were split until now
+    text: []const u8 = "", // of a report, or a move; or how the events were split until now
 };
 
 pub const About = struct {
@@ -188,6 +190,7 @@ pub const About = struct {
     groups: u32 = 0,
     text: []const u8 = "", // what is said of the servers then, or the answer to a report
     why: []const u8 = "", // ... it isn't done
+    room: ?@import("room.zig").Said = null, // of a load
 };
 
 // Lengths before texts, of which there may be any bytes.
@@ -347,6 +350,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         return 1;
     };
     if (o.load) return loadOf(a, &pool, f.key.?, x);
+    if (o.balances) |when| return @import("balance.zig").run(a, &pool, f.key.?, x, when);
     if (o.remove.len > 0) {
         // (if it is away since a moment ago, others may be about to lead its groups)
         const soon = clock() + 5000;
@@ -378,16 +382,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
 
 // raisin serve --load, of several servers. x: what the one that leads them said.
 fn loadOf(a: Allocator, pool: *Pool, key: links.Key, x: About) !i32 {
-    var sources: std.ArrayList(u8) = .empty;
-    var gone: std.ArrayList([]const u8) = .empty;
-    for (x.plan.servers) |s| {
-        const to = addressOf(s);
-        const got = question(pool, a, to, key, .{ .op = .load }) catch {
-            try gone.append(a, to);
-            continue;
-        };
-        try sources.print(a, "{s}{{\"server\":{f},\"lines\":{s}}}", .{ if (sources.items.len > 0) "," else "", std.json.fmt(to, .{}), if (got.text.len > 0) got.text else "[]" });
-    }
+    const all = try loadsOf(a, pool, key, x);
     var backups = x.plan.backups;
     var about = try std.fmt.allocPrint(a, "{d} servers", .{x.plan.servers.len});
     if (x.split.len > 0) {
@@ -398,7 +393,27 @@ fn loadOf(a: Allocator, pool: *Pool, key: links.Key, x: About) !i32 {
             backups = std.fmt.parseInt(u32, it.next() orelse "", 10) catch backups;
         }
     }
-    return @import("load.zig").report(a, sources.items, try std.fmt.allocPrint(a, "{s}, --backups={d}", .{ about, backups }), gone.items);
+    const state = @import("balance.zig").stateOf(a, pool, key, x) catch "null";
+    return @import("load.zig").report(a, all.sources, try std.fmt.allocPrint(a, "{s}, --backups={d}", .{ about, backups }), all.gone, state, all.rooms);
+}
+
+/// What the servers noted, and what each has left, as load/ wants them; and those that can't be asked.
+pub fn loadsOf(a: Allocator, pool: *Pool, key: links.Key, x: About) !struct { sources: []const u8, rooms: []const u8, gone: []const []const u8 } {
+    var sources: std.ArrayList(u8) = .empty;
+    var rooms: std.ArrayList(u8) = .empty;
+    var gone: std.ArrayList([]const u8) = .empty;
+    for (x.plan.servers) |s| {
+        const to = addressOf(s);
+        const got = question(pool, a, to, key, .{ .op = .load }) catch {
+            try gone.append(a, to);
+            continue;
+        };
+        try sources.print(a, "{s}{{\"server\":{f},\"lines\":{s}}}", .{ if (sources.items.len > 0) "," else "[", std.json.fmt(to, .{}), if (got.text.len > 0) got.text else "[]" });
+        if (got.room) |r| try rooms.print(a, "{s}{f}:{f}", .{ if (rooms.items.len > 0) "," else "{", std.json.fmt(to, .{}), std.json.fmt(r, .{}) });
+    }
+    try sources.appendSlice(a, if (sources.items.len > 0) "]" else "[]");
+    try rooms.appendSlice(a, if (rooms.items.len > 0) "}" else "{}");
+    return .{ .sources = sources.items, .rooms = rooms.items, .gone = gone.items };
 }
 
 // What the servers say of groups, if they have any.
@@ -543,7 +558,7 @@ fn list(a: Allocator, x: About, lost: bool) !void {
     if (x.plan.backups != EVERY) try out.print(a, ", --backups={d}", .{x.plan.backups}); // (it is of the list of the groups)
     try out.append(a, '\n');
     for (x.plan.servers) |s| {
-        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (isAmong(x.plan.keeps, s)) "keeps the journal" else if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
+        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (isAmong(x.plan.keeps, s)) (if (is != .hears) "keeps the journal" else "keeps the journal: on the way") else if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
         const away = for (x.away) |w| {
             if (eql(u8, w, s)) break true;
         } else false;
@@ -828,7 +843,7 @@ fn makeDir(a: Allocator, path: []const u8) !void {
     if (c.mkdir(try a.dupeSentinel(u8, path, 0), 0o700) != 0 and !files.exists(path)) return error.InputOutput;
 }
 
-fn removeAll(a: Allocator, path: []const u8) !void {
+pub fn removeAll(a: Allocator, path: []const u8) !void {
     const st = files.stat(path) orelse return;
     if (st.kind == .directory) {
         for (try files.list(a, path)) |f| try removeAll(a, try std.fmt.allocPrint(a, "{s}/{s}", .{ path, f.name }));
@@ -936,6 +951,7 @@ pub const Cluster = struct {
     work: *Work,
     fd: c.fd_t = -1,
     copies: ?*Copies = null,
+    room: ?*@import("room.zig").Room = null, // the server's
     tells: Copies.Tells = .{ .changed = changed, .behind = behind, .dies = dies, .other = other },
     pool: Pool = .{},
     passer: ?*@import("pass.zig").Passer = null,
@@ -1018,6 +1034,7 @@ pub const Cluster = struct {
         if (log == null) {
             files.remove(try with(a, k.dir, "/" ++ ADOPTED));
             files.remove(try with(a, k.dir, "/release"));
+            files.remove(try with(a, k.dir, "/kept"));
             // (without a log it is another copy than before: it may have voted)
             var b: [4]u8 = undefined;
             files.io.random(&b);
@@ -1073,6 +1090,8 @@ pub const Cluster = struct {
         }
         const n = fit(gpa, log, k.journal, &cut) catch |e| return if (e == error.Shorter) k.failed("{s} holds less than the copies' log says: is it another journal? (Remove it and {s}, and this copy gets the others')", .{ k.journal, k.dir }) else e;
         if (cut) say("copies: {s} ended with what was never agreed on, or not all of it was on disk: it gets those lines from the copies' log", .{k.journal});
+        // (where that ends now, also if it is another's journal: cut to where the former one ended, it would lack lines)
+        if (kept.len > 0) try k.isKept(if (files.stat(k.journal)) |st| st.size else 0);
         k.given.store(n, .release);
         k.owes = for (log.entries.items[@intCast(n - log.base.n)..]) |e| {
             if (e.kind == .line or e.kind == .adopt) break true;
@@ -1088,7 +1107,7 @@ pub const Cluster = struct {
         const a = k.a;
         const text = files.read(a, k.journal) catch |e| if (e == error.FileNotFound) "" else return e;
         const at = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else 0;
-        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"full\":\"{s}\",\"keeps\":[],\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, if (k.o.every) "*" else "", std.json.fmt(k.name, .{}) });
+        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"balance\":{},\"full\":\"{s}\",\"keeps\":[],\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, (k.o.balance orelse 1) > 0, if (k.o.every) "*" else "", std.json.fmt(k.name, .{}) });
         const log = try Log.create(path, .{ .at = at, .members = plan });
         log.close();
         if (!k.o.every and k.o.group == 0) say("servers: one of them takes all events, and another takes its place if it fails", .{});
@@ -1317,7 +1336,7 @@ pub const Cluster = struct {
     fn about(k: *Cluster, a: Allocator, q: Question) !About {
         if (k.isGuest()) {
             const p = k.leader();
-            return .{ .leader = p, .text = try k.notes(a, q) };
+            return .{ .leader = p, .text = try k.notes(a, q), .room = if (k.room) |r| r.said() else null };
         }
         const x = k.copies.?;
         const now = x.now();
@@ -1329,6 +1348,7 @@ pub const Cluster = struct {
         if (k.work.asked) |f| if (try f(k.work, a, q, &out)) return out;
         if (q.op == .load) {
             out.text = try k.notes(a, q);
+            out.room = if (k.room) |r| r.said() else null;
             return out;
         }
         if (q.op == .gone) {
@@ -1346,18 +1366,20 @@ pub const Cluster = struct {
                 k.work.hands(k.work);
                 k.setPrefers("");
             },
-            .join, .remove, .backups, .replace_after, .leaves, .full, .ready => {
+            .move => out.why = try k.moves(a, q.text),
+            .join, .remove, .backups, .replace_after, .leaves, .full, .ready, .balance => {
                 try x.ask(switch (q.op) {
                     .join => .join,
                     .remove => .remove,
                     .leaves => .leaves,
                     .replace_after => .replace_after,
                     .full => .full,
+                    .balance => .balance,
                     .ready => .ready,
                     else => .backups,
                 }, q.name, q.n);
                 // (soon, if nothing is in the way)
-                for (0..if (q.op == .full or q.op == .ready) 0 else 20) |_| {
+                for (0..if (q.op == .full or q.op == .ready or q.op == .balance) 0 else 20) |_| {
                     const plan = (try x.servers(a)).plan;
                     if (q.op == .join and isIn(plan.copies.map.keys(), addressOf(q.name)) or q.op == .remove and !isIn(plan.servers, q.name) or q.op == .backups and plan.backups == q.n or q.op == .replace_after and plan.replace_after == q.n or q.op == .leaves and plan.copies.map.get(q.name) orelse .hears == .hears) break;
                     pause(5);
@@ -1381,6 +1403,39 @@ pub const Cluster = struct {
         return out;
     }
 
+    // Makes a change that balancing chose. Why not, or "".
+    fn moves(k: *Cluster, a: Allocator, text: []const u8) ![]const u8 {
+        const x = k.copies.?;
+        const m = (try std.json.parseFromSliceLeaky(struct { change: ?copies.Moved = null }, a, text, .{ .ignore_unknown_fields = true })).change;
+        if (!(try x.servers(a)).plan.balance) return if (m == null) "" else "the servers have --balance=off";
+        try x.ask(.move, text, 0);
+        const y = m orelse return "";
+        for (0..200) |_| {
+            pause(10);
+            const all = (try x.servers(a)).plan.moves;
+            if (all.len == 0 or all[all.len - 1].at != y.at) continue;
+            say("servers: {s}", .{y.what});
+            return "";
+        }
+        return "nothing can be moved now: the copies have moved meanwhile, or are on the way";
+    }
+
+    // Balancing said that another copy is to lead: once that could at once.
+    fn goesAsWanted(k: *Cluster) void {
+        if (k.o.every or k.o.group > 0 or !k.leads.load(.acquire)) return;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const plan = (k.copies.?.servers(arena.allocator()) catch return).plan;
+        if (plan.wants.len == 0 or eql(u8, plan.wants[0], k.address)) return;
+        for (plan.copies.map.keys(), plan.copies.map.values()) |name, is| {
+            if (is == .hears or !eql(u8, addressOf(name), plan.wants[0]) or isAmong(plan.keeps, name)) continue;
+            if (!k.hasAll(arena.allocator(), plan.wants[0])) return;
+            k.setPrefers(plan.wants[0]);
+            k.work.hands(k.work);
+            k.setPrefers("");
+        }
+    }
+
     fn sendFiles(k: *Cluster, a: Allocator, l: *Link) !void {
         const had = try std.json.parseFromSliceLeaky([]const Had, a, try get(l, a), .{});
         const p = try gpa.create(Packing); // (the program's thread may come to it late)
@@ -1402,7 +1457,7 @@ pub const Cluster = struct {
 
     // What this server was started with that holds for all.
     fn tellsOptions(k: *Cluster, to: []const u8) void {
-        inline for (.{ "backups", "replace_after" }) |name| if (@field(k.o, name)) |n| {
+        inline for (.{ "backups", "replace_after", "balance" }) |name| if (@field(k.o, name)) |n| {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             if (question(&k.pool, arena.allocator(), to, k.key, .{ .op = @field(@TypeOf(@as(Question, undefined).op), name), .n = n })) |x| {
@@ -1433,6 +1488,7 @@ pub const Cluster = struct {
             if (now.leader.len > 0) last = clock();
             if (now.leader.len > 0) k.tellsOptions(addressOf(now.leader));
             k.tellsReady(now);
+            k.goesAsWanted();
             if (k.passer) |p| p.g.health.tells(k.leads.load(.acquire), clock() - last < HOLDING);
             if (!k.told.swap(false, .acq_rel) and (now.leader.len > 0 or clock() - last < 1000 or clock() - asked < 1000)) continue;
             asked = clock();

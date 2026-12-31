@@ -38,7 +38,7 @@ const HOLDING = 2000; // ms: how long a request waits for a group that can't be 
 const Server = struct { address: []const u8, cores: u32, leaving: bool, rests: u32 = 0 };
 const Place = struct { copies: []const []const u8, founded: bool };
 /// cluster/list.ray's.
-pub const List = struct { split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, servers: []const Server, groups: []const Place };
+pub const List = struct { split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, balance: bool = true, evens: bool = true, moves: []const copies.Moved = &.{}, servers: []const Server, groups: []const Place };
 
 /// What a server says of itself: the groups that it leads, by number, who has each by now, itself first, and which of these only keep the journal.
 const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8), keeps: std.json.ArrayHashMap([]const []const u8) };
@@ -48,7 +48,7 @@ const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
 const Asked = struct {
-    what: enum { text, remove, backups, replace_after, rest, split },
+    what: enum { text, remove, backups, replace_after, rest, split, balance, move, without },
     was: []const u8 = "", // of split: how it was until now
     name: []const u8 = "",
     n: u32 = 0,
@@ -127,7 +127,7 @@ pub const Fronts = struct {
             @memset(all, .{ .copies = own, .founded = false });
             const servers = try gpa.alloc(Server, 1);
             servers[0] = .{ .address = x.k.address, .cores = 0, .leaving = false };
-            x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .replace_after = x.f.o.among.replace_after orelse clusters.REPLACE_AFTER, .servers = servers, .groups = all };
+            x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .replace_after = x.f.o.among.replace_after orelse clusters.REPLACE_AFTER, .balance = (f.o.among.balance orelse 1) > 0, .servers = servers, .groups = all };
         }
         try x.load();
         x.k.takesPart(true);
@@ -313,9 +313,10 @@ pub const Fronts = struct {
         const l = try gpa.create(List);
         var arena: std.heap.ArenaAllocator = .init(gpa); // (stays)
         l.* = try std.json.parseFromSliceLeaky(List, arena.allocator(), own, .{ .ignore_unknown_fields = true });
+        const all_ = try std.fmt.allocPrint(arena.allocator(), "{f}", .{std.json.fmt(l.*, .{})}); // (with what another version didn't write)
         x.lock();
         defer x.unlock();
-        x.text = own;
+        x.text = all_;
         x.list = l;
         x.more.broadcast(files.io);
     }
@@ -384,7 +385,7 @@ pub const Fronts = struct {
                     q.text = try q.a.dupe(u8, got.text);
                     continue;
                 }
-                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n, q.was }) catch |e| return x.failed(r, e);
+                const got = r.get(Next, a, "asked_list", .{ list, reports_, @tagName(q.what), q.name, q.n, if (q.what == .move) "" else q.was, Raw{ .text = if (q.what == .move) q.was else "null" } }) catch |e| return x.failed(r, e);
                 q.why = try q.a.dupe(u8, got.why);
                 if (got.why.len == 0 and !try x.agrees(a, got.list.?)) q.why = "this server doesn't lead the others any more";
             }
@@ -508,7 +509,12 @@ pub const Fronts = struct {
                 if (x.leads()) out.text = try x.hears(a, q.name, q.text);
                 return true;
             },
-            .remove, .backups, .replace_after, .rest, .split => {
+            .list => {
+                out.leads = x.leads() and l != null;
+                if (out.leads) out.text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(l.?.*, .{})});
+                return true;
+            },
+            .remove, .backups, .replace_after, .rest, .split, .balance, .move, .without => {
                 if (!x.leads() or l == null) {
                     out.leads = false;
                     return true;
@@ -524,10 +530,17 @@ pub const Fronts = struct {
                     .rest => .rest,
                     .replace_after => .replace_after,
                     .split => .split,
+                    .balance => .balance,
+                    .move => .move,
+                    .without => .without,
                     else => .backups,
                 }, .name = q.name, .was = q.text, .n = q.n, .a = a };
                 x.asks_(&y);
                 out.why = y.why;
+                if (q.op == .move and y.why.len == 0) {
+                    const m = try std.json.parseFromSliceLeaky(struct { change: ?copies.Moved = null }, a, q.text, .{ .ignore_unknown_fields = true });
+                    if (m.change) |z| say("servers: {s}", .{z.what});
+                }
                 // (it is for the copies of the list too)
                 if (q.op == .replace_after) try x.k.copies.?.ask(.replace_after, "", q.n);
                 return true;
@@ -565,7 +578,7 @@ pub const Fronts = struct {
 
     fn cares(x: *Fronts) void {
         const k = x.k;
-        const cores: u32 = @intCast(std.Thread.getCpuCount() catch 1);
+        const cores: u32 = @intCast(@import("load.zig").coresHere());
         while (true) : (pause(EVERY)) {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
@@ -662,7 +675,7 @@ pub const Fronts = struct {
         while (true) : (pause(50)) {
             const l = x.now().?;
             if (x.opened.load(.acquire)) x.f.takesKeys(gpa, l.split) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
-            if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
+            if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| if (e != error.NotYet) say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
             for (x.f.groups) |*g| {
                 const p = l.groups[g.number - 1];
                 if (!isIn(p.copies, x.k.address) or x.f.hasChild(g)) continue;

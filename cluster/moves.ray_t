@@ -1,0 +1,5 @@
+# Type annotations for moves.ray.
+type Change = dict[at: int, group: int, kind: str, gives: str, gets: str, what: str, reason: str, then: str, back: bool]
+type Judged = dict[at: int, group: int, then: str, back: bool]
+type Move = dict[change: Change | None, judged: Judged | None, was: list[str], copies: list[str]]
+def moved(moves: list[Change], asked: Move) -> list[Change]

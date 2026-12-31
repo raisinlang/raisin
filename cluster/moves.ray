@@ -1,0 +1,12 @@
+# moves.ray — the changes that balancing made (load/balance.ray chooses them): what the servers
+# keep of them. A change is asked for as {"change": it, or None, "judged": what came of the last one, or None, "was": the
+# group's copies when it was chosen, "copies": and after it}.
+
+KEPT = 60  # how many changes are remembered at most
+
+def moved(moves, asked):
+    """The changes with that one, and with what came of the last."""
+    judged, change = asked["judged"], asked["change"]
+    if judged is not None:
+        moves = [dict(m, then = judged["then"], back = judged["back"]) if m["at"] == judged["at"] and m["group"] == judged["group"] else m for m in moves]
+    return (moves + ([change] if change is not None else []))[-KEPT:]

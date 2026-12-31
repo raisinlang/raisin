@@ -1,0 +1,12 @@
+# Type annotations for list.ray.
+type Change = dict[at: int, group: int, kind: str, gives: str, gets: str, what: str, reason: str, then: str, back: bool]
+type Judged = dict[at: int, group: int, then: str, back: bool]
+type Move = dict[change: Change | None, judged: Judged | None, was: list[str], copies: list[str]]
+type Server = dict[address: str, cores: int, leaving: bool, rests: int]
+type Group = dict[copies: list[str], founded: bool]
+type State = dict[split: str, backups: int, replace_after: int, balance: bool, evens: bool, moves: list[Change], servers: list[Server], groups: list[Group]]
+type Report = dict[cores: int, run: int, release: str, has: dict[str, list[str]], keeps: dict[str, list[str]]]
+def _is_quiet(state: State, reports: dict[str, Report], k: int) -> bool
+def _move(state: State, reports: dict[str, Report], asked: Move) -> tuple[State, str]
+def _without(state: State, reports: dict[str, Report], server: str) -> str
+def asked_list(state: State, reports: dict[str, Report], what: str, value: str, n: int, was: str, move: Move | None) -> tuple[State, str]
