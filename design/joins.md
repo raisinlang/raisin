@@ -51,6 +51,33 @@ a line on from(order) and ((customer.customer_id == order.buyer) ?? False):
 With `or`, the same `?? False` gives an order without a buyer a line without a
 customer.
 
+### `and` and `or` in `on`
+
+**In `on`, nothing is short-circuited.** Every term is worked out. Then a False on
+either side settles an `and`, and a True on either side settles an `or`. If nothing
+settles it and a term is None, the result is None. The order of the terms doesn’t
+matter.
+
+What the rule above says of a None is about the result of the whole `on`, not about
+each term. So a guard works, on either side:
+
+```python
+a large on from(order) and order.limit is not None and order.limit > 5:
+```
+
+Without a limit, `order.limit > 5` is None, but the False settles it: no line, and no
+error. The same goes for `n != 0 and 100 // n > 5`, and for a term that calls
+`fail`, which refuses the update only if nothing else settles the `on`.
+
+- **Two Nones:** if one is a missing row’s and the other isn’t, the result is the
+  other one, so it is an error whichever comes first.
+- **The terms are True, False or None.** `order.name or "x"`, which gives a string,
+  isn’t allowed as a term.
+- It holds for an `and` or `or` written in the `on`, not inside a function that
+  the `on` calls. Outside `on` they stay as they are.
+
+### Several rows
+
 Joins combine. Here a line needs its customer, but not its product:
 
 ```python
@@ -216,9 +243,13 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
    the program can tell when running, and the type checker takes the rows that
    `on` names to be there. An event that `on` is True for nobody with stays an
    error.
-2. **`and` and `or` in `on`** (small). They give the same answer in either
-   order, as in SQL: `None or True` is True, and `None and False` is False.
-   `not None` is None. Everywhere else they stay as they are.
+2. **`and` and `or` in `on`** (small when running, medium in the type checker), as
+   described above. `not None` is None. The type checker uses a guard only for what
+   stands to its right, and only for a variable, not for a field such as
+   `order.limit` ([issue 391](https://github.com/raisinlang/raisin/issues/391)). It
+   should use `x is not None` in an `and`, and `x is None` in an `or`, for the terms
+   on both sides. Other comparisons can’t do that: in `x == 3 and x == 4`, each
+   would vouch for the other, and both are None without an `x`.
 3. **The key picks the row** (medium), as described under “Which customer”, also
    inside `(…) ?? False`. The type checker has to learn that `customer` is there
    where that is True.
