@@ -2481,6 +2481,30 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
 - **Who does what:** every 0.2 s each server says which groups it leads and who has them. The one that leads the list moves two groups at a time, one copy at a time, and the group's own leader does it.
 - **A lead is handed over only to a copy that has nearly all.** Without that, a group that had just come to a server went back and forth between two leaders under load, and requests waited over 2 s.
 
+## Quick native builds (December 2026)
+
+Can tests do without V8? `bin/raisin build --quick` (design/native.md, "Quick builds") keeps the compiler and Zig's (0.17.1, `-fincremental`) running. The 955 programs
+of tests/compile, errors, extensions and frp that can run so print what is expected, tracebacks too. Mean ms from the source to the end of the program's run, one at a time on 4 cores:
+
+| | V8, as the tests run it now | native, quick | V8, in a process that stays |
+| --- | --- | --- | --- |
+| plain programs (compile, errors) | 277 | 38 | 17 |
+| programs that are type checked, most of them reactive | 377 | 226 | 64 |
+| the exchange after an edit, without its run | 1,100 | 350 | 180 |
+
+- tests/compile.sh takes 91 s; the same 775 programs in 4 such processes 25 s. So most of the time now is starting: the compiler begins cold for each program.
+- Of the exchange's 350 ms, the check takes 50, the translation 165, Zig 135. Zig takes that long too if nothing changed: it reads the whole source again. An edit that moves lines takes it 380,
+  as the origins of None have line numbers in the code.
+- Of a reactive test program's time in Zig, half is one function, what is at the top level (`init0`, up to 220 KB of Zig).
+- `-OReleaseFast -fstrip` takes Zig half as long as a debug build, though its own code generator doesn't optimize: there are no checks to generate.
+- Shorter text for the same code (pointers in place of rt.zig's inline functions, one line for each constant string) made no difference.
+- The programs run about as fast as V8's: fib(30) in 184 ms (V8 with its start and a kept compilation 164, LLVM's build 112), dicts, sorting, strings, floats and structs in 0.4 to 0.7 of V8's time, 800 orders of the exchange with
+  `--changes` in 1.3 s (V8 1.6).
+- Zig's compiler needs 110 to 130 MB, also after 200 programs. The first program takes 1.7 s, and a minute more if the runtime has to be compiled.
+- Zig's own linker doesn't make `__start_SECTION` and `__stop_SECTION` names: host/zig/native/quick/start.s and stop.s do, as the first and the last object.
+- Its assembler takes `cmpl $N, %esp`, but no `nopl` with an address, no labels that are numbers, and no `.long`.
+- When the root module has no `main` of Zig's, it needs `pub const _start = {};`, or std's own start is compiled, and fails.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

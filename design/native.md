@@ -18,8 +18,8 @@ flowchart TB
 
 - **The compiler and its WebAssembly stay.** Browsers run it, V8 runs it, and native
   code is translated from it. There is one compiler, and one runtime (lib/runtime.ray).
-- **V8 stays, for programs that aren't built yet.** A native build takes most of
-  a minute, and V8 runs a program at once. Neither replaces the other.
+- **V8 stays, for programs that aren't built yet.** An optimized native build takes 5 to 10 seconds, and V8 runs a program at once. Quick
+  builds (below), a trial, may take its place in development. Raisin's compiler itself still runs in V8.
 - **Node is gone too.** JavaScript stays where it runs in a browser (web/, host/*.mjs), and scripts that
   test and build the site are still run by Node (tests/, tools/, web/build.mjs).
 - **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
@@ -125,6 +125,20 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
 they print. tests/native_releases.sh tests what native programs do with releases,
 and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh.
+
+### Quick builds (a trial)
+
+`bin/raisin build --quick` builds one program after another in 0.04 to 0.4 s each, so that testing needn't have V8. It is a trial, for tools: each
+line of its input asks for a program, as JSON (host/zig/quick.zig). `node tests/quick.mjs [N]` runs the other tests' programs, or every Nth, so. What is left to do is
+[issue 358](https://github.com/raisinlang/raisin/issues/358); what was measured is in [NOTES.md](../NOTES.md), "Quick native builds".
+
+- **Processes that stay**: the compiler, the checker and the translator stay loaded in V8, and Zig's compiler gets each program as an edit of the last one
+  (`-fincremental`), and patches the file it made. That file can be run at once, until the next program is asked for.
+- **Zig's own code generator and linker**, which this needs, are for Linux on x86-64. The program's code isn't optimized. The base, the host and the collector are, and they do most of the work.
+- **The program is translated in another form** (`_quick_source` in lib/zig.ray): one part, functions named for what they are and not by their position, and the base's
+  functions called by name (host/zig/native/quick/objects.zig), not built in. What is slow without optimization is called there too (host/zig/native/rt_quick.zig).
+- **Where an error happened**: Zig's own assembler knows no sections. So two instructions that do nothing follow each call, `cmpl $NUMBER, %esp`, and their numbers say which function
+  it is in and which place there. An error reads them from the code after each return address (`quick` in host/zig/engine_native.zig).
 
 ### Native servers
 

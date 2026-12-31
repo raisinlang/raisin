@@ -327,6 +327,8 @@ const Marks = struct {
     builtins: []const []const u8 = &.{},
     funcs: []wasm.Func = &.{},
     pos: []wasm.Pos = &.{},
+    all: std.ArrayList(Place) = .empty, // (of a quick unit: those that were asked about)
+    found: std.AutoHashMapUnmanaged(usize, u32) = .empty,
 
     const Place = struct { address: usize, func: u32, tag: u32 };
 
@@ -341,6 +343,7 @@ const Marks = struct {
         d.builtins = w.builtins;
         d.funcs = w.funcs;
         d.pos = w.pos;
+        if (d.unit.frames > 0) return;
         const from: [*]const common.Mark = @ptrCast(d.unit.marks);
         const all = from[0 .. (@intFromPtr(d.unit.marks_end) - @intFromPtr(from)) / @sizeOf(common.Mark)];
         d.marks = gpa.alloc(Place, all.len) catch return;
@@ -353,7 +356,31 @@ const Marks = struct {
         }.less);
     }
 
-    fn at(d: *const Marks, address: usize) ?u32 {
+    // A quick unit's: two instructions that do nothing are after each call, soon, cmpl $NUMBER, %esp, whose
+    // numbers are the function's and the place's in it (lib/zig.ray's _quick_source).
+    fn quick(d: *Marks, address: usize) ?u32 {
+        if (d.found.get(address)) |i| return i;
+        const code: [*]const u8 = @ptrFromInt(address);
+        // (a call that isn't followed by those is another's: the next function begins, or this one ends)
+        const n: usize = for (0..64) |i| {
+            if (std.mem.eql(u8, code[i..][0..2], "\x81\xfc") and std.mem.eql(u8, code[i + 6 ..][0..2], "\x81\xfc")) break i;
+            if (std.mem.eql(u8, code[i..][0..4], "\x55\x48\x8b\xec") or std.mem.eql(u8, code[i..][0..4], "\x55\x48\x89\xe5")) return null;
+        } else return null;
+        const id = std.mem.readInt(u32, code[n + 2 ..][0..4], .little);
+        const tag = std.mem.readInt(u32, code[n + 8 ..][0..4], .little);
+        const frames: [*]const [3]u32 = @ptrCast(d.unit.marks);
+        for (frames[0 .. d.unit.frames / 3]) |f| if (f[0] == id) {
+            const i: u32 = @intCast(d.all.items.len);
+            d.all.append(gpa, .{ .address = address, .func = f[1], .tag = if (tag == 2 << 20) 0 else tag + f[2] - (1 << 20) }) catch return null;
+            d.marks = d.all.items;
+            d.found.put(gpa, address, i) catch return null;
+            return i;
+        };
+        return null;
+    }
+
+    fn at(d: *Marks, address: usize) ?u32 {
+        if (d.unit.frames > 0) return d.quick(address);
         var lo: usize = 0;
         var hi = d.marks.len;
         while (lo < hi) { // the first at or after it

@@ -79,7 +79,7 @@ fn partOf(a: std.mem.Allocator, source: []const u8, i: usize, count: usize) ![]c
     return out.items;
 }
 
-fn script(t: *Tools, args: []const []const u8) !void {
+pub fn script(t: *Tools, args: []const []const u8) !void {
     const build_sh = try std.fmt.allocPrint(t.a, "{s}/host/zig/native/build.sh", .{t.root});
     var child = try std.process.spawn(files.io, .{
         .argv = try std.mem.concat(t.a, []const u8, &.{ &.{ "sh", build_sh }, args }),
@@ -104,7 +104,7 @@ const SERVE = [_]System{
 // Where the base is, compiled, with its source as the units see it that are compiled against
 // it: its large functions have no code there. Making it takes a minute or more, so it is
 // kept, as those programs are.
-fn keptBase(t: *Tools) ![]const u8 {
+pub fn keptBase(t: *Tools) ![]const u8 {
     const a = t.a;
     const dir = try keptAt(t, "base", try t.base());
     if (files.exists(dir)) return dir;
@@ -119,7 +119,7 @@ fn keptBase(t: *Tools) ![]const u8 {
 }
 
 // Where what this translator makes of `of` is kept: in $RAISIN_CACHE, by the hash of both.
-fn keptAt(t: *Tools, what: []const u8, of: []const u8) ![]const u8 {
+pub fn keptAt(t: *Tools, what: []const u8, of: []const u8) ![]const u8 {
     const a = t.a;
     var all: std.ArrayList(u8) = .empty;
     try all.appendSlice(a, of);

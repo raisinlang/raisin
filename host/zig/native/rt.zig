@@ -75,6 +75,13 @@ pub inline fn stRef(p: usize, comptime off: usize, v: usize, comptime n: usize) 
     st(usize, p, off, v);
     if (isOld(p, n)) oldStored(p, n, p + off, v);
 }
+/// As objects.zig gives them to a quick unit.
+pub fn allocate(n: usize, atomic: bool) usize {
+    return if (atomic) alloc(n, true) else alloc(n, false);
+}
+pub fn stored(p: usize, off: usize, v: usize, n: usize) void {
+    if (isOld(p, n)) oldStored(p, n, p + off, v);
+}
 fn storedMany(p: usize, n: usize, a: usize) void {
     const z = 8 + @as(usize, ld(u32, a, 4)) * 8;
     if (!isOld(a, z)) return;
