@@ -1137,7 +1137,7 @@ tests/extensions/reactive_relation_ref.ray: ok
 tests/extensions/reactive_relation_unique.ray: ok
 tests/extensions/reactive_self.ray: ok
 tests/extensions/reactive_snapshot_shared.ray: 6 type errors
-tests/extensions/reactive_startup_fail.ray: 5 type errors
+tests/extensions/reactive_startup_fail.ray: 3 type errors
 tests/extensions/reactive_state_values.ray: 1 type error
 tests/extensions/reactive_statement_fails.ray: ok
 tests/extensions/reactive_statement_startup.ray: 1 type error
@@ -1269,6 +1269,7 @@ tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/many/orders.ray: ok
 tests/parser_test.ray: ok
+tests/placing.ray: ok
 tests/precedence_test.ray: ok
 tests/raft.ray: ok
 tests/reflect_test.ray: ok
@@ -1326,7 +1327,7 @@ tests/types/err_contagious_containers.ray: 2 type errors
 tests/types/err_contagious_defs.ray: 2 type errors
 tests/types/err_contagious_hashable.ray: 4 type errors
 tests/types/err_contagious_literals.ray: 14 type errors
-tests/types/err_contagious_nonzero.ray: 7 type errors
+tests/types/err_contagious_nonzero.ray: 9 type errors
 tests/types/err_contagious_notnone.ray: 19 type errors
 tests/types/err_data_annotation.ray: 3 type errors
 tests/types/err_families.ray: 4 type errors

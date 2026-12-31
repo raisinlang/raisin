@@ -196,11 +196,8 @@ def def_binding(node, scope, cv, pos):
     b["ann"] = None
     b["cv"] = cv
     b["locals"] = None
-    b["nz"] = {}
-    b["as_value"] = False
     b["fails"] = False  # (may its call fail, and so give None: _fails)
     b["fails_why"] = ""  # (why, if a reason is known)
-    b["assigned"] = None  # (the names its body assigns, once _own_param asks)
     return b
 
 def _param_binding(t, pos):
@@ -374,8 +371,6 @@ def check_module(st, path, from_ctx = None):
         check_takes(st, scope, stmts, path)
     default_pending(st, -1)
     fam_check(st)
-    if st["contagious"]:
-        _check_nonzero_calls(st)
     for v in st["optional_fields"]:
         # (a field of an implicit relation read only before ??, of a type
         # nothing told: anything, or None; not "None" alone)
@@ -923,15 +918,9 @@ def _declare_def_annotation(st, fc, b, d, cv):
     tvars = declare_tparams(inner, d["tparams"], GENERIC)
     params = to_params(inner, d["params"], _missing())
     np = _node_params(node)
-    nz = {}
     for i, p in enumerate(params):
         p["opt"] = np[i][2]
         p["kw"] = np[i][3]
-        if "nonzero" in p:
-            nz[p["name"]] = dict(actx, role = "declared NonZero")  # (callers give a value that isn't 0)
-    if nz:
-        b["nz"] = nz
-        st["nz_defs"].append(b)
     ret = to_type(inner, d["ret"]) if type(d["ret"]) != "NoneType" else _missing()
     t = fn(params, ret, {"file": cv["file"], "pos": d["pos"], "role": "declared here"})
     tail_check(inner, d["tparams"], tvars, t)
@@ -1633,8 +1622,6 @@ def _binding_type(st, fc, e, b, name, pos):
             return _open_case(st, fc, [it for it in case_items(r) if it["kind"] == "tf"], r["at"])
         return b["type"]
     if k == "fn":
-        if st["contagious"] and not e.get("callee", False):
-            st["nz_values"].append((b, _ctx(fc, pos, "'" + name + "' used as a value")))
         return _def_type(st, fc, b, pos)
     if k == "relation":
         # a relation reads as its list of members at the top level (an
@@ -2601,10 +2588,10 @@ def _forget_lengths(fc):
         fc["facts"].pop(k)
 
 # ---------------------------------------------------------------- facts
-# With contagious None, x // d and x % d need a d that can't be 0: a
-# nonzero constant, a value a test showed isn't 0 (if d != 0: ...), or a
-# parameter whose callers must pass one (NonZero). facts.ray says what a
-# fact is; here they are found.
+# With contagious None, x // d and x % d may fail, as xs[i] may
+# (_fallible_op), unless d is known not to be 0: a nonzero constant, or a
+# value a test showed isn't 0 (if d != 0: ...). facts.ray says what a fact
+# is; here they are found.
 
 def _fact(st, fc, e):
     """What is known of the value of number expression e, or None."""
@@ -2651,11 +2638,8 @@ def _fact(st, fc, e):
         base = NONNEG
     elif e["kind"] == "name":
         b = _find(fc["scope"], e["id"])
-        if type(b) != "NoneType" and b["kind"] == "var":
-            if type(b["const_fact"]) != "NoneType":
-                base = b["const_fact"]
-            elif _nonzero_param(fc, e["id"]):
-                base = NONZERO
+        if type(b) != "NoneType" and b["kind"] == "var" and type(b["const_fact"]) != "NoneType":
+            base = b["const_fact"]
     return meet(f, base)
 
 def _number(e):
@@ -2735,188 +2719,6 @@ def _range_fact(st, fc, target, it):
         return
     if type(f) != "NoneType":
         fc["facts"]["#" + target["id"]] = f
-
-def _own_param(fc, name):
-    """The binding of name if it is a parameter of the def fc is in (not a
-    lambda, nor a def inferred where it stands), not starred, and never
-    assigned in its body; else None."""
-    d = _def_of(fc)
-    if type(d) == "NoneType" or d["kind"] != "fn" or d["as_value"]:
-        return None
-    node = d["node"]
-    locs = d["locals"]
-    if type(node) == "NoneType" or node["kind"] != "def" or type(locs) == "NoneType":
-        return None
-    b = _find(fc["scope"], name)
-    own = locs["vars"].get(name)
-    if type(b) == "NoneType" or type(own) == "NoneType" or not b["param"] or b["pos"] != own["pos"]:
-        return None
-    for p in node["params"]:
-        pn = p["name"]
-        if type(pn) != "NoneType" and pn == name and p["star"] != "":  # (a bare * has no name)
-            return None
-    assigned = d["assigned"]
-    if type(assigned) == "NoneType":
-        assigned = {}
-        _assigned(node["body"], assigned)
-        d["assigned"] = assigned
-    if name in assigned:
-        return None
-    return b
-
-def _nonzero_param(fc, name):
-    """Is name a parameter of the def fc is in that its callers must give a
-    nonzero value (NonZero)?"""
-    d = _def_of(fc)
-    return type(d) != "NoneType" and d["kind"] == "fn" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
-
-def _check_divisor(st, fc, y, yt, op):
-    """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
-    not to be, or it is a parameter, which callers must then give a
-    nonzero value (NonZero: _check_nonzero_calls)."""
-    if nonzero(_fact(st, fc, y)):
-        return
-    h = resolve(yt)
-    if is_con(h, "opt"):
-        h = resolve(h["args"][0])
-    if h["kind"] == "tcon" and h["name"] not in ["int", "float", "bool"]:
-        return  # (no number: the operator's own error, if any)
-    ctx = _ctx(fc, y["pos"], "divisor of " + op)
-    d = _def_of(fc)
-    # (not a component's that is asked: a page or /api gives it whatever is in the address)
-    asked = type(d) != "NoneType" and d["kind"] == "fn" and type(d["node"]) != "NoneType" and is_asked(d["node"])
-    if not asked and y["kind"] == "name" and type(d) != "NoneType" and d["kind"] == "fn" and type(_own_param(fc, y["id"])) != "NoneType":
-        if type(d["declared"]) != "NoneType":
-            report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +
-                            "] (its callers must pass a value that isn't 0), or check it first (if " + y["id"] + " != 0: ...)")
-            return
-        nz = d["nz"]
-        nz[y["id"]] = ctx
-        d["nz"] = nz
-        st["nz_defs"].append(d)
-        return
-    if y["kind"] == "name" or y["kind"] == "dot":
-        how = "check it first (if " + _dotted(y) + " != 0: ...)"
-    elif y["kind"] == "call" and type(fact_key(y, _special(fc, "len"))) != "NoneType":
-        how = "check that it isn't empty first (if " + _dotted(y["args"][0]["value"]) + ": ...)"
-    else:
-        how = "name it and check it first (d = ...; if d != 0: ...)"
-    h = resolve(yt)
-    it = " (it is " + show(h) + ")" if h["kind"] != "tvar" else ""
-    report(st, ctx, "the divisor of " + op + " may be 0" + it + ": " + how + ", or divide by a constant that isn't 0")
-
-def _dotted(e):
-    if e["kind"] == "name":
-        return e["id"]
-    if e["kind"] == "dot":
-        return _dotted(e["x"]) + "." + e["name"]
-    return ""  # (it is given names and entries of them only)
-
-def _record_call(st, fc, e):
-    """A call of a def by name (e): what is known of each argument it gets
-    a value for, to check against the def's NonZero parameters once all
-    are known (_check_nonzero_calls)."""
-    f = e["fn"]
-    if f["kind"] != "name":
-        return  # (its caller tests that it is)
-    b = _found_def(fc, f["id"])
-    if type(b) == "NoneType" or b["as_value"]:
-        return
-    params = _node_params(b["node"])
-    positional = [p for p in params if p[1] == "" and not p[3]]
-    name = plain_name(f["id"])
-    given = {}
-    out = []
-    i = 0
-    starred = False
-    for a in e["args"]:
-        if a["star"] != "":
-            starred = True
-            continue
-        if type(a["name"]) == "NoneType":
-            if i >= len(positional):
-                continue
-            pname = positional[i][0]
-            i += 1
-        else:
-            pname = a["name"]
-        given[pname] = True
-        x = a["value"]
-        cp = x["id"] if x["kind"] == "name" and type(_own_param(fc, x["id"])) != "NoneType" else ""
-        out.append((pname, nonzero(_fact(st, fc, x)), cp, _ctx(fc, x["pos"], "argument '" + pname + "' of " + name + "()")))
-    if starred:
-        for p in params:
-            if p[1] == "" and p[0] not in given:
-                out.append((p[0], False, "", _ctx(fc, e["pos"], "argument '" + p[0] + "' of " + name + "()")))
-    st["nz_calls"].append({"def": b, "args": out, "caller": fc["def"]})
-
-def _divisors(b):
-    """The parameters that def b divides by, which must not be 0: name ->
-    where (its nz)."""
-    if b["kind"] != "fn":
-        fail("typecheck: not a def: a " + b["kind"])
-    return b["nz"]
-
-def _pass_nonzero(st, d, nz, args):
-    """A call in def d of one with NonZero parameters nz: the parameters of
-    d's own among args become NonZero. Does any?"""
-    changed = False
-    for pname, ok, cp, ctx in args:
-        if pname in nz and not ok and cp != "" and d["kind"] == "fn" and type(d["declared"]) == "NoneType" and cp not in d["nz"]:
-            d["nz"][cp] = ctx
-            st["nz_defs"].append(d)
-            changed = True
-    return changed
-
-def _check_nonzero_calls(st):
-    """Each call of a def with NonZero parameters must give each a value
-    known not to be 0, or a parameter of its own, which then becomes
-    NonZero too (until nothing changes); a default value must be one too,
-    and such a def can only be called by name, not used as a value."""
-    calls = st["nz_calls"]
-    for _ in range(len(calls) + 1):
-        changed = False
-        for c in calls:
-            if _pass_nonzero(st, c["caller"], _divisors(c["def"]), c["args"]):
-                changed = True
-        if not changed:
-            break
-    seen = {}
-    for c in calls:
-        nz = _divisors(c["def"])
-        for pname, ok, cp, ctx in c["args"]:
-            if pname not in nz or ok or (cp != "" and cp in _divisors(c["caller"])):
-                continue
-            key = str(ctx.get("file")) + str(ctx.get("pos"))
-            if key in seen:
-                continue
-            seen[key] = True
-            msg = "argument '" + pname + "' of " + c["def"]["name"] + "() may be 0, and it divides by it: pass a value that isn't 0 " + \
-                  "(check it first: if x != 0: ...)"
-            if cp != "":
-                msg += ", or declare parameter '" + cp + "' NonZero"
-            where = nz[pname]
-            note = "'" + pname + "' is declared NonZero here" if where["role"] == "declared NonZero" else "'" + pname + "' is a divisor here"
-            report(st, ctx, msg, [note_at(where, note)])
-    for d in st["nz_defs"]:
-        nz = d["nz"]
-        for p in d["node"]["params"]:
-            if type(p["name"]) != "NoneType" and p["name"] in nz and type(p["default"]) != "NoneType":
-                dfc = context("fc", d["scope"], d["scope"]["mod"], None, None)
-                if not nonzero(_fact(st, dfc, p["default"])):
-                    key = str(d["scope"]["mod"]["path"]) + str(p["default"]["pos"])
-                    if key not in seen:
-                        seen[key] = True
-                        report(st, _ctx(dfc, p["default"]["pos"], "default value of parameter '" + p["name"] + "'"),
-                               "the default value of parameter '" + p["name"] + "' may be 0, and " + d["name"] + "() divides by it: give it a default that isn't 0")
-    for b, ctx in st["nz_values"]:
-        nz = b["nz"]
-        if nz:
-            names = sorted(nz.keys())
-            report(st, ctx, b["name"] + "() divides by its parameter '" + names[0] + "', which its callers must give a value that isn't 0 (NonZero): " +
-                            "it can only be called by name, not used as a value; or check '" + names[0] + "' inside " + b["name"] + "() (if " + names[0] + " != 0: ...)")
-    st["nz_calls"] = []
-    st["nz_values"] = []
 
 def _module_consts(st, scope, stmts):
     """The facts of the module's constants: each variable assigned once, at
@@ -3519,9 +3321,9 @@ def check_leaving(st):
         return
     # a local variable is unhandled if it is assigned an unhandled value
     # (or one of another unhandled variable: until nothing changes)
-    # (x op= y: an operation, unhandled if x or y may be None)
-    for path, b, x, y in st["assigned_ops"]:
-        if _none_in(st, path, [x, y]):
+    # (x op= y: an operation, unhandled if it may fail, or x or y be None)
+    for path, b, x, y, fails in st["assigned_ops"]:
+        if fails or _none_in(st, path, [x, y]):
             b["unhandled"] = True
             b["unhandled_by"].append(y)
     for _ in range(len(st["assigned"]) + 1):
@@ -3706,7 +3508,6 @@ def _infer_as_value(st, fc, b):
         _declare(inner, name, _param_binding(local, pnode["pos"]))
     b["type"] = fn(params, ifc["ret"], _ctx(fc, node["namepos"], "definition of " + node["name"]))
     b["state"] = "done"
-    b["as_value"] = True  # (its callers aren't followed: no NonZero parameters)
     b["locals"] = inner
     declare_scope(st, ifc, node["body"], new_conv(st, "", 0), {}, {}, node["name"])
     infer_block(st, ifc, node["body"])
@@ -3875,12 +3676,11 @@ def _infer_assign_to(st, fc, s, lhs):
     opos = s.get("oppos")
     ctx = _ctx(fc, opos if type(opos) != "NoneType" else s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
-    if _fallible(st) and _fallible_op(st, bop, lhs, s["rhs"], lt):
+    fails = _fallible(st) and _fallible_op(st, fc, bop, lhs, s["rhs"], lt)
+    if fails:
         res = mk_opt(res)  # (x //= y: as x // y)
     f = None
     if st["contagious"]:
-        if bop == "//" or (bop == "%" and _numeric_left(lt)):
-            _check_divisor(st, fc, s["rhs"], rt, op)
         if lhs["kind"] == "name" and bop in ["+", "-", "*"]:
             f = _fact(st, fc, {"kind": "binop", "op": bop, "x": lhs, "y": s["rhs"], "pos": s["pos"]})
     if lhs["kind"] in ["name", "index", "dot"]:
@@ -3888,7 +3688,7 @@ def _infer_assign_to(st, fc, s, lhs):
     if st["contagious"] and lhs["kind"] == "name" and type(fc["def"]) != "NoneType":
         b = fc["scope"]["vars"].get(lhs["id"])
         if type(b) != "NoneType" and b["kind"] == "var":
-            st["assigned_ops"].append((fc["mod"]["path"], b, lhs, s["rhs"]))  # (what leaves: check_leaving)
+            st["assigned_ops"].append((fc["mod"]["path"], b, lhs, s["rhs"], fails))  # (what leaves: check_leaving)
     if type(f) != "NoneType" and lhs["kind"] == "name":
         fc["facts"]["#" + lhs["id"]] = f
 
@@ -5247,11 +5047,9 @@ def _infer_binop_rest(st, fc, e):
         # x == .draft: a test, as a pattern's: x may be .draft
         unify_report(st, a, b, _ctx(fc, pos, "operands of " + op))
     t = _infer_binop_on(st, fc, e, a, b)
-    if st["contagious"] and (op == "//" or (op == "%" and e["x"]["kind"] != "string" and (_numeric_left(a) or e["y"]["kind"] in ["int", "float"]))):
-        _check_divisor(st, fc, e["y"], b, op)
     # (a format written out: checked against the values, _percent_check)
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
-    if _fallible(st) and (_fallible_op(st, e["op"], e["x"], e["y"], a) or pct):
+    if _fallible(st) and (_fallible_op(st, fc, op, e["x"], e["y"], a) or pct):
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
         return mk_opt(t)
     if maybe:
@@ -5429,23 +5227,18 @@ def _formats(x):
 
 COMPARISONS = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": True, "in": True, "not in": True}
 
-def _fallible_op(st, op, x, y, a):
+def _fallible_op(st, fc, op, x, y, a):
     """Can binary operation x op y (a: x's type) fail on operands of the right types (and so,
-    with contagious None, give None)? Only `%` formatting with a format
-    not written out (one that is is checked against its values). An
-    arithmetic failure isn't a None in the type: / is IEEE 754's (x / 0 is
-    an infinity or nan), // and % need a divisor that isn't 0 (nonzero
-    facts: _check_divisor), and a shift by a negative or too large count
-    fails at run time."""
-    if op != "%" or x["kind"] == "string":
+    with contagious None, give None)? // and a number's % can, by a y that
+    may be 0 (_fact), and so can `%` formatting with a format not written
+    out (one that is is checked against its values). Not /, which is IEEE
+    754's (x / 0 is an infinity or nan); a shift by a negative or too large
+    count fails at run time, with no None in the type."""
+    if op != "//" and (op != "%" or x["kind"] == "string"):
         return False
-    if y["kind"] in ["int", "float"]:
-        return False  # (by a number written out: taken to be a modulo)
-    h = resolve(a)
-    if is_con(h, "opt"):
-        h = resolve(h["args"][0])
-    # (a number's % is no formatting; one of a type not known yet may be)
-    return not (is_con(h, "int") or is_con(h, "float") or (h["kind"] == "tvar" and (h["num"] or _among_numbers(h))))
+    if op == "%" and not _numeric_left(a) and y["kind"] not in ["int", "float"]:
+        return True  # (it may be formatting; but not by a number written out)
+    return not nonzero(_fact(st, fc, y))
 
 def _among_numbers(v):
     for q in v["preds"]:
@@ -5568,7 +5361,6 @@ def _infer_lambda(st, fc, e):
     lam["name"] = "lambda"
     lam["fails"] = False
     lam["fails_why"] = ""
-    lam["nz"] = {}  # (as a def's: _check_nonzero_calls, its calls)
     lam["declared"] = None
     lfc["def"] = lam
     if st["contagious"]:
@@ -5815,8 +5607,6 @@ def infer_call(st, fc, e, lifted, outer):
                 return ut
         ft = attr_type(st, rt, name, _ctx(fc, f["pos"], "." + name + " is used here"), fc["scope"]["level"])
     else:
-        if f["kind"] == "name":
-            f["callee"] = True  # (a def called, not used as a value: lookup)
         ft = infer_expr(st, fc, f)
         _note(st, fc, f, ft)
     wants = _param_wants(ft, e, _calls_builtin(fc, f, ft))
@@ -5831,8 +5621,6 @@ def infer_call(st, fc, e, lifted, outer):
         else:
             at = infer_expr(st, fc, a["value"])
         args.append({"name": a["name"], "star": a["star"], "type": at, "pos": a["value"]["pos"], "x": a["value"]})
-    if st["contagious"] and f["kind"] == "name":
-        _record_call(st, fc, e)
     if st["contagious"]:
         for a in args:
             _note(st, fc, a["x"], a["type"])  # (what leaves: _unhandled)
@@ -6325,11 +6113,14 @@ def _widen_shape(st, h, args):
         params.insert(j, p)
     names = {p["name"]: True for p in params if type(p["name"]) != "NoneType"}
     for a in args:
-        if type(a["name"]) != "NoneType" and a["star"] == "" and a["name"] not in names:
-            p = param(a["name"], new_var(st, "type", level), True, "", True)
+        if type(a["name"]) == "NoneType" or a["star"] != "":
+            continue
+        name = _str(a["name"])
+        if name not in names:
+            p = param(name, new_var(st, "type", level), True, "", True)
             p["demand"] = True
             params.append(p)
-            names[a["name"]] = True
+            names[name] = True
     return True
 
 def _rank2_hint(ctx, h, p, fname):
@@ -6456,19 +6247,20 @@ def apply(st, fc, ft, args, pos, fname):
                 report(st, _ctx(fc, a["pos"]), fname + " takes " + ("no" if n == 0 else "at most " + str(n)) + " positional argument" + ("" if n == 1 else "s") +
                                                ", but " + str(len([x for x in args if type(x["name"]) == "NoneType" and x["star"] == ""])) + " are given", defined)
             continue
-        p = named.get(a["name"])
+        name = _str(a["name"])
+        p = named.get(name)
         if type(p) != "NoneType":
-            if used.get(a["name"], False):
-                report(st, _ctx(fc, a["pos"]), "argument '" + a["name"] + "' of " + fname + " is given twice")
-            used[a["name"]] = True
-            _flow_arg(st, a["type"], h, p, _ctx(fc, a["pos"], "argument '" + a["name"] + "' of " + fname), fname)
+            if used.get(name, False):
+                report(st, _ctx(fc, a["pos"]), "argument '" + name + "' of " + fname + " is given twice")
+            used[name] = True
+            _flow_arg(st, a["type"], h, p, _ctx(fc, a["pos"], "argument '" + name + "' of " + fname), fname)
         elif kwstar and loose_kw:
             flow(st, a["type"], kwstar[0]["type"], _ctx(fc, a["pos"]))
         elif kwstar:
-            flow_report(st, a["type"], kwstar[0]["type"], _ctx(fc, a["pos"], "argument '" + a["name"] + "' of " + fname))
+            flow_report(st, a["type"], kwstar[0]["type"], _ctx(fc, a["pos"], "argument '" + name + "' of " + fname))
         else:
-            hn = nearest(a["name"], named.keys())
-            report(st, _ctx(fc, a["pos"]), fname + " has no parameter '" + a["name"] + "'" + (" (did you mean '" + hn + "'?)" if hn else ""), defined)
+            hn = nearest(name, named.keys())
+            report(st, _ctx(fc, a["pos"]), fname + " has no parameter '" + name + "'" + (" (did you mean '" + hn + "'?)" if hn else ""), defined)
     for a in kwstar_args:
         # **kw: its values may go to any parameter not given otherwise (as
         # *args' elements do: which ones isn't checked)

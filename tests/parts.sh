@@ -134,6 +134,8 @@ repl() {
   same "repl redefine" tests/repl/redefine.out out/repl_redefine.out bin/raisin repl --compiler=out/stage2.wasm --globalreassign < tests/repl/redefine.in
   # Case values (EXTENSIONS.md, "Case values and match"), and defs redefined.
   same "repl cases" tests/repl/cases.out out/repl_cases.out bin/raisin repl --compiler=out/stage2.wasm --globalreassign < tests/repl/cases.in
+  # Errors that ?? replaces, in a session without reactive variables.
+  same "repl fails" tests/repl/fails.out out/repl_fails.out bin/raisin repl --compiler=out/stage2.wasm < tests/repl/fails.in
   # The same session as the browser REPL (web/) runs it: files in memory.
   same "repl (browser mode)" tests/repl/session.out out/repl_browser.out node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/session.in
   # The type checker in the REPL (.type, .types, .check), both ways.

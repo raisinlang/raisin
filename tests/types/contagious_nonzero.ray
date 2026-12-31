@@ -1,10 +1,9 @@
 # With contagious None (on here: the program has a reactive variable),
-# x // d and x % d need a divisor that can't be 0, which the checker must
-# know: a number written out, a constant (assigned once at the top level,
-# from numbers written out), a value a test showed isn't 0, or a
-# parameter, whose callers must then give a value that isn't 0: its type
-# is NonZero[T]. (/ needs nothing: x / 0 is an infinity or nan. And a % of
-# a value whose type isn't known may be formatting, which may fail: T | None.)
+# x // d and x % d may fail, so are T | None, as xs[i] is, unless the
+# checker knows that d isn't 0: a number written out, a constant (assigned
+# once at the top level, from numbers written out), or a value a test showed
+# isn't 0. (/ doesn't fail: x / 0 is an infinity or nan. And a % of a value
+# whose type isn't known may be formatting, which may fail too.)
 TILE = 32
 COLS = TILE * 4
 
@@ -15,7 +14,19 @@ def column(x):
     return x // COLS                    # one computed from constants
 
 def per(total, n):
-    return total // n                   # n: NonZero (its callers')
+    return (total // n) ?? 0            # n may be 0: a default
+
+def per_or_none(total, n):
+    return (total // n) ?? None         # -> T | None
+
+def reduced(total, n):
+    total //= n                         # so is x //= d
+    return total ?? 0
+
+def big(total, n):
+    if (total % n > 2) ?? False:
+        return True
+    return False
 
 def checked(a, b):
     if b != 0:                          # a test
@@ -56,11 +67,15 @@ def assigned(a, n):
     d = abs(n) + 1                      # d >= 1
     return a // d
 
-def forwards(k):
-    return per(10, 3) + per(10, k)      # k: NonZero, as per's n
+def next(x):
+    return x + 1
+
+ops = [per]                             # any def may be used as a value
+f = lambda a, d: (a // d) ?? 0
 
 def halves(n):
     return n / 0                        # +inf, -inf or nan
 
 tick : 1
-print(cell(5), column(300), per(7, 2), checked(5, 0), early(4, 0), above(9, 3), loop(6, 4), mean([1, 2, 3]), at_least_one(5, 0), assigned(7, -3), forwards(2), halves(1))
+print(cell(5), column(300), per(7, 2), checked(5, 0), early(4, 0), above(9, 3), loop(6, 4), mean([1, 2, 3]), at_least_one(5, 0), assigned(7, -3), halves(1))
+print(per(1, 0), per_or_none(1, 0), reduced(1, 0), big(1, 0), (1 // next(2)) ?? 0, (1 // next(-1)) ?? 0, f(1, 0))

@@ -1,0 +1,9 @@
+0
+0
+Traceback (most recent call last):
+  <input 4>:1:9: in <toplevel>
+Error: floored division by zero
+7
+None
+0
+5

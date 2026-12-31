@@ -157,7 +157,7 @@ def _render_def(b, indent, parent, out):
     for p in t["params"]:
         case_tails(p["type"], nm["tails"], {})
     tparams = show_tparams(nm, start)
-    line = indent + "def " + source_name(b["name"]) + tparams + "(" + show_params(t["params"], nm, b["nz"]) + ") -> " + show(t["ret"], nm)
+    line = indent + "def " + source_name(b["name"]) + tparams + "(" + show_params(t["params"], nm) + ") -> " + show(t["ret"], nm)
     nm["closed"] = True
     inner = []
     if type(b["locals"]) != "NoneType":

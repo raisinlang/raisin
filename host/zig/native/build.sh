@@ -4,13 +4,15 @@
 #                                   BASE: where the base is that they were compiled against
 #   build.sh clean DIR              without those
 #   build.sh program DIR HOST [MORE...]  those in DIR and MOREs, with the host and Whippet, to DIR/program
+#   build.sh quick DIR HOST BASE    what a program is linked with by quick.zig, whose names it writes to DIR/objects;
+#                                   DIR/names.zig: the base's names (lib/zig.ray)
 # HOST: main, or serve for a server, which has nghttp2 too.
 # The host is only compiled again when it changed, and so is Whippet, whose source it gets
 # once: both are kept in $RAISIN_CACHE.
 set -eu
 what=$1
 dir=$(cd "$2" && pwd)
-[ "$what" != program ] || { kind=$3; shift; }
+[ "$what" != program ] && [ "$what" != quick ] || { kind=$3; shift; }
 shift 2
 cd "$(dirname "$0")/.."
 
@@ -99,6 +101,18 @@ if [ ! -f "$host" ]; then
   mkdir "$temp"
   $ZIG build-obj $flags -OReleaseSafe native_$kind.zig --name host -femit-bin="$temp/host.o"
   mv "$temp/host.o" "$host"
+fi
+
+if [ "$what" = quick ]; then
+  base=$1
+  if [ ! -f "$dir/quick.o" ]; then # (DIR is another when what these are made from changes)
+    for x in start stop; do $ZIG cc -c native/quick/$x.s -o "$dir/$x.o"; done
+    $ZIG build-obj $flags -OReleaseFast --dep rt --dep names -Mroot=native/quick/objects.zig -Mrt=native/rt.zig \
+      --dep base "-Mnames=$dir/names.zig" --dep rt --dep own "-Mbase=$base/base.zig" "-Mown=$base/own.zig" --name quick "-femit-bin=$dir/quick.new.o"
+    mv "$dir/quick.new.o" "$dir/quick.o"
+  fi
+  printf '%s\n' "$dir/start.o" "$host" "$base"/*.o "$dir/quick.o" "$lib"/*.o "$dir/stop.o" > "$dir/objects"
+  exit
 fi
 
 objects=

@@ -5,7 +5,10 @@ TILE: int
 COLS: int
 def cell[T: (int, float)](x: T) -> T
 def column[T: (int, float)](x: T) -> T
-def per[T: FloorDiv[U, V], U, V](total: T, n: NonZero[U]) -> V
+def per[T: FloorDiv[U, int], U](total: T, n: U) -> int
+def per_or_none[T: FloorDiv[U, V], U, V](total: T, n: U) -> V | None
+def reduced(total: int | None, n: int) -> int
+def big[T: Mod[U, V], U, V: (int, float)](total: T, n: U) -> bool
 def checked[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
 def early[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
 def above[T: FloorDiv[U, T], U: (int, float)](a: T, n: U) -> T
@@ -19,7 +22,9 @@ def sum_of[T: Iterable[int]](xs: T) -> int:
 def at_least_one[T: (int, float)](a: T, n: int) -> T
 def assigned[T: FloorDiv[U, V], U: (int, float), V](a: T, n: U) -> V:
     d: U
-def forwards[T: (int, float)](k: NonZero[T]) -> T
+def next[T: (int, float)](x: T) -> T
+ops: list[(total: Any | None, n: Any | None) -> int]
+f: [T: FloorDiv[U, int], U](a: T, d: U) -> int
 def halves(n: float) -> float
 tick: int
 tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

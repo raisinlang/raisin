@@ -1,0 +1,14 @@
+def inc(x): return x + 1
+(1 // inc(2)) ?? 0
+(1 // inc(-1)) ?? 0
+1 // inc(-1)
+xs = [1]
+xs[5] ?? 7
+y = xs[5] ?? None
+y
+def mean(t, n):
+    q = t // n
+    return q ?? 0
+
+mean(3, 0)
+print((1 // 0) ?? 5)
