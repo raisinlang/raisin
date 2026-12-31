@@ -5,6 +5,7 @@ const wasm = @import("wasm.zig");
 const host = @import("host.zig");
 
 const gpa = std.heap.c_allocator;
+extern "c" fn malloc_trim(pad: usize) c_int;
 const Value = v8.Value;
 const Host = host.Host(Program);
 
@@ -35,6 +36,12 @@ pub const Engine = struct {
         // (of errors that V8 makes itself, a stack overflow say)
         e.script("Error.stackTraceLimit = 200000");
         return e;
+    }
+
+    /// Gives back what isn't used any more: what checked and compiled programs took, say. (It takes some 50 ms.)
+    pub fn tidies(e: *Engine) void {
+        v8.v8__Isolate__LowMemoryNotification(e.isolate);
+        if (@import("builtin").abi.isGnu()) _ = malloc_trim(0);
     }
 
     fn script(e: *Engine, source: []const u8) void {

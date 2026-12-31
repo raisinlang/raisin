@@ -40,8 +40,8 @@ const Place = struct { copies: []const []const u8, founded: bool };
 /// cluster/list.ray's.
 pub const List = struct { split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, servers: []const Server, groups: []const Place };
 
-/// What a server says of itself: the groups that it leads, by number, and who has each by now, itself first.
-const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8) };
+/// What a server says of itself: the groups that it leads, by number, who has each by now, itself first, and which of these only keep the journal.
+const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8), keeps: std.json.ArrayHashMap([]const []const u8) };
 /// What it is told: who is there, and who leads each group, or "".
 const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const u8 = &.{}, release: []const u8 = "" };
 
@@ -130,7 +130,7 @@ pub const Fronts = struct {
             x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .replace_after = x.f.o.among.replace_after orelse clusters.REPLACE_AFTER, .servers = servers, .groups = all };
         }
         try x.load();
-        x.k.takesPart();
+        x.k.takesPart(true);
         for ([_]*const fn (*Fronts) void{ follows, governs, cares }) |does| (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, run, .{ x, does })).detach();
         changed(&x.work);
         return x;
@@ -584,6 +584,7 @@ pub const Fronts = struct {
     fn care(x: *Fronts, a: Allocator, l: *const List, cores: u32) !void {
         const k = x.k;
         var has: std.ArrayList(u8) = .empty;
+        var keeps: std.ArrayList(u8) = .empty;
         var release: []const u8 = ""; // of the last group, which goes over last
         for (x.f.groups) |*g| {
             if (!x.f.isHere(g)) continue;
@@ -597,9 +598,12 @@ pub const Fronts = struct {
             }
             if (g.number == x.f.groups.len) release = x.f.releaseOf(a, g);
             try has.print(a, "{s}\"{d}\":{f}", .{ if (has.items.len > 0) "," else "", g.number, std.json.fmt(by.items, .{}) });
+            var only: std.ArrayList([]const u8) = .empty;
+            for (is.plan.keeps) |name| try only.append(a, copies.addressOf(name));
+            if (only.items.len > 0) try keeps.print(a, "{s}\"{d}\":{f}", .{ if (keeps.items.len > 0) "," else "", g.number, std.json.fmt(only.items, .{}) });
             if (l.groups[g.number - 1].founded) try x.arrange(a, g, is, by.items, l.groups[g.number - 1].copies);
         }
-        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"release\":{f},\"has\":{{{s}}}}}", .{ cores, x.run_id, std.json.fmt(release, .{}), has.items });
+        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"release\":{f},\"has\":{{{s}}},\"keeps\":{{{s}}}}}", .{ cores, x.run_id, std.json.fmt(release, .{}), has.items, keeps.items });
         const answer = if (x.leads()) try x.hears(a, k.address, text) else blk: {
             const to = k.leader();
             if (to.len == 0) return;
@@ -616,15 +620,16 @@ pub const Fronts = struct {
         x.table = t;
     }
 
-    // A group that is led here is to have its copies at `to`, and to be led by the first of these. (One that it
-    // lacks joins by itself, once it is started there.)
+    // A group that is led here is to have its copies at `to`, to be led by the first of these, and to run its program at the
+    // second too. (One that it lacks joins by itself, once it is started there.)
     fn arrange(x: *Fronts, a: Allocator, g: *Group, is: clusters.About, has: []const []const u8, to: []const []const u8) !void {
         const own = x.k.address;
         const lacks = for (to) |s| {
             if (!isIn(has, s)) break true;
         } else false;
         var q: ?clusters.Question = null;
-        if (!eql(u8, to[0], own) and isIn(has, to[0])) q = .{ .op = .lead, .name = to[0] } else if (!lacks) for (is.plan.servers) |s| {
+        const full = if (!eql(u8, to[0], own)) to[0] else if (to.len > 1) to[1] else "";
+        if (!eql(u8, is.plan.full, full)) q = .{ .op = .full, .name = full } else if (!eql(u8, to[0], own) and isIn(has, to[0])) q = .{ .op = .lead, .name = to[0] } else if (!lacks) for (is.plan.servers) |s| {
             const at = copies.addressOf(s);
             if (!isIn(to, at) and !eql(u8, at, own)) q = .{ .op = .remove, .name = at };
         };

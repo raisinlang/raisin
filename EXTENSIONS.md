@@ -5775,23 +5775,23 @@ it on to the group's. A client may use one, or all.
 - `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be
   changed, and no more servers can lead than there are groups. `--independent-by` too is known to those that join.
 - **Each group has backups of its own** (`--backups=N`, 2 by default), on different servers, and works as
-  in "Backups": one server leads it, the others that have it run the program too, and an event is answered once two of
+  in "Backups": one server leads it, one more runs the program too, the third only keeps the journal, and an event is answered once two of
   three have it on disk. So any one server can fail: others lead its groups within a second or so, and when it is back,
   and has what it missed, it leads its share again.
 - **Two servers** share the work, and each backs up the other's groups. If one
   fails, its groups wait until it is back, or until you have the other lead them ("Failing over by hand": `--failover` is
   for the list of the servers and for every group that nobody leads).
 - `--failover=HOST:PORT`, for a server that is there, has it hand over all that it leads. It leads nothing until it is started again.
-- **When servers come or go,** each gets as many groups to lead as the others, give or take one, and as many
+- **When servers come or go,** each gets as many groups to lead as the others, give or take one, runs as many programs, and has as many
   backups, or, if they have more or fewer cores, as many for each core. As few as possible move for it. How busy
   a group is doesn't count yet.
 - **Which servers there are,** and which groups each has:
 
       $ raisin serve --servers exchange.ray
       3 servers, --independent-by=symbol, 8 groups, --backups=2
-      a.example:7000  leads 1,4,5  backs up 2,3,6,7,8
-      10.0.0.6:7000  leads 2,3,6  backs up 1,4,5,7,8
-      10.0.0.7:7000  leads 7,8  backs up 1,2,3,4,5,6
+      a.example:7000  leads 1,4,5  backs up 2,3,7  keeps the journal of 6,8
+      10.0.0.6:7000  leads 2,3,6  backs up 1,8  keeps the journal of 4,5,7
+      10.0.0.7:7000  leads 7,8  backs up 4,5,6  keeps the journal of 1,2,3
 
   It also says which are `away`, which groups are `on the way to other servers`, and which ones nobody leads.
 - **Removing a server** (`--remove=HOST:PORT`) has the others take over what it has, and then it ends, with status 0. One that is away can be removed too, unless
@@ -5820,8 +5820,8 @@ it on to the group's. A client may use one, or all.
   `--join`, and the same `--journal`, and it goes on from there. One that lost its disk is started with the same command, and
   gets its files from the others. If it is the first one of `--join` and all others are away, it
   begins anew, without events. So start the others first.
-- Each copy runs the program, so a server needs the memory of all the groups that it leads or backs up. With three
-  servers and two backups, each has them all: that shares the answers and the pages, but not the work of the programs. From four servers on, that is shared too.
+- A server runs the program of each group that it leads or backs up, and needs the memory for it. Of the others, it only keeps the journal. So three servers with two
+  backups each run two thirds of the groups, four run half. Pages of a group whose journal alone is here are asked of a server that runs it.
 - Code: host/zig/fronts.zig (the list of the servers, which is one more log), cluster/list.ray and cluster/placing.ray (who gets what), host/zig/cluster.zig (the connections, each of which says
   its group first). Tests: tests/groups_servers.mjs, in which one server becomes four and then three
   under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
@@ -6170,7 +6170,7 @@ from then on the first too:
       3 servers, --backups=2
       a.example:7000  leads
       10.0.0.6:7000  backs up
-      10.0.0.7:7000  backs up
+      10.0.0.7:7000  keeps the journal
 
 - `raisin serve --remove=10.0.0.7:7000 shop.ray` removes one, which then ends, with status 0. It can be away.
   A server that is only stopped keeps its place.
@@ -6180,7 +6180,13 @@ from then on the first too:
     is lost, so are the events since the last `--backup`. The other servers only pass requests on.
   - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
   - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
-- Every backup runs the program too, and any can lead at once. A server more than these has no copy until one of the others is removed, or
+- **One backup runs the program too,** and leads at once when the leader fails. The others only keep the journal, which costs about a tenth of the work,
+  and no memory for the program (but for a process of about 200 MB). When the one that runs the program is lost, another starts it.
+  If the leader fails in the seconds that this takes, clients wait for it, those of gRPC up to 2 s until `UNAVAILABLE`.
+  If both are lost for good, `--failover` has one lead that kept the journal: it starts the program from the last state that it was sent, and the journal since.
+  The leader sends the others that state after every 20,000 events (twice `--backups_log`), only what is new of it.
+  With one backup, that one runs the program.
+- A server more than these has no copy until one of the others is removed, or
   is away for five minutes: then it gets that one's, which becomes such a spare when it is back.
   `--replace-after=1h` waits longer, and `off` for ever. Like `--backups`, it is given to any one server when it starts, and holds for all.
 - The copy that leads answers requests, takes the forms and makes
@@ -6188,11 +6194,11 @@ from then on the first too:
   a form, a reply) while the copies are sent it, and nothing that comes of it leaves
   the server (an answer, a page, a file, a call) until two of the three (with two backups) have it on
   disk. So what was answered is still there when any one machine is lost.
-  Each backup gives the same lines to its own program, and so has the same
+  The backup that runs the program gives it the same lines, and so has the same
   state: definitions are deterministic.
 - When the leader fails, and there are two backups or more, the others notice after 300 ms without a word from
-  it (`--backups_timeout=DURATION`), and a backup leads, usually within a
-  second. When the old one is back, it is a backup. (`--failover=HOST:PORT` has it lead no more, or another.) What the old one hadn't answered fails with `UNAVAILABLE`,
+  it (`--backups_timeout=DURATION`), and the backup that runs the program leads, usually within a
+  second. (If the longest journal is that of the third, it leads for a moment, and gives the other what that lacks.) When the old one is back, it is a backup. (`--failover=HOST:PORT` has it lead no more, or another.) What the old one hadn't answered fails with `UNAVAILABLE`,
   whether or not it was taken: a client that sends it again, to another
   server, is safe if the program says `unique` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
@@ -6204,9 +6210,9 @@ from then on the first too:
 - When another copy fails, nothing happens. It catches up when it is back,
   also when it was away for so long that the others no longer have what it
   missed (`--backups_log=N`, default 10000 events; the log grows to ten times that while a copy that is there is slow): then it is sent the
-  journal, and its program starts again from that.
+  journal, only what it lacks of each file, and its program starts again from that.
   When two of three have failed, no request is taken until one is back, or you have the third lead.
-- Clients may use any server. A backup too
+- Clients may use any server. The backup that runs the program too
   answers `GET` itself (pages, `/api`, the components that they ask, static
   files), after it has asked the one that leads how far it is, and has got as far. So no page lacks what was
   answered, by any server, before it was asked for. If that takes over 250 ms, or
@@ -6239,7 +6245,7 @@ from then on the first too:
   and gets from there what the journal lacks.
 - A server whose disk is lost is started again with the same command, and gets the others' journal. One whose
   machine is lost for good is removed (`--remove`), and another joins.
-- After every 1000 events (`--backups_check=N`, the same for each) a copy
+- After every 1000 events (`--backups_check=N`, the same for each) a copy that runs the program
   compares a checksum of what its program's variables became with the one that
   leads. If they differ, it says so and stops with status 1, rather than lead
   one day with another state. Remove its `FILE.copies`, and it gets the others' journal: its own is put aside, in FILE.aside-TIME. What was wrong before a copy started is noticed only once it
@@ -6268,7 +6274,7 @@ from then on the first too:
 - When restarting one server after another, wait until `--servers` shows none `away` or `on the way`: with one still starting and another stopped, only one is
   left, and nothing is taken.
 - Native servers (`bin/raisin build --serve`) have no copies yet, and refuse the options.
-- More servers share the pages, but each copy applies all the events. [design/clusters.md](design/clusters.md) says how those are to be shared.
+- A second server shares the pages, but applies all the events too. To share those, split them ("Groups on several servers").
 - Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
   with two backups, and 1.5 ms with none; between machines, add
   the network's round trip. A page asked for right after a change, on a quiet server, takes about 9

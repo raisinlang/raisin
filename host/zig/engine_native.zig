@@ -106,6 +106,9 @@ pub const Tools = struct {
         return error.Failed;
     }
 
+    /// (The other kind has a compiler to let go of.)
+    pub fn rests(_: *Tools) void {}
+
     pub fn system(t: *Tools, dir: []const u8) !*Module {
         return t.reactive(dir);
     }

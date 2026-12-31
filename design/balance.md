@@ -1,6 +1,6 @@
 # Keeping the load even
 
-**This is the plan for `bin/raisin serve`, which has of it: backups, their replacement when a server is lost, and `--load`.** [clusters.md](clusters.md) says in which order the rest comes. "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
+**This is the plan for `bin/raisin serve`, which has of it: backups (one that runs the program, the others only keep the journal), their replacement when a server is lost, and `--load`.** [clusters.md](clusters.md) says in which order the rest comes. "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
 
 **Status: steps 1 to 5 and 7 are built, the rest is proposed** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.

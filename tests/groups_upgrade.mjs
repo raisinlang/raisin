@@ -233,7 +233,7 @@ const servers = names.map((n, i) => new Shop(`s${i + 1}`, base + 2 + i * 2, ...(
 const about = () => new Promise((done) => execFile("bin/raisin", ["serve", `--join=${names}`, `--cluster=${dir}/cluster`, "--servers"], (err, out) => done(out)));
 const settled = async (many) => {
   const text = await about();
-  const all = [...text.matchAll(/ leads (\S+)  backs up (\S+)$/gm)];
+  const all = [...text.matchAll(/ leads (\S+)  backs up (\S+)(?:  keeps the journal of (\S+))?$/gm)];
   return all.length === many && !text.includes("on the way") && all.every(([, leads]) => leads !== "-");
 };
 if (!(await servers[0].start())) bad(`the first doesn't start: ${readFileSync(servers[0].log, "utf8").slice(-1000)}`);

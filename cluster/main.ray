@@ -24,8 +24,8 @@ def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, las
     r = new_raft(me, silence, _random(seed))
     start(r, now, term, vote, runs, base, base_term, last, _names(members), commit)
     # leaving: {copy that said that it ends: until when that counts}; lead: the one to lead instead of this
-    # one, until lead_by
-    state.update({"raft": r, "asks": [], "leaving": {}, "lead": "", "lead_by": 0})
+    # one, until lead_by; ready: the copies that said that their program runs, and has nearly all
+    state.update({"raft": r, "asks": [], "leaving": {}, "lead": "", "lead_by": 0, "ready": {}})
     return _said(r, None), ""
 
 def _proposes(r, what, members = None):
@@ -62,6 +62,8 @@ def _arrange(state, r, now):
     for what, text, n in state["asks"]:
         if what == "leaves":
             state["leaving"][text] = now + LEAVES
+        elif what == "ready":
+            state["ready"][text] = True
         elif what == "lead":
             state["lead"] = text
             state["lead_by"] = now + LEAVES
@@ -71,7 +73,7 @@ def _arrange(state, r, now):
     if now > state["lead_by"]:
         state["lead"] = ""
     away = _away(r) + [name for name, until in state["leaving"].items() if now < until]
-    new = next_plan(new, r["me"], state["lead"], {name: r["last"] - n for name, n in r["match"].items() if n > 0}, away, _lost(r, plan["replace_after"]))
+    new = next_plan(new, r["me"], state["lead"], {name: r["last"] - n for name, n in r["match"].items() if n > 0}, away, _lost(r, plan["replace_after"]), list(state["ready"]))
     if json_encode(new) == json_encode(plan):
         return None
     _proposes(r, "plan", new["copies"])
@@ -83,6 +85,8 @@ def _go(state, now, events, plan):
     r = state["raft"]
     if plan is not None:
         state["plan"] = plan
+        r["patient"] = r["me"] in plan["keeps"]
+        state["ready"] = {name: is_ for name, is_ in state["ready"].items() if name == r["me"] or name not in plan["keeps"]}
     forced = False
     for i, (what, n, text, m) in enumerate(events):
         if what == "receive":
@@ -109,6 +113,7 @@ def _go(state, now, events, plan):
         _proposes(r, "plan", new["copies"])
     elif r["role"] != LEADER:
         state["asks"] = []  # (whoever asked asks the one that leads)
+        state["ready"] = {}
         state["lead"] = ""
     elif may_change(r) and r["hand_to"] == "":
         if members_of(r).get(state["lead"], HEARS) == VOTES:
