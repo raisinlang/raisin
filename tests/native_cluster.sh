@@ -14,10 +14,11 @@ mkdir -p out/native_cluster
 fail=0
 run() {
   name=$(echo "$*" | tr ' =' '__')
-  if node "tests/$1.mjs" ${2:+"$2"} > "$NATIVE_KEEP/$name.txt" 2>&1; then echo "native cluster: $* ok"
+  if node "tests/$1.mjs" ${2:+"$2"} > "$NATIVE_KEEP/$name.txt" 2>&1; then echo "native cluster: $* ok"; rm -rf "out/$1" out/copies-* # (its releases take much room)
   else fail=1; echo "native cluster: $* FAILED"; tail -20 "$NATIVE_KEEP/$name.txt"
   fi
 }
+tests/cluster_commands.sh native || fail=1
 run copies rollback
 run many --readers=2
 run groups_failover

@@ -92,7 +92,7 @@ pub fn joins(a: Allocator, args: []const [:0]const u8) !bool {
         o.program = x;
     } else if (!(o.take(a, x) catch false)) return false;
     if (o.program.len == 0 or o.group.len > 0 or o.alone or o.play or o.upgrade != .no or o.rollback.len > 0 or o.backup.items.len > 0) return false;
-    if (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
+    if (o.among.servers or o.among.load or o.among.divide.len > 0 or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null) return false;
     return @import("fronts.zig").joins(a, o.among, try serve.where(a, &o), try serve.journalOf(a, &o));
 }
 

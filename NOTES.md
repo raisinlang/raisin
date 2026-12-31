@@ -2653,6 +2653,26 @@ of tests/compile, errors, extensions and frp that can run so print what is expec
 - Its assembler takes `cmpl $N, %esp`, but no `nopl` with an address, no labels that are numbers, and no `.long`.
 - When the root module has no `main` of Zig's, it needs `pub const _start = {};`, or std's own start is compiled, and fails.
 
+## Native servers together (December 2026)
+
+Backups, readers and groups in native servers (design/native.md, "Native servers"). The tests of `bin/raisin serve` run with them unchanged but for building the programs first, and found:
+
+- *Memory.* A backup had 820 MB, four copies of its own file and of the release's (130 MB each in a debug build), read to compare them. Files are mapped now, which takes none. MB for each
+  process of the exchange, two groups on three servers, at the start and after 3,000 orders:
+
+  | | V8 | native |
+  | --- | --- | --- |
+  | leads | 257 to 279, then 380 | 60, then 80 |
+  | runs the program as a backup | 199 to 248, then 320 to 347 | 45, then 81 |
+  | only keeps the journal | 175, then 197 to 206 | 31 to 43, then the same |
+
+- *What a process hands to the one that takes its place* (`exec`) has to be marked again to be closed, or the processes that it starts keep it: whoever had asked for an upgrade then waited for ever,
+  as raisin's own program beside it had its connection.
+- *`/proc/self/exe` starts the same program again* when its file was replaced, or is a release's that isn't on the disk as a file. The name of the file that was started has to be passed on (`--%at`).
+- Slower starts showed two mistakes that V8's servers had too: an order that came to a server just as that lost its copy was held for 2 s and refused, and such a server, started again, only asked the server
+  that it was first told of.
+- Disk: tests/groups_upgrade.mjs writes 5 GB of releases.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

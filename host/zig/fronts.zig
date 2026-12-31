@@ -170,7 +170,7 @@ pub const Fronts = struct {
         o.every = true;
         o.fits = &x.fits;
         o.backups = null;
-        x.k = try Cluster.enter(gpa, o, f.o.program, x.journal, root, &x.work, why);
+        x.k = try Cluster.enter(gpa, o, try @import("serve.zig").where(gpa, &f.o), x.journal, root, &x.work, why);
         if (split.len > 0) {
             const own = try gpa.alloc([]const u8, 1);
             own[0] = x.k.address;

@@ -168,7 +168,7 @@ server, checked as `bin/raisin serve` checks at a start. It is run as
 - **A journal goes over from V8's server** with `bin/raisin serve --journal=FILE SERVER`, at a start, not while it serves.
 - **The admin's prompt** (`/admin/ask`) can't answer, since it needs the compiler, and says so.
 
-It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory, and its file is about 57 MB.
+It is as fast as V8's or faster: an exchange order takes 1.6 ms, not 2.0, and 2.3 with Go and Node (NOTES.md, "Native servers"). It uses a third of V8's memory or less, and its file is about 57 MB. Each release keeps that file, also at each backup and for each group.
 
 ## Guesses that can be changed
 
