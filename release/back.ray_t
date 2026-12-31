@@ -34,7 +34,7 @@ def _take(w: Work, got: Events, start: int, end: int) -> bool
 def _result(w: Work) -> Got
 def _files_of(w: Work) -> tuple[list[str], list[tuple[str, str]]]
 def _day(rel: Release) -> str
-def roll_back(path: str, mode: str, live: bool, into: str | None) -> bool
+def roll_back(path: str, mode: str, live: bool, into: str | None, of: int = ...) -> bool
 def _go_back(path: str, cur: Release, mode: str, live: bool, into: str | None) -> bool
 def _alone(path: str, what: () -> bool) -> bool
 def _release_before(path: str, cur: Release) -> Release

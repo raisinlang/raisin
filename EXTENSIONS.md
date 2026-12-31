@@ -2238,7 +2238,16 @@ diagnostics.
     to: its program doesn't have the commands that this takes. Nor can one
     that ran with `--shards`, an option that raisin no longer has. A changed program
     takes `--replay` to go on from the journal of one.
-  - Of several servers, give it once, beside any that has a copy: "Backups".
+  - Of a server with groups ("Groups"), or several, give it once, beside any that has a copy
+    ("Backups"). With groups also `--rollback=check`, so the
+    server has to run. All groups are checked first, and if one has a problem,
+    none goes back. The list id is then of all groups' problems together. Then
+    each group goes back at its own event, those that one server leads one after
+    another, so for a while some groups run the one version and others the other.
+    If one fails then (most of its servers are away, say), the command
+    says which, and given again it brings back only those. In the same way it ends
+    an upgrade that only some groups made: those go back to what the others
+    run. Once all have gone back, another `--rollback` undoes it, as ever.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
   - After an upgrade, it is the state that the release before ended with, and
     the events since the upgrade, as ever. The values that the upgrade worked
@@ -2246,7 +2255,7 @@ diagnostics.
   Code: release/back.ray, release/rollback.ray (what it comes to, and the
   report), release/again.ray (which runs a release again, and has the
   warning), `finish_pending` in journal/recording.ray,
-  host/zig/live.zig (a server that runs), cluster.zig (several copies),
+  host/zig/live.zig (a server that runs), cluster.zig (several copies), release/together.ray (groups),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_grpc.sh,
   tests/copies.mjs.
@@ -2415,14 +2424,19 @@ diagnostics.
   - A copy that is started with another program than the copies run doesn't
     bring it in: it runs what they do, and says so, until `--upgrade`. (Only its
     pages, if they are all that differs, are its own.)
-  - Of several servers, give it once, beside any that has a copy: "Backups".
+  - Of a server with groups ("Groups"), or several, give it once, beside any that has a copy ("Backups"). All groups are checked first, and if one can't go over, none
+    does. Then each does, at its own event, those that one server leads one after
+    another: a few seconds each, in which the server goes on, but for the pause. So for
+    a while some groups run the new version, and others the old. If one fails
+    then (most of its servers are away, say), the command says which, and can be given
+    again. A server shows the new version's pages once all groups have gone over.
   Code: release/compare.ray (the rule, as a plan),
   `_r_upgrade` in
   compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
   release/upgrade.ray, `switch_to` in release/record.ray, host/zig/live.zig
-  (the server's part), cluster.zig (several copies);
+  (the server's part), cluster.zig (several copies), release/together.ray and host/zig/groups.zig (groups);
   tests: tests/upgrade_state.mjs (against replays), tests/upgrade.sh,
-  tests/upgrade_grpc.sh, tests/copies.mjs.
+  tests/upgrade_grpc.sh, tests/copies.mjs, tests/groups_upgrade.mjs.
 - Checking a release: whether a changed program can take the place of the
   last release is found by comparing the two definitions by definition, before
   it runs, so an upgrade doesn't fail halfway. `--mode` says what it has to
@@ -5719,8 +5733,8 @@ event to the group of its FIELD:
   the events were split, which can't be changed afterwards but for keys that are added, nor can the journal
   of a server without `--independent-by` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
-- Not with it yet: what changes a server while it runs or goes back (`--upgrade`, `--rollback`, `--backup`,
-  `--restore`): [design/clusters.md](design/clusters.md). For a new version of the program, stop the server and start it with that one.
+- `--upgrade` and `--rollback` are for all groups at once ("Upgrading a server", "Rolling back"). A backup is made
+  of each group by itself: `raisin serve --journal=FILE.group1 --backup=DIR/group1`, and so on ([how](OPERATIONS_DETAILS.md#backing-up-and-restoring-a-cluster)).
 - Speed, on 4 cores that the 12 clients share: the exchange takes 900 orders a second whole, 1390 in 2 groups and 1400 in 3.
   Pages gain nothing from groups: 160 a second with 200 rows of 3 groups, and 267 whole; 877 that ask a component, and 1799 whole. With `--readers=2`: 288 and 1766.
   Each group takes the memory of a server: for the exchange about 450 MB at the start.

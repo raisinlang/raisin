@@ -30,9 +30,17 @@ pub const Upgrade = struct {
     asked: []const u8 = "",
 };
 
+pub const Rollback = struct {
+    option: []const u8, // --rollback, --rollback=check or --rollback=accept:LIST
+    of: u32 = 0, // the release that is to go, if whoever asks says so
+};
+
 pub const What = union(enum) {
-    rollback: []const u8, // the option: --rollback, or --rollback=accept:LIST
+    rollback: Rollback,
     upgrade: Upgrade,
+    // what the server in front of groups asks each (groups.zig):
+    note, // which release runs? (release/together.ray's release_note)
+    key: Upgrade, // the line that asks for this upgrade, for a server that may be on another machine
 };
 
 /// The server that is asked. All are called in a thread of live's own.
@@ -89,6 +97,32 @@ pub fn connect(a: Allocator, journal: []const u8) !?c.fd_t {
     return null;
 }
 
+/// ... and returns what it says, and the status. null: there is none, or it ended before it had said all.
+pub fn askText(a: Allocator, journal: []const u8, line: []const u8) !?Answer {
+    const fd = try connect(a, journal) orelse return null;
+    defer _ = c.close(fd);
+    files.put(fd, try std.mem.concat(a, u8, &.{ line, "\n" }));
+    var all: std.ArrayList(u8) = .empty;
+    var buf: [65536]u8 = undefined;
+    while (true) {
+        const n = c.read(fd, &buf, buf.len);
+        if (n < 0 and std.posix.errno(n) == .INTR) continue;
+        if (n <= 0) break;
+        try all.appendSlice(a, buf[0..@intCast(n)]);
+    }
+    return Answer.of(all.items);
+}
+
+pub const Answer = struct {
+    text: []const u8,
+    status: i32,
+
+    pub fn of(all: []const u8) ?Answer {
+        const nul = std.mem.indexOfScalar(u8, all, 0) orelse return null;
+        return .{ .text = all[0..nul], .status = std.fmt.parseInt(i32, std.mem.trim(u8, all[nul + 1 ..], " \n"), 10) catch return null };
+    }
+};
+
 /// Has the server that runs the journal's program do it, and prints what it
 /// says: the exit status. null: there is none.
 pub fn ask(a: Allocator, journal: []const u8, line: []const u8) !?i32 {
@@ -132,6 +166,7 @@ pub const Listener = struct {
         // user may use it)
         const dir = try std.fmt.allocPrint(a, "{s}/raisin{d}-{x}", .{ files.env("TMPDIR") orelse "/tmp", c.getpid(), @as(u32, @truncate(@as(u64, @intCast(files.now())))) });
         if (c.mkdir(try a.dupeSentinel(u8, dir, 0), 0o700) != 0) return error.InputOutput;
+        std.Io.Dir.cwd().createDirPath(files.io, try std.fmt.allocPrint(a, "{s}.releases", .{journal})) catch {};
         const path = try std.fmt.allocPrint(a, "{s}/rollback", .{dir});
         const at = try address(path);
         const fd = try socket();
@@ -204,10 +239,14 @@ pub const Listener = struct {
         }
         const line = text.items[0..std.mem.indexOfScalar(u8, text.items, '\n').?];
         if (after(line, "--upgrade ")) |x| return .{ line, .{ .upgrade = try std.json.parseFromSliceLeaky(Upgrade, a, x, .{ .ignore_unknown_fields = true }) } };
-        if (eql(u8, line, "--rollback")) return .{ line, .{ .rollback = line } };
-        const list = after(line, "--rollback=accept:") orelse return null;
-        for (list) |b| if (!std.ascii.isHex(b)) return null;
-        return .{ line, .{ .rollback = line } };
+        if (after(line, "--key ")) |x| return .{ line, .{ .key = try std.json.parseFromSliceLeaky(Upgrade, a, x, .{ .ignore_unknown_fields = true }) } };
+        if (eql(u8, line, "--release?")) return .{ line, .note };
+        const x = if (after(line, "--rollback ")) |x| try std.json.parseFromSliceLeaky(Rollback, a, x, .{ .ignore_unknown_fields = true }) else Rollback{ .option = line };
+        if (!eql(u8, x.option, "--rollback") and !eql(u8, x.option, "--rollback=check")) {
+            const list = after(x.option, "--rollback=accept:") orelse return null;
+            for (list) |b| if (!std.ascii.isHex(b)) return null;
+        }
+        return .{ line, .{ .rollback = x } };
     }
 };
 
@@ -221,7 +260,7 @@ pub fn toldBy(a: Allocator, fd: c.fd_t, held_at: i64, status: i32) void {
     _ = c.close(fd);
 }
 
-fn tell(a: Allocator, fd: c.fd_t, comptime f: []const u8, args: anytype) void {
+pub fn tell(a: Allocator, fd: c.fd_t, comptime f: []const u8, args: anytype) void {
     files.put(fd, std.fmt.allocPrint(a, f, args) catch return); // (if nobody reads it any more, it goes on)
 }
 

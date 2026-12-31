@@ -41,9 +41,9 @@ const Place = struct { copies: []const []const u8, founded: bool };
 pub const List = struct { split: []const u8, backups: u32, servers: []const Server, groups: []const Place };
 
 /// What a server says of itself: the groups that it leads, by number, and who has each by now, itself first.
-const Report = struct { cores: u32, run: u32, has: std.json.ArrayHashMap([]const []const u8) };
+const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8) };
 /// What it is told: who is there, and who leads each group, or "".
-const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const u8 = &.{} };
+const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const u8 = &.{}, release: []const u8 = "" };
 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
@@ -443,6 +443,7 @@ pub const Fronts = struct {
         const l = x.now() orelse return "{}";
         const at = clock();
         var alive: std.ArrayList([]const u8) = .empty;
+        var release: []const u8 = "";
         const leads_ = try a.alloc([]const u8, l.groups.len);
         @memset(leads_, "");
         x.lock();
@@ -462,12 +463,13 @@ pub const Fronts = struct {
             if (at - y.at > AWAY) continue;
             try alive.append(a, who);
             const r = try std.json.parseFromSliceLeaky(Report, a, y.text, .{});
+            if (r.release.len > 0) release = r.release;
             for (r.has.map.keys()) |n| {
                 const i = std.fmt.parseInt(usize, n, 10) catch continue;
                 if (i > 0 and i <= leads_.len) leads_[i - 1] = who;
             }
         }
-        return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(Table{ .alive = alive.items, .leads = leads_ }, .{})});
+        return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(Table{ .alive = alive.items, .leads = leads_, .release = release }, .{})});
     }
 
     // ---- what the servers ask each other
@@ -562,6 +564,7 @@ pub const Fronts = struct {
     fn care(x: *Fronts, a: Allocator, l: *const List, cores: u32) !void {
         const k = x.k;
         var has: std.ArrayList(u8) = .empty;
+        var release: []const u8 = ""; // of the last group, which goes over last
         for (x.f.groups) |*g| {
             if (!x.f.isHere(g)) continue;
             const is = clusters.questionTo(&k.pool, a, k.address, @intCast(g.number), k.key, .{ .op = .about }) catch continue;
@@ -572,10 +575,11 @@ pub const Fronts = struct {
                 const at = copies.addressOf(name);
                 if (y != .hears and !eql(u8, at, k.address)) try by.append(a, at);
             }
+            if (g.number == x.f.groups.len) release = x.f.releaseOf(a, g);
             try has.print(a, "{s}\"{d}\":{f}", .{ if (has.items.len > 0) "," else "", g.number, std.json.fmt(by.items, .{}) });
             if (l.groups[g.number - 1].founded) try x.arrange(a, g, is, by.items, l.groups[g.number - 1].copies);
         }
-        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"has\":{{{s}}}}}", .{ cores, x.run_id, has.items });
+        const text = try std.fmt.allocPrint(a, "{{\"cores\":{d},\"run\":{d},\"release\":{f},\"has\":{{{s}}}}}", .{ cores, x.run_id, std.json.fmt(release, .{}), has.items });
         const answer = if (x.leads()) try x.hears(a, k.address, text) else blk: {
             const to = k.leader();
             if (to.len == 0) return;
@@ -633,6 +637,7 @@ pub const Fronts = struct {
         while (true) : (pause(50)) {
             const l = x.now().?;
             if (x.opened.load(.acquire)) x.f.takesKeys(gpa, l.split) catch |e| return x.die(if (e == error.Failed) x.f.why else files.why(e));
+            if (x.opened.load(.acquire)) x.f.follows(x.tableNow().release) catch |e| say("the pages stay those of the version before: {s}", .{if (e == error.Failed) x.f.why else files.why(e)});
             for (x.f.groups) |*g| {
                 const p = l.groups[g.number - 1];
                 if (!isIn(p.copies, x.k.address) or x.f.hasChild(g)) continue;
@@ -682,6 +687,25 @@ pub const Fronts = struct {
         }
         x.f.why = "no server leads the others, to add a key to how the events are split";
         return error.Failed;
+    }
+
+    /// Where a group is asked to change its release, the n-th time.
+    pub fn changesAt(x: *Fronts, group: u32, n: usize) ?[]const u8 {
+        return x.other(group, n);
+    }
+
+    /// The server that leads a group, "" if none does.
+    pub fn leaderOf(x: *Fronts, group: u32) []const u8 {
+        const t = x.tableNow();
+        return if (group <= t.leads.len) t.leads[group - 1] else "";
+    }
+
+    /// Those that aren't there.
+    pub fn away(x: *Fronts, a: Allocator) ![]const []const u8 {
+        const t = x.tableNow();
+        var out: std.ArrayList([]const u8) = .empty;
+        for (x.now().?.servers) |s| if (!isIn(t.alive, s.address)) try out.append(a, s.address);
+        return out.items;
     }
 
     /// Can each group be reached by now?
