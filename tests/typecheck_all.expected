@@ -1352,6 +1352,7 @@ tests/types/err_forgotten_loaded.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 11 type errors
 tests/types/err_give.ray: 25 type errors
+tests/types/err_given_none.ray: 10 type errors
 tests/types/err_grpc.ray: 12 type errors
 tests/types/err_grpc_effects.ray: 6 type errors
 tests/types/err_infinity.ray: 22 type errors
@@ -1404,6 +1405,7 @@ tests/types/forms.ray: ok
 tests/types/forms_template.ray: ok
 tests/types/generic.ray: ok
 tests/types/give.ray: ok
+tests/types/given_none.ray: ok
 tests/types/grpc.ray: ok
 tests/types/grpc_effects.ray: ok
 tests/types/infer.ray: ok
