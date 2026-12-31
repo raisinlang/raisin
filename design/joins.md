@@ -60,9 +60,14 @@ another row is the one that just arrived.
 
 | `on` | What happens |
 | --- | --- |
-| `from(order) or customer.customer_id == order.buyer` | A type error: the `on` may be None |
-| `from(order) and customer.customer_id == order.buyer` | It compiles, but a line is made only if both come in the same update |
+| `from(order) or customer.customer_id == order.buyer` | A type error: `order` is None when only a customer came, so the `on` may be None |
+| `from(order) and customer.customer_id == order.buyer` | It compiles, but compares with the newest customer only. An order whose customer isn’t the newest gets no line |
 | `from(order) and customer[order.buyer] is not None` | An order that comes before its customer never gets a line, and a line doesn’t follow its customer |
+
+The type checker should refuse the second one too. If no customer has come yet,
+`customer` is None, and it doesn’t see that. When running, the order is then
+refused if the program defines `customer`, and left out if `customer` is a
+`held` input.
 
 A left join that follows both can be written, but takes this:
 
