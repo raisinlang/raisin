@@ -1285,6 +1285,7 @@ tests/serve/once/fills.ray: ok
 tests/serve/refused/limits.ray: ok
 tests/serve/refused/own_transaction.ray: ok
 tests/serve/txn/shop.ray: ok
+tests/together.ray: ok
 tests/types/among_bound.ray: ok
 tests/types/annotated.ray: ok
 tests/types/call_shapes.ray: ok

@@ -1,0 +1,9 @@
+# Type annotations for together.ray.
+type Group = dict[number: int, made: str, before: str, date: str, back: bool]
+type World = dict[random: (int) -> int, time: int, bad: int, groups: list[Group]]
+def new_random(seed: int) -> (int) -> int
+def answer(w: World, k: int, line: str) -> tuple[int, str]
+def ask(w: World, line: str) -> tuple[int, str]
+def made(w: World) -> list[str]
+def until_done(w: World, line: str, what: str) -> int
+def world(seed: int) -> tuple[int, int]

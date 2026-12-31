@@ -1681,6 +1681,18 @@ pub const Cluster = struct {
         }
     }
 
+    /// ... of the group, at a server that has a copy of it: all that is said.
+    pub fn askBack(k: *Cluster, a: Allocator, to: []const u8, group: u16, line: []const u8) ![]const u8 {
+        const l = try a.create(Link);
+        try copies.connectTo(l, to, k.key, .back, group);
+        defer _ = c.close(l.fd);
+        copies.within(l.fd, 0);
+        try put(l, a, &.{line});
+        var out: std.ArrayList(u8) = .empty;
+        var buf: [4096]u8 = undefined;
+        while (true) try out.appendSlice(a, buf[0 .. l.read(&buf) catch return out.items]);
+    }
+
     fn back(k: *Cluster, a: Allocator, l: *Link) !void {
         const line = try get(l, a);
         const fd = try @import("live.zig").connect(a, k.journal) orelse return error.Closed;
@@ -1823,8 +1835,16 @@ pub const Cluster = struct {
                 say("copies: the journal didn't come from {s}: {s}", .{ k.from, files.why(e) });
                 pause(200);
                 const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 5000, &k.other_secret) catch null;
-                if (x) |y| k.from = try gpa.dupe(u8, y.leader);
-                continue;
+                if (x) |y| {
+                    k.from = try gpa.dupe(u8, y.leader);
+                    continue;
+                }
+                // (that one is gone, and the others may need this one's vote, which it can't give while it waits)
+                if (k.unlike or files.exists(try with(a, k.dir, "/whole"))) continue;
+                was.log.close();
+                try k.goOn((try Log.open(try with(k.a, k.dir, "/log"))) orelse return error.FileNotFound);
+                k.lacks.store(false, .release);
+                return;
             };
             break;
         }

@@ -1,0 +1,219 @@
+# together.ray — upgrading, and rolling back, all groups of keys (EXTENSIONS.md, "Upgrading a
+# server", "Rolling back"). Each group is a server that can do it by itself (upgrade.ray, back.ray).
+# The server in front (host/zig/groups.zig) asks this what to ask the groups, one round after
+# another, and what to say. They are asked first whether they could, and only if all can, to do it.
+#
+# A rollback that is asked for twice undoes itself. So if some groups have gone back and others
+# haven't, or only some were upgraded, a rollback brings all to the same release: _back.
+
+load("../journal/journal.ray", "current_release", "int_of", "number", "str_of")
+load("../journal/recording.ray", "dict_of", "made_of_release", "release_at")
+load("../system/apart.ray", "give")
+load("../system/host.ray", "json_decode", "json_encode")
+
+def release_note(path):
+    """What runs on the journal at path: its number, what it is made of (which is
+    the same text for each group that runs it), what the one before it was made of
+    ("": there is none), when it began, and whether a rollback began it."""
+    cur = current_release(path)
+    if cur is None:
+        fail("%s.releases has no release" % path)
+    n = int_of(cur["number"])
+    before = release_at(path, n - 1)
+    return {"number": n, "made": made_of_release(cur), "before": made_of_release(before) if before is not None else "",
+            "date": str_of(cur["date"]), "back": cur.get("rolledBack") is not None}
+
+# ---- what the groups said: {group: struct(status, text)}
+
+def _numbered(ks):
+    return "group %d" % ks[0] if len(ks) == 1 else "groups " + ", ".join([str(k) for k in ks])
+
+def _failed(said):
+    return sorted([k for k, r in said.items() if r.status != 0])
+
+def _only(said, ks):
+    return {k: r for k, r in said.items() if k in ks}
+
+def _between(line, before, after):
+    """What is between the two in the line, or None."""
+    _, found, rest = line.partition(before)
+    text, end, _ = rest.partition(after)
+    return text if found != "" and end != "" else None
+
+def _tenths(text):
+    """"1.5" as 15, or None."""
+    whole, _, part = text.partition(".")
+    return int(whole) * 10 + int(part) if whole.isdigit() and len(part) == 1 and part.isdigit() else None
+
+def _together(said, of):
+    """The lines of all, each once, with the groups that said it unless all of `of` groups did."""
+    by, longest = {}, -1
+    for k in sorted(said):
+        for line in said[k].text.strip().split("\n"):
+            paused = _tenths(_between(line, "it was paused for ", " s.") ?? "")
+            if paused is not None:
+                longest = max(longest, paused)
+                continue
+            took = _between(line, ", after ", " s.")
+            if took is not None:
+                line = line.replace(", after %s s." % took, ".")
+            if line != "":
+                by[line] = [x for x in by.get(line, []) if x != k] + [k]
+    out = [line if len(ks) == of else "%s: %s" % (_numbered(ks), line) for line, ks in by.items()]
+    if longest >= 0:
+        out.append("No group was paused for longer than %d.%d s." % (longest // 10, longest % 10))
+    return "".join([l + "\n" for l in out])
+
+# ---- an upgrade
+
+def _asks(groups, line):
+    return [(k, line(k)) for k in groups]
+
+def _upgrade(up, of, rounds, first):
+    every = range(1, of + 1)
+    if not rounds:
+        return first, _asks(every, lambda k: "--upgrade " + json_encode(up | {"check": True})), 0
+    bad = _failed(rounds[0])
+    if bad:
+        return first + _together(_only(rounds[0], bad), of) + "Not upgraded: all groups go on as before.\n", [], 1
+    if (up.get("check") ?? False) == True:
+        return first + _together(rounds[0], of), [], 0
+    if len(rounds) == 1:
+        return first, _asks(every, lambda k: "--upgrade " + json_encode(up)), 0
+    said = rounds[1]
+    bad = _failed(said)
+    text = first + _together(said, of)
+    if not bad:
+        return text, [], 0
+    if len(bad) == of:
+        return text + "Not upgraded: no group has gone over.\n", [], 1
+    return text + "Only %s run the new version: ask for the upgrade again, and the others will go over too.\n" % _numbered([k for k in every if k not in bad]), [], 1
+
+# ---- a rollback
+
+def _back(are):
+    """Which groups have to be rolled back, of which `are` has the release_note, for all to run
+    one release, the one before; and why that can't be, or ""."""
+    ks = sorted(are)
+    last = ks[0]  # the one that changed last
+    for k in ks:
+        if are[k].date > are[last].date:
+            last = k
+    mixed = [k for k in ks if are[k].made != are[ks[0]].made] != []
+    # (is it a rollback that the others lack?)
+    to = are[last].made if mixed and are[last].back else are[last].before
+    if to == "":
+        return [], "the release that runs is the first one kept: there is none to go back to"
+    rest = [k for k in ks if not (mixed and are[k].made == to)]
+    other = [k for k in rest if are[k].before != to]
+    if other:
+        return [], "the last release of %s isn't the one that the others had: --upgrade can bring that one back" % _numbered(other)
+    return rest, ""
+
+_COUNTED = ["apply", "refused, and stay so", "repeated, and ignored", "set aside"]
+
+def _count(text):
+    n = text.replace(",", "")
+    return int(n) if n.isdigit() else 0
+
+def _summary(said, of):
+    """What the checks of all come to: how many events together, and the rest as each group said it."""
+    head, events, sums, sent, rest = "", 0, {c: 0 for c in _COUNTED}, [0, 0, 0], {}
+    for k in sorted(said):
+        own = []
+        for line in said[k].text.split("\n"):
+            what = _between(line, "Roll back release ", " to release ")
+            words = line.strip().split(" ")
+            counted = [c for c in _COUNTED if len(words) > 1 and c.startswith(words[1][:4])] if line.startswith("  ") and words[0].replace(",", "").isdigit() else []
+            if what is not None:
+                to = line.partition(" to release ")[2].partition(" ")[0]
+                head = "Roll back release %s to release %s" % (what.partition(" ")[0], to)
+                events += _count(line.removesuffix(" since then.").removesuffix("s").removesuffix(" event").rpartition(" ")[2])
+            elif counted:
+                sums[counted[0]] = sums[counted[0]] + _count(words[0])
+            elif line.startswith("Sent to other systems: "):
+                sent = [a + _count(p.strip().partition(" ")[0]) for a, p in zip(sent, line.partition(": ")[2].split(","))]
+            elif not [s for s in ("Check passed", "Check failed", "Nothing was changed", "Checked up to event", "To roll back all the same") if line.startswith(s)]:
+                own.append(line)
+        rest[k] = struct(status = 0, text = "\n".join(own))
+    out = ["%s. In all groups together, %s event%s since then." % (head, number(events), "" if events == 1 else "s")]
+    out += ["  %s %s" % (number(n), c) for c, n in sums.items() if n > 0 or c == "apply"]
+    out.append("Sent to other systems: %d different, %d extra, %d missing" % (sent[0], sent[1], sent[2]))
+    return "".join([l + "\n" for l in out]) + _together(rest, of)
+
+def _asides(said, of):
+    """What else there is to know once the groups have gone back."""
+    return _together({k: struct(status = 0, text = "\n".join([l for l in r.text.split("\n") if l.startswith("The events set aside") or l.startswith("Files not written") or "it was paused for " in l]))
+                      for k, r in said.items()}, of)
+
+def _roll_back(option, of, rounds, first):
+    def refuse(why):
+        return first + why.strip() + "\nNothing was changed: all groups go on as before.\n", [], 1
+
+    if not rounds:
+        return first, _asks(range(1, of + 1), lambda k: "--release?"), 0
+    bad = _failed(rounds[0])
+    if bad:
+        return refuse(_together(_only(rounds[0], bad), of))
+    are = {}
+    for k, r in rounds[0].items():
+        n = dict_of(json_decode(r.text.strip()))
+        are[k] = struct(number = int_of(n["number"]), made = str_of(n["made"]), before = str_of(n["before"]), date = str_of(n["date"]), back = n["back"] == True)
+    ks, why = _back(are)
+    if why != "":
+        return refuse("raisin: " + why)
+    if len(ks) < of:
+        first += "Only %s: the others run that release already.\n" % _numbered(ks)
+
+    def ask(how):
+        return _asks(ks, lambda k: "--rollback " + json_encode({"option": how(k), "of": are[k].number}))
+
+    if len(rounds) == 1:
+        return first, ask(lambda k: "--rollback=check"), 0
+    said, lists = rounds[1], {}  # (lists: of the groups that have problems)
+    for k in _failed(said):
+        id = [_between(l, " (list ", ").") for l in said[k].text.split("\n") if l.startswith("Check failed: ")]
+        if not id:
+            return refuse(_together(_only(said, _failed(said)), of))
+        lists[k] = id[0] ?? ""
+    text, list = first + _summary(said, of), ""
+    if lists:
+        list = give(json_encode([[k, id] for k, id in lists.items()]))[:8]
+        text += "Check failed in %s (list %s).\n" % (_numbered(sorted(lists)), list)
+    else:
+        text += "Check passed.\n"
+    accepting = option.startswith("--rollback=accept:")
+    accepted = option.removeprefix("--rollback=accept:") if accepting else ""
+    if option == "--rollback=check" or accepted != list:
+        if accepting and list == "":
+            text += "There is no problem to accept: --rollback alone does it.\n"
+        elif accepting:
+            text += "That isn't the list you accepted (%s).\n" % accepted
+        text += "Nothing was changed. The server goes on, and later events aren't covered.\n"
+        if list != "":
+            text += "To roll back all the same: --rollback=accept:%s\n" % list
+        return text, [], 1 if list != "" or accepting else 0
+    if len(rounds) == 2:
+        return text, ask(lambda k: "--rollback=accept:" + lists[k] if k in lists else "--rollback"), 0
+    said = rounds[2]
+    bad = _failed(said)
+    if not bad:
+        return text + "Rolled back: all groups run the release before. --upgrade brings in another (with --release also the one that was rolled back).\n" + _asides(said, of), [], 0
+    text += _together(_only(said, bad), of)
+    done = [k for k in ks if k not in bad]
+    if not done:
+        return text + "Not rolled back: no group has gone back.\n", [], 1
+    return text + _asides(_only(said, done), of) + "Not rolled back: %s. Ask for the rollback again, and only those will go back, as the others have.\n" % _numbered(bad), [], 1
+
+def all_groups(asked, of, rounds, away):
+    """What to do for a request, a line as host/zig/live.zig takes it, of a server with `of`
+    groups: {text: what it comes to so far, ask: [(group, line)], what to ask them next, or []:
+    that is all, status: then}. rounds: what they said to each such list, [[[group, status, text]]].
+    away: the servers that aren't there."""
+    said = [{int_of(r[0]): struct(status = int_of(r[1]), text = str_of(r[2])) for r in round} for round in rounds]
+    first = "".join(["%s is away: its copies follow when it is back.\n" % s for s in away])
+    if asked.startswith("--upgrade "):
+        text, ask, status = _upgrade(dict_of(json_decode(asked.removeprefix("--upgrade "))), of, said, first)
+    else:
+        text, ask, status = _roll_back(asked, of, said, first)
+    return {"text": text, "ask": ask, "status": status}

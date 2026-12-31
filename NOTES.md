@@ -2501,6 +2501,16 @@ files, 2,900 lines) are gone, for bin/raisin does all of it. The scripts that te
   leader that was held (SIGSTOP) while another led got, in one message, the entries in place of its own and that they count, and took its own event of that number for agreed on: one
   line in its journal that no other copy has. tests/copies.mjs had met that by chance.
 
+### Upgraded together
+
+- **Raisin decides here too** (release/together.ray): the server in front asks what to ask the groups, asks them, and gives back what they said, round after round, until there is
+  nothing more to ask. So all that can go wrong half way is tried without a server: tests/together.ray, 200 worlds in under a second.
+- **A rollback that is asked for twice undoes itself,** which is wrong for one that only some groups made. So each group is asked first which release it runs and which was before,
+  and those that run what the last one went back to are left out.
+- **Files from a server that is gone.** A copy that is told that it lacks the log's beginning stops taking part until it has the leader's files. If the leader was killed just
+  then, with three copies, the third couldn't be elected without its vote, and it waited for the dead one's files: nobody led until that one was back. Now it takes part again as it was
+  once nobody leads. It needed a kill within some 50 ms of a switch, which one of three runs of the test had; it kills there on purpose now.
+
 ## Quick native builds (December 2026)
 
 Can tests do without V8? `bin/raisin build --quick` (design/native.md, "Quick builds") keeps the compiler and Zig's (0.17.1, `-fincremental`) running. The 955 programs

@@ -387,6 +387,7 @@ pub const Serve = struct {
     server: ?*web.Server = null,
     switcher: live.Server = .{ .begin = beginSwitch, .pause = pause_, .waits = waits, .stop = stopProgram, .again = again, .passes = passes },
     switches: ?*live.Listener = null,
+    set: []const u8 = "", // the descriptor set that it was started with
     grpc: ?*Grpc = null,
     plan: ?Value = null, // serve/grpc.ray's, of the program that is to start
     grpc_at: ?On.At = null, // where gRPC is served
@@ -682,6 +683,11 @@ pub const Serve = struct {
 
     // ---- what is run beside a server
 
+    // Is the journal that of a server whose events are in groups?
+    fn inGroups(a: Allocator, journal: []const u8) !bool {
+        return files.exists(try with(a, journal, ".groups")) or files.exists(try with(a, journal, ".servers.copies"));
+    }
+
     // A backup, a restore, or a rollback.
     fn runBeside(s: *Serve) !i32 {
         const a = s.a;
@@ -694,6 +700,7 @@ pub const Serve = struct {
             say("{s} needs the program, or --journal=FILE", .{if (o.backup.items.len > 0) "--backup and --restore" else "--rollback"});
             return 2;
         }
+        if (o.backup.items.len > 0 and !checks and try inGroups(a, o.journal)) return s.failed("the events of {s} are in groups, and each group is backed up by itself: --journal={s}.group1 and so on, without the program", .{ o.journal, o.journal });
         var argv: std.ArrayList([]const u8) = .empty;
         if (o.journal.len > 0 and (given or !checks)) try argv.append(a, try with(a, "--journal=", o.journal));
         try argv.appendSlice(a, o.backup.items);
@@ -701,7 +708,8 @@ pub const Serve = struct {
             try argv.append(a, o.rollback);
             // (a server that runs does it, without a stop)
             const only_says = eql(u8, o.rollback, "--rollback=check");
-            if (o.backup.items.len == 0 and !only_says) if (try live.ask(a, o.journal, o.rollback)) |status| return status;
+            if (o.backup.items.len == 0 and (!only_says or try inGroups(a, o.journal))) if (try live.ask(a, o.journal, o.rollback)) |status| return status;
+            if (try inGroups(a, o.journal)) return s.failed("no server runs on {s}: its groups are rolled back while it runs", .{o.journal});
             if (files.exists(try with(a, o.journal, ".copies"))) {
                 if (!only_says) return s.failed("{s} is one copy of several, which are rolled back together, while they run: start them first", .{o.journal});
                 try argv.append(a, "--copy");
@@ -1119,6 +1127,7 @@ pub const Serve = struct {
         const g = s.grpc orelse return &.{};
         const a = s.a;
         const set = if (s.asked.site) |y| y.read(x.descriptor).? else files.read(a, x.descriptor) catch |e| return s.failed("{s}: {s}", .{ x.descriptor, files.why(e) });
+        s.set = set;
         const methods = g.read(a, set) catch |e| return s.failed("{s}: {s}", .{ x.descriptor, if (e == error.Failed) "not a descriptor set" else files.why(e) });
         var targets: std.json.ArrayHashMap([]const u8) = .{};
         for (g.targets) |t| try targets.map.put(a, t.service, t.to.address);
@@ -1362,6 +1371,7 @@ pub const Serve = struct {
     fn inside(s: *Serve, a: Allocator, r: *const web.Request) !?web.Answer {
         const what = r.path[groups.INSIDE.len..];
         if (eql(u8, what, "config")) return .{ .body = try a.dupe(u8, s.conf) };
+        if (eql(u8, what, "methods")) return .{ .body = if (s.grpc != null) s.set else "" };
         if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");
         const want = try std.json.parseFromSliceLeaky(Want, a, r.body, .{});
         for (want[1]) |x| if (!@import("readers.zig").asks(x)) return try web.Answer.text(a, 400, "only a component can be asked");
@@ -1568,7 +1578,13 @@ pub const Serve = struct {
         var into: std.ArrayList([]const u8) = .empty;
         if (s.cluster) |k| try into.appendSlice(a, &.{ "--copy", try with(a, "--into=", try k.next(a)) });
         switch (what) {
-            .rollback => |option| return .{ .args = try std.mem.concat(a, []const u8, &.{ if (native) &.{@import("native_main.zig").COMMAND} else &.{}, &.{ journal, option, "--live" }, into.items }) },
+            .rollback => |r| return .{ .args = try std.mem.concat(a, []const u8, &.{
+                if (native) &.{@import("native_main.zig").COMMAND} else &.{},
+                &.{ journal, r.option, try std.fmt.allocPrint(a, "--of={d}", .{r.of}) },
+                if (eql(u8, r.option, "--rollback=check")) &.{"--copy"} else try std.mem.concat(a, []const u8, &.{ &.{"--live"}, into.items }),
+            }) },
+            .note => return .{ .args = try std.mem.concat(a, []const u8, &.{ if (native) &.{@import("native_main.zig").COMMAND} else &.{}, &.{ journal, "--copy", "--note" } }) },
+            .key => unreachable, // (passes answers it)
             .upgrade => |u| {
                 if (u.key.len > 0) if (s.cluster) |k| try into.append(a, try std.fmt.allocPrint(a, "--expect={f}", .{std.json.fmt(.{ .key = u.key, .asked = u.asked, .leads = k.address }, .{})}));
                 return s.makes(a, u, if (u.check) MAKE ++ "=check" else MAKE, into.items);
@@ -1585,7 +1601,7 @@ pub const Serve = struct {
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
             if (starts(u8, y, z)) break;
-        } else try argv.append(a, y);
+        } else try argv.append(a, if (after(y, "--keys=")) |v| try with(a, groups.GROUP, v) else y);
         if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
         const mode = if (u.mode.len > 0) u.mode else o.mode;
         if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
@@ -1603,6 +1619,10 @@ pub const Serve = struct {
     fn passes(x: *live.Server, a: Allocator, line: []const u8, what: live.What, fd: c.fd_t) anyerror!bool {
         const s = atSwitcher(x);
         errdefer x.why = s.why;
+        if (what == .key) {
+            live.tell(a, fd, "{s}\n\x000\n", .{try s.keyed(a, what.key)});
+            return true;
+        }
         const k = s.cluster orelse return false;
         const until = h2.clock() + 10_000;
         const to = while (true) : (pause(20)) {
@@ -1611,25 +1631,28 @@ pub const Serve = struct {
             if (to.len > 0 and !eql(u8, to, k.address)) break to;
             if (h2.clock() > until) return s.failed("no copy of the server leads: ask again once one does", .{});
         };
-        var given = line;
-        if (what == .upgrade and what.upgrade.key.len == 0) {
-            // (it is to have the same program there)
-            var u = what.upgrade;
+        const given = if (what == .upgrade and what.upgrade.key.len == 0) try s.keyed(a, what.upgrade) else line;
+        const whole = k.passBack(a, to, given, fd) catch |e| return s.failed("{s}, which leads, can't be asked: {s}", .{ to, files.why(e) });
+        if (!whole) return s.failed("{s} ended, or can't be reached any more, before it said how it went: the server's page says which version runs", .{to});
+        return true;
+    }
+
+    // The line that asks another copy of the server for that upgrade: it is to have the same program there.
+    fn keyed(s: *Serve, a: Allocator, asked: live.Upgrade) ![]const u8 {
+        var u = asked;
+        {
             const process = try s.makes(a, u, MAKE ++ "=key", &.{"--copy"});
             const got = try std.process.run(a, files.io, .{ .argv = try std.mem.concat(a, []const u8, &.{ &.{try std.process.executablePathAlloc(files.io, a)}, process.args }) });
             if (got.term != .exited or got.term.exited != 0) return s.failed("{s}\nNot upgraded: the copies of the server go on as before.", .{std.mem.trim(u8, got.stderr, "\n")});
             u.key = std.mem.trim(u8, got.stdout, " \n");
-            u.asked = k.address;
+            u.asked = if (s.cluster) |k| k.address else "";
             // (the files that this server was started with: those of the other one)
             const here = try s.named(a, u);
             if (eql(u8, here.program, s.o.program)) u.program = "";
             if (eql(u8, here.templates, s.o.templates)) u.templates = "";
             if (eql(u8, here.descriptor, s.descriptor())) u.descriptor = "";
-            given = try std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(u, .{})});
         }
-        const whole = k.passBack(a, to, given, fd) catch |e| return s.failed("{s}, which leads, can't be asked: {s}", .{ to, files.why(e) });
-        if (!whole) return s.failed("{s} ended, or can't be reached any more, before it said how it went: the server's page says which version runs", .{to});
-        return true;
+        return std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(u, .{})});
     }
 
     // Its files, by the names that the server's next start is likely to use
