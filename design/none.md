@@ -89,8 +89,10 @@ def size(l):                    # size(v) is refused
     for a in l: …
 ```
 
-**An `Any` is held to the same**: `return o["n"]` is fine, since it only passes the value on,
-and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`.
+**An `Any` is held to the same.** Say `o` is a dict, never None itself, whose entries are
+`Any`, so that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes
+the entry on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`.
+If `o` itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
 
 ## Expressions
 
