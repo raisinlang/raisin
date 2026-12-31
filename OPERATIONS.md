@@ -267,7 +267,7 @@ If a group is near 100% `in bursts`, clients wait for it: [what helps](OPERATION
 | `this is release 2, which was rolled back` | Change the program, or give `--release` too |
 | `running release 3: release 2 was rolled back` | Fine: the old version runs, though the files are the new one's. Put the old files back |
 | `the copies run release 3, not the program given` | This server has other files than the cluster runs. Put the right ones there, or give `--upgrade` |
-| `can't be reached`, and a server that was joining stops | The first server wasn't ready yet. Start this one again |
+| `waiting for one of 10.0.0.1:7000`, or `waiting for the servers that have group 1` | The other servers aren't ready yet, or can't be reached at port 7000. It goes on by itself; if a group's servers don't come within a minute, it ends: start it again |
 | `has no secret, or isn't there` | Copy `raisin-cluster` from the first server |
 | `this server was at 10.0.0.1:7000, and is now at ...` | Its address changed, or its files are another server's. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |
 | `--servers` shows `away` | That server is down, or can't be reached at port 7000. [A server has failed](#a-server-has-failed) |
