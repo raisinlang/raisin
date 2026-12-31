@@ -74,6 +74,7 @@ pub const Unit = extern struct {
     types: ?[*]const Type,
     marks: *const Mark,
     marks_end: *const Mark,
+    frames: usize = 0, // how many numbers are at marks, if it is a quick unit's (quick/unit.zig), which has no marks
     vars: [*]u8,
     vars_end: [*]u8,
 };

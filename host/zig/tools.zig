@@ -299,6 +299,24 @@ pub const Tools = struct {
         return r.result.?;
     }
 
+    /// What makes one program after another for quick.zig: the translator, or the compiler (null), is loaded once.
+    pub fn nativeCompiler(t: *Tools) !*engine.Module {
+        return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/compiler/native.ray", .{t.root}), &TOOL_FLAGS));
+    }
+    pub fn makeWith(t: *Tools, with: ?*engine.Module, src: []const u8, flags: Flags, unit: []const u8) ![]const u8 {
+        if (!files.exists(src)) return t.failed("raisin: ENOENT: no such file or directory, stat '{s}'", .{src});
+        var r = Run{ .a = t.a, .names = if (std.mem.eql(u8, unit, "base.quick")) "" else wasm.custom(try t.base(), "raisin.names").? };
+        try t.compileTo(with orelse try t.ownCompilerModule(), &r, src, try against(t.a, flags, r.names), try std.fmt.allocPrint(t.a, "{s}.zig", .{unit}));
+        return r.result.?;
+    }
+
+    /// Runs the program made so, without its base; what it printed.
+    pub fn runHere(t: *Tools, bytes: []const u8) ![]const u8 {
+        var r = Run{ .a = t.a };
+        _ = try engine.Program.run(try t.load(try wasm.joined(t.a, bytes, try t.base(), "")), &r.client, &.{}, "main", &.{});
+        return std.mem.concat(t.a, u8, &.{ r.out.items, r.err.items });
+    }
+
     pub fn load(t: *Tools, bytes: []const u8) !*engine.Module {
         var why: []const u8 = "";
         return t.engine.load(bytes, &why) catch return t.failed("raisin: {s}", .{why});
@@ -467,7 +485,7 @@ pub const Tools = struct {
         const plain = try ownOptions(a, flags, forms);
         const options = try std.mem.concat(a, []const u8, &.{ &.{ "--print", "--reactive_only" }, plain });
         const wasm_path = try t.cachePath(file, flags);
-        const path = try std.fmt.allocPrint(a, "{s}.check.json", .{ wasm_path[0 .. wasm_path.len - ".wasm".len] });
+        const path = try std.fmt.allocPrint(a, "{s}.check.json", .{wasm_path[0 .. wasm_path.len - ".wasm".len]});
         if (t.remembered(path, file, options)) |w| return .{ .text = w };
         std.Io.Dir.cwd().createDirPath(files.io, std.fs.path.dirname(path).?) catch {};
         var r = Run{ .a = a, .annotations = true };
