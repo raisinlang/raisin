@@ -73,10 +73,15 @@ to win that has an older log.)
   come together, they share one sync of the disk.
 - **An entry** is a line of the journal, what was sent to other systems, a call that is over, a checksum of what the program came to, who the servers are, or "all go over to these files".
   So there is one order for all of these, and no second place that says who the servers are.
-- **Who the servers are** is an entry `{servers, backups, copies}`. A copy hears everything, or also has a vote, or is "in step":
+- **Who the servers are** is an entry `{servers, backups, copies, keeps, full}`. A copy hears everything, or also has a vote, or is "in step":
   - With three or more copies, all have votes, and another leads by itself when the leader is silent.
   - With two, only the leader has a vote. An event counts once the other, in step, has it on disk too. The leader takes it out of step when it is silent
     for 1.5 s, or says that it stops. So a leader alone goes on, and a backup never leads by itself.
+- **One backup runs the program, the others only keep the journal** (`keeps`). To change which, the leader first has the new one start its program, and only when that says that it has caught up does the old one end its own.
+  `full` is the one that is to run it, if that was asked for, as the list of the groups does. A copy that only keeps the journal waits three times as long before it asks for votes. If it has to lead, as its journal is the
+  longest, it hands over to the one that runs the program once that has it all; if there is none, it starts the program after 1.5 s.
+- **What it keeps** is the journal and the files that a start needs. It adds the lines that count to the journal itself. The rest (states, what was sent) the leader sends it from time to time, only what is new:
+  each says how long its files are and what they end in.
 - **Failing over by hand** has the backup lead at a much later term. When the old leader is back, it finds that its log went another way, puts its own events in `FILE.unconfirmed`, and gets the
   other's journal.
 - **Handing over** (SIGTERM, `--failover=HOST:PORT`) waits, up to 5 s, for a copy whose program runs and that has nearly everything; so an upgrade of the machines, one after another, has short pauses only.
@@ -109,7 +114,7 @@ as for the groups of a server alone. So all that is said above, from the lead gi
 - **A related request** goes to all groups, and all have to take it in one order. The server that keeps the list gives that order: others send it theirs.
 - **Pages** ask each group here, or on a server that has it, for its part of the state, as in front of a server's own groups.
 - **Upgrades and rollbacks** go to each group in turn. The new program is checked against all of them first.
-- **A backup that only keeps the journal** comes after that: a copy whose Raft takes part, and whose program doesn't run.
+- **The list says of each group's copies** who is to lead, who is to run the program too, and who only keeps the journal, each as evenly as can be. A lead moves only to a server whose program runs by then, so nothing waits for a start.
 
 ## In which order
 
@@ -126,9 +131,10 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 6. Groups on several servers (done), their upgrades too | A split program on many servers | groups_servers, groups_related_servers, groups_file, groups_upgrade, and what groups_keys did with a cluster | large |
 | 7a. Lost servers are replaced (done) | Any one server can fail again some minutes after another has | groups_lost, placing | small |
 | 7b. `--load` (done) | One sees how busy each group and server is | load | medium |
-| 7c. Balancing, dividing | All that Go did | balance, room, groups_divide | large |
+| 7c. Backups that only keep the journal (done) | Three servers have 1.5 times the room of one | copies, placing, groups_* | medium |
+| 7d. Balancing, dividing | All that Go did | balance, room, groups_divide | large |
 
-Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7c, groups go to servers by how many they are, not by how busy.
+Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7d, groups go to servers by how many they are, not by how busy.
 
 ## Guesses that can be changed
 
