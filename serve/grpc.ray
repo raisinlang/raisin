@@ -303,7 +303,7 @@ def many(server, reqs):
     """now(), for several requests that the program is given in one call, each (m,
     fields): ([a key, or (code, message)], what after() does, later)."""
     g = server["grpc"]
-    rids = [_next_id(server, m) for m, _ in reqs]
+    rids = [_next_id(server, m) ?? None for m, _ in reqs]
     parts = printed_each(server, [
         "%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rids[i])
         for i, (m, fields) in enumerate(reqs)
@@ -373,7 +373,7 @@ def _requested(server, m, rid, again, changed, log):
         return None, (code, "; ".join(_reasons(server, refused, errors)) or "the program didn't take the request")
     members = touched(server, rel, changed[rel]) or _members(value(server, rel))
     last = members[-1] if members else None
-    id = last.get("id") if type(last) == "dict" else None
+    id = (last.get("id") ?? None) if type(last) == "dict" else None
     g["waiting"][repr((m, id))] = (m, id)
     resp = m + "_response"
     if with_field(server, resp, g["keys"][m], id):

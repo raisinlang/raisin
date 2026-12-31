@@ -1,55 +1,82 @@
-tests/types/err_leaving.ray:4:17: error: the return value of add_first() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-    4 |     return x + y.get("a") + z                 # the return value
+tests/types/err_leaving.ray:5:17: error: the return value of add_first() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+    5 |     return x + y.get("a") + z                 # the return value
       |                 ^
-tests/types/err_leaving.ray:7:22: error: the return value of unchained() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-    7 |     return a.get("k")[0].b.c                  # a lookup in what may be None
+tests/types/err_leaving.ray:8:22: error: the return value of unchained() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+    8 |     return a.get("k")[0].b.c                  # a lookup in what may be None
       |                      ^
-tests/types/err_leaving.ray:10:10: error: the return value of local() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   10 |     n = d.get(k) + 1
+tests/types/err_leaving.ray:11:10: error: the return value of local() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   11 |     n = d.get(k) + 1
       |          ^
-tests/types/err_leaving.ray:14:14: error: an element of a list may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   14 |     return [d.get(k) + 1]                     # an element of a list
+tests/types/err_leaving.ray:15:14: error: an element of a list may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   15 |     return [d.get(k) + 1]                     # an element of a list
       |              ^
-tests/types/err_leaving.ray:17:19: error: a value of a dict may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   17 |     return {"n": d.get(k) * 2}                # a dict's value
+tests/types/err_leaving.ray:18:19: error: a value of a dict may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   18 |     return {"n": d.get(k) * 2}                # a dict's value
       |                   ^
-tests/types/err_leaving.ray:20:16: error: the value that .append() stores may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   20 |     xs.append(d["a"])                         # what a method stores
+tests/types/err_leaving.ray:21:16: error: the value that .append() stores may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   21 |     xs.append(d["a"])                         # what a method stores
       |                ^
-tests/types/err_leaving.ray:24:13: error: the value stored by an item assignment may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   24 |     d[k] = d.get(k) + 1                       # an item assignment
+tests/types/err_leaving.ray:25:13: error: the value stored by an item assignment may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   25 |     d[k] = d.get(k) + 1                       # an item assignment
       |             ^
-tests/types/err_leaving.ray:28:24: error: field 'n' of struct() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   28 |     return struct(n = d.get("n") - 1)         # a field of struct()
+tests/types/err_leaving.ray:29:24: error: field 'n' of struct() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   29 |     return struct(n = d.get("n") - 1)         # a field of struct()
       |                        ^
-tests/types/err_leaving.ray:31:14: error: the return value of div3() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   31 |     return x // y + 3                         # not as it is
+tests/types/err_leaving.ray:32:14: error: the return value of div3() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   32 |     return x // y + 3                         # not as it is
       |              ^
-tests/types/err_leaving.ray:34:21: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   34 |     return [0, 1, x // y, 3]                  # nor in a list
+tests/types/err_leaving.ray:35:21: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   35 |     return [0, 1, x // y, 3]                  # nor in a list
       |                     ^
-tests/types/err_leaving.ray:37:15: error: the return value of paired() may be None from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   37 |     return (x // y, 1)                        # nor in a tuple
+tests/types/err_leaving.ray:38:15: error: the return value of paired() may be None from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   38 |     return (x // y, 1)                        # nor in a tuple
       |               ^
-tests/types/err_leaving.ray:40:11: error: the return value of by_name() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   40 |     q = x // y
+tests/types/err_leaving.ray:41:11: error: the return value of by_name() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   41 |     q = x // y
       |           ^
-tests/types/err_leaving.ray:44:11: error: the return value of operated() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   44 |     q = x // y + 3
+tests/types/err_leaving.ray:45:11: error: the return value of operated() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   45 |     q = x // y + 3
       |           ^
-tests/types/err_leaving.ray:48:31: error: the return value of either() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   48 |     return x // y if c else y // x + 3        # (the else branch's)
+tests/types/err_leaving.ray:49:31: error: the return value of either() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   49 |     return x // y if c else y // x + 3        # (the else branch's)
       |                               ^
-tests/types/err_leaving.ray:53:14: error: the return value of dangerous() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   53 |     return x // y + 3
+tests/types/err_leaving.ray:54:14: error: the return value of dangerous() may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   54 |     return x // y + 3
       |              ^
-tests/types/err_leaving.ray:56:17: error: the return value of read() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   56 |     return int(d.get("a"))
+tests/types/err_leaving.ray:57:17: error: the return value of read() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   57 |     return int(d.get("a"))
       |                 ^
-tests/types/err_leaving.ray:58:19: error: the value of a lambda may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   58 | made = lambda d: d.get("a") + 1               # a lambda's value
+tests/types/err_leaving.ray:60:17: error: an element of a list may be None (it is int | None): give a default (x ?? default), or end it with ?? None to let it be None
+   60 |     return [0, d.get(k)]                      # in data, not even a None asked for
+      |                 ^
+tests/types/err_leaving.ray:63:18: error: a value of a dict may be None (it is T | None): give a default (x ?? default), or end it with ?? None to let it be None
+   63 |     return {"n": halved(x, y)}                # nor one that a def may give
+      |                  ^
+tests/types/err_leaving.ray:69:10: error: field 'n' of struct() may be None (it is T | None): give a default (x ?? default), or end it with ?? None to let it be None
+   69 |     n = d.get(k)
+      |          ^
+tests/types/err_leaving.ray:73:13: error: the value stored by an item assignment may be None (it is T | None): give a default (x ?? default), or end it with ?? None to let it be None
+   73 |     d[k] = e.get(k)
+      |             ^
+tests/types/err_leaving.ray:77:16: error: the value that .append() stores may be None (it is int | None): give a default (x ?? default), or end it with ?? None to let it be None
+   77 |     xs.append(d.get(k) if k != "" else 0)
+      |                ^
+tests/types/err_leaving.ray:81:18: error: an element of a list may be None: give a default (x ?? default), or end it with ?? None to let it be None
+   81 |     return [(k, d.get(k))]                    # a tuple in a list
+      |                  ^
+tests/types/err_leaving.ray:84:14: error: an element of a list comprehension may be None (it is T | None): give a default (x ?? default), or end it with ?? None to let it be None
+   84 |     return [d.get(k) for k in ks]
+      |              ^
+tests/types/err_leaving.ray:87:18: error: the return value of largest() may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   87 |     return max(xs[0], 3)                      # max of what may be None
+      |                  ^
+tests/types/err_leaving.ray:90:13: error: an element of a list may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   90 |     return [max(xs)]                          # (xs may be empty)
+      |             ^
+tests/types/err_leaving.ray:92:19: error: the value of a lambda may be None (it is T | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   92 | made = lambda d: d.get("a") + 1               # a lambda's value
       |                   ^
-tests/types/err_leaving.ray:59:17: error: the value of global 'total' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   59 | total = {"a": 1}.get("b") + 2                 # a global's value
+tests/types/err_leaving.ray:93:17: error: the value of global 'total' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   93 | total = {"a": 1}.get("b") + 2                 # a global's value
       |                 ^
-18 type errors in tests/types/err_leaving.ray
+27 type errors in tests/types/err_leaving.ray

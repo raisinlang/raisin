@@ -31,7 +31,7 @@ def check_split(path, program, keys, n):
     events = []
     for l in lines:
         parts = [struct(name = p.partition(":")[0].strip(), value = _fields(p.partition(":")[2].strip()) ?? {}) for p in _cut(l, ";")]
-        key = _key_of(parts, by)
+        key = _key_of(parts, by) ?? None
         r = _key_of(parts, [struct(field = related, other = {})]) if related != "" else None
         events.append(struct(line = l, key = key, name = parts[0].name, groups = _groups_of(key, r.value if r is not None else None, n, spread) ?? list(range(n))))
 
@@ -89,7 +89,7 @@ def _key_of(parts, by):
     """struct(value, which): the key of an event, or None if it names none."""
     for p in parts:
         short = p.name.removesuffix("_request")
-        other = [k.other.get(p.name) ?? k.other.get(short) for k in by]
+        other = [k.other.get(p.name) ?? k.other.get(short) ?? None for k in by]
         said = [i for i, o in enumerate(other) if o is not None]
         for i, k in enumerate(by):
             if said and i != said[0]:

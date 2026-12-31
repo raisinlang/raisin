@@ -76,7 +76,7 @@ def save_state(path, offset, segment, program, reads, key):
     """Saves the state whose hash is key: the one after the
     first offset bytes of FILE, which comes after that segment. program:
     what tells that it is the same program; reads: [[path, hash]], what its top level read."""
-    head = {"offset": offset, "journal": hash(path, offset), "segment": segment, "program": program, "reads": reads, "state": key}
+    head = {"offset": offset, "journal": hash(path, offset) ?? None, "segment": segment, "program": program, "reads": reads, "state": key}
     _tell(path, ".state", ["saved : " + repr(struct(name = ".state", head = _HEAD + json_encode(head) + "\n", state = key))])
 
 def read_state(path, segment, program):

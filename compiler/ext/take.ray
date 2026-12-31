@@ -106,7 +106,7 @@ def take_errors(stmts, implicit, repl = False):
             errors.append((pos, written(n) + " is " + ("a relation: `" + taken_as(n, True) + "`" if d.get("relation", False) else "a lone variable: `take " + written(n) + "`")))
             continue
         uses = []
-        for part in [d["value"], d.get("on_expr")]:
+        for part in [d["value"], d.get("on_expr") ?? None]:
             free_names(part, {}, uses)
         names = [plain_name(_text(u["id"])) for u in uses]  # (x, for previous(x))
         reads = sorted({m: True for m in names if m != n and m in known})

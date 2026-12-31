@@ -145,7 +145,7 @@ def same_journal(path, rel):
 
 def hash_files(paths):
     """The files at paths, which the host keeps: [(path, hash or None)]."""
-    return [(p, take_in(p)) for p in paths]
+    return [(p, take_in(p) ?? None) for p in paths]
 
 def id_of(program, files):
     return give(json_encode((program, files), False))

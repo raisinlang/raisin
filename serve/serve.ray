@@ -1814,7 +1814,7 @@ def _users(server, form, member, me, problems, invalid):
     if member is None and form.get("id") is not None:
         problems.append("no user %s" % form["id"])
         return 404, True
-    name = form.get("name", "").strip() if "name" in form or member is None else member.get("name")
+    name = form.get("name", "").strip() if "name" in form or member is None else member.get("name") ?? None
     if same(name, ""):
         problems.append("name is required")
         invalid.append("name")
@@ -2597,7 +2597,7 @@ def _delete_page(server, me, name, ids, error = None, bulk = False, query = ""):
     """The page that asks whether to delete members ids of name (Django's
     "Are you sure?"), with what goes with them."""
     members = _members(server, name)
-    found = [m for m in [_find(members, i) for i in ids] if m is not None]
+    found = [m for m in [_find(members, i) ?? None for i in ids] if m is not None]
     if not found:
         return _status(404, "no %s %s" % (name, ", ".join(ids)))
     base = "/admin/" + quote(name)
@@ -2785,7 +2785,7 @@ def answered(server, raw, said):
     found = v[0] if v else None
     if type(found) != "dict":
         return _prompt_page(server, me, asked, kept, "the answer can't be shown", status = 422)
-    value = found.get(page.get("answer", ""))
+    value = found.get(page.get("answer", "")) ?? None
     fmt = page.get("format", "")
     table, rows = rows_of(value)
     cols = _columns(rows) if table else []
@@ -2889,7 +2889,7 @@ def _admin_post(server, req, me):
         if not ids:
             return 303, _flash({"Location": back}, ["Items must be selected in order to perform actions on them. No items have been changed."]), ""
         members = _members(server, name)
-        chosen = [m for m in [_find(members, i) for i in ids] if m is not None]
+        chosen = [m for m in [_find(members, i) ?? None for i in ids] if m is not None]
         if action in ("export_csv", "export_json"):
             return _export(server, name, chosen, "csv" if action == "export_csv" else "json")
         if action == "delete_selected" and _deleter(server, name) is not None:
@@ -2942,7 +2942,7 @@ def _log_post(server, req, name, before, doomed, me):
         return "The value of %s was changed successfully." % name
     if doomed:
         for n, x in doomed:
-            _record(server, {"time": req["time"], "user": user, "action": "deleted", "name": n, "id": x.get("id"), "label": _label(x), "change": "Deleted.", "via": via})
+            _record(server, {"time": req["time"], "user": user, "action": "deleted", "name": n, "id": x.get("id") ?? None, "label": _label(x), "change": "Deleted.", "via": via})
         return "The %s “%s” was deleted successfully." % (noun(doomed[0][0]), _label(doomed[0][1]))
     after = None
     if before is not None:

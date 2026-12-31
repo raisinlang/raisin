@@ -101,7 +101,7 @@ def keep_reads(gone, s, shared):
     share an id field with relation s."""
     errors = []
     uses = []
-    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+    for part in [s["value"], s.get("on_expr") ?? None, s.get("cond") ?? None]:
         free_names(part, {}, uses)
     for u in uses:
         n = plain_name(_text(u["id"]))

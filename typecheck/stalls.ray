@@ -136,7 +136,7 @@ def _with(info, n):
         if type(d) == "NoneType":
             break
         of = {}
-        for e in [d.get("value"), d.get("on_expr")]:
+        for e in [d.get("value") ?? None, d.get("on_expr") ?? None]:
             for u in _names(e):
                 m = _text(u["id"])
                 if m != out[-1] and _is_reactive(info, m):

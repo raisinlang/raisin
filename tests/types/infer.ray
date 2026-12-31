@@ -75,7 +75,7 @@ squares = [k * k for k in range(5)]
 by_length = {w: len(w) for w in name.split("a") if w}
 upper = name.upper()[1:3]
 ordered = sorted(ages.items(), key = lambda kv: kv[1])
-longest = max([len(k) for k in ages])
+longest = max([len(k) for k in ages]) ?? None
 zipped = zip(numbers, ["a", "b", "c"])
 indexed = enumerate(numbers)
 last = numbers[-1]

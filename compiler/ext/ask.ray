@@ -204,7 +204,8 @@ def _struct(block, prefix):
     posn = block["pos"]
     args = [{"name": a["name"], "value": {"kind": "name", "id": _local(prefix, _text(a["name"])), "pos": a["pos"]}, "star": "", "pos": a["pos"]}
             for a in _list(block["args"])]
-    return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": args, "pos": posn, "lparen": posn}
+    # ("was_block": its fields are still a component's, for the type checker)
+    return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": args, "pos": posn, "lparen": posn, "was_block": True}
 
 def def_reads(d):
     """The names (AST nodes) that def d reads, but its own: its
@@ -326,7 +327,7 @@ def settle(stmts, gone, transaction, known):
 
 def _definition_reads(s, out):
     """Append to out the names that s, a reactive definition, reads."""
-    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+    for part in [s["value"], s.get("on_expr") ?? None, s.get("cond") ?? None]:
         free_names(part, {}, out)
     loop = s.get("loop")
     if type(loop) == "dict":

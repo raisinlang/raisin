@@ -2369,6 +2369,13 @@ Now they are `T | None` like `xs[i]`, and `NonZero` with its following of
 calls is gone (some 230 lines); the facts about numbers stay. No program in
 examples/ needed a change, nor did raisin's own code.
 
+A def may return such a None as it is, but data is strict: a list, dict or
+struct takes no `d.get(k)`, nor a call that may give None, without `??`
+(EXTENSIONS.md, "What leaves"). That took `?? None` in about 43 places of
+raisin's own code and 37 of the tests, none in examples/. Most of the own ones are a
+list used at once (`[m for m in [_find(ms, i) ?? None for i in ids] if m is
+not None]`) or a record's entry that may be None.
+
 ## A base for many programs (December 2026)
 
 A small program is mostly runtime and prelude, compiled again each time. With

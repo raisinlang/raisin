@@ -21,7 +21,7 @@ print(s.color, show(s.color), s.color == C.RED, s.color == .GREEN, type(s.color)
 s.color = C.GREEN
 print(s, show(s.color), show(p3.Scalars().color), C("BLUE"), C(1), C(C.RED))
 colors = p3.Repeats(colors = [C.RED, C.BLUE]).colors
-print([show(c) for c in colors], list(colors))
+print([show(c) ?? None for c in colors], list(colors))
 
 # a number the schema has no name for: kept, and sent on
 def passed_on(data):
