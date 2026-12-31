@@ -12,3 +12,8 @@ pub fn toolsOf(a: @import("std").mem.Allocator, root: []const u8) Tools {
 pub fn rootOf(a: @import("std").mem.Allocator) ![]const u8 {
     return if (native) "" else @import("command.zig").root(a);
 }
+
+/// What starts this program again. (A native one may be a file no more, as another release that took its place.)
+pub fn ownPath(a: @import("std").mem.Allocator) ![]const u8 {
+    return if (native) "/proc/self/exe" else @import("std").process.executablePathAlloc(@import("files.zig").io, a);
+}

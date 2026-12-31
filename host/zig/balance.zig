@@ -252,7 +252,7 @@ pub const Keeper = struct {
             const a = arena.allocator();
             const k = y.x.k;
             const how = [_][]const u8{ try std.fmt.allocPrint(a, STARTED ++ "{s}", .{@tagName(y.when)}), try std.fmt.allocPrint(a, "--join={s}", .{y.leader}), try std.fmt.allocPrint(a, "--cluster={s}", .{k.file.path}) };
-            const own = [_][]const u8{try std.process.executablePathAlloc(files.io, a)};
+            const own = [_][]const u8{try @import("engine.zig").ownPath(a)};
             var child = try std.process.spawn(files.io, .{ .argv = try std.mem.concat(a, []const u8, if (@import("engine.zig").native) &.{ &own, &how } else &.{ &own, &.{"serve"}, &how, &.{y.x.program} }) });
             return switch (try child.wait(files.io)) {
                 .exited => |n| n,

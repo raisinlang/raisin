@@ -260,6 +260,13 @@ pub fn toldBy(a: Allocator, fd: c.fd_t, held_at: i64, status: i32) void {
     _ = c.close(fd);
 }
 
+/// Is this process at the other end too, as it passes on what another server is asked?
+pub fn isOwn(fd: c.fd_t) bool {
+    var who: extern struct { pid: c.pid_t, uid: c.uid_t, gid: c.gid_t } = undefined;
+    var n: c.socklen_t = @sizeOf(@TypeOf(who));
+    return c.getsockopt(fd, c.SOL.SOCKET, c.SO.PEERCRED, &who, &n) == 0 and who.pid == c.getpid();
+}
+
 pub fn tell(a: Allocator, fd: c.fd_t, comptime f: []const u8, args: anytype) void {
     files.put(fd, std.fmt.allocPrint(a, f, args) catch return); // (if nobody reads it any more, it goes on)
 }

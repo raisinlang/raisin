@@ -609,7 +609,7 @@ pub const Command = struct {
                 }
             }
             if (o.which) {
-                if (recorded != null) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
+                if (recorded != null and !(native and c.other != null)) try c.answer(if ((current.object.get("site") orelse .null) == .null) "{}\n" else try std.fmt.allocPrint(a, "{f}\n", .{std.json.fmt(try c.ask(Value, "site_files", .{ path, current }), .{})}));
                 return 0;
             }
             if (recorded != null and !(native and o.@"resume")) try c.sayRolledBack(current);

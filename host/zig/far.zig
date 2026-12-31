@@ -31,7 +31,7 @@ pub const Far = struct {
 
     /// Starts it, and its top level.
     pub fn start(a: Allocator, name: []const u8, asked: ?*Raisin.Asked) !struct { *Far, Did } {
-        const own = try std.process.executablePathAlloc(files.io, a);
+        const own = try engines.ownPath(a);
         const child = try std.process.spawn(files.io, .{
             .argv = &.{ own, try std.mem.concat(a, u8, &.{ PROGRAM, name, if (asked != null) ASKED else "" }) },
             .stdin = .pipe,

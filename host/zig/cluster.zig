@@ -1028,6 +1028,7 @@ pub const Cluster = struct {
     from: []const u8 = "", // whose
     unlike: bool = false, // ... as it went on without what this one has
     other_secret: bool = false,
+    asked: std.atomic.Value(u32) = .init(0), // such requests as passBack's, passed on or from another, under way
     runs: std.atomic.Value(bool) = .init(false), // has its program started?
     prefers: []const u8 = "", // the address of the one that is to lead (with mutex)
     next_lead: []const u8 = "", // which copy is to lead instead of this one
@@ -2054,6 +2055,8 @@ pub const Cluster = struct {
     /// Has the one that leads, at `to`, answer such a request (a line), and says so to fd: not all of it, if
     /// this returns false.
     pub fn passBack(k: *Cluster, a: Allocator, to: []const u8, line: []const u8, fd: c.fd_t) !bool {
+        _ = k.asked.fetchAdd(1, .acq_rel);
+        defer _ = k.asked.fetchSub(1, .acq_rel);
         const l = try a.create(Link);
         try copies.connect(l, to, k.key, .back);
         defer _ = c.close(l.fd);
@@ -2084,6 +2087,8 @@ pub const Cluster = struct {
     }
 
     fn back(k: *Cluster, a: Allocator, l: *Link) !void {
+        _ = k.asked.fetchAdd(1, .acq_rel);
+        defer _ = k.asked.fetchSub(1, .acq_rel);
         const line = try get(l, a);
         const fd = try @import("live.zig").connect(a, k.journal) orelse return error.Closed;
         defer _ = c.close(fd);

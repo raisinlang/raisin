@@ -75,6 +75,7 @@ else
 const NO_PROMPT = "{\"error\": \"this server can't answer: a question is compiled, and a server that raisin build made has no compiler. `raisin serve` has\"}";
 
 const MAKE = "--%upgrade";
+const AT = "--%at=";
 const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
 
@@ -109,6 +110,7 @@ pub const Options = struct {
     more: std.ArrayList([]const u8) = .empty,
     on: ?On = null, // (native)
     @"resume": bool = false, // (native: this is the journal's current release, whatever began it)
+    at: []const u8 = "", // (native: the file that was started, which this one took the place of)
     given: std.ArrayList([]const u8) = .empty, // the names of all
     run: std.ArrayList([]const u8) = .empty, // what the program is run with
     all: std.ArrayList([]const u8) = .empty, // as given
@@ -120,6 +122,10 @@ pub const Options = struct {
             for ([_][]const u8{ "--templates", "--descriptor_set", "--globalreassign", "--recursion", "--starlarkcompat" }) |y| if (starts(u8, x, y)) return false; // (it is built with them)
             if (eql(u8, x, "--resume")) {
                 o.@"resume" = true;
+                return true;
+            }
+            if (after(x, AT)) |v| {
+                o.at = v;
                 return true;
             }
             if (after(x, On.OPTION)) |v| {
@@ -309,6 +315,7 @@ pub fn siteOf(a: Allocator, o: *Options) !?*const sites.Site {
 /// The file that is served, beside which the servers' file is.
 pub fn where(a: Allocator, o: *const Options) ![]const u8 {
     if (!native) return o.program;
+    if (o.at.len > 0) return o.at;
     const all = try std.process.executablePathAlloc(files.io, a);
     const here = try with(a, try files.resolve(a, "."), "/");
     return after(all, here) orelse all;
@@ -432,6 +439,7 @@ pub const Serve = struct {
     set: []const u8 = "", // the descriptor set that it was started with
     grpc: ?*Grpc = null,
     plan: ?Value = null, // serve/grpc.ray's, of the program that is to start
+    over_by: ?*live.Switch = null, // (native) what has it go over to another release now
     grpc_at: ?On.At = null, // where gRPC is served
     locked: c.fd_t = -1, // the journal's lock
     room: ?*Room = null, // on the journal's disk
@@ -623,14 +631,14 @@ pub const Serve = struct {
         const n = c.read(own, buf.ptr, buf.len);
         if (n <= 0) return error.InputOutput;
         var given = std.mem.splitScalar(u8, std.mem.trimEnd(u8, buf[0..@intCast(n)], "\x00"), 0);
-        while (given.next()) |y| try argv.append(a, try a.dupeSentinel(u8, y, 0));
+        while (given.next()) |y| if (!starts(u8, y, On.OPTION)) try argv.append(a, try a.dupeSentinel(u8, y, 0));
         try argv.append(a, null);
         var env: std.ArrayList(?[*:0]const u8) = .empty;
         var it = files.environ.iterator();
         while (it.next()) |e| if (!eql(u8, e.key_ptr.*, AGAIN)) try env.append(a, try std.fmt.allocPrintSentinel(a, "{s}={s}", .{ e.key_ptr.*, e.value_ptr.* }, 0));
         try env.append(a, try std.fmt.allocPrintSentinel(a, "{s}={f}", .{ AGAIN, std.json.fmt(x, .{}) }, 0));
         try env.append(a, null);
-        _ = c.execve(try a.dupeSentinel(u8, try std.process.executablePathAlloc(files.io, a), 0), @ptrCast(argv.items.ptr), @ptrCast(env.items.ptr));
+        _ = c.execve(try a.dupeSentinel(u8, try @import("engine.zig").ownPath(a), 0), @ptrCast(argv.items.ptr), @ptrCast(env.items.ptr));
         return error.InputOutput;
     }
 
@@ -707,7 +715,7 @@ pub const Serve = struct {
                     } else some.len;
                     if (n > 0) try s.give_(a, given, some[0..n]) else {
                         s.end();
-                        if (try k.adopt(some[0].text, given + 1)) try s.start() else try k.lacksNext(a);
+                        if (try k.adopt(some[0].text, given + 1)) try s.startNext() else try k.lacksNext(a);
                     }
                     continue;
                 }
@@ -1290,7 +1298,7 @@ pub const Serve = struct {
         }
         if (native) {
             // (a release has what it is served from in its program)
-            x.@"resume" = which != .given and try s.current(which == .recorded, null);
+            x.@"resume" = which != .given and try s.current(which == .recorded, s.listens());
             if (x.@"resume") x.run = try std.mem.concat(a, []const u8, &.{ &own, &.{ try with(a, "--journal=", o.journal), "--savestate" } });
             const more = try s.planned(&x, x.@"resume");
             if (!x.@"resume") x.run = try std.mem.concat(a, []const u8, &.{ x.run, more });
@@ -1324,6 +1332,14 @@ pub const Serve = struct {
     // Says so if the program given isn't the one that the copies run, which this one is to run too.
     fn sayOther(s: *Serve) !void {
         const a = s.a;
+        if (native) {
+            const all = try with(a, s.o.journal, ".releases");
+            const number = std.mem.trim(u8, files.read(a, try with(a, all, "/current")) catch return, " \n");
+            const theirs = files.read(a, try std.fmt.allocPrint(a, "{s}/{s}/program", .{ all, number })) catch "";
+            if (eql(u8, theirs, try files.read(a, "/proc/self/exe"))) return;
+            const journal = if (s.o.group.len > 0) s.o.journal[0..std.mem.lastIndexOf(u8, s.o.journal, ".group").?] else s.o.journal;
+            return say("the copies run release {s}, not this program: `{s} --journal={s} --upgrade`, beside one of them, has all go over to it", .{ number, try where(a, &s.o), journal });
+        }
         const more = try std.json.parseFromSliceLeaky([]const []const u8, a, try s.call("release_args", .{try s.prepare(.given)}), .{ .allocate = .alloc_always });
         _ = try s.raisin(try std.mem.concat(a, []const u8, &.{ &.{ "--which", "--copy" }, s.o.run.items, more }));
     }
@@ -1387,13 +1403,26 @@ pub const Serve = struct {
         try s.become(other orelse return always, by);
     }
 
+    // What listens by now, if it does, for what this process may go on as.
+    fn listens(s: *Serve) ?On {
+        if (s.server == null and s.grpc_at == null) return null;
+        return .{
+            .addr = if (s.server) |y| .{ .fd = y.fd, .name = y.name } else null,
+            .grpc = s.grpc_at,
+            .lock = s.locked,
+            .to = if (s.over_by) |w| w.to else null,
+            .held_at = if (s.over_by) |w| w.held_at orelse 0 else 0,
+            .status = if (s.over_by) |w| w.status else 0,
+        };
+    }
+
     // Goes on as that program, another release of this one, with the same options.
     fn become(s: *Serve, bytes: []const u8, by: ?On) !noreturn {
         const a = s.a;
         const o = &s.o;
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.appendSlice(a, &.{ o.program, try with(a, "--journal=", o.journal), "--resume" });
-        for (o.all.items) |x| if (!eql(u8, x, "--resume") and !eql(u8, x, "--replay") and !starts(u8, x, "--journal=") and !starts(u8, x, On.OPTION)) try argv.append(a, x);
+        try argv.appendSlice(a, &.{ o.program, try with(a, "--journal=", o.journal), "--resume", try with(a, AT, try where(a, o)) });
+        for (o.all.items) |x| if (!eql(u8, x, "--resume") and !eql(u8, x, "--replay") and !starts(u8, x, AT) and !starts(u8, x, "--journal=") and !starts(u8, x, On.OPTION)) try argv.append(a, x);
         if (by orelse o.on) |on| {
             for ([_]?c.fd_t{ if (on.addr) |y| y.fd else null, if (on.grpc) |y| y.fd else null, on.lock, on.to }) |fd| if (fd) |x| {
                 _ = c.fcntl(x, c.F.SETFD, @as(c_int, 0));
@@ -1985,10 +2014,11 @@ pub const Serve = struct {
         var u = asked;
         {
             const process = try s.makes(a, u, MAKE ++ "=key", &.{"--copy"});
-            const got = try std.process.run(a, files.io, .{ .argv = try std.mem.concat(a, []const u8, &.{ &.{try std.process.executablePathAlloc(files.io, a)}, process.args }) });
+            const got = try std.process.run(a, files.io, .{ .argv = try std.mem.concat(a, []const u8, &.{ &.{process.program orelse try std.process.executablePathAlloc(files.io, a)}, process.args }) });
             if (got.term != .exited or got.term.exited != 0) return s.failed("{s}\nNot upgraded: the copies of the server go on as before.", .{std.mem.trim(u8, got.stderr, "\n")});
             u.key = std.mem.trim(u8, got.stdout, " \n");
             u.asked = if (s.cluster) |k| k.address else "";
+            if (native) return std.fmt.allocPrint(a, "--upgrade {f}", .{std.json.fmt(u, .{})}); // (its file is at the same place there)
             // (the files that this server was started with: those of the other one)
             const here = try s.named(a, u);
             if (eql(u8, here.program, s.o.program)) u.program = "";
@@ -2046,6 +2076,27 @@ pub const Serve = struct {
         try k.copyNext();
     }
 
+    // Until whoever asked by another copy, or asked that by this one, has the answer; or that long.
+    fn told(s: *Serve, ms: i64) void {
+        const until = h2.clock() + ms;
+        while (s.cluster.?.asked.load(.acquire) > 0 and h2.clock() < until) pause(5);
+    }
+
+    // A copy that doesn't lead goes over to the release that all agreed on.
+    fn startNext(s: *Serve) !void {
+        if (!native) return s.start();
+        // (as another process: requests that it still passes on have little time)
+        const until = h2.clock() + 300;
+        if (s.grpc) |g| g.hold(until);
+        if (s.server) |w| w.hold(300);
+        defer {
+            if (s.server) |w| w.bell.end();
+            if (s.grpc) |g| if (g.server) |*y| y.bell.end();
+        }
+        s.told(5000);
+        try s.start();
+    }
+
     // All copies go on from what was made.
     fn goOver(s: *Serve, w: *live.Switch) !void {
         const k = s.cluster.?;
@@ -2058,6 +2109,17 @@ pub const Serve = struct {
         s.end();
         s.leading = false;
         if (!try k.adopt(got.id, got.n)) return s.failed("{s} hasn't got the release that all copies agreed on", .{k.address});
+        const goes_on = "The copies of the server go on from there.\n";
+        if (native) {
+            w.say(goes_on, .{});
+            // (what another copy passed on ends with this process)
+            if (live.isOwn(w.to)) {
+                live.tell(w.a, w.to, "\x00{d}\n", .{w.status});
+                _ = c.shutdown(w.to, c.SHUT.WR);
+                s.told(2000);
+            } else s.over_by = w;
+        }
+        defer s.over_by = null;
         try s.begin(try s.prepare(.recorded));
         try s.attach();
         // (it leads as before, if it still does: calls to other systems, and what clients wait for, go on)
@@ -2068,7 +2130,7 @@ pub const Serve = struct {
             _ = s.call("lead", .{}) catch |e| if (!s.mends) return e;
         }
         if (s.grpc) |g| if (!s.mends) g.setup(s.plan.?, false) catch |e| if (!s.mends) return e;
-        w.say("The copies of the server go on from there.\n", .{});
+        if (!native) w.say(goes_on, .{});
     }
 
     fn again(x: *live.Server, _: Allocator, w: *live.Switch, done: bool) anyerror!void {
@@ -2087,14 +2149,9 @@ pub const Serve = struct {
                 x.why = s.why;
                 say("{s}", .{s.why});
             }
-            _ = try s.current(true, .{
-                .addr = if (s.server) |y| .{ .fd = y.fd, .name = y.name } else null,
-                .grpc = s.grpc_at,
-                .lock = s.locked,
-                .to = w.to,
-                .held_at = w.held_at.?,
-                .status = w.status,
-            });
+            s.over_by = w;
+            defer s.over_by = null;
+            _ = try s.current(true, s.listens());
             // (it is this one, which goes on below)
         }
         if (!native and done and what == .upgrade) try s.isNow(what.upgrade);

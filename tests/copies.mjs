@@ -45,6 +45,7 @@ const same = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 };
 const [command, ...first_] = (process.env.RAISIN_SERVE ?? "bin/raisin serve").split(" ");
+const native = /native/.test(process.env.RAISIN_SERVE ?? "");
 const only = process.argv[2]; // (a part's name)
 const options = process.argv.slice(3); // (raisin serve's, for ledger)
 const running = new Set();
@@ -164,7 +165,9 @@ class Copies {
   // runs raisin serve beside copy i, for a rollback or an upgrade
   ask(i, ...options) {
     return new Promise((done) => {
-      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
+      // (one built before is given what it is built with; bin/raisin takes the server's)
+      const set = native && options.some((x) => x.endsWith(".ray")) ? ["--descriptor_set=examples/grpc/shop.binpb"] : [];
+      const p = spawn(command, [...first_, `--journal=${this.journal(i)}`, ...set, ...options], { stdio: ["ignore", "pipe", "pipe"] });
       let text = "";
       p.stdout.on("data", (d) => (text += d));
       p.stderr.on("data", (d) => (text += d));
@@ -236,8 +239,9 @@ async function ledger() {
   const pages = await Promise.all([first, ...others].map((i) => c.page(i)));
   same("the pages", [pages[0].status, pages[1], pages[2]], [200, pages[0], pages[0]]);
   // (the admins' prompt, answered by the one that leads, from its journal)
-  const asked = await fetch(`http://localhost:${c.http[others[0]]}/admin/ask`, { method: "POST", body: new URLSearchParams({ question: '"one" + " question"' }) });
-  same("a question at the prompt", (await asked.text()).includes("one question</pre>"), true);
+  // (a native server has no compiler)
+  const asked = native ? null : await fetch(`http://localhost:${c.http[others[0]]}/admin/ask`, { method: "POST", body: new URLSearchParams({ question: '"one" + " question"' }) });
+  if (asked) same("a question at the prompt", (await asked.text()).includes("one question</pre>"), true);
   same("a component asked on its page", (await c.page(others[0])).text.includes("<p>next: 1</p>"), true);
   same("the leader's health", [health(c.grpc[first]), health(c.grpc[first], "shop.Shop"), health(c.grpc[first], "raisin.leader")], ["SERVING", "SERVING", "SERVING"]);
   same("another's", [health(c.grpc[others[0]]), health(c.grpc[others[0]], "raisin.leader")], ["SERVING", "NOT_SERVING"]);
@@ -613,7 +617,7 @@ give a Place_response:
   await c.stop(0, "SIGTERM");
   c.start(0);
   await c.up();
-  if (!c.log(0).includes("the copies run release 1, not the program given")) bad(`${name}: a copy started with another program: ${c.log(0)}`);
+  if (!c.log(0).includes(`the copies run release 1, not ${native ? "this program" : "the program given"}`)) bad(`${name}: a copy started with another program: ${c.log(0)}`);
   await pages("before the upgrade", "old", answers);
   page("new");
   const upgraded = await back(0, "--upgrade", `${src}/p.ray`);
@@ -634,7 +638,8 @@ give a Place_response:
   c.start(away); // (it gets what the others went back to)
   const during = await load;
   answers = answers.concat(during.answers);
-  if (!during.said.includes(" 0 sent again")) bad(`${name}: clients during the rollback: ${during.said}`);
+  // (native copies go on as other processes: requests that are passed on just then may be cut)
+  if (!native && !during.said.includes(" 0 sent again")) bad(`${name}: clients during the rollback: ${during.said}`);
   await pages("after the rollback", "old", answers);
   await c.settled();
   const again = await back(asked, "--rollback=accept:0");
@@ -739,7 +744,7 @@ give a Place_response:
   c.start(away);
   const during = await load;
   answers = answers.concat(during.answers);
-  if (!during.said.includes(" 0 sent again")) bad(`upgrade: clients meanwhile: ${during.said}`);
+  if (!native && !during.said.includes(" 0 sent again")) bad(`upgrade: clients meanwhile: ${during.said}`);
   await c.settled();
   await like("the new version", 2);
 

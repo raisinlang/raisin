@@ -11,6 +11,8 @@ for x in "$@"; do
     --templates=*) templates=${x#*=}; build="$build $x" ;;
     --descriptor_set=*|--globalreassign|--recursion|--starlarkcompat) build="$build $x" ;;
     --journal=*) journal=$x ;;
+    # (what asks the servers of a cluster, and needs no program)
+    --servers|--load|--balance=now|--divide=*|--remove=*|--failover*) exec "$root/bin/raisin" serve "$@" ;;
     --*) ;;
     *) file=$x ;;
   esac

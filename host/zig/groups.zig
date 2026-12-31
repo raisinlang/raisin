@@ -570,7 +570,6 @@ pub const Front = struct {
                 x.waits += 1;
             }
             f.unlock();
-            for (some.items) |q| std.debug.print("DBG resends {s} to {d} epoch={any} live={d}\n", .{ if (x.data.len > 12) x.data[4..12] else "", q.g.number, q.epoch, l.live() }); // DBG
             for (some.items) |q| f.calls_(q);
         }
     }
@@ -811,7 +810,7 @@ pub const Front = struct {
     pub fn startGroup(f: *Front, a: Allocator, g: *Group, root: u32, of: u32, more: []const []const u8, pass: []const []const u8) !void {
         if (f.room) |r| r.arrives();
         var argv: std.ArrayList([]const u8) = .empty;
-        try argv.append(a, try std.process.executablePathAlloc(files.io, a));
+        try argv.append(a, try engines.ownPath(a));
         if (!native) try argv.append(a, "serve");
         try argv.appendSlice(a, &.{try std.fmt.allocPrint(a, "{s}{d}:{d}/{d}", .{ GROUP, g.number, root, of }) });
         try argv.appendSlice(a, more);
@@ -1052,7 +1051,6 @@ pub const Front = struct {
         f.unlock();
         if (!m.streaming) _ = f.busy.fetchAdd(1, .acq_rel);
         s.owner = x;
-        for (parts) |p| std.debug.print("DBG passOn {s} to {d} epoch={any} live={d}\n", .{ if (data.len > 12) data[4..12] else "", p.g.number, p.epoch, l.live() }); // DBG
         for (parts) |p| f.calls_(p);
     }
 
