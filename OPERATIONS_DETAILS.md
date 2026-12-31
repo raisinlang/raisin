@@ -161,7 +161,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--backups=N` | `2` | how many servers back up the one that leads, `0` to `4`. For all servers, from any one of them |
-| `--balance=on\|off` | `on` | whether work moves to servers that have room, once a night, and at once when a disk or the memory is low ([Moving work by itself](EXTENSIONS.md#moving-work-by-itself)). For all servers. `raisin serve --balance=now PROGRAM` makes the night's change now |
+| `--balance=on\|off` | `on` | whether work moves to servers that have room, or a busy group is divided, once a night, and work moves at once when a disk or the memory is low ([Moving work by itself](EXTENSIONS.md#moving-work-by-itself)). For all servers. `raisin serve --balance=now PROGRAM` makes the night's change now |
 | `--replace-after=DURATION` | `5m` | how long a server with a copy may be away until another gets one in its place, or `off`. For all servers, from any one of them |
 | `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 | `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
@@ -194,7 +194,9 @@ leads it if the one that does fails, and the other servers' groups don't notice.
 
 - **How many servers it takes.** Each group's program runs on two servers, and a third only keeps its journal. So three servers have about 1.5 times the room of one, four twice.
 - `--groups=N` (one for each of the first server's cores otherwise, but at least 8) is only for the first server, the first
-  time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be.
+  time. No more servers than that can lead, so choose two or three for each server that there may one day be.
+- **A group that is too busy for one core** is divided in two by the cluster itself, at night. `raisin serve --divide=3 order.ray` divides group 3 now, while events come
+  ([details](EXTENSIONS.md#dividing-a-group)). What was divided can't be joined again.
 - A server that joins gets its share, two groups at a time, while all go on.
 - **A server with groups can become the first of a cluster:** start it again with `--join` added. One without `--independent-by` can't be split later.
 - **To add a key** ([when](#adding-a-key)), start one of the servers again with the longer `--independent-by`. The others take it in while they run.
@@ -300,7 +302,7 @@ One server uses little more than one core, unless told otherwise.
 | `--readers=N` | pages: N more threads answer them. One less than the machine's cores is a good number if most requests are for pages |
 | `--independent-by=FIELD` | a program that can be [split by a field](#choosing-the-field-to-split-by). The whole program is run once for each group of the field's values, with that group's events only |
 
-- `--groups=N` says how many groups there are, one for each core otherwise. It can't change later.
+- `--groups=N` says how many groups there are, one for each core otherwise. Only a cluster (`--join`) can get more later.
 - **Memory:** each group takes about as much as the program alone: about 500 MB for a busy one like
   [the exchange](examples/exchange).
 - The events of a server that began without `--independent-by` can't be split later.
@@ -357,7 +359,7 @@ It shows the last seven days, for one server or, asked on any of its machines, a
 | What you see | What helps |
 | --- | --- |
 | One group is near 100% `in bursts`, and the server has no `--independent-by` | [Split it by a field](#choosing-the-field-to-split-by): each group has a core of its own |
-| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups, which only a server that begins anew can have |
+| All groups are near 100% `in bursts`, and the servers' cores aren't all in use | More groups. A cluster divides the busiest one each night, and `--divide=K` does it now ([details](EXTENSIONS.md#dividing-a-group)). A server without `--join` can be started again with it |
 | `cores in bursts` is near all the cores | Another server, or one with more cores. If `of others` is high, move the other programs away |
 | One of the `busiest keys` has most of its group's events | A finer field: nothing divides one value of a key |
 | `for the related key` is most of the busy time | `--spread`: [the related key](EXTENSIONS.md#groups) |

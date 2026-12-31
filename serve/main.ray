@@ -9,7 +9,7 @@
 
 load("../system/host.ray", "entry")
 load("serve.ray", "answered", "exchange", "follow", "handle", "lead", "part", "release_args", "said_text", "start", "taken", "tell_all", "tick")
-load("grpc.ray", "after", "forget", "many", "now", "plan", "reply", "request", "setup", "waiting")
+load("grpc.ray", "after", "calls", "forget", "many", "now", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
     """start(config): the server's state, kept. (Another program in place
@@ -74,6 +74,9 @@ def _plan(state, path, methods, targets, templates):
 def _setup(state, p):
     return setup(state["server"], p, state["waiting"]), ""
 
+def _calls(state):
+    return calls(state["server"]), ""
+
 def _request(state, m, fields):
     """request(server, m, fields), and what it did: after(server)."""
     answer = request(state["server"], m, fields) ?? None
@@ -119,6 +122,7 @@ FUNCTIONS = {
     "lead": _lead,
     "grpc.plan": _plan,
     "grpc.setup": _setup,
+    "grpc.calls": _calls,
     "grpc.request": _request,
     "grpc.now": _now,
     "grpc.many": _many,

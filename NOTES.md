@@ -2587,6 +2587,14 @@ and that asks the cluster for one move at a time.
 - A lead moves by being handed over, and with groups the copies did that by themselves only for evenness. The plan now says who is wanted (`wants`), also for a program without groups.
 - tests/moves.ray tries 300 made-up clusters with 10,000 steps: every group keeps its copies all the way, and nothing goes back and forth.
 
+**Dividing a group** (`--divide=K`), the last that Go had.
+
+- Go's new group had a log of its own from the start, and its leader pulled the other's lines and proposed them again. Here the new group's copies are first copies of the other
+  group without a vote, so what a copy that joins does was all there: snapshots, catching up, the order of lines. At the line that divides, each begins a log whose base is that line.
+- Each of them does that alone, at the same line, so nobody leads the new group at that moment. Waiting for the usual silence held its requests up for 2 s and more. Now the first of the
+  copies asks for votes almost at once if its log is new and it has heard of no leader, and they wait well under a second.
+- Its copies are all chosen when it begins. When they came one after the other, evenly shared, a division took twice as long.
+
 ## A process that stays (December 2026)
 
 Most of a test's time was the compiler and the checker starting cold: V8 compiles their functions anew in each process. `bin/raisin stay SOCKET` (host/zig/stay.zig) has both loaded and warm, and runs each

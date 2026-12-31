@@ -12,10 +12,15 @@
 #             balancing moves them, which knows how busy they are
 #   moves     the changes that balancing made (moves.ray)
 #   groups    [{"copies": addresses, the first is to lead, the second to run the program too, the rest only to keep the journal; "founded": whether its first copy was there}]
+#   divisions of groups, in order (EXTENSIONS.md, "Dividing a group"): the last of groups are the new ones. {"of", "new": the numbers of the
+#             group and of the one that gets half of it, "at": another number for each, "goes", "stays": the keys that go or stay, whatever their hash
+#             says, "only": the value of the related key of which half goes, or "": of everything, "named": 1 if there are several independent keys, "going": whether the group may be
+#             told to divide, or was, "done": whether requests go to the new one}
+#   undivided why the last one that was called off was, or ""
 #
 # reports: {address: {"cores": n, "run": another number each time that it is started, "has": {group's number, as text: the addresses of those that have it by
-# now, the one that leads first}, "keeps": {group's number: those of them that only keep the journal}}}, of those that are there: "has" and "keeps"
-# are of the groups that this server leads.
+# now, the one that leads first}, "keeps": {group's number: those of them that only keep the journal}, "half": {group's number: what the new half of a group says of its division: "level AT", "divided AT" or
+# "undivided AT why"}}}, of those that are there: "has", "keeps" and "half" are of the groups that this server leads.
 
 load("moves.ray", "moved")
 load("placing.ray", "next_place")
@@ -36,6 +41,43 @@ def _keeps(reports, k):
 
 def _is_settled(group, has, keeps):
     return group["founded"] and has[:1] == group["copies"][:1] and sorted(has) == sorted(group["copies"]) and sorted(keeps) == sorted(group["copies"][2:])
+
+def _pending(state):
+    """The division that isn't done yet, or None: there is one at a time."""
+    d = state["divisions"][-1:]
+    return d[0] if d and not d[0]["done"] else None
+
+def _with_division(state, d):
+    return dict(state, divisions = state["divisions"][:-1] + [d])
+
+def _undivided(state, d, why):
+    """The list without the division that isn't done."""
+    moves = state["moves"]
+    if moves and moves[-1]["kind"] == "half":
+        moves = moves[:-1] + [dict(moves[-1], then = "it was called off: " + why)]
+    return dict(state, divisions = state["divisions"][:-1], groups = state["groups"][:-1], moves = moves, undivided = "group %d isn't divided: %s" % (d["of"], why))
+
+def _halved(state, reports, d, lost):
+    """The list once the division d is further, or None."""
+    k = d["new"] - 1
+    g = state["groups"][k]
+    first = g["copies"][0]
+    if not g["founded"] and first not in reports:
+        return _undivided(state, d, first + ", which was to have the other half first, went away")
+    for r in reports.values():
+        what, _, rest = r["half"].get(str(d["new"]), "").partition(" ")
+        at, _, why = rest.partition(" ")
+        if at != str(d["at"]):
+            continue
+        if what == "divided":
+            return _with_division(state, dict(d, going = True, done = True))
+        if what == "undivided":
+            return _undivided(state, d, why)
+        # (from here on it can't be called off: so its copies are to be there)
+        there = len([s for s in state["servers"] if not s["leaving"] and s["address"] not in lost])
+        if what == "level" and not d["going"] and _is_quiet(state, reports, k) and len(g["copies"]) >= min(there, copies_wanted(state)) and _is_quiet(state, reports, d["of"] - 1):
+            return _with_division(state, dict(d, going = True))
+    return None
 
 def copies_wanted(state):
     return max(1, min(len([s for s in state["servers"] if not s["leaving"]]), state["backups"] + 1))
@@ -64,8 +106,13 @@ def next_list(state, members, reports, lost, calm):
     for k, g in enumerate(state["groups"]):
         if not g["founded"] and has[k]:
             return _with_group(state, k, dict(g, founded = True)), ""
+    d = _pending(state)
+    halved = _halved(state, reports, d, lost) if d is not None else None
+    if halved is not None:
+        return halved, ""
     stay = [s["address"] for s in servers if not s["leaving"]]
     if calm and stay:
+        # (while a group is divided nothing else moves that needn't)
         settled, stuck, quiet = [], [], True
         for k, g in enumerate(state["groups"]):
             # (one that loses a server that goes needn't be settled first, nor one whose others all have it when one is
@@ -78,11 +125,11 @@ def next_list(state, members, reports, lost, calm):
             stuck.append([s for s in g["copies"] if s not in reports] != [])
         cores = {s["address"]: s["cores"] or 1 for s in servers}
         alive = [s for s in stay if s in reports]
-        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores, [s["address"] for s in servers if s["rests"]], [s for s in stay if s in lost], state["evens"])
+        to = next_place([g["copies"] for g in state["groups"]], settled, stuck, stay, alive, copies_wanted(state), cores, [s["address"] for s in servers if s["rests"]], [s for s in stay if s in lost], state["evens"] and d is None)
         if to is not None:
             k, copies = to
             return dict(_with_group(state, k, dict(state["groups"][k], copies = copies)), evens = True), ""
-        if state["evens"] and quiet and len(alive) == len(servers) and not [s for s in servers if s["rests"]]:
+        if state["evens"] and d is None and quiet and len(alive) == len(servers) and not [s for s in servers if s["rests"]]:
             return dict(state, evens = False), ""
     for s in servers:
         if s["leaving"] and len(servers) > 1:
@@ -114,6 +161,49 @@ def _move(state, reports, asked):
         return state, "nothing can be moved now: groups are on the way to other servers"
     return _with_group(new, k, dict(state["groups"][k], copies = asked["copies"])), ""
 
+MOST = 1000  # how many groups there can be
+
+def _may_divide(state, reports, half):
+    """Why group half["of"] can't be divided so, or ""."""
+    n, d = len(state["groups"]), _pending(state)
+    if half["of"] < 1 or half["of"] > n:
+        return "there is no group %d: the servers have %d" % (half["of"], n)
+    if [1 for r in reports.values() if r["changing"]]:
+        return "the program is being upgraded or rolled back: ask again once that is done"
+    if d is not None:
+        return "group %d is being divided: one at a time" % d["of"]
+    if n >= MOST:
+        return "the servers have %d groups, the most there can be" % n
+    if half["only"] != "" and not half["spreads"]:
+        return "a value of the related key can only have more groups with --spread"
+    return ""
+
+def _divide(state, reports, half):
+    """The list with a division more, and why not, or ""."""
+    why = _may_divide(state, reports, half)
+    if why != "" or half["check"]:
+        return state, why
+    can = [s for s in state["servers"] if s["address"] in reports and not s["leaving"] and not s["rests"]]
+    # (the one that would lead the fewest for its cores)
+    leads = {s["address"]: len([1 for g in state["groups"] if g["copies"][0] == s["address"]]) for s in can}
+    best = sorted(can, key = lambda s: (leads[s["address"]] + 1) / (s["cores"] or 1))[:1]
+    if not best:
+        return state, "no server can have another group now"
+    of, new = half["of"], len(state["groups"]) + 1
+    m = half["change"]
+    m = dict(m, gets = best[0]["address"]) if m is not None else None
+    if m is None:
+        what = "group %d is divided, by hand: group %d gets half of %s" % (of, new, half["only"] or "it")
+        m = {"at": half["when"], "group": of, "kind": "half", "gives": state["groups"][of - 1]["copies"][0], "gets": best[0]["address"], "what": what, "reason": "", "then": "", "back": False}
+    d = {"of": of, "new": new, "at": half["at"], "goes": half["goes"], "stays": half["stays"], "only": half["only"], "named": half["named"], "going": False, "done": False}
+    # (all its copies at once, as each has to get what the group has)
+    copies = [best[0]["address"]]
+    has = {s["address"]: len([1 for g in state["groups"] if s["address"] in g["copies"]]) for s in state["servers"]}
+    more = [s for s in state["servers"] if s["address"] in reports and not s["leaving"] and s["address"] != copies[0]]
+    copies += [s["address"] for s in sorted(more, key = lambda s: (has[s["address"]] + 1) / (s["cores"] or 1))][:copies_wanted(state) - 1]
+    moves = moved(state["moves"], {"change": m, "judged": half["judged"], "was": [], "copies": []})
+    return dict(state, divisions = state["divisions"] + [d], undivided = "", moves = moves, groups = state["groups"] + [{"copies": copies, "founded": False}]), ""
+
 def _without(state, reports, server):
     """Why the groups that a server has can't go on without it, or ""."""
     for k, g in enumerate(state["groups"]):
@@ -125,10 +215,16 @@ def _without(state, reports, server):
             return "group %d can't" % (k + 1)
     return ""
 
-def asked_list(state, reports, what, value, n, was = "", move = None):
-    """The list once somebody asked for that, and why not, or "". move: of moves.ray, or None."""
+def asked_list(state, reports, what, value, n, was = "", move = None, half = None):
+    """The list once somebody asked for that, and why not, or "". move: of moves.ray, or None.
+    half: how a group is to be divided, or None: of, goes, stays, only and named as in divisions, "spreads": are there several groups for a value of the related
+    key, "check": is only asked whether it can be, "at": a number for it, "when": the time in s, "change", "judged": as in moves.ray."""
     if what == "balance":
         return dict(state, balance = n > 0), ""
+    if what == "divide" and half is None:  # (balancing asked for it, and that is why not)
+        return dict(state, undivided = value), ""
+    if half is not None:
+        return _divide(state, reports, half)
     if move is not None:
         return _move(state, reports, move)
     if what == "without":
@@ -187,6 +283,13 @@ def list_text(state, reports, options, since):
         replaced = ", others get what it has %s after" % _long(state["replace_after"]) if spare and state["replace_after"] > 0 and [g for g in groups if a in g["copies"]] else ""
         how = ("  away" + since.get(a, "") + replaced if a not in reports else "") + ("  leads nothing until it is started again" if s["rests"] else "") + ("  leaving" if s["leaving"] else "")
         lines.append("%s  leads %s  backs up %s%s%s" % (a, _said(leads), _said(backs), "  keeps the journal of " + _said(keeps) if keeps else "", how))
+    for d in state["divisions"]:
+        if not d["done"]:
+            lines.append("group %d is being divided: group %d gets half of %s" % (d["of"], d["new"], d["only"] or "it"))
+        elif d["only"] != "":
+            lines.append("group %d has half of what group %d had of %s" % (d["new"], d["of"], d["only"]))
+        else:
+            lines.append("group %d has half of what was group %d's" % (d["new"], d["of"]))
     moving = [k for k in of if has[k] and ([s for s in groups[k]["copies"] if s in reports and s not in has[k]] or [s for s in has[k] if s not in groups[k]["copies"]])]
     if moving:
         lines.append("on the way to other servers: groups " + _said(moving))

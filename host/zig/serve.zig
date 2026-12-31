@@ -35,6 +35,8 @@ const Checks = @import("checks.zig").Checks;
 const pages = @import("pages.zig");
 const Readers = @import("readers.zig").Readers;
 const groups = @import("groups.zig");
+const divide = @import("divide.zig");
+const Keys = @import("keys.zig").Keys;
 
 const Allocator = std.mem.Allocator;
 const Value = std.json.Value;
@@ -61,7 +63,7 @@ else
     \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
     \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--balance=on|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
-    \\       raisin serve --servers|--load|--balance=now|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
+    \\       raisin serve --servers|--load|--balance=now|--divide=K[,VALUE]|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -95,6 +97,8 @@ pub const Options = struct {
     calls: bool = false, // though it plays
     readers: u32 = 0,
     group: []const u8 = "", // K/N: it is one of those that groups.zig starts
+    epoch: u32 = 0, // the last division of that group, as the server in front knows it
+    split: []const u8 = "", // how the events are split (keys.zig)
     related: []const u8 = "", // ... the methods whose requests name only the --related-by field, with a comma after each
     grpc: []const u8 = "",
     targets: std.ArrayList([]const u8) = .empty,
@@ -148,9 +152,16 @@ pub const Options = struct {
             o.related = v;
         } else if (after(x, groups.GROUP)) |v| {
             if (native) return false;
-            o.group = v;
-            o.among.group = std.fmt.parseInt(u16, v[0 .. std.mem.indexOfScalar(u8, v, '/') orelse v.len], 10) catch return false;
-            try o.run.append(a, try with(a, "--keys=", v));
+            const colon = std.mem.indexOfScalar(u8, v, ':') orelse return false;
+            o.group = v[colon + 1 ..];
+            o.among.group = std.fmt.parseInt(u16, v[0..colon], 10) catch return false;
+            try o.run.append(a, try with(a, "--keys=", o.group));
+        } else if (after(x, "--%half=")) |v| {
+            o.among.half = std.fmt.parseInt(u16, v, 10) catch return false;
+        } else if (after(x, "--%epoch=")) |v| {
+            o.epoch = std.fmt.parseInt(u32, v, 10) catch return false;
+        } else if (after(x, "--%split=")) |v| {
+            o.split = v;
         } else if (!native and try o.takeServers(a, x)) {} else if (eql(u8, x, "--mode=play") or eql(u8, x, "--mode=releasable") or eql(u8, x, "--mode=safe") or eql(u8, x, "--replay") or eql(u8, x, "--release")) {
             o.release = o.release or eql(u8, x, "--release");
             o.play = o.play or eql(u8, x, "--mode=play");
@@ -217,6 +228,10 @@ pub const Options = struct {
             y.balances = .now;
         } else if (after(x, balance.STARTED)) |v| {
             y.balances = std.meta.stringToEnum(balance.When, v) orelse return false;
+        } else if (after(x, "--divide=")) |v| {
+            y.divide = v;
+            const n = std.fmt.parseInt(u32, v[0 .. std.mem.indexOfScalar(u8, v, ',') orelse v.len], 10) catch return false;
+            return n > 0;
         } else if (eql(u8, x, "--load")) {
             y.load = true;
         } else return false;
@@ -237,7 +252,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{"--divide"} ++ (if (native) [_][]const u8{ "--balance", "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
+const LACKS = (if (native) [_][]const u8{ "--divide", "--balance", "--load", "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
@@ -271,7 +286,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, USAGE);
         return 2;
     }
-    if (!native and (o.among.servers or o.among.load or o.among.balances != null or o.among.remove.len > 0 or o.among.failover != null)) {
+    if (!native and (o.among.servers or o.among.load or o.among.balances != null or o.among.divide.len > 0 or o.among.remove.len > 0 or o.among.failover != null)) {
         const journal = if (o.journal.len > 0) o.journal else try with(a, if (std.mem.endsWith(u8, o.program, ".ray")) o.program[0 .. o.program.len - ".ray".len] else o.program, ".journal");
         if (o.among.load and !try clusters.knows(a, o.among, o.program)) return load.reportOf(a, journal);
         return clusters.command(a, o.among, o.program, journal);
@@ -367,7 +382,7 @@ pub fn build(a: Allocator, args: []const [:0]const u8, output: ?[]const u8) !i32
 
 /// What the thread of the program is to do; it is of the one who asks, who waits.
 const Job = struct {
-    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand, spare, part, said },
+    kind: enum { page, answered, tick, stop, held, grpc, agreed, pack, hand, spare, part, said, divides, divide },
     held: *live.Switch = undefined,
     a: Allocator = gpa,
     request: Page = undefined,
@@ -379,6 +394,8 @@ const Job = struct {
     elsewhere: bool = false, // another copy of the server is to answer
     asks: ?[]const u8 = null, // a question at the prompt, in place of an answer
     text: []const u8 = "", // of part and said: what is asked
+    epoch: ?u32 = null, // what whoever asks knows of the group's divisions
+    halves: clusters.Halves = .{}, // of divides and divide: what comes of it
     moment: Readers.Moment = .{}, // of said: when that counts
     got: ?[]const u8 = null, // ... and what came of it
     done: std.Io.Event = .unset,
@@ -424,18 +441,110 @@ pub const Serve = struct {
 
     // of several copies of the server (cluster.zig)
     cluster: ?*Cluster = null,
-    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed, .spare = spare, .hands = handsOver, .noted = noted_ },
+    clustered: clusters.Work = .{ .changed = changed, .pack = pack, .dies = dies, .page = pageOf, .removed = removed, .spare = spare, .hands = handsOver, .noted = noted_, .divides = divides, .splits = splits },
     checks: Checks = .{ .every = 1000 },
     leading: bool = false, // does the program take events here?
     led: u64 = 0, // the first entry of this copy as leader
     mends: bool = false, // is the program to start again from the journal, as it had events that don't count?
     seen: u64 = 0, // while the program doesn't run: up to which entry it was seen what they are
+    epoch: u32 = 0, // the last division that the program had
+    split: []const u8 = "", // how the events are split (with mutex)
+    owned: []const u8 = "", // the last line about that that the program had
+    owned_of: []const u8 = "", // ... of which text
+    forked: bool = false, // was it a shadow until now?
     agrees: Job = .{ .kind = .agreed },
     agrees_noted: bool = false, // is that among jobs? (with mutex)
 
     fn failed(s: *Serve, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
         s.why = try std.fmt.allocPrint(s.a, f, args);
         return error.Failed;
+    }
+
+    // ---- a group that is divided (divide.zig)
+
+    fn divides(w: *clusters.Work, a: Allocator, how: []const u8, really: bool) anyerror!clusters.Halves {
+        const s = atWork(w);
+        var j = Job{ .kind = if (really) .divide else .divides, .a = a, .text = how };
+        try s.do(&j);
+        if (j.elsewhere) return .{ .elsewhere = true };
+        return j.halves;
+    }
+
+    // Whether the program can be, or that it is. Which it wasn't, if this returns an error, but for the copy that leads next.
+    fn halve(s: *Serve, j: *Job) !void {
+        if (!s.leading or s.mends) {
+            j.elsewhere = true;
+            return;
+        }
+        s.afterwards();
+        const a = j.a;
+        const x = try std.json.parseFromSliceLeaky(divide.Split, a, j.text, .{ .ignore_unknown_fields = true });
+        if (x.new <= s.epoch) return;
+        _ = try s.call("said", .{try x.text(a, ".divides ", 0)});
+        var lines = std.mem.splitScalar(u8, s.ray.body, '\n');
+        while (lines.next()) |l| {
+            if (after(l, "%undivided ")) |why| j.halves.why = try a.dupe(u8, std.mem.trim(u8, why, " "));
+            if (after(l, "%divides ")) |n| j.halves.text = try a.dupe(u8, std.mem.trim(u8, n, " "));
+        }
+        if (j.halves.why.len > 0 or j.halves.text.len == 0) {
+            if (j.halves.why.len == 0) j.halves.why = "the program can't say whether it can be";
+            return;
+        }
+        if (j.kind == .divides) return;
+        const own = s.cluster.?.address;
+        divide.at_("going", own);
+        const began_ = files.now();
+        // (--readers may have it before the call is over)
+        s.cluster.?.epoch.store(x.new, .release);
+        errdefer s.cluster.?.epoch.store(s.epoch, .release);
+        _ = try s.call("line", .{try x.text(a, divide.LINE, 0)});
+        try s.halved(&x);
+        if (s.grpc) |g| g.after();
+        say("group {d} has half of it from now on (it took {d} ms to drop that)", .{ x.new, @divFloor(files.now() - began_, std.time.ns_per_ms) });
+        divide.at_("divided", own);
+    }
+
+    // The program was given that line.
+    fn halved(s: *Serve, x: *const divide.Split) !void {
+        s.epoch = @max(s.epoch, x.new);
+        s.cluster.?.epoch.store(s.epoch, .release);
+        if (s.grpc) |g| try g.apart(x, s.keysNow());
+    }
+
+    /// Does whoever asks not know yet that the group was divided?
+    pub fn isStale(s: *const Serve, epoch: ?u32) bool {
+        return if (epoch) |n| if (s.cluster) |k| n < k.epoch.load(.acquire) else false else false;
+    }
+
+    fn splits(w: *clusters.Work, text: []const u8) void {
+        const s = atWork(w);
+        {
+            s.mutex.lockUncancelable(files.io);
+            defer s.mutex.unlock(files.io);
+            if (eql(u8, text, s.split)) return;
+            s.split = gpa.dupe(u8, text) catch return; // (seldom)
+        }
+        changed(w);
+    }
+
+    fn keysNow(s: *Serve) ?*const Keys {
+        s.mutex.lockUncancelable(files.io);
+        const text = s.split;
+        s.mutex.unlock(files.io);
+        if (text.len == 0) return null;
+        var why: []const u8 = "";
+        return Keys.of(s.a, text, if (s.grpc) |g| g.pool.methods else &.{}, &why) catch null;
+    }
+
+    // Tells the program by which keys the groups go, if it wasn't told so.
+    fn ownsNow(s: *Serve) !void {
+        if (s.split.ptr == s.owned_of.ptr or s.cluster.?.shadows()) return;
+        s.owned_of = s.split;
+        const k = s.keysNow() orelse return;
+        const line = try divide.owns(s.a, k);
+        if (eql(u8, line, s.owned)) return;
+        _ = try s.call("line", .{line});
+        s.owned = line;
     }
 
     // ---- one of several copies (cluster.zig)
@@ -608,6 +717,11 @@ pub const Serve = struct {
                     say("copies: {s} leads", .{k.address});
                 }
             }
+            if (s.leading and s.o.group.len > 0) {
+                s.ownsNow() catch |e| if (s.mends) continue else return e;
+                if (s.forked) divide.at_("agreed", k.address);
+                s.forked = false;
+            } else if (k.leader().len > 0 and !eql(u8, k.leader(), k.address)) s.forked = false;
             if (k.mayDrop()) |n| {
                 // (what the log doesn't have is to be in the journal, on disk)
                 const j = s.called.?.journal.?;
@@ -660,8 +774,15 @@ pub const Serve = struct {
     // Entries after `from`: the lines go to the program together, but for calls that are over between them.
     fn give_(s: *Serve, a: Allocator, from: u64, some: []const @import("copies.zig").Entry) !void {
         var lines: std.ArrayList([]const u8) = .empty;
-        for (some) |e| switch (e.kind) {
+        for (some, 0..) |e, i| switch (e.kind) {
             .line => {
+                if (try divide.Split.of(a, e.text)) |x| {
+                    if (lines.items.len > 0) _ = try s.call("follow", .{lines.items});
+                    lines.clearRetainingCapacity();
+                    if (try s.parts(a, from + i + 1, x)) return;
+                    continue;
+                }
+                if (starts(u8, e.text, divide.OWNS)) s.owned = try s.a.dupe(u8, e.text);
                 try lines.append(a, e.text);
                 if (s.grpc) |g| if (g.told_over.items.len > 0) {
                     _ = try s.call("follow", .{lines.items});
@@ -685,6 +806,27 @@ pub const Serve = struct {
         };
         if (lines.items.len > 0) _ = try s.call("follow", .{lines.items});
         s.cluster.?.given.store(from + some.len, .release);
+        if (s.cluster.?.shadows()) divide.at_("follows", s.cluster.?.address);
+    }
+
+    // The next line, entry n, divides the group. Is this one the new half from there on? What comes after it isn't its then.
+    fn parts(s: *Serve, a: Allocator, n: u64, x: divide.Split) !bool {
+        const k = s.cluster.?;
+        const mine = k.shadows() and x.new == k.o.group;
+        if (mine) divide.at_("told", k.address);
+        var y = x;
+        y.mine = @intFromBool(mine);
+        _ = try s.call("follow", .{&[_][]const u8{try y.text(a, divide.LINE, y.mine)}});
+        s.afterwards();
+        try s.halved(&y);
+        if (!mine) return false;
+        const j = s.called.?.journal.?;
+        try j.settle();
+        _ = try j.r.tell("settle", "", "");
+        k.divided(n, j.size) catch |e| return if (e == error.Failed) s.failed("{s}", .{k.why}) else e;
+        s.forked = true;
+        say("group {d} is the other half of what it followed", .{x.new});
+        return true;
     }
 
     fn yield(s: *Serve) void {
@@ -709,6 +851,7 @@ pub const Serve = struct {
         if (!native) if (s.readers == null and s.o.readers > 0) {
             s.readers = Readers.start(s.shared.tools.root, s.o.readers, &s.signer, s.fixed, askProgram) catch |e| return if (e == error.Failed) s.failed("--readers can't be started", .{}) else e;
         };
+        s.owned_of = "";
         s.ran = "";
         s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
         if (s.readers) |r| r.starts_();
@@ -1094,6 +1237,7 @@ pub const Serve = struct {
         options: []const []const u8,
         releases: ?[]const []const u8,
         keys: []const u8 = "", // K/N: (of a group)
+        divided: bool = false, // is it one half of such a group?
         extra: []const Value = &.{},
         feed: []const Value = &.{}, // the variables to follow
         lazy: []const Value = &.{}, // ... while no page is asked for
@@ -1128,6 +1272,13 @@ pub const Serve = struct {
         x.proposes = x.follows;
         x.tells = x.follows or o.readers > 0;
         x.keys = o.group;
+        if (o.group.len > 0 and s.cluster != null) {
+            const f = try divide.scan(a, o.journal);
+            s.epoch = @max(s.epoch, o.epoch, f.epoch);
+            s.owned = f.owned;
+            s.cluster.?.epoch.store(s.epoch, .release);
+            x.divided = s.epoch > 0;
+        }
         if (!recording) {
             _ = try s.planned(&x, which == .recorded);
             return x;
@@ -1396,6 +1547,11 @@ pub const Serve = struct {
                 },
                 .agreed => {
                     s.follow() catch |e| {
+                        if (e == error.Divided) {
+                            say("the group was divided without this copy: it gets what the others have of it", .{});
+                            s.cluster.?.forgets();
+                            return 0;
+                        }
                         say("copies: {s}", .{s.reason(e)});
                         return 1;
                     };
@@ -1439,6 +1595,10 @@ pub const Serve = struct {
                     j.answer = web.Answer.text(j.a, 500, s.reason(e)) catch .{ .status = 500 };
                 },
                 .said => j.got = s.saysAt(j) catch null,
+                .divides, .divide => s.halve(j) catch |e| {
+                    j.halves.why = s.reason(e);
+                    if (s.mends) j.elsewhere = true;
+                },
                 .grpc => {
                     s.grpc.?.work();
                     s.afterwards();
@@ -1447,6 +1607,8 @@ pub const Serve = struct {
                 },
                 .page, .answered => if (s.cluster != null and !s.leading and (j.kind == .answered or !reads(j.request))) {
                     j.elsewhere = true;
+                } else if (j.kind == .page and s.isStale(j.epoch)) {
+                    j.answer = stale();
                 } else if (j.kind == .page and s.full() and !reads(j.request)) {
                     j.answer = web.Answer.text(j.a, 503, "the disk is nearly full") catch .{ .status = 503 };
                     j.answer.headers = &.{ .{ .name = "Content-Type", .value = "text/plain; charset=utf-8" }, .{ .name = "Retry-After", .value = "10" } };
@@ -1518,6 +1680,10 @@ pub const Serve = struct {
             j.elsewhere = true;
             return;
         }
+        if (s.isStale(j.epoch)) {
+            j.answer = stale();
+            return;
+        }
         s.afterwards();
         const want = try std.json.parseFromSliceLeaky(Want, j.a, j.text, .{});
         const events = try s.call("part", want);
@@ -1527,6 +1693,15 @@ pub const Serve = struct {
 
     fn partOf(s: *Serve, a: Allocator, at: Readers.Moment, body: []const u8) ![]const u8 {
         return std.fmt.allocPrint(a, "{d} {d} {d}\n{s}", .{ s.began_at, at.run, at.at, body });
+    }
+
+    fn epochOf(r: *const web.Request) ?u32 {
+        return std.fmt.parseInt(u32, r.header(divide.EPOCH) orelse return null, 10) catch null;
+    }
+
+    // Whoever asked is to ask again, once it knows that the group was divided.
+    fn stale() web.Answer {
+        return .{ .status = 503, .headers = &.{.{ .name = divide.EPOCH, .value = "0" }}, .body = divide.STALE };
     }
 
     // At the paths of groups.zig's, which only that process asks for.
@@ -1539,8 +1714,8 @@ pub const Serve = struct {
         if (!eql(u8, what, "state")) return try web.Answer.text(a, 404, "there is no such path");
         const want = try std.json.parseFromSliceLeaky(Want, a, r.body, .{});
         for (want[1]) |x| if (!@import("readers.zig").asks(x)) return try web.Answer.text(a, 400, "only a component can be asked");
-        if (want[1].len == 0) if (s.readers) |x| if (s.cluster == null or s.cluster.?.takes()) if (try x.call(a, "part", want)) |got| return .{ .body = try s.partOf(a, got.at, got.body) };
-        var j = Job{ .kind = .part, .a = a, .text = r.body };
+        if (want[1].len == 0) if (s.readers) |x| if (s.cluster == null or s.cluster.?.takes()) if (try x.call(a, "part", want)) |got| return if (s.isStale(epochOf(r))) stale() else .{ .body = try s.partOf(a, got.at, got.body) };
+        var j = Job{ .kind = .part, .a = a, .text = r.body, .epoch = epochOf(r) };
         try s.do(&j);
         return if (j.elsewhere) null else j.answer;
     }
@@ -1765,7 +1940,7 @@ pub const Serve = struct {
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
             if (starts(u8, y, z)) break;
-        } else try argv.append(a, if (after(y, "--keys=")) |v| try with(a, groups.GROUP, v) else y);
+        } else try argv.append(a, if (after(y, "--keys=")) |v| try std.fmt.allocPrint(a, "{s}{d}:{s}", .{ groups.GROUP, o.among.group, v }) else y);
         if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
         const mode = if (u.mode.len > 0) u.mode else o.mode;
         if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
@@ -2045,7 +2220,7 @@ pub const Serve = struct {
             var asks: []const u8 = "";
             if (try pages.answerOf(a, got.value, got.body, &asks)) |y| return try s.answered(a, y);
         };
-        var j = Job{ .kind = .page, .a = a, .request = request };
+        var j = Job{ .kind = .page, .a = a, .request = request, .epoch = epochOf(r) };
         try s.do(&j);
         if (j.elsewhere) return null;
         const question = j.asks orelse return try s.answered(a, j.answer);

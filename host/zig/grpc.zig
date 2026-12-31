@@ -9,6 +9,9 @@ const std = @import("std");
 const files = @import("files.zig");
 const h2 = @import("h2.zig");
 const proto = @import("proto.zig");
+const divide = @import("divide.zig");
+const keys_ = @import("keys.zig");
+const Keys = keys_.Keys;
 const Serve = @import("serve.zig").Serve;
 const CallLog = @import("calls.zig").CallLog;
 const Made = @import("calls.zig").Made;
@@ -208,6 +211,39 @@ pub const Grpc = struct {
         _ = g.s.call("grpc.forget_all", .{}) catch {};
     }
 
+    /// By the program's thread, once its group was divided: whoever waits for what the other half has now is told so, and the calls that the program
+    /// doesn't have any more are over.
+    pub fn apart(g: *Grpc, x: *const divide.Split, keys: ?*const Keys) !void {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        if (keys) |k| if (x.mine == 0) {
+            const all = try a.alloc(*Request, g.of.count());
+            var it = g.of.valueIterator();
+            for (all) |*to| to.* = it.next().?.*;
+            for (all) |r| if (try goes(a, r, x, k)) g.finish(r, null, .{ .code = .UNAVAILABLE, .message = "the group was divided: another has that now, which may have taken this, or not" });
+        };
+        if (g.calls) |*log| {
+            var has: std.StringHashMapUnmanaged(void) = .empty;
+            for (list(try g.ask(a, "calls", .{}))) |c| try has.put(a, try (Made{ .name = text(at(c, 0)), .id = at(c, 1), .value = at(c, 2) }).key(a), {});
+            for (try a.dupe([]const u8, log.open.keys())) |k| if (!has.contains(k)) log.over(a, k, false);
+            for (try a.dupe(*Call, g.open.keys())) |c| if (!has.contains(try c.made.key(a))) g.leave(c);
+        }
+    }
+
+    fn goes(a: Allocator, r: *const Request, x: *const divide.Split, k: *const Keys) !bool {
+        switch (k.place(r.method)) {
+            .one => |y| {
+                const related = keys_.has(r.method, k.related);
+                const own = keys_.has(r.method, y.field) orelse return false;
+                const values = proto.plain(a, r.method.input, r.data, if (related) |z| &.{ own, z } else &.{own}) catch return false;
+                return x.half(y.of, k.keys[y.of].field, values[0], if (related != null) values[1] else "");
+            },
+            .every => return true, // (from here on others have some of that)
+            else => return false,
+        }
+    }
+
     // ---- what it asks of serve/grpc.ray
 
     fn ask(g: *Grpc, a: Allocator, comptime name: []const u8, args: anytype) !Value {
@@ -365,7 +401,9 @@ pub const Grpc = struct {
                 continue;
             };
             g.of.put(gpa, r.stream, r) catch @panic("no memory");
-            if (g.served.get(r.method.path) == null) { // (a rollback)
+            if (g.s.isStale(r.stream.epoch)) {
+                g.finish(r, null, .{ .code = .UNAVAILABLE, .message = divide.STALE });
+            } else if (g.served.get(r.method.path) == null) { // (a rollback)
                 g.finish(r, null, notServed(r.arena.allocator(), r.method.path) catch .{ .code = .UNIMPLEMENTED });
             } else if (full) {
                 g.finish(r, null, .{ .code = .RESOURCE_EXHAUSTED, .message = "the disk is nearly full" });

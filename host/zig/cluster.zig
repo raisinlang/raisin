@@ -22,6 +22,7 @@ const clock = copies.clock;
 const pause = copies.pause;
 
 pub const FILE = "raisin-cluster"; // beside the program
+const HALF = "/half"; // in FILE.copies, of one that is to have half of a group: that group
 const HOLDING = 2000; // ms: how long a request waits for one that leads
 const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
 const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
@@ -52,6 +53,7 @@ pub const Options = struct {
     timeout: u32 = 300, // ms: how long one that leads may be silent
     check: u32 = 1000, // after how many lines the copies compare what they came to
     log: u32 = 10_000, // about how many entries are kept for a copy that is away
+    divide: []const u8 = "", // --divide=K, or K,VALUE
     servers: bool = false,
     failover: ?[]const u8 = null, // "", or the one that is to lead no more
     accept_loss: bool = false, // only says which there are
@@ -61,6 +63,7 @@ pub const Options = struct {
     every: bool = false, // is each of the servers to have a copy, however many there are?
     group: u16 = 0,
     founds: bool = false, // is this group's copy the first?
+    half: u16 = 0, // the group that this one is to have half of (divide.zig)
     peers: []const u8 = "", // the socket where a group is handed connections
 };
 
@@ -170,10 +173,10 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load, full, ready, balance, move, list, without },
+    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load, full, ready, balance, move, list, without, shadow, shadows, divides, divide },
     name: []const u8 = "",
     n: u32 = 0,
-    text: []const u8 = "", // of a report, or a move; or how the events were split until now
+    text: []const u8 = "", // of a report, a move, or a division; or how the events are split, or were until now
 };
 
 pub const About = struct {
@@ -188,10 +191,17 @@ pub const About = struct {
     last: [2]u64 = .{ 0, 0 }, // the term and the number of the last entry that the one asked has
     split: []const u8 = "", // how the events are split, if they are
     groups: u32 = 0,
+    base: u32 = 0, // ... before any was divided
     text: []const u8 = "", // what is said of the servers then, or the answer to a report
     why: []const u8 = "", // ... it isn't done
     room: ?@import("room.zig").Said = null, // of a load
+    epoch: u32 = 0, // of a group: the last division that it had
+    shadows: []const Shadow = &.{}, // ... and those that are to be copies of its other half
 };
+
+pub const Shadow = struct { address: []const u8, ready: bool };
+
+const DIVIDED = "the group is divided already";
 
 // Lengths before texts, of which there may be any bytes.
 fn put(l: *Link, a: Allocator, texts: []const []const u8) !void {
@@ -350,6 +360,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
         return 1;
     };
     if (o.load) return loadOf(a, &pool, f.key.?, x);
+    if (o.divide.len > 0) return divideNow(a, &pool, at, f.key.?, x, o.divide);
     if (o.balances) |when| return @import("balance.zig").run(a, &pool, f.key.?, x, when);
     if (o.remove.len > 0) {
         // (if it is away since a moment ago, others may be about to lead its groups)
@@ -378,6 +389,49 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
     }
     if (x.text.len > 0) files.put(1, x.text) else try list(a, x, false);
     return 0;
+}
+
+// raisin serve --divide=K[,VALUE]: has the servers divide a group, and waits until it is.
+fn divideNow(a: Allocator, pool: *Pool, at: []const []const u8, key: links.Key, x: About, what: []const u8) !i32 {
+    const comma = std.mem.indexOfScalar(u8, what, ',') orelse what.len;
+    const k = try std.fmt.parseInt(u32, what[0..comma], 10);
+    if (x.split.len == 0) {
+        say("the servers have no --independent-by, so nothing says what a half would be", .{});
+        return 1;
+    }
+    var other = false;
+    const y = try askLeader(pool, a, at, key, .{ .op = .divide, .n = k, .text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .only = what[@min(comma + 1, what.len)..] }, .{})}) }, 10_000, &other) orelse {
+        say("no server leads the others", .{});
+        return 1;
+    };
+    if (y.why.len > 0) {
+        say("{s}", .{y.why});
+        return 1;
+    }
+    const n = y.groups;
+    var rows = std.mem.tokenizeScalar(u8, y.text, ' ');
+    if (rows.next()) |go| if (rows.next()) |stay| files.put(1, try std.fmt.allocPrint(a, "group {d} is to be divided: about {s} of its rows go to group {d}, and {s} stay\n", .{ k, go, n, stay }));
+    var said: []const u8 = "";
+    while (true) : (pause(200)) {
+        const z = try askLeader(pool, a, at, key, .{ .op = .list }, 30_000, &other) orelse {
+            say("group {d} is being divided, but nobody says how far that is: --servers does", .{k});
+            return 1;
+        };
+        const l = try std.json.parseFromSliceLeaky(@import("fronts.zig").List, a, z.text, .{ .ignore_unknown_fields = true });
+        const d = for (l.divisions) |d| {
+            if (d.new == n and d.of == k) break d;
+        } else {
+            say("{s}", .{l.undivided});
+            return 1;
+        };
+        if (d.done) {
+            files.put(1, try std.fmt.allocPrint(a, "group {d} is divided: group {d} has the other half\n", .{ k, n }));
+            return 0;
+        }
+        const text = if (l.groups[n - 1].founded) try std.fmt.allocPrint(a, "group {d} follows group {d}, and its backups come\n", .{ n, k }) else try std.fmt.allocPrint(a, "group {d} gets what group {d} has\n", .{ n, k });
+        if (!eql(u8, text, said)) files.put(1, text);
+        said = text;
+    }
 }
 
 // raisin serve --load, of several servers. x: what the one that leads them said.
@@ -632,7 +686,7 @@ fn hadOf(a: Allocator, journal: []const u8) ![]const Had {
     }
     return out.items;
 }
-const Header = struct { n: u64 = 0, term: u64 = 0, at: u64 = 0, plan: []const u8 = "", id: []const u8 = "", files: []const Sent = &.{} };
+const Header = struct { epoch: u32 = 0, n: u64 = 0, term: u64 = 0, at: u64 = 0, plan: []const u8 = "", id: []const u8 = "", files: []const Sent = &.{} };
 
 /// The journal's files as they are now, open: whoever has them can send them while the program goes on.
 pub const Pack = struct {
@@ -757,6 +811,7 @@ fn receive(a: Allocator, l: *Link, h: Header, dir: []const u8) !void {
 fn fetch(a: Allocator, k: *Cluster, from: []const u8, was: ?*const Log) !void {
     const incoming = try with(a, k.dir, "/incoming");
     const h = try sentBy(a, k, from, if (was == null or k.unlike) &.{} else try hadOf(a, k.journal), incoming);
+    if (k.o.half > 0 and h.epoch >= k.o.group) return error.Divided;
     const log = try Log.create(try with(a, incoming, "/log"), .{ .n = h.n, .term = h.term, .at = h.at, .members = h.plan });
     if (was) |x| if (x.term > h.term) {
         try log.votes(x.term, x.vote);
@@ -927,6 +982,9 @@ pub const Work = struct {
     removed: *const fn (*Work) void, // from the servers
     spare: *const fn (*Work) void, // it is to have no copy any more
     hands: *const fn (*Work) void, // to have another lead, and wait for that
+    // of a group: whether it can be divided as that says (Split, as JSON), or, really, that it is; and how the events are split now
+    divides: ?*const fn (*Work, Allocator, []const u8, bool) anyerror!Halves = null,
+    splits: ?*const fn (*Work, []const u8) void = null,
     // of the server in front of groups:
     asked: ?*const fn (*Work, Allocator, Question, *About) anyerror!bool = null, // whether that answers it
     // of others: what is noted of how they do (load.zig)
@@ -934,6 +992,9 @@ pub const Work = struct {
     calls: ?*const fn (*Work, *Link) void = null, // clients' gRPC requests that another front passes on
     group: ?*const fn (*Work, u16, c.fd_t) void = null, // a connection for one of them
 };
+
+/// text: about how many rows go, and how many stay; why: it can't be.
+pub const Halves = struct { text: []const u8 = "", why: []const u8 = "", elsewhere: bool = false };
 
 pub const Packing = struct { a: Allocator, pack: ?Pack = null, done: std.Io.Event = .unset };
 
@@ -980,6 +1041,7 @@ pub const Cluster = struct {
     mutex: std.Io.Mutex = .init,
     led: []const u8 = "", // ... who leads, as it was told
     watched: bool = false, // does its thread run?
+    epoch: std.atomic.Value(u32) = .init(0), // the last division that this copy's program had
 
     /// Is what runs what the copies agreed on, not the program given? But for one alone.
     pub fn follows(k: *Cluster, journal: []const u8) bool {
@@ -1052,7 +1114,7 @@ pub const Cluster = struct {
             if (k.file.key) |key| k.key = key;
             if (k.o.group > 0) {
                 if (k.file.key == null) return k.failed("{s} has no secret", .{k.file.path});
-                if (k.o.founds) try k.first(path) else try k.join(seeds);
+                if (k.o.founds) try k.first(path) else if (k.o.half > 0) try k.joinHalf(seeds) else try k.join(seeds);
             } else if (k.file.key == null) {
                 if (!mine) return k.failed("{s} has no secret: copy the file from a server that is there", .{k.file.path});
                 try k.file.found(a);
@@ -1069,6 +1131,12 @@ pub const Cluster = struct {
         } else {
             k.key = k.file.key orelse return k.failed("{s} was one of several copies, of servers that this one doesn't know. Copy {s} from one of them. Or, to begin with this one: stop them all, take the one whose journal is the longest, and remove its {s}", .{ k.journal, FILE, k.dir });
             k.name = std.mem.trim(u8, try files.read(a, id), " \n");
+            // (is it one that only follows the group that it is to have half of?)
+            const half = try with(a, k.dir, HALF);
+            const of_ = std.fmt.parseInt(u16, std.mem.trim(u8, files.read(a, half) catch "", " \n"), 10) catch 0;
+            const shadows_ = of_ > 0 and !(try std.json.parseFromSliceLeaky(copies.Plan, a, log.?.base.members, .{})).copies.map.contains(k.name);
+            k.o.half = if (shadows_) of_ else 0;
+            if (shadows_) copies.own_group = of_ else files.remove(half);
             if (!eql(u8, addressOf(k.name), k.address))
                 return k.failed("this server was at {s}, and is now at {s}: start it with --address={s}, or, to have it join as a new one, --remove={s} and remove {s}", .{ addressOf(k.name), k.address, addressOf(k.name), addressOf(k.name), k.dir });
         }
@@ -1107,10 +1175,23 @@ pub const Cluster = struct {
         const a = k.a;
         const text = files.read(a, k.journal) catch |e| if (e == error.FileNotFound) "" else return e;
         const at = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else 0;
-        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"balance\":{},\"full\":\"{s}\",\"keeps\":[],\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, (k.o.balance orelse 1) > 0, if (k.o.every) "*" else "", std.json.fmt(k.name, .{}) });
-        const log = try Log.create(path, .{ .at = at, .members = plan });
+        const log = try Log.create(path, .{ .at = at, .members = try k.planOf(&.{k.name}) });
         log.close();
         if (!k.o.every and k.o.group == 0) say("servers: one of them takes all events, and another takes its place if it fails", .{});
+    }
+
+    // The plan that copies with these names begin with. (Two can't tell which of them failed: servers.ray.)
+    fn planOf(k: *Cluster, names: []const []const u8) ![]const u8 {
+        var x = copies.Plan{
+            .servers = names,
+            .backups = if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2,
+            .replace_after = k.o.replace_after orelse REPLACE_AFTER,
+            .balance = (k.o.balance orelse 1) > 0,
+            .full = if (k.o.every) "*" else if (names.len > 1) addressOf(names[1]) else "",
+            .copies = .{},
+        };
+        for (names, 0..) |n, i| try x.copies.map.put(k.a, n, if (i == 0 or names.len > 2) .votes else .step);
+        return std.fmt.allocPrint(k.a, "{f}", .{std.json.fmt(x, .{ .emit_strings_as_arrays = false })});
     }
 
     // Has the others take this one in, and gets their journal.
@@ -1151,6 +1232,64 @@ pub const Cluster = struct {
             }
             pause(200);
         }
+    }
+
+    // This one is to be a copy of one half of a group that is being divided: until then it only follows that group. If that
+    // was divided meanwhile, it joins its own group's others.
+    fn joinHalf(k: *Cluster, seeds: []const []const u8) !void {
+        const a = k.a;
+        const own = k.name;
+        copies.own_group = k.o.half;
+        k.name = try std.fmt.allocPrint(a, "{s}+{d}", .{ own, k.o.group });
+        try writeSynced(a, try with(a, k.dir, "/id"), k.name);
+        try writeSynced(a, try with(a, k.dir, HALF), try std.fmt.allocPrint(a, "{d}", .{k.o.half}));
+        while (true) : (pause(100)) {
+            var other_secret = false;
+            const x = try askLeader(&k.pool, a, seeds, k.key, .{ .op = .shadow, .name = k.name, .n = k.o.group }, 5_000, &other_secret) orelse {
+                if (other_secret) return k.failed("{s} has another secret than the servers", .{k.file.path});
+                continue;
+            };
+            if (x.why.len == 0 and !isAmong(x.plan.shadows, k.name)) continue;
+            if (x.why.len == 0) {
+                try k.putAside();
+                if (fetch(a, k, x.leader, null)) |_| return else |e| if (e != error.Divided) {
+                    say("servers: the journal didn't come from {s}: {s}", .{ x.leader, files.why(e) });
+                    pause(400);
+                    continue;
+                }
+            }
+            break;
+        }
+        copies.own_group = k.o.group;
+        k.o.half = 0;
+        k.name = own;
+        try writeSynced(a, try with(a, k.dir, "/id"), k.name);
+        files.remove(try with(a, k.dir, HALF));
+        try k.join(seeds);
+    }
+
+    /// Does this copy only follow the group that its own is to have half of?
+    pub fn shadows(k: *const Cluster) bool {
+        return k.o.half > 0;
+    }
+
+    /// By the program's thread: that group's copies agreed on entry n, which divides it, and the journal has it as this half's, on disk, as the last of
+    /// its at bytes. From here on this one is a copy of its own group, as all that followed so are.
+    pub fn divided(k: *Cluster, n: u64, at: u64) !void {
+        const a = k.a;
+        const was = k.copies.?;
+        const known = try was.entry(a, n);
+        const names = (try std.json.parseFromSliceLeaky(copies.Plan, a, known.plan, .{})).shadows;
+        if (!isAmong(names, k.name)) return k.failed("{s} isn't one that has half of group {d}", .{ k.name, k.o.half });
+        was.stop();
+        const log = try Log.create(try with(a, k.dir, "/log"), .{ .n = n, .term = known.term, .at = at, .members = try k.planOf(names) });
+        try log.sync();
+        log.close();
+        was.log.close();
+        files.remove(try with(a, k.dir, HALF));
+        copies.own_group = k.o.group;
+        k.o.half = 0;
+        try k.goOn((try Log.open(try with(a, k.dir, "/log"))) orelse return error.FileNotFound);
     }
 
     // The events that this server had by itself are kept beside those of the others.
@@ -1346,6 +1485,19 @@ pub const Cluster = struct {
             return out;
         }
         if (k.work.asked) |f| if (try f(k.work, a, q, &out)) return out;
+        out.epoch = k.epoch.load(.acquire);
+        if (q.op == .about and q.text.len > 0) if (k.work.splits) |f| f(k.work, q.text);
+        if (q.op == .shadow and q.n <= out.epoch) {
+            out.why = DIVIDED;
+            return out;
+        }
+        if (q.op == .divides or q.op == .divide) {
+            const got = if (k.work.divides) |f| try f(k.work, a, q.text, q.op == .divide) else Halves{ .why = "it is no group" };
+            out.leads = out.leads and !got.elsewhere;
+            out.text = got.text;
+            out.why = got.why;
+            return out;
+        }
         if (q.op == .load) {
             out.text = try k.notes(a, q);
             out.room = if (k.room) |r| r.said() else null;
@@ -1367,6 +1519,23 @@ pub const Cluster = struct {
                 k.setPrefers("");
             },
             .move => out.why = try k.moves(a, q.text),
+            .shadow => {
+                try x.ask(.shadow, q.name, 0);
+                for (0..100) |_| {
+                    if (isAmong((try x.servers(a)).plan.shadows, q.name)) break;
+                    pause(5);
+                }
+            },
+            .shadows => {
+                const was = (try x.servers(a)).plan.shadows;
+                try x.ask(.shadows, q.text, 0);
+                pause(50);
+                const now_ = (try x.servers(a)).plan.shadows;
+                // (they hear nothing more, so they are told)
+                for (was) |s| if (!isAmong(now_, s)) {
+                    _ = questionTo(&k.pool, a, addressOf(s), copies.groupOf(s) orelse continue, k.key, .{ .op = .gone }) catch {};
+                };
+            },
             .join, .remove, .backups, .replace_after, .leaves, .full, .ready, .balance => {
                 try x.ask(switch (q.op) {
                     .join => .join,
@@ -1400,6 +1569,9 @@ pub const Cluster = struct {
         const s = try x.servers(a);
         out.plan = s.plan;
         out.away = s.away;
+        const all = try a.alloc(Shadow, s.plan.shadows.len);
+        for (all, s.plan.shadows) |*to, name| to.* = .{ .address = addressOf(name), .ready = isAmong(s.ready, name) and !isAmong(s.away, name) };
+        out.shadows = all;
         return out;
     }
 
@@ -1452,7 +1624,7 @@ pub const Cluster = struct {
         defer p.done.set(files.io);
         const n = k.given.load(.acquire);
         const known = k.copies.?.entry(p.a, n) catch return;
-        p.pack = Pack.make(p.a, k.journal, .{ .n = n, .term = known.term, .at = at, .plan = known.plan, .files = &.{} }) catch null;
+        p.pack = Pack.make(p.a, k.journal, .{ .epoch = k.epoch.load(.acquire), .n = n, .term = known.term, .at = at, .plan = known.plan, .files = &.{} }) catch null;
     }
 
     // What this server was started with that holds for all.
@@ -1498,15 +1670,16 @@ pub const Cluster = struct {
             // (those that it knows of may all have been replaced meanwhile)
             var all: std.ArrayList([]const u8) = .empty;
             all.appendSlice(a, k.allOthers(a, k.copies.?) catch continue) catch continue;
-            for (if (k.o.join.len > 0) addresses(a, k.o.join) catch k.file.join else k.file.join) |to| if (!isIn(all.items, to) and !eql(u8, to, k.address)) all.append(a, to) catch continue;
+            for (if (k.o.join.len > 0) addresses(a, k.o.join) catch k.file.join else k.file.join) |to| if (!isIn(all.items, to) and (k.shadows() or !eql(u8, to, k.address))) all.append(a, to) catch continue;
             var at: usize = 0;
             while (at < all.items.len) : (at += 1) {
                 const to = all.items[at];
                 const x = question(&k.pool, a, to, k.key, .{ .op = .about }) catch continue;
                 if (!x.leads) {
-                    if (x.leader.len > 0 and !eql(u8, x.leader, k.address) and !isIn(all.items, x.leader)) all.append(a, x.leader) catch {};
+                    if (x.leader.len > 0 and (k.shadows() or !eql(u8, x.leader, k.address)) and !isIn(all.items, x.leader)) all.append(a, x.leader) catch {};
                     continue;
                 }
+                if (isAmong(x.plan.shadows, k.name)) break;
                 for (x.plan.servers) |s| {
                     if (eql(u8, s, k.name)) break;
                 } else {
@@ -1817,7 +1990,7 @@ pub const Cluster = struct {
     pub fn lacksNext(k: *Cluster, a: Allocator) !void {
         const to = addressOf(k.copies.?.now().leader);
         const others = try k.allOthers(a, k.copies.?);
-        k.from = try gpa.dupe(u8, if (to.len > 0 and !eql(u8, to, k.address)) to else if (others.len > 0) others[0] else return k.failed("{s} lacks the release that it is to go on from", .{k.journal}));
+        k.from = try gpa.dupe(u8, if (to.len > 0 and (k.shadows() or !eql(u8, to, k.address))) to else if (others.len > 0) others[0] else return k.failed("{s} lacks the release that it is to go on from", .{k.journal}));
         k.unlike = false;
         k.lacks.store(true, .release);
     }
@@ -2050,6 +2223,7 @@ pub const Cluster = struct {
         const last_term = was.now().last_term;
         while (true) {
             fetch(a, k, k.from, was.log) catch |e| {
+                if (e == error.Divided) return e; // (it missed that: the others have it, and it joins them, started again)
                 say("copies: the journal didn't come from {s}: {s}", .{ k.from, files.why(e) });
                 pause(200);
                 const x = askLeader(&k.pool, a, (try k.allOthers(a, was)), k.key, .{ .op = .about }, 5000, &k.other_secret) catch null;

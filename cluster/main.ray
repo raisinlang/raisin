@@ -4,7 +4,7 @@
 load("../system/host.ray", "entry", "json_encode")
 load("list.ray", "asked_list", "list_text", "next_list")
 load("raft.ray", "HEARS", "LEADER", "NO_MESSAGE", "VOTES", "drop_through", "force", "hand_over", "may_change", "members_of", "new_raft", "propose", "read", "receive", "start", "tick", "written")
-load("servers.ray", "asked", "next_plan")
+load("servers.ray", "asked", "members", "next_plan")
 
 def _random(seed):
     """A function: a number below n. (It only has to differ between the copies.)"""
@@ -26,7 +26,7 @@ def _start(state, me, silence, seed, now, term, vote, runs, base, base_term, las
     # leaving: {copy that said that it ends: until when that counts}; lead: the one to lead instead of this
     # one, until lead_by; ready: the copies that said that their program runs, and has nearly all
     state.update({"raft": r, "asks": [], "leaving": {}, "lead": "", "lead_by": 0, "ready": {}})
-    return _said(r, None), ""
+    return _said(state, r, None), ""
 
 def _proposes(r, what, members = None):
     """An entry's number is told before anything about it is."""
@@ -76,7 +76,7 @@ def _arrange(state, r, now):
     new = next_plan(new, r["me"], state["lead"], {name: r["last"] - n for name, n in r["match"].items() if n > 0}, away, _lost(r, plan["replace_after"]), list(state["ready"]))
     if json_encode(new) == json_encode(plan):
         return None
-    _proposes(r, "plan", new["copies"])
+    _proposes(r, "plan", members(new))
     return new
 
 def _go(state, now, events, plan):
@@ -84,7 +84,7 @@ def _go(state, now, events, plan):
     happened. plan: the log's last, or None if it is the same as before."""
     r = state["raft"]
     if plan is not None:
-        plan = {"balance": True, "moves": [], "wants": []} | plan
+        plan = {"balance": True, "moves": [], "wants": [], "shadows": []} | plan
         state["plan"] = plan
         r["patient"] = r["me"] in plan["keeps"]
         state["ready"] = {name: is_ for name, is_ in state["ready"].items() if name == r["me"] or name not in plan["keeps"]}
@@ -111,7 +111,7 @@ def _go(state, now, events, plan):
     if forced and r["role"] != LEADER:
         force(r)
         new = dict(state["plan"], copies = {name: VOTES if name == r["me"] else HEARS for name in state["plan"]["copies"]})
-        _proposes(r, "plan", new["copies"])
+        _proposes(r, "plan", members(new))
     elif r["role"] != LEADER:
         state["asks"] = []  # (whoever asked asks the one that leads)
         state["ready"] = {}
@@ -122,9 +122,9 @@ def _go(state, now, events, plan):
             state["lead"] = ""
         else:
             new = _arrange(state, r, now)
-    return _said(r, new), ""
+    return _said(state, r, new), ""
 
-def _said(r, new):
+def _said(state, r, new):
     out = r["out"]
     r["out"] = []
     leads = r["role"] == LEADER
@@ -134,6 +134,8 @@ def _said(r, new):
         "plan": new,
         # (of the one that leads: who hasn't said anything for long)
         "away": _away(r) if leads else [],
+        # (... whose program runs, and had nearly all)
+        "ready": list(state["ready"]) if leads else [],
         "least": _least(r) if leads else r["last"],
         "due": r["due"], "role": r["role"], "leader": r["leader"], "term": r["term"], "commit": r["commit"],
     }
@@ -144,8 +146,8 @@ def _next_list(_state, current, members, reports, lost, calm):
     new, gone = next_list(current, members, reports, lost, calm)
     return {"list": new, "gone": gone}, ""
 
-def _asked_list(_state, current, reports, what, value, n, was, move):
-    new, why = asked_list(current, reports, what, value, n, was, move)
+def _asked_list(_state, current, reports, what, value, n, was, move, half):
+    new, why = asked_list(current, reports, what, value, n, was, move, half)
     return {"list": new, "why": why}, ""
 
 def _list_text(_state, current, reports, options, since):

@@ -64,6 +64,7 @@ pub const Plan = struct {
     replace_after: u32 = 0, // ms (servers.ray)
     copies: Members,
     keeps: []const []const u8 = &.{}, // those that only keep the journal
+    shadows: []const []const u8 = &.{}, // those that are to be another group's
     full: []const u8 = "",
     balance: bool = true,
     moves: []const Moved = &.{},
@@ -72,6 +73,7 @@ pub const Plan = struct {
 
 const Msg = struct {
     kind: []const u8,
+    group: u16 = 0,
     from: []const u8,
     term: u64,
     first: u64 = 0,
@@ -107,7 +109,7 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
-pub const Ask = enum { join, remove, backups, replace_after, lead, leaves, full, ready, balance, move };
+pub const Ask = enum { join, remove, backups, replace_after, lead, leaves, full, ready, balance, move, shadow, shadows };
 
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
@@ -123,6 +125,7 @@ const Role = enum { follower, candidate, leader };
 pub const Copies = struct {
     name: []const u8, // HOST:PORT, where the others reach it
     key: links.Key,
+    group: u16, // of which these are the copies
     silence: u32, // ms
     log: *Log,
     tells: *Tells,
@@ -150,6 +153,7 @@ pub const Copies = struct {
     replanned: bool = true, // does raft.ray's thread not know that yet?
     least: u64 = std.math.maxInt(u64), // the leader's: all that it hears from have the entries up to there
     away: []const []const u8 = &.{}, // the leader's: copies that it doesn't hear from
+    ready: []const []const u8 = &.{}, // ... that said that their program runs
     away_in: std.heap.ArenaAllocator = .init(gpa),
 
     /// Who is told of what it does, by its thread.
@@ -167,7 +171,7 @@ pub const Copies = struct {
     /// root: raisin's directory. What it returns stays where it is.
     pub fn start(name: []const u8, key: links.Key, silence: u32, log: *Log, agreed: u64, root: []const u8, tells: *Tells) !*Copies {
         const x = try gpa.create(Copies);
-        x.* = .{ .name = name, .key = key, .silence = silence, .log = log, .tells = tells, .agreed = agreed, .term = log.term };
+        x.* = .{ .name = name, .key = key, .group = own_group, .silence = silence, .log = log, .tells = tells, .agreed = agreed, .term = log.term };
         x.seen = clock();
         x.planned();
         const t = try std.Thread.spawn(.{ .stack_size = engine.STACK + (2 << 20) }, work, .{ x, root });
@@ -265,13 +269,15 @@ pub const Copies = struct {
     }
 
     /// The plan by now, in memory of a's, and which copies don't answer the one that leads, if that is this one.
-    pub fn servers(x: *Copies, a: Allocator) !struct { plan: Plan, away: []const []const u8 } {
+    pub fn servers(x: *Copies, a: Allocator) !struct { plan: Plan, away: []const []const u8, ready: []const []const u8 } {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
         const plan = try std.json.parseFromSliceLeaky(Plan, a, x.plan, .{ .allocate = .alloc_always });
         const away = try a.alloc([]const u8, x.away.len);
         for (away, x.away) |*to, w| to.* = try a.dupe(u8, w);
-        return .{ .plan = plan, .away = away };
+        const ready = try a.alloc([]const u8, x.ready.len);
+        for (ready, x.ready) |*to, w| to.* = try a.dupe(u8, w);
+        return .{ .plan = plan, .away = away, .ready = ready };
     }
 
     /// Asks for another plan (servers.ray's asked), if this copy leads.
@@ -340,6 +346,7 @@ pub const Copies = struct {
         out: []const struct { What, []const u8, u64, u64, ?Msg },
         plan: ?Plan,
         away: []const []const u8,
+        ready: []const []const u8,
         least: u64,
         due: i64,
         role: Role,
@@ -408,7 +415,10 @@ pub const Copies = struct {
     }
 
     fn copiesOf(a: Allocator, plan: []const u8) !Members {
-        return (try std.json.parseFromSliceLeaky(Plan, a, plan, .{})).copies;
+        const p = try std.json.parseFromSliceLeaky(Plan, a, plan, .{});
+        var out = p.copies;
+        for (p.shadows) |n| try out.map.put(a, n, .hears);
+        return out;
     }
 
     // Tells raft.ray of events, and does what it says. When it is to be called next.
@@ -590,6 +600,9 @@ pub const Copies = struct {
                 const away = try x.away_in.allocator().alloc([]const u8, said.away.len);
                 for (away, said.away) |*to, w| to.* = try x.away_in.allocator().dupe(u8, w);
                 x.away = away;
+                const ready = try x.away_in.allocator().alloc([]const u8, said.ready.len);
+                for (ready, said.ready) |*to, w| to.* = try x.away_in.allocator().dupe(u8, w);
+                x.ready = ready;
                 x.least = if (said.role == .leader) said.least else std.math.maxInt(u64);
                 x.role = said.role;
                 if (said.role != .leader) {
@@ -624,6 +637,7 @@ pub const Copies = struct {
     // (with mutex)
     fn send(x: *Copies, to: []const u8, message: Msg) !void {
         var m = message;
+        m.group = x.group;
         var out: std.ArrayList(u8) = .empty;
         errdefer out.deinit(gpa);
         var texts: std.ArrayList(u8) = .empty;
@@ -695,7 +709,7 @@ pub const Copies = struct {
         fn talk(p: *Peer) void {
             const l = gpa.create(Link) catch return;
             while (!p.x.over) {
-                connect(l, addressOf(p.name), p.x.key, .raft) catch {
+                connectTo(l, addressOf(p.name), p.x.key, .raft, groupOf(p.name) orelse p.x.group) catch {
                     p.forget();
                     pause(@min(p.x.silence / 3, 100));
                     continue;
@@ -769,6 +783,8 @@ pub const Copies = struct {
         if (isCut()) return error.Closed;
         const end = std.mem.indexOfScalar(u8, body, '\n') orelse return error.InvalidArgument;
         const m = try std.json.parseFromSliceLeaky(Msg, a, body[0..end], .{});
+        // (this one was of that group until a moment ago)
+        if (m.group != 0 and m.group != x.group) return error.Closed;
         if (eql(u8, m.kind, "behind")) {
             // (not if it was said before this copy got the journal, or while it did)
             if (!x.over and x.now().last < m.last) x.tells.behind(x.tells, m.from, false);
@@ -823,6 +839,12 @@ const Raw = struct {
 /// The address of a server, of its name in a plan (cluster/servers.ray).
 pub fn addressOf(name: []const u8) []const u8 {
     return name[0 .. std.mem.indexOfScalar(u8, name, '#') orelse name.len];
+}
+
+/// The group whose process a copy is, if that isn't the group that it is a copy of: HOST:PORT#ID+GROUP (a shadow).
+pub fn groupOf(name: []const u8) ?u16 {
+    const at = std.mem.lastIndexOfScalar(u8, name, '+') orelse return null;
+    return std.fmt.parseInt(u16, name[at + 1 ..], 10) catch null;
 }
 
 /// Which copies this process is one of: a server's, a group's (its number), or, for the server in front of

@@ -5861,7 +5861,7 @@ they go on taking events. Any server takes any request, and passes
 it on to the group's. A client may use one, or all.
 
 - `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be
-  changed, and no more servers can lead than there are groups. `--independent-by` too is known to those that join.
+  changed, but busy groups are divided ("Dividing a group"). No more servers can lead than there are groups. `--independent-by` too is known to those that join.
 - **Each group has backups of its own** (`--backups=N`, 2 by default), on different servers, and works as
   in "Backups": one server leads it, one more runs the program too, the third only keeps the journal, and an event is answered once two of
   three have it on disk. So any one server can fail: others lead its groups within a second or so, and when it is back,
@@ -5872,7 +5872,7 @@ it on to the group's. A client may use one, or all.
 - `--failover=HOST:PORT`, for a server that is there, has it hand over all that it leads. It leads nothing until it is started again.
 - **When servers come or go,** each gets as many groups to lead as the others, give or take one, runs as many programs, and has as many
   backups, or, if they have more or fewer cores, as many for each core. As few as possible move for it. After that
-  they move by how busy they are ("Moving work by itself").
+  they move by how busy they are, and those that are too busy for one core are divided ("Moving work by itself").
 - **Which servers there are,** and which groups each has:
 
       $ raisin serve --servers exchange.ray
@@ -5977,7 +5977,7 @@ A server that `raisin build --serve` made notes it too, and `bin/raisin serve --
 
 ### Moving work by itself
 
-The servers of a cluster move the lead and the backups of their groups to where there is room, and those of a program without groups too. There is nothing to
+The servers of a cluster divide a group that is too busy for one core, and move the lead and the backups of their groups to where there is room, those of a program without groups too. There is nothing to
 configure. `raisin serve --load oms.ray` also says what they did, and what they would do next:
 
     changes of the last week:
@@ -5986,7 +5986,14 @@ configure. `raisin serve --load oms.ray` also says what they did, and what they 
 
     next change: group 4: b.example:7000 leads, and a.example:7000 is its full backup, so that a.example:7000 is 61% busy in bursts, not 70% (at about 03:00)
 
-**Once a night,** in the hour with the fewest events of the week, they change who does what for one group, if that makes the busiest server at least a tenth less busy
+**Once a night,** in the hour with the fewest events of the week, they make one change. If a group is over 60% busy in bursts, the busiest one
+is divided ("Dividing a group"), also on a server alone that was started with `--join`, if all of this holds:
+
+- a server has a core free enough in bursts for half of its work,
+- there is disk and memory for one group more, with its backups,
+- and no single key has nearly all of the group's requests. One key can't be divided, and `--load` says which it is.
+
+Otherwise they change who does what for one group, if that makes the busiest server at least a tenth less busy
 in bursts, compared with the cores that it has. It is the cheapest of these that does:
 
 1. The leader and the full backup swap.
@@ -5998,7 +6005,8 @@ in bursts, compared with the cores that it has. It is the cheapest of these that
 - What other programs take of a machine's cores counts as gone. Cores are taken to be equally fast.
 - A server gets nothing that would make its disk or memory low.
 - A day later they compare how long 99% of the clients waited with the same day a week before, or, if nothing is known of that, the day before the change.
-  If it is over a fifth longer, with no more than a tenth more events, they take the change back, and don't try it again for four weeks.
+  If it is over a fifth longer, with no more than a tenth more events, they take the change back, and don't try it again for four weeks. A division stays, as two groups can't be joined.
+- A group that was divided isn't divided again before there are two days of measurements of what it does since.
 
 **When a server's disk or memory is low** for a minute, or critical, something moves away from there at once, one after the other until it isn't low:
 
@@ -6020,6 +6028,46 @@ until the copy has caught up. What is to change is worked out by a process of it
 groups, and about 15 for 64 groups on 8 servers. The server that leads the list of servers makes the change (cluster/list.ray), or, without groups, the one that leads
 (cluster/servers.ray). Tests: tests/balance.ray and tests/moves.ray, with made-up
 clusters; tests/balance.mjs, with four servers on one machine and made-up measurements. It hasn't been run on several machines, or for a real week.
+
+### Dividing a group
+
+A cluster can make two groups of one while events come. It does so by itself for a group that is too busy ("Moving work by itself"), and you can do it at any time:
+
+    $ raisin serve --divide=3 exchange.ray
+    group 3 is to be divided: about 412 of its rows go to group 9, and 398 stay
+    group 9 gets what group 3 has
+    group 9 follows group 3, and its backups come
+    group 3 is divided: group 9 has the other half
+
+The new group's copies begin as copies of the other, the first on the server that leads the fewest groups for its cores. They follow the
+other group until they have caught up. Then its journal gets one more line, the division. At that line each half drops the rows that belong to the other's keys, and
+works out again what is computed from them. From then on requests go to the group that has their key. So:
+
+- **No event is refused or lost,** and none is held up for long: requests that come at that moment wait until the servers know of the new group, about as long as when another server takes the lead.
+- **What is under way in the group ends** as it does when another server leads it: a stream such as `Reports` ends with `UNAVAILABLE`, and the client asks again. A
+  request whose answer hasn't come yet, and whose key goes to the new group, fails with `UNAVAILABLE`. A call to another system that has no reply yet is told to the program as failed, and isn't made again.
+- **It can't be undone.** `--servers` says which groups came of which. Until the new group has caught up, the division is called off by itself if something is in the way,
+  such as the server that was to lead it going away, and nothing has changed.
+- One group is divided at a time. `--upgrade` and `--rollback` are refused meanwhile.
+
+**Which rows go.** Half of the keys do, by their hash. The busiest are placed one by one when a cluster does it by itself, so that both halves get about the same. A row goes with its key:
+
+1. A row with the independent key's field belongs to that value.
+2. Otherwise it belongs to the key of the event that made it, or, if time moving made it, to that of the row that it came of.
+3. A row made only of events with the related key is in both halves.
+4. If none of these says it, the group isn't divided, and the message says which relation it is. A field with the independent key helps, for rows that are made from then on. The same goes
+   for rows from before raisin noted whose they are.
+
+A lone variable that adds up events, and not rows, goes on from the same number in both halves. Each group has its own of those anyway.
+
+**With `--spread`,** `--divide=3,ACME` moves only what group 3 has of ACME: the new group gets half of ACME's keys, and ACME's prices alone. A cluster does that by itself when ACME is most of the
+busiest group's work and every group that has ACME is over 60% busy in bursts. Then ACME has one group more than `--spread` said, and `--servers` shows it.
+
+It is only for servers that were started with `--join`, one alone included.
+
+Code: host/zig/divide.zig says how it goes; what the program does at the line, compiler/ext/reactive.ray ("whose row it is"); the list of divisions, cluster/list.ray. Tests: tests/groups_divide.mjs, with three
+servers on one machine that are killed at each point of a division under load, orders with related keys, and a program with a source `time`; tests/divide_state.mjs, in which
+each half has the rows that it would have had alone; tests/divisions.ray. It hasn't been run on several machines.
 
 ## Names that something outside refers to
 
