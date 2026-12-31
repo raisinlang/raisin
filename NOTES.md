@@ -2550,6 +2550,15 @@ Raisin (load/report.ray, tests/load.mjs), started for the command alone. The fil
   had used stayed in V8's heap, which only collects when it needs room, and in malloc's. Now both are let go before a server begins to serve (tools.zig, `rests`): 265 MB for the one that leads,
   207 for the backup that runs the program, 197 for one that keeps the journal. So what a journal backup saves is what the program's data takes, and its work, not the process.
 
+**Work that moves by itself** (`--balance`) was Go's too. The choice is Raisin (load/balance.ray), made by a command that the server starts each night, as `--balance=now` does,
+and that asks the cluster for one move at a time.
+
+- For 64 groups on 8 servers it thinks for 17 s, one core. In the server itself that would have been 17 s of the list's own work; a process of its own can take that long.
+- Leads and backups are placed by their number, evenly. After a move for load that would have been undone at once, so the list says that numbers don't count any more
+  (`evens`) until a server comes or goes for good.
+- A lead moves by being handed over, and with groups the copies did that by themselves only for evenness. The plan now says who is wanted (`wants`), also for a program without groups.
+- tests/moves.ray tries 300 made-up clusters with 10,000 steps: every group keeps its copies all the way, and nothing goes back and forth.
+
 ## Quick native builds (December 2026)
 
 Can tests do without V8? `bin/raisin build --quick` (design/native.md, "Quick builds") keeps the compiler and Zig's (0.17.1, `-fincremental`) running. The 955 programs
