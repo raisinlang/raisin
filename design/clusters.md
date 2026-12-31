@@ -124,9 +124,10 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | Without Node's host (done; [native.md](native.md), step 6) | The REPL and the type checker in `bin/raisin` | repl, types | medium |
 | 5. Groups on one server, `--readers` (done) | More cores for one program | groups, groups_keys, groups_related, many_readers | large |
 | 6. Groups on several servers (done), their upgrades too | A split program on many servers | groups_servers, groups_related_servers, groups_file, groups_upgrade, and what groups_keys did with a cluster | large |
-| 7. Balancing, dividing, `--load`, lost servers | All that Go did | balance, load, room, groups_divide | large |
+| 7a. Lost servers are replaced (done) | Any one server can fail again some minutes after another has | groups_lost, placing | small |
+| 7b. Balancing, dividing, `--load` | All that Go did | balance, load, room, groups_divide | large |
 
-Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7, groups go to servers by how many they are, not by how busy, and `--load` is missing.
+Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice. Until step 7b, groups go to servers by how many they are, not by how busy, and `--load` is missing.
 
 ## Guesses that can be changed
 

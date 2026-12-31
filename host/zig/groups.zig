@@ -113,7 +113,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         } else {
             for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} is given without --independent-by and the like: the server knows them", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }

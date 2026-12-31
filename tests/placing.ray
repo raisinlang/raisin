@@ -1,5 +1,5 @@
 # placing.ray — cluster/placing.ray in made-up clusters: servers of several sizes come, go and
-# are away, and --backups changes. After each, the groups get to where they should be: each has as
+# are away, some for good, and --backups changes. After each, the groups get to where they should be: each has as
 # many copies as it can, and each server its share, in few moves, and none is given up that has no
 # other copy.
 #
@@ -17,16 +17,16 @@ def new_random(seed):
 def wrong(seed, text):
     fail("cluster %d: %s" % (seed, text))
 
-def settle(seed, random, w, servers, alive, want):
+def settle(seed, random, w, servers, alive, want, lost = []):
     """Moves until there is nothing to move: how many copies were made for it."""
     moved = 0
     for i in range(3000):
-        to = next_place(w["groups"], w["settled"], [False for _ in w["groups"]], servers, alive, want, w["cores"])
+        to = next_place(w["groups"], w["settled"], [False for _ in w["groups"]], servers, alive, want, w["cores"], [], lost)
         if to is not None:
             k, copies = to
             if not w["settled"][k]:
                 wrong(seed, "group %d moves twice at a time" % k)
-            if len(set(copies)) != len(copies) or [s for s in copies if s not in servers]:
+            if len(set(copies)) != len(copies) or [s for s in copies if s not in servers and s not in w["groups"][k]]:
                 wrong(seed, "group %d gets %s of %s" % (k, copies, servers))
             if [s for s in w["groups"][k] if s in alive] and not [s for s in w["groups"][k] if s in alive and s in copies] and want > 1:
                 wrong(seed, "group %d: %s, then %s: none has its events" % (k, w["groups"][k], copies))
@@ -79,6 +79,17 @@ def cluster(seed):
             for k, g in had.items():
                 if w["groups"][k] != g:
                     wrong(seed, "%s is away, and group %d goes from %s to %s" % (away, k, g, w["groups"][k]))
+        # sometimes for long: others get what it had, if there are enough
+        away = away or (servers[random(len(servers))] if len(servers) > 1 else "")
+        if away and random(2) == 0:
+            rest = [s for s in servers if s != away]
+            moves += settle(seed, random, w, servers, rest, want, [away])
+            for k, g in enumerate(w["groups"]):
+                if len(rest) >= want and want > 1 and (len(g) != want or away in g) or len(g) > 1 and g[0] == away:
+                    wrong(seed, "%s is lost, and group %d is on %s" % (away, k, g))
+            uneven = is_even("copies", w, rest, [s for g in w["groups"] for s in g]) or is_even("leaders", w, rest, [g[0] for g in w["groups"]])
+            if uneven and len(rest) >= want:
+                wrong(seed, "%s is lost: %s" % (away, uneven))
         moves += settle(seed, random, w, servers, servers, want)
         for k, copies in enumerate(w["groups"]):
             if len(copies) != want:

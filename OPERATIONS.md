@@ -231,7 +231,7 @@ Restoring takes a few more steps:
 
 On any other server, `raisin serve --servers order.ray` shows which one is `away`, and which one `leads`, or which groups nobody does.
 
-- **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster.
+- **Another leads already:** start or [replace](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) the server when you can. With three servers, a second failure would stop the cluster. With four or more, another takes its place after five minutes. [Details](OPERATIONS_DETAILS.md#a-server-that-stays-away)
 - **None leads** (with two servers, with `--backups=1`, or if several servers failed):
 
   1. If the server can be started again within the time that you can wait, do that, and stop here. Nothing is lost.

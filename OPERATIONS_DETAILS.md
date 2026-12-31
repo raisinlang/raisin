@@ -15,6 +15,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
   - [Adding a key](#adding-a-key)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
 - [Failing over by hand](#failing-over-by-hand)
+- [A server that stays away](#a-server-that-stays-away)
 - [Removing or replacing a server](#removing-or-replacing-a-server)
 - [Upgrading the program](#upgrading-the-program)
 - [Upgrading Raisin](#upgrading-raisin)
@@ -159,6 +160,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--backups=N` | `2` | how many servers back up the one that leads, `0` to `4`. For all servers, from any one of them |
+| `--replace-after=DURATION` | `5m` | how long a server with a copy may be away until another gets one in its place, or `off`. For all servers, from any one of them |
 | `--backups_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 | `--backups_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
 | `--backups_check=N` | `1000` | after how many events the copies compare their state. The same for each server |
@@ -414,6 +416,17 @@ does so while it goes on running.
 and `--address=localhost:7001` (7002, 7003), `--addr=:8081` (...) for each. Kill one, look at `--servers`, give `--failover`, and start it again:
 
     kill -9 $(pgrep -f address=localhost:7001)
+
+## A server that stays away
+
+After five minutes another server gets the copies that it had, if there is one that lacks them: with two backups that takes four servers, with one
+backup three. From then on any one server can fail again.
+
+- `--replace-after=1h` waits longer, and `--replace-after=off` for ever. Give it to any one server when it starts. It holds for all.
+- So a restart, or work on the machine, that takes less than that moves nothing.
+- When the server is back, start it with the same command. If the servers share the work, it gets its share again. If not, it is the spare one from then on. What it had is put aside, in files that end in `.left`.
+- With fewer servers there is nobody to take its place. Add one, and it gets what is missing.
+- With one backup, the loss of the server that leads still needs you: [Failing over by hand](#failing-over-by-hand).
 
 ## Removing or replacing a server
 

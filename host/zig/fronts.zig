@@ -38,7 +38,7 @@ const HOLDING = 2000; // ms: how long a request waits for a group that can't be 
 const Server = struct { address: []const u8, cores: u32, leaving: bool, rests: u32 = 0 };
 const Place = struct { copies: []const []const u8, founded: bool };
 /// cluster/list.ray's.
-pub const List = struct { split: []const u8, backups: u32, servers: []const Server, groups: []const Place };
+pub const List = struct { split: []const u8, backups: u32, replace_after: u32 = clusters.REPLACE_AFTER, servers: []const Server, groups: []const Place };
 
 /// What a server says of itself: the groups that it leads, by number, and who has each by now, itself first.
 const Report = struct { cores: u32, run: u32, release: []const u8 = "", has: std.json.ArrayHashMap([]const []const u8) };
@@ -48,7 +48,7 @@ const Table = struct { alive: []const []const u8 = &.{}, leads: []const []const 
 const Heard = struct { at: i64, text: []const u8, since: i64 = 0 };
 
 const Asked = struct {
-    what: enum { text, remove, backups, rest, split },
+    what: enum { text, remove, backups, replace_after, rest, split },
     was: []const u8 = "", // of split: how it was until now
     name: []const u8 = "",
     n: u32 = 0,
@@ -127,7 +127,7 @@ pub const Fronts = struct {
             @memset(all, .{ .copies = own, .founded = false });
             const servers = try gpa.alloc(Server, 1);
             servers[0] = .{ .address = x.k.address, .cores = 0, .leaving = false };
-            x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .servers = servers, .groups = all };
+            x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .replace_after = x.f.o.among.replace_after orelse clusters.REPLACE_AFTER, .servers = servers, .groups = all };
         }
         try x.load();
         x.k.takesPart();
@@ -391,7 +391,7 @@ pub const Fronts = struct {
             const plan = (try k.copies.?.servers(a)).plan;
             const members = try a.alloc([]const u8, plan.servers.len);
             for (members, plan.servers) |*to, s| to.* = copies.addressOf(s);
-            const got = r.get(Next, a, "next_list", .{ Raw{ .text = x.text }, members, reports_, clock() - since > CALM }) catch |e| return x.failed(r, e);
+            const got = r.get(Next, a, "next_list", .{ Raw{ .text = x.text }, members, reports_, try x.lost(a, led), clock() - since > CALM }) catch |e| return x.failed(r, e);
             if (got.list) |l| _ = try x.agrees(a, l);
             if (got.gone.len > 0) try k.copies.?.ask(.remove, got.gone, 0);
         }
@@ -410,6 +410,19 @@ pub const Fronts = struct {
         changed(&x.work);
         while (x.k.given.load(.acquire) < n and !x.k.lacks.load(.acquire)) pause(1);
         return true;
+    }
+
+    // Those that are away for longer than --replace-after, as far as this one knows, which leads since led.
+    fn lost(x: *Fronts, a: Allocator, led: i64) ![]const []const u8 {
+        const l = x.now().?;
+        var out: std.ArrayList([]const u8) = .empty;
+        x.lock();
+        defer x.unlock();
+        if (l.replace_after > 0) for (l.servers) |s| {
+            const at = if (x.heard.get(s.address)) |h| @max(h.at, led) else led;
+            if (clock() - at > @max(l.replace_after, AWAY)) try out.append(a, s.address);
+        };
+        return out.items;
     }
 
     const Said = struct { text: []const u8, names: []const u8, count: usize, since: []const u8 };
@@ -491,7 +504,7 @@ pub const Fronts = struct {
                 if (x.leads()) out.text = try x.hears(a, q.name, q.text);
                 return true;
             },
-            .remove, .backups, .rest, .split => {
+            .remove, .backups, .replace_after, .rest, .split => {
                 if (!x.leads()) {
                     out.leads = false;
                     return true;
@@ -505,11 +518,14 @@ pub const Fronts = struct {
                 var y = Asked{ .what = switch (q.op) {
                     .remove => .remove,
                     .rest => .rest,
+                    .replace_after => .replace_after,
                     .split => .split,
                     else => .backups,
                 }, .name = q.name, .was = q.text, .n = q.n, .a = a };
                 x.asks_(&y);
                 out.why = y.why;
+                // (it is for the copies of the list too)
+                if (q.op == .replace_after) try x.k.copies.?.ask(.replace_after, "", q.n);
                 return true;
             },
             else => return false,

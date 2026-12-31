@@ -55,7 +55,7 @@ else
     \\usage: raisin serve [--addr=HOST:PORT|unix:PATH] [--templates=DIR] [--journal=FILE|none] [--proxy] [--secret=FILE]
     \\              [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]... [--grpc_timeout=DURATION]] [--now=TIME] [--release] [--mode=play [--fresh]|releasable|safe] [--replay]
     \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
-    \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
+    \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
     \\       raisin serve --servers|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
@@ -182,6 +182,10 @@ pub const Options = struct {
         };
         if (after(x, "--backups=")) |v| {
             y.backups = std.fmt.parseInt(u32, v, 10) catch return false;
+        } else if (after(x, "--replace-after=")) |v| {
+            const ms = if (eql(u8, v, "off")) 0 else milliseconds(v) orelse return false;
+            if (ms > 1000 * 86400 * 24 or ms == 0 and !eql(u8, v, "off")) return false;
+            y.replace_after = @intCast(ms);
         } else if (after(x, "--backups_log=")) |v| {
             y.log = std.fmt.parseInt(u32, v, 10) catch return false;
         } else if (after(x, "--backups_check=")) |v| {
@@ -218,7 +222,7 @@ const On = struct {
     status: i32 = 0,
 };
 
-const LACKS = [_][]const u8{ "--replace-after", "--balance", "--load", "--divide" } ++ (if (native) [_][]const u8{ "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
+const LACKS = [_][]const u8{ "--balance", "--load", "--divide" } ++ (if (native) [_][]const u8{ "--readers", "--independent-by", "--related-by", "--spread", "--groups", "--join", "--cluster", "--address", "--servers", "--remove", "--backups", "--replace-after", "--backups_timeout", "--backups_log", "--backups_check", "--failover", "--accept-loss" } else [_][]const u8{});
 
 /// The exit status.
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {

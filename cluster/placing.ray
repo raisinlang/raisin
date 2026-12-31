@@ -53,7 +53,7 @@ def _towards(groups, free, n, cores, servers):
             for to in at:
                 for k in free:
                     leads = groups[k][0]
-                    if to in groups[k] and leads not in ways:
+                    if to in groups[k] and leads in n and leads not in ways:
                         ways[leads] = (far, (k, lo) if to == lo else ways[to][1])
                         further.append(leads)
                         if far < steps and _gives(n, cores, leads, lo):
@@ -61,13 +61,14 @@ def _towards(groups, free, n, cores, servers):
             at = further
     return best
 
-def next_place(groups, settled, stuck, servers, alive, want, cores, rests = []):
+def next_place(groups, settled, stuck, servers, alive, want, cores, rests = [], lost = []):
     """(which group, its copies from now on), or None: all are where they should be, or can't be yet.
 
     groups: the copies of each; settled: whether each has them by now; stuck: whether it can't, as a
     server is away: then it isn't in the way of others. servers: those that stay, in the order that
     they came; alive: those of them that are there. want: how many copies each group is to have.
-    cores: of each server. rests: those that are to lead nothing."""
+    cores: of each server. rests: those that are to lead nothing. lost: those that are away for so long
+    that others are to have what they had, if there are any that can."""
     if len([k for k in range(len(groups)) if not settled[k] and not stuck[k]]) >= AT_ONCE:
         return None
     free = [k for k in range(len(groups)) if settled[k]]
@@ -78,11 +79,19 @@ def next_place(groups, settled, stuck, servers, alive, want, cores, rests = []):
             if to is not None:
                 return k, to
     for k in free:
+        stay = [s for s in groups[k] if s not in lost]
+        for old in [s for s in groups[k] if s in lost]:
+            new = _least(n, cores, [s for s in alive if s not in groups[k]])
+            if new is not None and stay:
+                return k, stay + [new] + [s for s in groups[k] if s in lost and s != old]
+    for k in free:
         to = [s for s in groups[k] if s in alive and s not in rests]
-        if groups[k][0] in rests and to:
+        if (groups[k][0] in rests or groups[k][0] in lost) and to:
             return k, to[:1] + [s for s in groups[k] if s != to[0]]
+    servers = [s for s in servers if s not in lost]
     if len(alive) < len(servers) or rests:
         return None  # (the one that is away may be back soon)
+    n = _counts(servers, [s for copies in groups for s in copies])
 
     # the most uneven two first; rather a backup than the copy that leads
     uneven = [
@@ -92,7 +101,7 @@ def next_place(groups, settled, stuck, servers, alive, want, cores, rests = []):
         if _gives(n, cores, hi, lo)
     ]
     for _, hi, lo in sorted(uneven, key = lambda x: -x[0]):
-        can = [k for k in free if hi in groups[k] and lo not in groups[k]]
+        can = [k for k in free if hi in groups[k] and lo not in groups[k] and (want < 2 or len(groups[k]) > 1)]
         can = [k for k in can if groups[k][0] != hi] + [k for k in can if groups[k][0] == hi]
         if can:
             return can[0], [s for s in groups[can[0]] if s != hi] + [lo]

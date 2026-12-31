@@ -58,6 +58,7 @@ pub const Is = enum(u8) {
 pub const Plan = struct {
     servers: []const []const u8,
     backups: u32,
+    replace_after: u32 = 0, // ms (servers.ray)
     copies: Members,
 };
 
@@ -98,7 +99,7 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
-pub const Ask = enum { join, remove, backups, lead, leaves };
+pub const Ask = enum { join, remove, backups, replace_after, lead, leaves };
 
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
