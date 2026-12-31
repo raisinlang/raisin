@@ -713,6 +713,19 @@ pub const Front = struct {
             }
             try f.waitFor(f.groups);
         }
+        // (the servers that have the group may be starting, too)
+        if (server != null and f.among != null) {
+            const until = h2.clock() + STARTING;
+            var said = false;
+            while (h2.clock() < until) : (pause(200)) {
+                _ = f.fromLeader(a, f.latest(), "config") catch {
+                    if (!said) say("waiting for the servers that have group {d}", .{f.latest().number});
+                    said = true;
+                    continue;
+                };
+                break;
+            }
+        }
         if (server != null) f.views = try f.startPages(keys, was) else if (keys.unknown.len > 0) return f.failed("{s}: there is no method {s}", .{ try keys_.optionsOf(a, split), keys.unknown[0] });
         if (was != null) {
             if (f.among) |x| try x.splits(was.?.split, want) else if (journal.len > 0 and !o.play) try f.note(journal, want, n);
@@ -1768,6 +1781,8 @@ pub const Front = struct {
 };
 
 extern "c" fn mkdtemp([*:0]u8) ?[*:0]u8;
+
+const STARTING = 60_000; // ms: how long a server that starts waits for a group that others have
 
 fn pause(ms: u32) void {
     std.Io.sleep(files.io, .fromMilliseconds(ms), .awake) catch {};
