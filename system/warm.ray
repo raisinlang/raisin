@@ -1,0 +1,47 @@
+# warm.ray — a program with something of most that programs have. A process that stays (host/zig/stay.zig) checks,
+# compiles and runs it before anything else, so that V8 has compiled what that takes in raisin's own programs.
+
+load("wanted.ray", "text")
+
+KINDS = {"buy": 1, "sell": -1}
+
+def signed(side, qty, *more, scale = 1):
+    if side not in KINDS:
+        return 0
+    total = 0
+    for i, x in enumerate([qty] + list(more)):
+        if x == 0:
+            continue
+        total += x * scale if i % 2 == 0 else x // 2
+    return KINDS.get(side, 0) * total
+
+def lines(rows):
+    out = []
+    for r in sorted(rows, key = lambda r: (r.side, -r.qty)):
+        out.append("%s %d %s" % (r.side.upper(), r.qty, "<{}>".format(repr(r.price))))
+    return "\n".join([l.strip() for l in out if l and not l.startswith("#")] ?? [])
+
+def tree(depth):
+    t = {}
+    for n in range(depth):
+        t[str(n)] = [k for k in t if len(t[k] ?? []) < n][:2]
+    return len(repr(t))
+
+print(lines([struct(side = "buy", qty = 3, price = 1.5), struct(side = "sell", qty = 2, price = 2.0)]), signed("sell", 4, 6, scale = 2), tree(6))
+print({x: x * x for x in range(4)}, set([1, 2]), (1, None), "a,b".split(","), text("x"))
+
+take fee : 0.5
+take an order
+take a fill
+
+ok : fee < 1.0
+half : fee / 2.0
+
+a line from(order):
+    id order_id: order.order_id
+    side: order.side
+    qty: order.qty
+    done: (line.done if line is not None else 0) + (fill.qty if fill is not None else 0)
+
+names : [l.side for l in line if l.qty > 0]
+total : sum([l.qty for l in line])

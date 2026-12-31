@@ -11,6 +11,7 @@
 # "# option:globalreassign" or "# option:recursion" runs with that option
 # on.
 cd "$(dirname "$0")/.."
+. tests/stay.sh
 # What runs the programs: bin/raisin, or another that is to be tested.
 export RAISIN="${RAISIN:-bin/raisin}"
 # Programs are compiled and run by bin/raisin (which caches their

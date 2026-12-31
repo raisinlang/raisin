@@ -13,8 +13,8 @@
 // parts that took longest last time start first, since the slowest bounds
 // the whole.
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -189,7 +189,23 @@ async function together(list) {
   });
 }
 
+// What the parts run with bin/raisin is done by one that stays, whose compiler and type checker are
+// loaded and warm (bin/raisin stay, host/zig/stay.zig), unless RAISIN_STAY says otherwise ("": by none).
+let stopStaying = () => {};
+function stay() {
+  if (process.env.RAISIN_STAY !== undefined || process.platform !== "linux") return;
+  const dir = mkdtempSync(join(tmpdir(), "stay."));
+  process.env.RAISIN_STAY = join(dir, "socket");
+  const child = spawn("bin/raisin", ["stay", process.env.RAISIN_STAY], { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
+  child.on("exit", (code) => code !== null && process.stdout.write(`=== bin/raisin stay ended (exit status ${code}): from here on, each command starts cold\n`));
+  stopStaying = () => {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  };
+}
+
 const stopAll = (signal) => {
+  stopStaying();
   for (const child of running) try { process.kill(-child.pid, signal); } catch {}
   process.exit(130);
 };
@@ -204,10 +220,12 @@ const broken = stage("first").filter((p) => results.get(p.name).status !== "ok")
 if (broken.length) {
   for (const s of ["together", "alone", "last"]) for (const p of stage(s)) notRun(p, `${broken[0].name} failed`);
 } else {
+  stay();
   await together(stage("together"));
   await inTurn(stage("alone"));
   await inTurn(stage("last"));
 }
+stopStaying();
 const wallSeconds = Number(process.hrtime.bigint() - wall) / 1e9;
 writeFileSync(TIMES, JSON.stringify(Object.fromEntries(Object.entries(times).filter(([name]) => parts.has(name))), null, 1) + "\n");
 

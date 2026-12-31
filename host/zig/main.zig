@@ -4,12 +4,14 @@ const files = @import("files.zig");
 const v8 = @import("v8.zig");
 const engine = @import("engine_v8.zig");
 const command = @import("command.zig");
+const stay = @import("stay.zig");
 
 pub fn main(init: std.process.Init) !void {
     files.io = init.io;
     files.environ = init.environ_map;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    v8.start(engine.STACK - (2 << 20));
+    if (stay.ask(init.arena.allocator(), args[1..])) |status| std.c._exit(@truncate(status));
+    v8.start(engine.STACK - (2 << 20), if (args.len > 1 and std.mem.eql(u8, args[1], stay.STAY)) stay.FLAGS else "");
     var status: i32 = 3;
     const t = try std.Thread.spawn(.{ .stack_size = engine.STACK + (2 << 20) }, inThread, .{ args[1..], &status });
     t.join();
