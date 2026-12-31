@@ -125,6 +125,7 @@ pub const Keeper = struct {
     from: i64 = 0, // when it may be asked again for more room
     night: i64 = 0, // the hour that was looked at
     stays: bool = false,
+    refused: i64 = 0, // since when the others can't go on without it, if they can't
     works: std.atomic.Value(bool) = .init(false), // is a process at it?
     status: std.atomic.Value(i32) = .init(-1), // that one's, once it is over
 
@@ -148,7 +149,10 @@ pub const Keeper = struct {
         const leader = k.leader();
         const disk = x.room.level.load(.acquire);
         const memory = x.room.memory.load(.acquire);
-        if (disk != .critical) x.stays = false;
+        if (disk != .critical) {
+            x.stays = false;
+            x.refused = 0;
+        }
         x.looks = if (disk == .ok and memory == .ok) 0 else x.looks + 1;
         if (x.looks == 0) x.from = 0;
         if (leader.len == 0) return;
@@ -161,6 +165,10 @@ pub const Keeper = struct {
                 x.ends(x);
                 return;
             }
+            // (what is under way, as a group's change of servers, soon isn't)
+            const now = files.now();
+            if (x.refused == 0) x.refused = now;
+            if (now - x.refused < 15 * std.time.ns_per_s) return;
             say("the disk is nearly full ({s} free), but the others can't go on without this server: it stays, and events are refused here", .{left});
             x.stays = true;
         }

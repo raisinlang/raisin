@@ -615,7 +615,7 @@ def _pr_to_value1(f, v, frozen):
     """The Starlark value of a stored scalar or element (toStarlark1). An
     infinity or nan stays in the message, but reads as None, as a program's
     floats are finite (but with --starlarkcompat)."""
-    if _PR_CASES and type(v) == "float" and v - v != 0.0:
+    if _PR_CASES and (type(v) == "infinity" or type(v) == "float" and v - v != 0.0):
         return None
     if f["is_msg"]:
         return _pr_message_obj(v, frozen)

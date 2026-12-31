@@ -1,0 +1,75 @@
+# infinity: a number that may be infinity is an `int | Infinity`; where it
+# is compared with infinity written out, it is a number (EXTENSIONS.md).
+def lowest(xs):
+    best = infinity
+    for x in xs:
+        if x < best:
+            best = x
+    return best
+
+def clamp(n, lo, hi):
+    return lo if n < lo else (hi if n > hi else n)
+
+def room(limit, used):
+    if limit < infinity:
+        return limit - used
+    return limit
+
+def later(xs):
+    x = 0
+    for y in xs:
+        if y > 3:
+            x = infinity
+    return x
+
+def show_it(limit = infinity):
+    if limit == infinity:
+        return "no limit"
+    return str(limit + 1)
+
+def ident(x):
+    return x
+
+def main(k):
+    n = k + 0
+    a = lowest([3, 1])
+    b = lowest([3.5])
+    c = clamp(n, -infinity, infinity)
+    d = max(n, -infinity)
+    e = sorted([n, infinity])
+    d2 = [infinity if k > 3 else k]
+    g = -infinity
+    return (a, b, c, d, e, d2, g, room(infinity, 3), room(5, 2), later([1, 4]), show_it(), show_it(5), ident(infinity) == a)
+print(main(4))
+limit : 5
+cap : infinity
+best : min(previous(best) ?? infinity, limit)
+
+# declared in infinity.ray_t
+def budget(limit, spent):
+    if limit == infinity:
+        return infinity
+    return limit - spent
+
+def soonest(xs):
+    t = None
+    for x in xs:
+        t = min(t ?? infinity, x)
+    return t
+
+def distances(edges, start):
+    """The shortest way to each node (Dijkstra's, without a heap)."""
+    dist = {n: infinity for n in edges}
+    dist[start] = 0
+    left = list(edges)
+    for _ in range(len(edges)):
+        u = min(left, key = lambda n: dist[n] ?? infinity) ?? start
+        left.remove(u)
+        d = dist[u] ?? infinity
+        if d < infinity:
+            for v, w in edges[u] ?? []:
+                if d + w < (dist[v] ?? infinity):
+                    dist[v] = d + w
+    return dist
+
+print(budget(infinity, 3), soonest([1, 2]), distances({"a": [("b", 2)], "b": [("c", 1), ("a", 1)], "c": [], "d": []}, "a"))

@@ -55,6 +55,8 @@ files                together  node tests/files.mjs
 journal_files        together  node tests/journal_files.mjs
 # bin/raisin's own tests.
 zig                  together  tests/zig.sh
+# The process that stays, which all the others are run by, and `raisin watch`.
+watch                together  node tests/watch.mjs
 # How copies agree (cluster/raft.ray), in a hundred made-up worlds where all goes wrong.
 raft                 together  bin/raisin --recursion tests/raft.ray
 
@@ -154,6 +156,8 @@ groups_file          alone     node tests/groups_file.mjs
 groups_failover      alone     node tests/groups_failover.mjs
 # A server stays away for long: others get what it had.
 groups_lost          alone     node tests/groups_lost.mjs
+# Groups are divided under load, while servers are killed at each point of it.
+groups_divide        alone     node tests/groups_divide.mjs
 # Work moves to servers that have room.
 balance              alone     node tests/balance.mjs
 # All groups upgraded and rolled back, on one server and several, with kills on the way.

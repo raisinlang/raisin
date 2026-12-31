@@ -441,13 +441,21 @@ def con_args(t):
 
 def resolve(t):
     """t with solved variables followed; T | None is kept normal (never
-    around None, Any or another optional)."""
+    around None, Any or another optional), and T | Infinity ("inf": a
+    number or infinity) too (never around Any, None or another one, and
+    inside a T | None: int | Infinity | None)."""
     t = _followed(t)
     if t["kind"] == "tcon" and t["name"] == "opt":
         a = resolve(t["args"][0])
         if a["kind"] == "tcon" and a["name"] == "Any":
             return _any_none(a)  # (Any | None: Any, which may be None)
         if a["kind"] == "tcon" and (a["name"] == "opt" or a["name"] == "None"):
+            return a
+    if t["kind"] == "tcon" and t["name"] == "inf":
+        a = resolve(t["args"][0])
+        if a["kind"] == "tcon" and a["name"] == "opt":
+            return con("opt", [con("inf", a["args"], t["at"])], a["at"])
+        if a["kind"] == "tcon" and a["name"] in ("Any", "None", "inf"):
             return a
     return t
 
@@ -474,6 +482,10 @@ def mk_opt(t, at = None):
     if r["kind"] == "tcon" and (r["name"] == "opt" or r["name"] == "None"):
         return r
     return con("opt", [t], at)
+
+def mk_inf(t, at = None):
+    """T | Infinity, for T t: a T or infinity (or -infinity)."""
+    return resolve(con("inf", [t], at))
 
 def flatten(r):
     """The items of row r, in order, with solved row variables expanded:
@@ -653,6 +665,11 @@ def _show(t, nm, prec):
             if nm["sig"] and a0["kind"] == "tvar" and type(a0["lit"]) == "NoneType" and not a0["num"] and not _named(nm, a0):
                 return "None"  # nothing but None was ever seen
             return _show(a0, nm, 1) + " | None"
+        if name == "inf":
+            a0 = resolve(args[0])
+            if a0["kind"] == "tvar" and not a0["num"] and not _named(nm, a0):
+                return "int | Infinity"  # nothing but infinity was ever seen
+            return _show(a0, nm, 1) + " | Infinity"
         if name == "tuple":
             if not args:
                 return "tuple[()]"

@@ -22,46 +22,13 @@ const TOOL_FLAGS = [_][]const u8{ "--recursion", "--starlarkcompat" };
 
 pub const Flags = []const []const u8;
 
-/// A file as it was when it was read: null if it wasn't there.
-const Stamp = struct {
-    path: []const u8,
-    ms: ?f64 = null,
-    size: ?u64 = null,
+const Stamp = files.Stamp;
 
-    fn of(path: []const u8) Stamp {
-        const st = files.stat(path) orelse return .{ .path = path };
-        const ns = st.mtime.nanoseconds;
-        const sec: f64 = @floatFromInt(@divFloor(ns, 1_000_000_000));
-        const rest: f64 = @floatFromInt(@mod(ns, 1_000_000_000));
-        return .{ .path = path, .ms = sec * 1000 + rest / 1_000_000, .size = st.size };
-    }
-
-    fn same(s: Stamp, v: std.json.Value) bool {
-        if (v != .array or v.array.items.len != 3) return false;
-        const x = v.array.items;
-        if (x[0] != .string or !std.mem.eql(u8, x[0].string, s.path)) return false;
-        const ms: ?f64 = switch (x[1]) {
-            .float => |f| f,
-            .integer => |i| @floatFromInt(i),
-            else => null,
-        };
-        const size: ?u64 = if (x[2] == .integer) @intCast(x[2].integer) else null;
-        return std.meta.eql(ms, s.ms) and std.meta.eql(size, s.size);
-    }
-
-    pub fn jsonStringify(s: Stamp, w: *std.json.Stringify) !void {
-        try w.beginArray();
-        try w.write(s.path);
-        try w.write(s.ms);
-        try w.write(s.size);
-        try w.endArray();
-    }
-};
-
-fn fresh(deps: std.json.Value) bool {
+fn fresh(a: Allocator, deps: std.json.Value) bool {
     if (deps != .array) return false;
     for (deps.array.items) |d| {
         if (d != .array or d.array.items.len == 0 or d.array.items[0] != .string) return false;
+        files.seen(a, d.array.items[0].string);
         if (!Stamp.of(d.array.items[0].string).same(d)) return false;
     }
     return true;
@@ -110,6 +77,7 @@ const Run = struct {
         if (r.names.len > 0 and std.mem.eql(u8, path, NAMES)) return a.dupe(u8, r.names);
         // (stamped before it is read, so that a change meanwhile is noticed)
         const full = try files.resolve(r.a, path);
+        files.seen(r.a, full);
         const s = Stamp.of(full);
         const data = (if (r.from) |f| f.read(f, a, path) else files.read(a, path)) catch |e| {
             if (!r.annotations) return e;
@@ -152,6 +120,8 @@ pub const Tools = struct {
     /// The compiler to use, if it isn't raisin's own (--compiler).
     pub fn useCompiler(t: *Tools, bytes: []const u8) !void {
         t.other = true;
+        t.compiler = null;
+        t.base_bytes = "";
         return t.setCompiler(bytes);
     }
 
@@ -216,6 +186,14 @@ pub const Tools = struct {
         t.engine.tidies();
     }
 
+    /// The files that the compiler, the base and the checker are made of, as they are now, or were before they were made.
+    pub fn madeOf(t: *Tools) ![]const Stamp {
+        var out: std.ArrayList(Stamp) = .empty;
+        for ([_][]const u8{ "compiler", "lib", "typecheck" }) |d| try t.sources(try std.fmt.allocPrint(t.a, "{s}/{s}", .{ t.root, d }), &out);
+        try out.append(t.a, .of(try std.fmt.allocPrint(t.a, "{s}/" ++ STORED, .{t.root})));
+        return out.items;
+    }
+
     /// The compiler, to run as any program.
     pub fn ownCompilerModule(t: *Tools) !*engine.Module {
         if (t.compiler_bytes.len == 0) try t.setCompiler(try t.ownCompiler());
@@ -232,7 +210,7 @@ pub const Tools = struct {
         const kept = files.read(a, path) catch "";
         if (header(a, kept)) |h| {
             if (sameText(h.get("compiler"), t.compiler_id) and sameText(h.get("name"), src) and
-                sameFlags(h.get("flags"), flags) and fresh(h.get("deps") orelse .null)) return kept;
+                sameFlags(h.get("flags"), flags) and fresh(a, h.get("deps") orelse .null)) return kept;
         }
         if (t.compiler == null) t.compiler = try t.load(t.compiler_bytes);
         var r = Run{ .a = a, .names = names };
@@ -451,7 +429,9 @@ pub const Tools = struct {
         for (try files.list(t.a, dir)) |e| {
             const path = try std.fs.path.resolve(t.a, &.{ dir, e.name });
             const st = files.stat(path) orelse continue;
-            if (std.mem.endsWith(u8, e.name, ".html") and st.kind == .file) try out.append(t.a, try std.fmt.allocPrint(t.a, "--form={s}", .{path}));
+            if (!std.mem.endsWith(u8, e.name, ".html") or st.kind != .file) continue;
+            files.seen(t.a, path);
+            try out.append(t.a, try std.fmt.allocPrint(t.a, "--form={s}", .{path}));
         }
         return out.items;
     }
@@ -515,7 +495,7 @@ pub const Tools = struct {
         const h = v.object;
         const w = h.get("warnings") orelse return null;
         const same = sameText(h.get("checker"), t.checker_id) and sameText(h.get("name"), file) and sameFlags(h.get("options"), options) and
-            w == .string and fresh(h.get("deps") orelse .null);
+            w == .string and fresh(t.a, h.get("deps") orelse .null);
         return if (same) w.string else null;
     }
 };

@@ -1,0 +1,30 @@
+infinity -infinity infinity [infinity] infinity infinity
+[True, False, False, True, False, True] [False, True, False, False, True, True] [False, False, True, True, True, False] [True, False, False, True, False, True] [True, False, False, True, False, True] [True, False, False, True, False, True]
+3 infinity [-infinity, 0, 3, infinity] {infinity: 1} True
+1 2.5 infinity 7 5 3 infinity
+infinity -infinity True True
+["None", "None", "None", "None", "None", "None", "None", "None"]
+%limit_error = []
+%limit = infinity
+%n_error = []
+%n = 5
+%best_error = []
+%best = 5
+%most_error = []
+%most = infinity
+%left_error = []
+%left = infinity
+%n = 3
+%best = 3
+%limit = 10
+%most = 10
+%left = 7
+%limit = infinity
+%most = infinity
+%left = infinity
+%n = 7
+%n_error + struct(field = "", id = 1, n_id = None, trigger = "n", value = None)
+%limit_error + struct(field = "", id = 1, limit_id = None, trigger = "limit", value = None)
+%limit = 2.5
+%most = 7
+%left = -4.5

@@ -19,6 +19,7 @@
 # skipped when RUNFLAGS has --globalreassign (it tests what that allows). Each is compiled (if needed) and run by
 # bin/raisin, with the options RUNFLAGS as in tests/compile.sh.
 cd "$(dirname "$0")/.."
+. tests/stay.sh
 # What runs the programs: bin/raisin, or another that is to be tested.
 export RAISIN="${RAISIN:-bin/raisin}"
 mkdir -p out

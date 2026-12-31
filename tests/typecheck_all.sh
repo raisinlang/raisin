@@ -115,6 +115,7 @@ result() {
 }
 
 if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
+. tests/stay.sh
 rm -rf out/typecheck_all; mkdir -p out/typecheck_all
 git ls-files '*.ray' '*.star' ':!repl/' ':!tests/upstream/starlark-go/' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
 : > out/typecheck_all.txt

@@ -71,6 +71,8 @@ load(
     "fn",
     "lab",
     "lit",
+    "is_con",
+    "mk_inf",
     "mk_opt",
     "new_var",
     "param",
@@ -363,14 +365,22 @@ def _parse_type(p):
         if x["kind"] == "cases" and y["kind"] == "cases":
             x["cases"].extend(y["cases"])
             continue
+        if _is_infinity(x) or _is_infinity(y):
+            o = ann("inf", _pos(t))
+            o["arg"] = x if _is_infinity(y) else y
+            x = o
+            continue
         xn = x["kind"] == "named" and x["name"] == "None" and type(x["args"]) == "NoneType"
         yn = y["kind"] == "named" and y["name"] == "None" and type(y["args"]) == "NoneType"
         if not xn and not yn:
-            _error(p, bar, "the only union types are `T | None`: a value that may be None")
+            _error(p, bar, "the only union types are `T | None`, a value that may be None, and `T | Infinity`, a number that may be infinity")
         o = ann("opt", _pos(t))
         o["arg"] = y if xn else x
         x = o
     return x
+
+def _is_infinity(a):
+    return a["kind"] == "named" and a["name"] == "Infinity" and type(a["args"]) == "NoneType"
 
 def _parse_prim(p):
     t = _peek(p)
@@ -643,6 +653,14 @@ def to_type(cv, a):
     pos = a["pos"]
     if a["kind"] == "opt":
         return mk_opt(to_type(cv, a["arg"]), _at(cv, pos))
+    if a["kind"] == "inf":
+        t = to_type(cv, a["arg"])
+        r = resolve(t)
+        held = resolve(r["args"][0]) if is_con(r, "opt") else r
+        if _is_infinity(a["arg"]) or not (held["kind"] == "tvar" or is_con(held, "int") or is_con(held, "float") or is_con(held, "Any") or is_con(held, "inf")):
+            _err(cv, pos, "`T | Infinity` is a number that may be infinity: T is int or float")
+            return t
+        return mk_inf(t, _at(cv, pos))
     if a["kind"] == "cases":
         items = []
         seen = {}
@@ -767,6 +785,9 @@ def to_type(cv, a):
             return T_ANY
         ps = [param(None, to_type(cv, x)) for x in args[0]["types"]]
         return fn(ps, to_type(cv, args[1]), _at(cv, pos))
+    if name == "Infinity":
+        _err(cv, pos, "Infinity goes with the kind of number: `int | Infinity` or `float | Infinity`")
+        return T_ANY
     cands = KNOWN + list(cv["tvars"].keys()) + list(cv["aliases"].keys())
     near = nearest(name, cands)
     msg = "unknown type '" + name + "'"

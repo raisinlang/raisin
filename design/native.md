@@ -140,6 +140,9 @@ line of its input asks for a program, as JSON (host/zig/quick.zig). `node tests/
 - **Where an error happened**: Zig's own assembler knows no sections. So two instructions that do nothing follow each call, `cmpl $NUMBER, %esp`, and their numbers say which function
   it is in and which place there. An error reads them from the code after each return address (`quick` in host/zig/engine_native.zig).
 
+V8 in a process that stays (NOTES.md, "A process that stays") builds and runs a program faster than this, as there is no Zig: the difference is what testing
+without V8 would cost.
+
 ### Native servers
 
 `bin/raisin build --serve [--templates=DIR] [--descriptor_set=FILE] [options] prog.ray [-o SERVER]` makes a program that is its own web and gRPC

@@ -84,6 +84,8 @@ def _encode(x, out, depth, html):
         out.append(str(x))
     elif t == "float":
         out.append(str(x))
+    elif t == "infinity":
+        out.append("\"%s\"" % x)  # (JSON has no number for it)
     elif t == "string":
         out.append(_quote(x, html))
     elif t == "dict":

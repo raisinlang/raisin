@@ -735,7 +735,7 @@ pub const Serve = struct {
                 s.ownsNow() catch |e| if (s.mends) continue else return e;
                 if (s.forked) divide.at_("agreed", k.address);
                 s.forked = false;
-            } else if (k.leader().len > 0) s.forked = false;
+            } else if (k.leader().len > 0 and !eql(u8, k.leader(), k.address)) s.forked = false;
             if (k.mayDrop()) |n| {
                 // (what the log doesn't have is to be in the journal, on disk)
                 const j = s.called.?.journal.?;
@@ -1975,7 +1975,7 @@ pub const Serve = struct {
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
             if (starts(u8, y, z)) break;
-        } else try argv.append(a, if (after(y, "--keys=")) |v| try with(a, groups.GROUP, v) else y);
+        } else try argv.append(a, if (after(y, "--keys=")) |v| try std.fmt.allocPrint(a, "{s}{d}:{s}", .{ groups.GROUP, o.among.group, v }) else y);
         if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
         const mode = if (u.mode.len > 0) u.mode else o.mode;
         if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));

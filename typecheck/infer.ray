@@ -93,6 +93,7 @@ load(
     "is_some_any",
     "lab",
     "lit",
+    "mk_inf",
     "mk_opt",
     "new_var",
     "param",
@@ -853,11 +854,11 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             # asked its type (_type_tested), and assigned once (`x =
             # d.get(k)`): of the type it is assigned, which type tests
             # narrow (`type(x) == "NoneType"`); Any if it is
-            t = _fresh(st, fc)
+            t = _maybe_infinity(st, _fresh(st, fc)) if _widened_inf(st, fc, pos) else _fresh(st, fc)
             if info["none"] or _widened(st, fc, pos):
                 t = mk_opt(t)
         else:
-            t = _fresh(st, fc)
+            t = _maybe_infinity(st, _fresh(st, fc)) if _widened_inf(st, fc, pos) else _fresh(st, fc)
             if info["none"] or _widened(st, fc, pos):
                 t = mk_opt(t)
             if name in ann_defs:
@@ -1410,6 +1411,10 @@ def _infer_def_node(st, b, node):
             # caller passes isn't, until then
             fc["narrow"][p["name"]] = local
             local = mk_opt(local)
+        elif _widened_inf(st, fc, ppos) and not is_con(resolve(local), "inf"):
+            # (assigned infinity: as above)
+            fc["narrow"][p["name"]] = local
+            local = _maybe_infinity(st, local)
         _declare(scope, p["name"], _param_binding(local, ppos))
     rs = {"value": False, "none": False, "tuples": [], "other": False}
     _returns(node["body"], rs)
@@ -1425,10 +1430,12 @@ def _infer_def_node(st, b, node):
         ret = mk_opt(T_ANY) if rs["none"] or falls else T_ANY
     elif type(tuple_ret) != "NoneType":
         ret = tuple_ret
-    elif rs["value"] and (rs["none"] or falls):
-        ret = mk_opt(new_var(st, "type", level))
     else:
         ret = new_var(st, "type", level)
+        if _widened_inf(st, fc, node["namepos"]):
+            ret = _maybe_infinity(st, ret)  # (some return gives infinity)
+        if rs["value"] and (rs["none"] or falls):
+            ret = mk_opt(ret)
     fc["ret"] = ret
     # with contagious None, a def that may fail (_fails) gives None: its
     # type's return is then the returned values' or None
@@ -1968,6 +1975,10 @@ def _cond_narrow(st, fc, e):
             if type(other) != "NoneType":
                 return (known, other) if op == "is not" else (other, known)
             return (known, {}) if op == "is not" else ({}, known)
+        if op in FLIP:
+            yes, no = _finite_when(st, fc, e)
+            if yes or no:
+                return yes, no
         if op in ("==", "!=", "in", "not in"):
             kinds = _kind_narrow(st, fc, e)
             got = _type_test(st, fc, e)
@@ -3452,6 +3463,16 @@ def _infer_stmt(st, fc, s):
             # whichever return comes first)
             d["ret_none"] = True
             t = con_args(resolve(t))[0]
+        ret = fc["ret"]
+        if type(d) != "NoneType" and d["kind"] == "fn" and type(ret) != "NoneType" and is_con(resolve(t), "inf"):
+            r = resolve(ret)
+            r = resolve(r["args"][0]) if is_con(r, "opt") else r
+            if type(d["declared"]) == "NoneType" and not is_con(r, "inf") and not is_con(r, "Any"):
+                # (a def that returns infinity and numbers, in some order:
+                # so declared when the module is checked again)
+                st["widen"]["infinity " + _widen_key(fc, d["node"]["namepos"])] = True
+                if _known_number(r):
+                    t = _without_infinity(t)
         widen = None  # (a lambda's: none)
         if type(d) != "NoneType" and d["kind"] == "fn":
             widen = d.get("any_ret")
@@ -3789,6 +3810,17 @@ def _widened(st, fc, pos):
     (assign_target)?"""
     return st["contagious"] and st["widen"].get(_widen_key(fc, pos), False)
 
+def _widened_inf(st, fc, pos):
+    """Is the variable declared at pos to be of a number or infinity from
+    the start (assign_target)?"""
+    return st["widen"].get("infinity " + _widen_key(fc, pos), False)
+
+def _maybe_infinity(st, t):
+    """t | Infinity, t a number's type."""
+    ctx = {"file": "<builtins>", "pos": (0, 0), "role": "infinity"}
+    add_pred(st, pred("among", t, [], ctx, None, ["int", "float"]), ctx)
+    return mk_inf(t)
+
 def _record_dicts(st):
     """Is a dict indexed by strings written out a record (_as_record)?
     Without contagious None."""
@@ -3832,6 +3864,18 @@ def assign_target(st, fc, target, t, what, value = None):
         if type(b) != "NoneType" and b["kind"] == "var" and type(bt) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
             st["widen"][_widen_key(fc, b["pos"])] = True
             t = m_t
+    inner = resolve(t)
+    inner = resolve(inner["args"][0]) if is_con(inner, "opt") else inner
+    if k == "name" and is_con(inner, "inf"):
+        # (infinity, for a variable known to be a number: noted likewise)
+        b = fc["scope"]["vars"].get(target["id"])
+        if type(b) != "NoneType" and b["kind"] == "var" and not b["declared"]:
+            bt = resolve(b["type"])
+            bt = resolve(bt["args"][0]) if is_con(bt, "opt") else bt
+            if not is_con(bt, "inf") and not is_con(bt, "Any"):
+                st["widen"]["infinity " + _widen_key(fc, b["pos"])] = True
+                if _known_number(bt):
+                    t = mk_opt(inner["args"][0]) if is_con(resolve(t), "opt") else inner["args"][0]
     if k == "name":
         name = target["id"]
         b = fc["scope"]["vars"].get(name)
@@ -3857,6 +3901,8 @@ def assign_target(st, fc, target, t, what, value = None):
             known = r["kind"] != "tvar" or r["num"] or type(r["lit"]) != "NoneType"
             if type(_without_none(st, b["type"])) != "NoneType" and not is_con(r, "opt") and not is_con(r, "None") and known and not maybe_any(st, r):
                 fc["narrow"][name] = t
+            elif is_con(resolve(b["type"]), "inf") and _numeric(r):
+                fc["narrow"][name] = t  # (x = <a number>: not infinity)
         r = resolve(t)
         if is_fam(r) and type(fam_kinds(r)) != "NoneType":
             # x = node("call", t): a node of that kind from here on (the
@@ -4387,6 +4433,8 @@ def _pin(st, t, ctx, depth):
     if t["kind"] == "tvar":
         if t["sort"] == "type" and not t["rigid"] and type(t["lit"]) == "NoneType" and not t["num"]:
             unify(st, t, any_of([], some = True), ctx)
+    elif is_con(t, "inf") and resolve(t["args"][0])["kind"] == "tvar":
+        unify(st, t["args"][0], con("int", [], ctx), ctx)  # (nothing but infinity: shown as int | Infinity)
     elif t["kind"] == "tcon":
         for a in t["args"]:
             _pin(st, a, ctx, depth + 1)
@@ -4583,7 +4631,7 @@ def infer_expr(st, fc, e):
             return con("int", [], ctx)
         r = resolve(t)
         if not (r["kind"] == "tvar" and r["num"]):
-            add_pred(st, pred("among", t, [], ctx, None, ["int", "float"]), ctx)
+            add_pred(st, pred("among", _without_infinity(maybe_none(st, t) ?? t), [], ctx, None, ["int", "float"]), ctx)
         return t
     if k == "binop":
         return _infer_binop(st, fc, e)
@@ -4970,6 +5018,10 @@ def _quiet_join(st, fc, a, b, op):
     Any)."""
     ra = head(st, a)
     rb = head(st, b)
+    if is_con(ra, "inf") and _known_number(rb) or is_con(rb, "inf") and _known_number(ra):
+        x = ra["args"][0] if is_con(ra, "inf") else ra
+        y = rb["args"][0] if is_con(rb, "inf") else rb
+        return mk_inf(_quiet_join(st, fc, x, y, op))
     if ra["kind"] == "tvar" or rb["kind"] == "tvar":
         # `x or default`: x is what the default is
         if op == "or" and not is_con(ra, "None") and not is_con(rb, "None") and type(unify(st, a, b, _ctx(fc, (0, 0)))) == "NoneType":
@@ -4990,6 +5042,46 @@ def _quiet_join(st, fc, a, b, op):
     if type(unify(st, a, b, _ctx(fc, (0, 0)))) != "NoneType":
         return any_of([a, b], some = True)
     return a
+
+def _known_number(r):
+    """Is the resolved type r a number's, or infinity's (T | Infinity)?"""
+    return _numeric(r) or is_con(r, "inf") or (r["kind"] == "tvar" and _among_numbers(r))
+
+def _is_infinity(fc, e):
+    """Is e infinity or -infinity, written out?"""
+    if e["kind"] == "unop" and e["op"] == "-":
+        e = e["x"]
+    return e["kind"] == "name" and e["id"] == "infinity" and _special(fc, "infinity")
+
+def _finite_when(st, fc, e):
+    """For a comparison e of a variable that may be infinity with a number
+    or infinity written out: ({its name: its type without infinity} where e
+    holds, the same where it doesn't). (x < infinity says that x is a
+    number, though it may be -infinity: arithmetic on that gives None.)"""
+    for x, y, op in [(e["x"], e["y"], e["op"]), (e["y"], e["x"], FLIP[e["op"]])]:
+        if x["kind"] != "name" or type(_find(fc["scope"], x["id"])) == "NoneType":
+            continue
+        t = resolve(lookup(st, fc, x))
+        opt = is_con(t, "opt")
+        t = resolve(t["args"][0]) if is_con(t, "opt") else t
+        if not is_con(t, "inf"):
+            continue
+        yes = {x["id"]: t["args"][0]}  # (nor None: a comparison of None doesn't hold)
+        no = {} if opt else yes
+        if _is_infinity(fc, y):
+            low = y["kind"] == "unop"
+            if op == "!=" or op == (">" if low else "<"):
+                return yes, {}
+            if op == "==" or op == ("<=" if low else ">="):
+                return {}, no
+            continue
+        number = y["x"] if y["kind"] == "unop" and y["op"] == "-" else y
+        if number["kind"] in ("int", "float"):
+            if op in ("==", "<", "<="):
+                return yes, {}
+            if op == "!=" or op == ">" or op == ">=":
+                return {}, no
+    return {}, {}
 
 def _numeric(t):
     r = resolve(t)
@@ -5323,6 +5415,10 @@ def _compared_with_none(st, fc, t, pos):
     if r["kind"] == "tvar" and not r["rigid"] and type(r["lit"]) == "NoneType" and not r["num"]:
         unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "comparison with None"))
 
+def _without_infinity(t):
+    r = resolve(t)
+    return r["args"][0] if is_con(r, "inf") else t
+
 def _infer_binop_on(st, fc, e, a, b):
     op = e["op"]
     pos = e["pos"]
@@ -5334,6 +5430,15 @@ def _infer_binop_on(st, fc, e, a, b):
             _compared_with_none(st, fc, b, pos)
         return con("bool", [], _ctx(fc, pos, "a comparison"))
     if op in ["<", "<=", ">", ">="]:
+        for x, t in [(e["x"], b), (e["y"], a)]:
+            r = resolve(t)
+            if _is_infinity(fc, x) and r["kind"] == "tvar" and not r["rigid"] and not r["num"] and type(r["lit"]) == "NoneType" and not r["preds"]:
+                # compared with infinity: a number that may be infinity
+                n = _fresh(st, fc)
+                ctx = _ctx(fc, pos, "operand of " + op)
+                add_pred(st, pred("among", n, [], ctx, None, ["int", "float"]), ctx)
+                unify(st, r, mk_inf(n), ctx)
+        a, b = _without_infinity(a), _without_infinity(b)
         for one, other in [(a, b), (b, a)]:
             r = resolve(other)
             if _numeric(one) and r["kind"] == "tvar" and not r["num"] and type(r["lit"]) == "NoneType":
@@ -5515,7 +5620,7 @@ def _inner_nones(st, t):
 def _contents(t, out):
     if len(out) > 1000:
         return
-    if t["kind"] == "tcon" and t["name"] != "opt":
+    if t["kind"] == "tcon" and t["name"] not in ("opt", "inf"):
         for a in t["args"]:
             r = resolve(a)
             out.append(r)
@@ -5551,6 +5656,9 @@ def _lift_later(st, fc, unknown, t, pos):
     a None inside, t | None (a watch)."""
     if not unknown:
         return t
+    u = resolve(t)
+    if is_con(u, "inf"):
+        return mk_inf(_lift_later(st, fc, unknown, u["args"][0], pos))
     r = _fresh(st, fc)
     watch(st, unknown, "lift", _ctx(fc, pos, "a None met inside"), True, res = r, lift = t)
     return r
@@ -6322,6 +6430,21 @@ def _flow_arg(st, t, h, p, ctx, fname):
     flow_report(st, t, p["type"], ctx)
     ctx.pop("hint", None)  # (only for this check: ctx is kept by constraints)
 
+def _infinity_first(st, fc, params, args, fname):
+    """Flow infinity, among args, into its parameter before the others go
+    into theirs: in clamp(n, infinity), whose parameters are of one type,
+    that type is then an int's or infinity, which n fits, not n's."""
+    for i, a in enumerate(args):
+        if a["star"] != "":
+            return
+        if not is_con(resolve(a["type"]), "inf"):
+            continue
+        for j, p in enumerate(params):
+            if p["star"] == "" and (p["name"] == a["name"] if type(a["name"]) != "NoneType" else j == i and not p["kw"]):
+                r = resolve(p["type"])
+                if r["kind"] == "tvar" and not r["rigid"]:
+                    flow(st, a["type"], r, _ctx(fc, a["pos"], "argument of " + fname))
+
 def apply(st, fc, ft, args, pos, fname):
     """The type of calling a value of type ft with args ({name, star,
     type, pos}), checking them against its parameters."""
@@ -6361,6 +6484,8 @@ def apply(st, fc, ft, args, pos, fname):
         return T_ANY
     shape = _widen_shape(st, h, args)
     params = h["params"]
+    if len(args) > 1:
+        _infinity_first(st, fc, params, args, fname)
     positional = [p for p in params if p["star"] == "" and not p["kw"]]
     named = {p["name"]: p for p in params if p["star"] == "" and type(p["name"]) != "NoneType"}
     star = [p for p in params if p["star"] == "*"]
