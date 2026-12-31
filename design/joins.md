@@ -74,7 +74,8 @@ error. The same goes for `n != 0 and 100 // n > 5`, and for a term that calls
 - **The terms are True, False or None.** `order.name or "x"`, which gives a string,
   isn’t allowed as a term.
 - It holds for an `and` or `or` written in the `on`, not inside a function that
-  the `on` calls. Outside `on` they stay as they are.
+  the `on` calls. Outside `on` they
+  [go from left to right](none.md#and-or-any-and-all).
 
 ### Several rows
 
