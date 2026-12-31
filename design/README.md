@@ -11,7 +11,7 @@ it was decided; what the language does now is in
 | [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups, and upgrades that go on from the stored rows and are checked when compiling built, the rest proposed |
-| [joins.md](joins.md) | SQL’s inner and left joins as `and` and `or` in a relation’s `on`, where None means “not known yet”, and `**row` for all the columns | Proposed |
+| [joins.md](joins.md) | SQL’s inner and left joins as `and` and `or` in a relation’s `on`, where a row that isn’t there means “not known yet”, and `**row` for all the columns | Proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Copies of a server, or of each group, so that a machine can fail: what each does and costs, pages from every copy, and what happens when one is lost | Built ([clusters.md](clusters.md)) |
 | [load.md](load.md) | More than one core and one server: several requests at once, pages on every core, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built ([clusters.md](clusters.md)) |

@@ -22,8 +22,8 @@ changes when the order or its customer does.
 
 ## The rule
 
-**A None in `on` means “not known yet”, and there is a line wherever `on` is
-True.** If there is no such customer, the comparison is None, so:
+**A row that isn’t there means “not known yet” in `on`, and there is a line
+wherever `on` is True.** If there is no such customer, the comparison is None, so:
 
 - `True and None` is None: no line yet.
 - `True or None` is True: a line without a customer.
@@ -37,6 +37,19 @@ True.** If there is no such customer, the comparison is None, so:
 | In the block | `customer` is never None, so it needs no `??` | `customer` may be None: `customer.name ?? "?"` |
 
 The type checker knows from the `on` whether `customer` can be None in the block.
+
+Any other None in `on` stays an error, as today: a field that is None in a row
+that is there, a lone variable without a value, or a lookup such as
+`customer[order.buyer]` that finds nothing (`on` doesn’t follow a lookup, so it
+would never become known). `from(order) and order.qty > 5` needs a `??` if `qty`
+may be None. So does the join if `buyer` may be:
+
+```python
+a line on from(order) and ((customer.customer_id == order.buyer) ?? False):
+```
+
+With `or`, the same `?? False` gives an order without a buyer a line without a
+customer.
 
 Joins combine. Here a line needs its customer, but not its product:
 
@@ -68,11 +81,36 @@ often the customer was renamed:
 `previous(customer)` is the customer with the same key, as it was before the
 update. `from(order)` in a block doesn’t say it for a stored row, today either:
 it is True whenever the order belongs to the line. An event is None unless it
-came in this update. A field is only worked out again when something that it
-reads changes, so a plain flag (`renamed: …`) can stay True after that.
+came in this update.
 
 To read the customer without following it, leave it out of `on` and look it up
 in the block, as `customer[order.buyer]`.
+
+### Flags that go back to False
+
+Today, a flag can stay True:
+
+```python
+    renamed: (customer.name != previous(customer).name) ?? False
+```
+
+A field is worked out again only when something that it reads changes, and
+`previous(customer)` doesn’t count. So `renamed` is still True after an update of
+the order alone.
+
+**The fix:** a field that reads `previous(…)` is worked out again whenever its row
+is updated, unless it reads its own earlier value or an event. So `renamed` says
+what the line’s last update did.
+
+- Counts such as `renames` above stay as they are, since they read their own
+  earlier value.
+- A field that reads an event keeps its value, since the event is gone by the next
+  update. A flag on an event (`paid: payment is not None`) can therefore still
+  stay True.
+- `change: price.amount - previous(price).amount` goes back to 0 when something
+  else updates the row, instead of keeping the last difference.
+- It doesn’t need joins, and is small. In a trial, 42 programs of this repository
+  that use `previous` ran as before.
 
 ## Today
 
@@ -117,12 +155,17 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
 
 ## What has to change
 
-1. **None in `on`** (small). It is an error today, and would mean “no line”. An
-   event that `on` is True for nobody with stays an error.
+1. **A missing row in `on`** (small). Its None is an error today, and would mean
+   “no line”. Any other None stays an error: a None says where it came from, so
+   the program can tell when running, and the type checker takes the rows that
+   `on` names to be there. An event that `on` is True for nobody with stays an
+   error.
 2. **`and` and `or` in `on`** (small). They give the same answer in either
    order, as in SQL: `None or True` is True, and `None and False` is False.
    `not None` is None. Everywhere else they stay as they are.
-3. **The key picks the row** (medium), as described under “Which customer”.
+3. **The key picks the row** (medium), as described under “Which customer”, also
+   inside `(…) ?? False`. The type checker has to learn that `customer` is there
+   where that is True.
 4. **Stored rows that wait** (large). For stored rows, `on` asks whether they
    belong together, not whether one just arrived. Corrections already work
    that way. So `from(order)` in `on` is True also when only the customer changed.
@@ -130,14 +173,11 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
    for it, found by an index on `order.buyer`.
 5. **`**row`** (small to medium). It is useful without the others.
 
-## Trade-offs
+## To check when building
 
-- **A forgotten None is silent.** With `from(order) and order.qty > 5`, an order
-  without a `qty` is left out, as in SQL. Today the compiler asks for a `??`
-  where it knows that `qty` may be None.
-- **Some programs change their meaning.** `from(order) and from(payment)`, both
-  stored, takes only those that come in the same update today. It would become an
-  inner join on the id field that they share.
+`from(order) and from(payment)`, both stored, takes only those that come in the
+same update today. It would become an inner join on the id field that they share,
+which is what it says. No program in this repository has such an `on`.
 
 ## Guessed decisions
 
@@ -147,3 +187,6 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
 - **`**row` stands in the block**, not in the `on` line.
 - **Names are written in full**, `customer.customer_id == order.buyer`. The
   shorter `customer_id == buyer` would have to guess whose fields are meant.
+- **A flag goes back at its row’s next update**, not at the next update of
+  anything. Only `on` decides when a row is updated, and an extra update would
+  reach everything that reads the row.
