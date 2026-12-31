@@ -3,7 +3,8 @@
 // two groups. One that leads is killed with all its processes and stays away, so the others get what
 // it had, and then one more can be killed. Both come back, and get their share. The
 // same with --backups=1, where --failover --accept-loss has a backup lead, which then gets
-// another backup. No order that was answered is lost.
+// another backup. No order that was answered is lost. Then four servers without groups: the one that has no copy
+// gets that of one that stays away, which has none when it is back.
 //
 //   node tests/groups_lost.mjs
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -36,9 +37,10 @@ const servers = names.map((name, i) => new Server(dir, `s${i + 1}`, base + 2 * i
   `--cluster=${dir}/cluster`, ...(i === 0 ? ["--independent-by=order_id", "--related-by=symbol", "--groups=2", "--replace-after=8s"] : [])));
 const log = (s) => readFileSync(s.log, "utf8");
 const start = async (...at) => {
-  if ((await Promise.all(at.map((s) => s.start()))).every((x) => x)) return;
-  bad(`one doesn't start: ${at.map((s) => `${s.name}: ${log(s).slice(-800)}`)}`);
-  process.exit(1);
+  for (const s of at) if (!(await s.start())) {
+    bad(`${s.name} doesn't start: ${log(s).slice(-800)}`);
+    process.exit(1);
+  }
 };
 // kills a server with its groups' processes, as a power cut does
 const kill = async (s) => {
@@ -173,5 +175,43 @@ for (const backups of [2, 1]) {
     step("one backup");
   }
 }
+for (const s of servers) await kill(s);
+
+// without groups
+const at = all.map((i) => `localhost:${base + 40 + i}`);
+const whole = at.map((name, i) => new Server(dir, `w${i + 1}`, base + 30 + 2 * i, oms, "--backups_timeout=500ms", `--address=${name}`, `--join=${at[0]}`,
+  `--cluster=${dir}/whole`, ...(i === 0 ? ["--replace-after=4s"] : [])));
+const roles = async () => {
+  const { text } = await new Promise((done) => execFile("bin/raisin", ["serve", `--join=${at}`, `--cluster=${dir}/whole`, "--servers"], (err, out, said) => done({ text: out + said })));
+  return at.map((name) => text.match(new RegExp(`^${name}  (.*)$`, "m"))?.[1] ?? "?");
+};
+const wholeUntil = async (what, test) => {
+  for (const end = Date.now() + 40000; !test(await roles()); await sleep(200)) if (Date.now() > end) {
+    bad(`${what}: not after 40 s: ${await roles()}`);
+    process.exit(1);
+  }
+};
+await start(...whole);
+const backs = (now) => now.filter((r) => r === "backs up").length;
+same("a price without groups", (await whole[3].send(["Price", [[1, "ACME"], [2, { double: 9.9 }], [3, { double: 10.1 }]]], () => {})).code, 0);
+await wholeUntil("four servers have two backups", (now) => now.includes("leads") && backs(now) === 2);
+for (let k = 0; k < 2; k++) {
+  const was = await roles();
+  const gone = was.indexOf(k === 0 ? "backs up" : "leads");
+  const spare = was.findIndex((r) => r !== "leads" && r !== "backs up");
+  await kill(whole[gone]);
+  await wholeUntil(`without a server that ${was[gone]}, the spare one has a copy`, (now) => now[spare] === "backs up" || now[spare] === "leads");
+  await wholeUntil("two of those that are there back up", (now) => now.includes("leads") && backs(now) === 2);
+  for (const i of all.filter((i) => i !== gone)) {
+    const { code, text } = await order(whole[i]);
+    if (code !== 0) bad(`an order at w${i + 1} is refused: ${code} ${text}`);
+  }
+  await start(whole[gone]);
+  await wholeUntil("it is the spare one", (now) => now[gone] !== "leads" && now[gone] !== "backs up" && !/away|\?/.test(now[gone]));
+  const { code, text } = await order(whole[gone]);
+  if (code !== 0) bad(`an order at the spare one is refused: ${code} ${text} (${await roles()})`);
+  step(`one that ${was[gone]} is replaced`);
+}
+for (const s of whole) await kill(s);
 if (!failed) console.log(`groups_lost: ok (${answered.size} orders)`);
 process.exit(failed ? 1 : 0);

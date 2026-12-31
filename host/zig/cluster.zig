@@ -1289,9 +1289,18 @@ pub const Cluster = struct {
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const a = arena.allocator();
-            for (k.allOthers(a, k.copies.?) catch continue) |to| {
+            // (those that it knows of may all have been replaced meanwhile)
+            var all: std.ArrayList([]const u8) = .empty;
+            all.appendSlice(a, k.allOthers(a, k.copies.?) catch continue) catch continue;
+            for (if (k.o.join.len > 0) addresses(a, k.o.join) catch k.file.join else k.file.join) |to| if (!isIn(all.items, to) and !eql(u8, to, k.address)) all.append(a, to) catch continue;
+            var at: usize = 0;
+            while (at < all.items.len) : (at += 1) {
+                const to = all.items[at];
                 const x = question(&k.pool, a, to, k.key, .{ .op = .about }) catch continue;
-                if (!x.leads) continue;
+                if (!x.leads) {
+                    if (x.leader.len > 0 and !eql(u8, x.leader, k.address) and !isIn(all.items, x.leader)) all.append(a, x.leader) catch {};
+                    continue;
+                }
                 for (x.plan.servers) |s| {
                     if (eql(u8, s, k.name)) break;
                 } else {
@@ -1303,7 +1312,11 @@ pub const Cluster = struct {
                     k.gone.store(true, .release);
                     return k.work.removed(k.work);
                 }
-                if (!x.plan.copies.map.contains(k.name)) return k.work.spare(k.work);
+                if (!x.plan.copies.map.contains(k.name)) {
+                    // (without a log it would begin anew, if it is the only one that its file names)
+                    k.remember(x.plan);
+                    return k.work.spare(k.work);
+                }
             }
         }
     }

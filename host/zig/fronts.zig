@@ -505,7 +505,7 @@ pub const Fronts = struct {
                 return true;
             },
             .remove, .backups, .replace_after, .rest, .split => {
-                if (!x.leads()) {
+                if (!x.leads() or l == null) {
                     out.leads = false;
                     return true;
                 }
