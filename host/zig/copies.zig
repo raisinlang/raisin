@@ -60,6 +60,8 @@ pub const Plan = struct {
     backups: u32,
     replace_after: u32 = 0, // ms (servers.ray)
     copies: Members,
+    keeps: []const []const u8 = &.{}, // those that only keep the journal
+    full: []const u8 = "",
 };
 
 const Msg = struct {
@@ -99,7 +101,7 @@ pub const Read = struct {
     state: enum { asked, yes, no } = .asked,
 };
 
-pub const Ask = enum { join, remove, backups, replace_after, lead, leaves };
+pub const Ask = enum { join, remove, backups, replace_after, lead, leaves, full, ready };
 
 const Event = union(enum) {
     message: struct { arena: *std.heap.ArenaAllocator, m: Msg, texts: []const Entry },
@@ -138,6 +140,7 @@ pub const Copies = struct {
     over: bool = false, // did the thread end?
     seen: i64 = 0, // when somebody led last
     plan: []const u8 = "", // the last one of the log
+    keeps: std.atomic.Value(bool) = .init(false), // does it say that this copy only keeps the journal?
     replanned: bool = true, // does raft.ray's thread not know that yet?
     least: u64 = std.math.maxInt(u64), // the leader's: all that it hears from have the entries up to there
     away: []const []const u8 = &.{}, // the leader's: copies that it doesn't hear from
@@ -247,6 +250,12 @@ pub const Copies = struct {
         x.plan = while (i > 0) : (i -= 1) {
             if (x.log.entries.items[i - 1].kind == .members) break x.log.entries.items[i - 1].text;
         } else x.log.base.members;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const plan = std.json.parseFromSliceLeaky(Plan, arena.allocator(), x.plan, .{}) catch return;
+        x.keeps.store(for (plan.keeps) |n| {
+            if (eql(u8, n, x.name)) break true;
+        } else false, .release);
     }
 
     /// The plan by now, in memory of a's, and which copies don't answer the one that leads, if that is this one.

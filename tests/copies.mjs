@@ -88,9 +88,11 @@ class Copies {
   // which copy leads, says the list of the servers, and which two back it up
   places() {
     const { stdout } = spawnSync(command, [...first_, "--servers", `--cluster=${this.cluster}`, "x.ray"], { encoding: "utf8" });
-    const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
+    const at = [...stdout.matchAll(/^\S+:(\d+)  (leads|backs up|keeps the journal)$/gm)].map((m) => [this.peers.indexOf(Number(m[1])), m[2]]);
     if (at.length !== 3 || !at.some((x) => x[1] === "leads")) return null;
-    const [backup, third] = at.filter((x) => x[1] !== "leads").map((x) => x[0]);
+    // (one of them only keeps the journal, once the other one's program runs)
+    const [backup, third] = at.filter((x) => x[1] !== "leads").sort((x, y) => x[1].localeCompare(y[1])).map((x) => x[0]);
+    if (!at.some((x) => x[1] === "keeps the journal")) return null;
     return { settled: true, first: at.find((x) => x[1] === "leads")[0], backup, third };
   }
   // waits until the one leads that is to

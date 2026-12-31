@@ -168,7 +168,7 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load },
+    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone, load, full, ready },
     name: []const u8 = "",
     n: u32 = 0,
     text: []const u8 = "", // of a report; or how the events were split until now
@@ -181,6 +181,7 @@ pub const About = struct {
     plan: copies.Plan = .{ .servers = &.{}, .backups = 0, .copies = .{} },
     away: []const []const u8 = &.{},
     read: ?u64 = null, // what counted when that was asked
+    keeps: bool = false, // does it only keep the journal?
     given: ?u64 = null, // up to which entry its program was given all, once that runs
     last: [2]u64 = .{ 0, 0 }, // the term and the number of the last entry that the one asked has
     split: []const u8 = "", // how the events are split, if they are
@@ -530,6 +531,11 @@ fn isIn(names: []const []const u8, address: []const u8) bool {
     return false;
 }
 
+fn isAmong(all: []const []const u8, name: []const u8) bool {
+    for (all) |x| if (eql(u8, x, name)) return true;
+    return false;
+}
+
 fn list(a: Allocator, x: About, lost: bool) !void {
     var out: std.ArrayList(u8) = .empty;
     const n = x.plan.servers.len;
@@ -537,7 +543,7 @@ fn list(a: Allocator, x: About, lost: bool) !void {
     if (x.plan.backups != EVERY) try out.print(a, ", --backups={d}", .{x.plan.backups}); // (it is of the list of the groups)
     try out.append(a, '\n');
     for (x.plan.servers) |s| {
-        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
+        const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (isAmong(x.plan.keeps, s)) "keeps the journal" else if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
         const away = for (x.away) |w| {
             if (eql(u8, w, s)) break true;
         } else false;
@@ -571,7 +577,46 @@ pub fn knows(a: Allocator, o: Options, program: []const u8) !bool {
 
 // ---- the journal of one that joins
 
-const Sent = struct { ext: []const u8, size: u64 };
+// from: how much of it the one that gets it has already, which comes before what is sent.
+const Sent = struct { ext: []const u8, size: u64, from: u64 = 0 };
+
+// A file that this copy has already: of one that only gets longer, the hash of its end.
+const Had = struct { ext: []const u8, size: u64, hash: u64 };
+
+fn grows(ext: []const u8) bool {
+    return ext.len == 0 or eql(u8, ext, ".times") or std.ascii.isDigit(ext[ext.len - 1]) and std.mem.indexOfScalar(u8, ext, '/') == null or std.mem.endsWith(u8, ext, "/sent");
+}
+
+const END = 1 << 16;
+
+// The hash of a file's first size bytes, or of the end of these.
+fn hashOf(a: Allocator, fd: c.fd_t, ext: []const u8, size: u64) !u64 {
+    const buf = try a.alloc(u8, 1 << 20);
+    defer a.free(buf);
+    var h: std.hash.XxHash64 = .init(0);
+    var at = if (grows(ext)) size -| END else 0;
+    while (at < size) {
+        const n = c.pread(fd, buf.ptr, @intCast(@min(buf.len, size - at)), @intCast(at));
+        if (n <= 0) return error.InputOutput;
+        h.update(buf[0..@intCast(n)]);
+        at += @intCast(n);
+    }
+    return h.final();
+}
+
+// All that is there of the journal at this copy.
+fn hadOf(a: Allocator, journal: []const u8) ![]const Had {
+    var out: std.ArrayList(Had) = .empty;
+    for (try beside(a, journal)) |ext| {
+        const path = try with(a, journal, ext);
+        const fd = c.open(try a.dupeSentinel(u8, path, 0), .{ .CLOEXEC = true }, @as(c.mode_t, 0));
+        if (fd < 0) continue;
+        defer _ = c.close(fd);
+        const size = (files.stat(path) orelse continue).size;
+        if (size > 0) try out.append(a, .{ .ext = ext, .size = size, .hash = try hashOf(a, fd, ext, size) });
+    }
+    return out.items;
+}
 const Header = struct { n: u64 = 0, term: u64 = 0, at: u64 = 0, plan: []const u8 = "", id: []const u8 = "", files: []const Sent = &.{} };
 
 /// The journal's files as they are now, open: whoever has them can send them while the program goes on.
@@ -599,14 +644,22 @@ pub const Pack = struct {
         return x;
     }
 
-    fn send(x: *const Pack, a: Allocator, l: *Link) !void {
+    // had: what the one that gets it has, which isn't sent again.
+    fn send(x: *Pack, a: Allocator, l: *Link, had: []const Had) !void {
         defer for (x.fds) |fd| {
             _ = c.close(fd);
+        };
+        const all = try a.dupe(Sent, x.header.files);
+        x.header.files = all;
+        for (all, x.fds) |*f, fd| for (had) |h| {
+            if (!eql(u8, h.ext, f.ext) or h.size > f.size or h.size < f.size and !grows(f.ext)) continue;
+            if (try hashOf(a, fd, f.ext, h.size) == h.hash) f.from = h.size;
         };
         try put(l, a, &.{try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(x.header, .{})})});
         const buf = try a.alloc(u8, 1 << 20);
         for (x.fds, x.header.files) |fd, f| {
-            var left = f.size;
+            var left = f.size - f.from;
+            if (c.lseek(fd, @intCast(f.from), c.SEEK.SET) < 0) return error.InputOutput;
             while (left > 0) {
                 const n = c.read(fd, buf.ptr, @min(buf.len, left));
                 if (n <= 0) return error.InputOutput;
@@ -673,7 +726,7 @@ fn receive(a: Allocator, l: *Link, h: Header, dir: []const u8) !void {
         const fd = c.open(try a.dupeSentinel(u8, try std.fmt.allocPrint(a, "{s}/{d}", .{ dir, i }), 0), .{ .ACCMODE = .WRONLY, .CREAT = true, .TRUNC = true, .CLOEXEC = true }, @as(c.mode_t, 0o600));
         if (fd < 0) return error.InputOutput;
         defer _ = c.close(fd);
-        var left = f.size;
+        var left = f.size - f.from;
         while (left > 0) {
             const n = try l.read(buf[0..@min(buf.len, left)]);
             try writeAll(fd, buf[0..n]);
@@ -687,14 +740,8 @@ fn receive(a: Allocator, l: *Link, h: Header, dir: []const u8) !void {
 // Gets the journal of the server at `from`, for this copy to go on from, in place of what is
 // here. l, if this copy has a log: whom it voted for stays.
 fn fetch(a: Allocator, k: *Cluster, from: []const u8, was: ?*const Log) !void {
-    const l = try gpa.create(Link);
-    defer gpa.destroy(l);
-    try copies.connect(l, from, k.key, .files);
-    defer _ = c.close(l.fd);
-    copies.within(l.fd, 60);
-    const h = try std.json.parseFromSliceLeaky(Header, a, try get(l, a), .{});
     const incoming = try with(a, k.dir, "/incoming");
-    try receive(a, l, h, incoming);
+    const h = try sentBy(a, k, from, if (was == null or k.unlike) &.{} else try hadOf(a, k.journal), incoming);
     const log = try Log.create(try with(a, incoming, "/log"), .{ .n = h.n, .term = h.term, .at = h.at, .members = h.plan });
     if (was) |x| if (x.term > h.term) {
         try log.votes(x.term, x.vote);
@@ -704,6 +751,19 @@ fn fetch(a: Allocator, k: *Cluster, from: []const u8, was: ?*const Log) !void {
     try files.rename(incoming, try with(a, k.dir, "/whole"));
     syncDir(a, k.dir);
     try install(a, k);
+}
+
+// Has that server send its journal: to the directory `to`, but for what is here already.
+fn sentBy(a: Allocator, k: *Cluster, from: []const u8, had: []const Had, to: []const u8) !Header {
+    const l = try gpa.create(Link);
+    defer gpa.destroy(l);
+    try copies.connect(l, from, k.key, .files);
+    defer _ = c.close(l.fd);
+    copies.within(l.fd, 60);
+    try put(l, a, &.{try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(had, .{})})});
+    const h = try std.json.parseFromSliceLeaky(Header, a, try get(l, a), .{});
+    try receive(a, l, h, to);
+    return h;
 }
 
 // Puts what came in place of what is here; again, if that was cut short.
@@ -716,15 +776,21 @@ fn install(a: Allocator, k: *Cluster) !void {
     for (try beside(a, k.journal)) |ext| {
         if (stays(ext) and (adopts or !eql(u8, ext, ".calls"))) continue;
         for (all, 0..) |f, i| {
-            // (it may be there by now)
-            if (eql(u8, f.ext, ext) and !files.exists(try std.fmt.allocPrint(a, "{s}/{d}", .{ whole, i }))) break;
+            // (it may be there by now, or what is there stays its beginning)
+            if (eql(u8, f.ext, ext) and (f.from > 0 or !files.exists(try std.fmt.allocPrint(a, "{s}/{d}", .{ whole, i })))) break;
         } else files.remove(try with(a, k.journal, ext));
     }
     for (all, 0..) |f, i| {
         const path = try with(a, k.journal, f.ext);
         if (std.mem.indexOfScalar(u8, f.ext, '/') != null) try makeDir(a, std.fs.path.dirname(path).?);
         const from = try std.fmt.allocPrint(a, "{s}/{d}", .{ whole, i });
-        if (files.exists(from)) try files.rename(from, path);
+        if (!files.exists(from)) continue;
+        if (f.from == 0) {
+            try files.rename(from, path);
+            continue;
+        }
+        if (f.size > f.from) try goesAfter(a, path, f.from, from);
+        files.remove(from);
     }
     const log = try with(a, whole, "/log");
     if (files.exists(adopted)) try files.rename(adopted, try with(a, k.dir, "/" ++ ADOPTED));
@@ -735,6 +801,25 @@ fn install(a: Allocator, k: *Cluster) !void {
     syncDir(a, std.fs.path.dirname(k.journal) orelse ".");
     syncDir(a, k.dir);
     try removeAll(a, whole);
+}
+
+// The bytes of a file come after the first at of another.
+fn goesAfter(a: Allocator, path: []const u8, at: u64, from: []const u8) !void {
+    const fd = c.open(try a.dupeSentinel(u8, path, 0), .{ .ACCMODE = .WRONLY, .CLOEXEC = true }, @as(c.mode_t, 0));
+    if (fd < 0) return error.InputOutput;
+    defer _ = c.close(fd);
+    const in = c.open(try a.dupeSentinel(u8, from, 0), .{ .CLOEXEC = true }, @as(c.mode_t, 0));
+    if (in < 0) return error.InputOutput;
+    defer _ = c.close(in);
+    if (c.ftruncate(fd, @intCast(at)) != 0 or c.lseek(fd, @intCast(at), c.SEEK.SET) < 0) return error.InputOutput;
+    const buf = try a.alloc(u8, 1 << 20);
+    while (true) {
+        const n = c.read(in, buf.ptr, buf.len);
+        if (n < 0) return error.InputOutput;
+        if (n == 0) break;
+        try writeAll(fd, buf[0..@intCast(n)]);
+    }
+    if (c.fsync(fd) != 0) return error.InputOutput;
 }
 
 fn makeDir(a: Allocator, path: []const u8) !void {
@@ -795,7 +880,7 @@ const Staging = struct {
             try copies.connect(l, addressOf(t.name), t.s.k.key, .stage);
             defer _ = c.close(l.fd);
             copies.within(l.fd, 60);
-            try t.pack.send(a, l);
+            try t.pack.send(a, l, &.{});
             return get(l, a);
         }
     };
@@ -870,8 +955,10 @@ pub const Cluster = struct {
     prefers: []const u8 = "", // the address of the one that is to lead (with mutex)
     next_lead: []const u8 = "", // which copy is to lead instead of this one
     owes: bool = false, // is the journal to get lines of the log yet, as it starts?
+    refresh_at: i64 = 0, // when it may get the journal's files again (the program's thread's)
     guest: std.atomic.Value(bool) = .init(false), // has it no copy (yet)?
     seeds: []const []const u8 = &.{}, // whom a guest asks
+    told_ready: u64 = 0, // the term in which it said that its program is there (its thread's)
     told: std.atomic.Value(bool) = .init(false), // that it may have been removed?
     gone: std.atomic.Value(bool) = .init(false), // is it none of the servers any more?
     mutex: std.Io.Mutex = .init,
@@ -976,8 +1063,14 @@ pub const Cluster = struct {
 
     // The log is there, and the journal: works out where that is in it, and takes part.
     fn goOn(k: *Cluster, given_: *Log) !void {
+        const a = k.a;
         var cut = false;
         const log = try k.mendLog(given_);
+        const kept = files.read(a, try with(a, k.dir, "/kept")) catch "";
+        if (std.fmt.parseInt(u64, kept, 10) catch null) |at| {
+            const to = @max(at, log.base.at);
+            if (files.stat(k.journal)) |st| if (st.size > to) try files.cut(k.journal, to);
+        }
         const n = fit(gpa, log, k.journal, &cut) catch |e| return if (e == error.Shorter) k.failed("{s} holds less than the copies' log says: is it another journal? (Remove it and {s}, and this copy gets the others')", .{ k.journal, k.dir }) else e;
         if (cut) say("copies: {s} ended with what was never agreed on, or not all of it was on disk: it gets those lines from the copies' log", .{k.journal});
         k.given.store(n, .release);
@@ -995,7 +1088,7 @@ pub const Cluster = struct {
         const a = k.a;
         const text = files.read(a, k.journal) catch |e| if (e == error.FileNotFound) "" else return e;
         const at = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else 0;
-        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, std.json.fmt(k.name, .{}) });
+        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"full\":\"{s}\",\"keeps\":[],\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, if (k.o.every) "*" else "", std.json.fmt(k.name, .{}) });
         const log = try Log.create(path, .{ .at = at, .members = plan });
         log.close();
         if (!k.o.every and k.o.group == 0) say("servers: one of them takes all events, and another takes its place if it fails", .{});
@@ -1228,7 +1321,7 @@ pub const Cluster = struct {
         }
         const x = k.copies.?;
         const now = x.now();
-        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .takes = k.takes(), .last = .{ now.last_term, now.last }, .given = if (k.runs.load(.acquire)) k.given.load(.acquire) else null };
+        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .takes = k.takes(), .last = .{ now.last_term, now.last }, .given = if (k.runs.load(.acquire)) k.given.load(.acquire) else null, .keeps = x.keeps.load(.acquire) and !k.runs.load(.acquire) };
         if (q.op == .read) {
             out.read = if (k.takes()) x.read() else null;
             return out;
@@ -1253,16 +1346,18 @@ pub const Cluster = struct {
                 k.work.hands(k.work);
                 k.setPrefers("");
             },
-            .join, .remove, .backups, .replace_after, .leaves => {
+            .join, .remove, .backups, .replace_after, .leaves, .full, .ready => {
                 try x.ask(switch (q.op) {
                     .join => .join,
                     .remove => .remove,
                     .leaves => .leaves,
                     .replace_after => .replace_after,
+                    .full => .full,
+                    .ready => .ready,
                     else => .backups,
                 }, q.name, q.n);
                 // (soon, if nothing is in the way)
-                for (0..20) |_| {
+                for (0..if (q.op == .full or q.op == .ready) 0 else 20) |_| {
                     const plan = (try x.servers(a)).plan;
                     if (q.op == .join and isIn(plan.copies.map.keys(), addressOf(q.name)) or q.op == .remove and !isIn(plan.servers, q.name) or q.op == .backups and plan.backups == q.n or q.op == .replace_after and plan.replace_after == q.n or q.op == .leaves and plan.copies.map.get(q.name) orelse .hears == .hears) break;
                     pause(5);
@@ -1287,13 +1382,14 @@ pub const Cluster = struct {
     }
 
     fn sendFiles(k: *Cluster, a: Allocator, l: *Link) !void {
+        const had = try std.json.parseFromSliceLeaky([]const Had, a, try get(l, a), .{});
         const p = try gpa.create(Packing); // (the program's thread may come to it late)
         p.* = .{ .a = a };
         k.work.pack(k.work, p);
         p.done.waitUncancelable(files.io);
         defer gpa.destroy(p);
-        const pack = p.pack orelse return error.Closed;
-        try pack.send(a, l);
+        if (p.pack == null) return error.Closed;
+        try p.pack.?.send(a, l, had);
     }
 
     /// By the program's thread, with all that it was given in the journal, which has at bytes.
@@ -1315,6 +1411,17 @@ pub const Cluster = struct {
         };
     }
 
+    // ... that its program is there, and has nearly all: each one that leads anew, and again if it was started again.
+    fn tellsReady(k: *Cluster, now: Copies.Now) void {
+        if (k.o.every) return;
+        if (!k.runs.load(.acquire)) k.told_ready = 0;
+        if (!k.runs.load(.acquire) or now.leader.len == 0 or k.told_ready == now.term or k.given.load(.acquire) + NEAR < now.agreed) return;
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const x = question(&k.pool, arena.allocator(), addressOf(now.leader), k.key, .{ .op = .ready, .name = k.name }) catch return;
+        if (x.leads) k.told_ready = now.term;
+    }
+
     // Sees whether any copy leads, and, while none does as far as this one knows, whether it was removed.
     fn watch(k: *Cluster) void {
         var last = clock();
@@ -1325,6 +1432,7 @@ pub const Cluster = struct {
             const now = k.copies.?.now();
             if (now.leader.len > 0) last = clock();
             if (now.leader.len > 0) k.tellsOptions(addressOf(now.leader));
+            k.tellsReady(now);
             if (k.passer) |p| p.g.health.tells(k.leads.load(.acquire), clock() - last < HOLDING);
             if (!k.told.swap(false, .acq_rel) and (now.leader.len > 0 or clock() - last < 1000 or clock() - asked < 1000)) continue;
             asked = clock();
@@ -1488,10 +1596,10 @@ pub const Cluster = struct {
         }
     }
 
-    /// The program runs: it takes part from now on.
-    pub fn takesPart(k: *Cluster) void {
+    /// It takes part from now on, and its program runs, or only keeps the journal.
+    pub fn takesPart(k: *Cluster, runs: bool) void {
         k.guest.store(false, .release);
-        k.runs.store(true, .release);
+        k.runs.store(runs, .release);
     }
 
     // Where the others are, for one that is removed: raisin-cluster may name only this one.
@@ -1645,12 +1753,7 @@ pub const Cluster = struct {
             if (f.ext.len == 0) break f.size;
         } else 0;
         const known = try k.copies.?.entry(a, n);
-        try writeSynced(a, try with(a, dir, "/" ++ ADOPTED), try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(Adopted{ .n = n, .term = known.term, .at = at, .plan = known.plan }, .{})}));
-        try files.rename(dir, try with(a, k.dir, "/whole"));
-        syncDir(a, k.dir);
-        try install(a, k);
-        try k.copies.?.rebase(n, at);
-        k.given.store(n, .release);
+        try k.goesOnFrom(a, dir, .{ .n = n, .term = known.term, .at = at, .plan = known.plan });
         return true;
     }
 
@@ -1810,7 +1913,7 @@ pub const Cluster = struct {
     /// has all that counts by now.
     pub fn current(k: *Cluster, a: Allocator) bool {
         if (k.takes()) return k.copies.?.read() != null; // (another may lead by now, that this one doesn't hear)
-        if (k.isGuest()) return false;
+        if (k.isGuest() or !k.runs.load(.acquire)) return false;
         const to = k.copies.?.now().leader;
         if (to.len == 0) return false;
         const x = question(&k.pool, a, addressOf(to), k.key, .{ .op = .read }) catch return false;
@@ -1880,6 +1983,7 @@ pub const Cluster = struct {
         const a = arena.allocator();
         const was = k.copies.?;
         was.stop();
+        if (!k.runs.load(.acquire)) try k.unkeep();
         var had = files.read(a, k.journal) catch "";
         // (what counted before it was in the journal)
         const given = k.given.load(.acquire);
@@ -1924,6 +2028,102 @@ pub const Cluster = struct {
         try k.goOn(log);
         // (only now: what the others said to the copy before doesn't count any more)
         k.lacks.store(false, .release);
+    }
+
+    // ---- a copy that only keeps the journal: it adds the lines that come. What is beside the journal (saved states,
+    // calls, what was sent) it gets now and then from the one that leads, up to an entry. Where the journal ended then is
+    // in FILE.copies/kept: before the program starts, it goes back to there, and is given the rest from the log.
+
+    /// By the program's thread, once the program has ended, with all that it was given in the journal.
+    pub fn keepsFrom(k: *Cluster) !void {
+        try k.isKept((files.stat(k.journal) orelse return).size);
+        k.runs.store(false, .release);
+    }
+
+    fn isKept(k: *Cluster, at: u64) !void {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        try writeSynced(a, try with(a, k.dir, "/kept"), try std.fmt.allocPrint(a, "{d}", .{at}));
+    }
+
+    // Takes back the lines that came since.
+    fn unkeep(k: *Cluster) !void {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const text = files.read(a, try with(a, k.dir, "/kept")) catch |e| return if (e == error.FileNotFound) {} else e;
+        const at = std.fmt.parseInt(u64, text, 10) catch return;
+        if ((files.stat(k.journal) orelse return).size > at) try files.cut(k.journal, at);
+    }
+
+    /// The program is to start.
+    pub fn runs_(k: *Cluster) !void {
+        try k.unkeep();
+        files.remove(try with(k.a, k.dir, "/kept"));
+    }
+
+    /// Adds lines that count to the journal. (The log has them on disk.)
+    pub fn adds(k: *Cluster, a: Allocator, some: []const Entry) !void {
+        var out: std.ArrayList(u8) = .empty;
+        for (some) |e| if (e.kind == .line) try out.print(a, "{s}\n", .{e.text});
+        if (out.items.len == 0) return;
+        const fd = c.open(try a.dupeSentinel(u8, k.journal, 0), .{ .ACCMODE = .WRONLY, .CREAT = true, .APPEND = true, .CLOEXEC = true }, @as(c.mode_t, 0o644));
+        if (fd < 0) return error.InputOutput;
+        defer _ = c.close(fd);
+        try writeAll(fd, out.items);
+    }
+
+    /// By the program's thread: is it time for that?
+    pub fn mayRefresh(k: *Cluster) bool {
+        const now = k.copies.?.now();
+        return now.agreed -| now.base >= 2 * @as(u64, k.o.log) and clock() >= k.refresh_at;
+    }
+
+    /// Takes over the journal's files from the one that leads. The log has what comes after them.
+    pub fn refresh(k: *Cluster) !void {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const x = k.copies.?;
+        const to = addressOf(x.now().leader);
+        k.refresh_at = clock() + 5000; // (if it goes wrong)
+        if (to.len == 0 or eql(u8, to, k.address)) return;
+        const in = try with(a, k.dir, "/incoming");
+        try k.unkeep(); // (this copy may be ahead of that one's journal)
+        const h = try sentBy(a, k, to, try hadOf(a, k.journal), in);
+        const until = clock() + 5000;
+        while (x.now().agreed < h.n) : (pause(5)) if (clock() > until) return;
+        if (h.n <= x.now().base or (try x.entry(a, h.n)).term != h.term) return;
+        try k.goesOnFrom(a, in, .{ .n = h.n, .term = h.term, .at = h.at, .plan = h.plan });
+        k.refresh_at = 0;
+    }
+
+    // What is in that directory is the journal's by now, up to that entry.
+    fn goesOnFrom(k: *Cluster, a: Allocator, dir: []const u8, x: Adopted) !void {
+        try writeSynced(a, try with(a, dir, "/" ++ ADOPTED), try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(x, .{})}));
+        try files.rename(dir, try with(a, k.dir, "/whole"));
+        syncDir(a, k.dir);
+        try install(a, k);
+        try k.copies.?.rebase(x.n, x.at);
+        k.given.store(x.n, .release);
+        if (!k.runs.load(.acquire)) try k.isKept(x.at);
+    }
+
+    /// This copy leads, though its program doesn't run: is there another that can? It is to, then.
+    pub fn otherLeads(k: *Cluster) !bool {
+        var arena: std.heap.ArenaAllocator = .init(gpa);
+        defer arena.deinit();
+        const a = arena.allocator();
+        const x = k.copies.?;
+        for ((try x.servers(a)).plan.copies.map.keys(), (try x.servers(a)).plan.copies.map.values()) |name, is| {
+            if (is != .votes or eql(u8, name, k.name)) continue;
+            const y = question(&k.pool, a, addressOf(name), k.key, .{ .op = .about }) catch continue;
+            if (y.given == null) continue;
+            try x.ask(.lead, name, 0);
+            return true;
+        }
+        return false;
     }
 
     fn allOthers(k: *Cluster, a: Allocator, x: *Copies) ![]const []const u8 {

@@ -53,6 +53,7 @@ def new_raft(me, silence, random):
         "first": 0,  # the leader's first entry
         "round": 0, "reads": [],
         "hand_to": "", "hand_by": 0,
+        "patient": False,  # are others rather to lead? (The host sets it)
     }
 
 def start(r, now, term, vote, runs, base, base_term, last, members, commit = 0):
@@ -102,7 +103,7 @@ def _newer(r, last, last_term):
 
 def _wait(r):
     # (one that alone has a vote: another may have been made to lead meanwhile, and then says so)
-    long = 4 if _voters(r) == [r["me"]] and len(members_of(r)) > 1 else 1
+    long = 4 if _voters(r) == [r["me"]] and len(members_of(r)) > 1 else 3 if r["patient"] == True else 1
     r["due"] = r["now"] + long * r["silence"] + r["random"](r["silence"])
 
 def _become(r, role, leader):

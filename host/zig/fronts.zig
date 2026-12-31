@@ -130,7 +130,7 @@ pub const Fronts = struct {
             x.first = .{ .split = try gpa.dupe(u8, split), .backups = x.backups orelse 2, .replace_after = x.f.o.among.replace_after orelse clusters.REPLACE_AFTER, .servers = servers, .groups = all };
         }
         try x.load();
-        x.k.takesPart();
+        x.k.takesPart(true);
         for ([_]*const fn (*Fronts) void{ follows, governs, cares }) |does| (try std.Thread.spawn(.{ .stack_size = 4 << 20 }, run, .{ x, does })).detach();
         changed(&x.work);
         return x;

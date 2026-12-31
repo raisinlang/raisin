@@ -418,6 +418,7 @@ pub const Serve = struct {
     leading: bool = false, // does the program take events here?
     led: u64 = 0, // the first entry of this copy as leader
     mends: bool = false, // is the program to start again from the journal, as it had events that don't count?
+    seen: u64 = 0, // while the program doesn't run: up to which entry it was seen what they are
     agrees: Job = .{ .kind = .agreed },
     agrees_noted: bool = false, // is that among jobs? (with mutex)
 
@@ -548,7 +549,21 @@ pub const Serve = struct {
             if (k.lacks.load(.acquire)) {
                 s.end();
                 try k.refetch();
-                try s.start();
+                if (k.runs.load(.acquire)) try s.start() else {
+                    try k.keepsFrom();
+                    s.seen = k.given.load(.acquire);
+                }
+                continue;
+            }
+            if (!k.runs.load(.acquire)) {
+                if (try s.keeps(a, now_.role == .leader)) return;
+                continue;
+            }
+            if (!s.leading and now_.role != .leader and x.keeps.load(.acquire)) {
+                s.end();
+                try k.keepsFrom();
+                s.seen = k.given.load(.acquire);
+                say("copies: another runs the program too: {s} only keeps the journal from now on", .{k.address});
                 continue;
             }
             if (!s.leading) {
@@ -584,6 +599,44 @@ pub const Serve = struct {
             }
             if (s.leading or k.copies.?.now().agreed <= k.given.load(.acquire)) return;
         }
+    }
+
+    // The program doesn't run here: this copy only has what comes. Is there nothing else to do now?
+    fn keeps(s: *Serve, a: Allocator, leads: bool) !bool {
+        const k = s.cluster.?;
+        const x = k.copies.?;
+        const some = try x.after(a, s.seen, 1000);
+        for (some, 0..) |e, i| if (e.kind == .adopt) {
+            // (the journal is another from there on)
+            s.seen += i + 1;
+            if (!try k.adopt(e.text, s.seen)) try k.lacksNext(a);
+            return false;
+        };
+        try k.adds(a, some);
+        s.seen += some.len;
+        if (some.len > 0) return false;
+        if (x.keeps.load(.acquire)) {
+            if (!leads) {
+                if (k.mayRefresh()) {
+                    k.refresh() catch |e| say("copies: the journal's files didn't come: {s}", .{files.why(e)});
+                    s.seen = k.given.load(.acquire);
+                    return false;
+                }
+                return true;
+            }
+            // (it has what the others lack, or none of them is there)
+            const until = h2.clock() + 1500;
+            while (h2.clock() < until) : (pause(20)) {
+                if (x.now().role != .leader) return true;
+                if (try k.otherLeads()) pause(50);
+            }
+            say("copies: no other copy can lead: {s} starts the program", .{k.address});
+        } else say("copies: {s} is to run the program", .{k.address});
+        if (s.grpc) |g| g.calls = try @import("calls.zig").CallLog.read(s.o.journal, &s.why);
+        try k.runs_();
+        try s.start();
+        k.runs.store(true, .release);
+        return false;
     }
 
     // Entries after `from`: the lines go to the program together, but for calls that are over between them.
@@ -875,12 +928,21 @@ pub const Serve = struct {
         const follows = s.cluster != null and s.cluster.?.follows(o.journal);
         if (follows) try s.sayOther();
         const config = try s.prepare(if (follows) .recorded else .either);
-        try s.begin(config);
-        try s.attach();
-        if (s.grpc) |g| try g.setup(s.plan.?, true);
+        const keeps_ = if (s.cluster) |k| k.copies.?.keeps.load(.acquire) else false;
+        if (keeps_) {
+            s.conf = try std.fmt.allocPrint(s.a, "{f}", .{std.json.fmt(config, .{ .emit_strings_as_arrays = false })});
+            try s.cluster.?.keepsFrom();
+            s.seen = s.cluster.?.given.load(.acquire);
+            if (s.grpc) |g| g.health.knows(try g.services(a), true);
+        } else {
+            if (s.cluster) |k| try k.runs_();
+            try s.begin(config);
+            try s.attach();
+            if (s.grpc) |g| try g.setup(s.plan.?, true);
+        }
         if (!guest) try s.watch();
         if (s.cluster) |k| {
-            k.takesPart();
+            k.takesPart(!keeps_);
             changed(&s.clustered);
         }
         _ = try std.Thread.spawn(.{}, tick, .{s});
@@ -1308,7 +1370,7 @@ pub const Serve = struct {
                 .pack => {
                     s.follow() catch {};
                     _ = s.settled();
-                    s.cluster.?.packs(j.packing, if (s.called) |x| x.journal.?.size else 0);
+                    if (s.called) |x| s.cluster.?.packs(j.packing, x.journal.?.size) else j.packing.done.set(files.io);
                     continue;
                 },
                 .spare => {
