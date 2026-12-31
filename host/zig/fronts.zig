@@ -550,7 +550,7 @@ pub const Fronts = struct {
         for (x.f.groups) |*g| {
             if (!x.f.isHere(g)) continue;
             const is = clusters.questionTo(&k.pool, a, k.address, @intCast(g.number), k.key, .{ .op = .about }) catch continue;
-            if (!is.leads or is.given == null) continue;
+            if (!is.leads or !is.takes) continue;
             var by: std.ArrayList([]const u8) = .empty; // those that have it, this one first
             try by.append(a, k.address);
             for (is.plan.copies.map.keys(), is.plan.copies.map.values()) |name, y| {

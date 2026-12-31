@@ -25,6 +25,7 @@ const MISTAKES = [
   ["the members stay when the log is cut", raft, `    r["members"] = [x for x in r["members"] if x[0] <= last]\n    _out(`, "    _out("],
   ["the term of what is before isn't looked at", raft, `elif term_of(r, first - 1) != m["at"]:`, "elif term_of(r, first - 1) == -1:"],
   ["another entry of that number stays", raft, `if term_of(r, n) != _in_runs(m["runs"], n):`, "if False:"],
+  ["a new leader is silent at first", raft, `    r["due"] = r["now"] + r["silence"] // 5  # (not`, "    # (not"],
   // (In 1,500 worlds this one wasn't found. The leader's first entry goes out with those before it, so it
   // needs a leader that stops in the moment before that is on its own disk, and an older log that then wins.)
   ["entries of an older term count by themselves", raft, `if n > r["commit"] and n >= r["first"]:`, `if n > r["commit"]:`],

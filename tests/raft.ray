@@ -204,6 +204,8 @@ def step(w, x):
         if not x["up"]:
             return
     if r["role"] == LEADER:
+        if r["due"] > w["now"] + r["silence"] // 5:
+            wrong(w, "at %d: the others hear nothing of %s, which leads, until %d" % (w["now"], x["name"], r["due"]))
         if random(15) == 0:
             _propose(w, x, None)
         elif random(40) == 0:
