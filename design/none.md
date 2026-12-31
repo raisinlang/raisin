@@ -83,16 +83,43 @@ an operation gave needs a `??`:
 `q = a // b` and then `return q`. The function’s type is then `T | None`, and its caller
 handles it.
 
-**A value given to a `def`** needs nothing either, unless the `def` needs one that isn’t
-None. Its type says so, and each call is checked:
+### In a function that is given a None
+
+Inside a `def`, a parameter counts as having a value, so its code needs no checks. What a
+call with a maybe-None needs depends on what the function would do with it:
+
+| The function | A call with `v` |
+| --- | --- |
+| Tests it with `is None`, looks it up, or returns or stores it as it is | Is fine |
+| Operates on it in **an expression**, and gives back the result | May be None, like any operation on `v`: a `??` handles it there or later, or a function that can take a None |
+| Needs it in **a statement**: `if`, `for`, `x.append(1)` | Needs a `??` around the call itself |
+| Stores what an operation on it gives **in data** | Is refused |
 
 ```python
-def double(n): return n * 2     # double(v) is an int | None
-def size(l):                    # size(v) is refused
-    for a in l: …
+def double(n): return n * 2
+def names(l): return [a.name for a in l]
+def size(l):
+    n = 0
+    for a in l:
+        n += 1
+    return n
+def boxed(n): return [n * 2]
+
+n = double(v)               # int | None
+(names(v) + ["x"]) ?? []    # fine
+size(v) ?? 0                # fine
+(size(v) + 1) ?? 0          # fine
+return size(v)              # refused, and so is m = size(v)
+boxed(v) ?? []              # refused: it would give [None], which ?? doesn’t replace
 ```
 
-**An `Any` is held to the same.** Say `o` is a non-None dict whose entries are `Any`, so
+A statement that needs a value can’t be carried out on a None. The function stops there, and
+so does one that called it, up to the `??`, which gives its default. What they changed before
+that stays changed.
+
+### Values of type `Any`
+
+An `Any` is held to the same. Say `o` is a non-None dict whose entries are `Any`, so
 that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes the entry
 on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
 itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
@@ -158,7 +185,8 @@ same. ([More](joins.md#none-in-text).)
 
 ## Statements
 
-A statement gives no value that could be None, so one that needs a value is refused:
+A statement gives no value that could be None, so one that needs a value is refused (for a
+parameter, the call is: [above](#in-a-function-that-is-given-a-none)):
 
 | Refused | Fine |
 | --- | --- |
@@ -266,7 +294,7 @@ learn from `is not None`, but differ in this:
 
 ## Steps
 
-What is left to build, about medium in all. A step is taken out once it is done.
+What is left to build, between medium and large in all. A step is taken out once it is done.
 
 1. **Looking up:** `d[v]`, `v in l`, `l.index(v)`, `l.remove(v)`, `l.count(v)`,
    `s.discard(v)` and `s.remove(v)` find a None when running, and the checker accepts them
@@ -279,18 +307,26 @@ What is left to build, about medium in all. A step is taken out once it is done.
    it is stored or returned, also when the `Any` is a function’s result.
 6. **Text:** `str(v)`, `repr(v)`, `.format(v)` and `"%s" % v` are `str | None`, and
    `"%s" % v` gives `"None"`.
-7. **Nones that the checker misses:**
+7. **Functions that are given a None** (the largest step):
+   - the checker finds what each function does with a None in each parameter: gives it back,
+     needs it in a statement, or stores it
+   - a call is accepted for every expression, such as `[a for a in x]`, `sorted(x)`,
+     `x.upper()` and `x + "a"`, as it is for `x * 2`
+   - a call is accepted inside `??` for a statement, and when running, `??` catches the
+     statement that can’t be carried out; `x.append(1)` and `x[0] = 1` on a None are such
+     statements, too
+   - a call is refused where the None would be stored: `def f(o): return [o == 1]`, also
+     `[a == 1 for a in l]` with a None in `l`
+8. **Nones that the checker misses:**
    - `return b and v`, though `return v and b` is refused
    - a call on a line of its own, `v()`
-   - a None that a caller passes, in an operation whose result the function stores:
-     `def f(o): return [o == 1]`, also `[a == 1 for a in l]` with a None in `l`
    - a comparison with a None inside, `(1, v) == (1, 2)`, or with a value that is only ever
      None
    - `s.startswith(v)` and `h(**v)`
    - the None in a reactive definition such as `limit: n if n > 0 else None`
    - `if o < 3.5:` in a function that is given a None
      ([issue 389](https://github.com/raisinlang/raisin/issues/389))
-8. **Docs:** SPECIFICATION.md (“Operations on None”), EXTENSIONS.md (“Contagious None”) and
+9. **Docs:** SPECIFICATION.md (“Operations on None”), EXTENSIONS.md (“Contagious None”) and
    NONE_SURPRISES.md, each along with its step.
 
 What `on` and the fields of a row need is in [joins.md](joins.md#what-has-to-change).
