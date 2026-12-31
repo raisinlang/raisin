@@ -145,6 +145,7 @@ groups_file          alone     node tests/groups_file.mjs
 # Two servers share groups; one hands over by hand, and then is lost.
 groups_failover      alone     node tests/groups_failover.mjs
 # All groups upgraded and rolled back, on one server and several, with kills on the way.
+groups_lost          alone     node tests/groups_lost.mjs
 groups_upgrade       alone     node tests/groups_upgrade.mjs
 # A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs

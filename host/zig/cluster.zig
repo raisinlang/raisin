@@ -25,9 +25,10 @@ pub const FILE = "raisin-cluster"; // beside the program
 const HOLDING = 2000; // ms: how long a request waits for one that leads
 const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
 const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
-const NEAR = 100; // entries
+const NEXT = 10; // entries: a program that lacks no more than these may lead. Requests wait while it does them, on a busy machine 20 ms each
 const LEAP = 1 << 20; // terms, by which one that --failover has lead goes on (cluster/raft.ray)
 const EVERY = 1000; // backups: more than there are servers
+pub const REPLACE_AFTER = 300_000; // ms
 const READING = 250; // ms: ... a page, for what counts
 
 fn say(comptime f: []const u8, args: anytype) void {
@@ -44,6 +45,7 @@ pub const Options = struct {
     address: []const u8 = "", // where the others reach this one
     cluster: []const u8 = "", // the file, if not beside the program
     backups: ?u32 = null,
+    replace_after: ?u32 = null, // ms, 0: never
     timeout: u32 = 300, // ms: how long one that leads may be silent
     check: u32 = 1000, // after how many lines the copies compare what they came to
     log: u32 = 10_000, // about how many entries are kept for a copy that is away
@@ -165,7 +167,7 @@ fn syncDir(a: Allocator, path: []const u8) void {
 pub const Head = struct { status: u16, headers: []const web.Header };
 
 pub const Question = struct {
-    op: enum { about, join, remove, backups, read, leaves, hand_over, force, lead, report, rest, split, gone },
+    op: enum { about, join, remove, backups, replace_after, read, leaves, hand_over, force, lead, report, rest, split, gone },
     name: []const u8 = "",
     n: u32 = 0,
     text: []const u8 = "", // of a report; or how the events were split until now
@@ -530,8 +532,8 @@ pub fn several(a: Allocator, o: Options, program: []const u8, why: *[]const u8) 
         return true;
     }
     if (o.join.len > 0) return true;
-    if (o.group > 0 or (o.address.len == 0 and o.cluster.len == 0 and o.backups == null)) return false;
-    why.* = try std.fmt.allocPrint(a, "{s} is for several servers: give --join, or copy {s} from one that is there", .{ if (o.address.len > 0) "--address" else if (o.cluster.len > 0) "--cluster" else "--backups", path });
+    if (o.group > 0 or (o.address.len == 0 and o.cluster.len == 0 and o.backups == null and o.replace_after == null)) return false;
+    why.* = try std.fmt.allocPrint(a, "{s} is for several servers: give --join, or copy {s} from one that is there", .{ if (o.address.len > 0) "--address" else if (o.cluster.len > 0) "--cluster" else if (o.backups != null) "--backups" else "--replace-after", path });
     return error.Failed;
 }
 
@@ -959,7 +961,7 @@ pub const Cluster = struct {
         const a = k.a;
         const text = files.read(a, k.journal) catch |e| if (e == error.FileNotFound) "" else return e;
         const at = if (std.mem.lastIndexOfScalar(u8, text, '\n')) |i| i + 1 else 0;
-        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, std.json.fmt(k.name, .{}) });
+        const plan = try std.fmt.allocPrint(a, "{{\"servers\":[{f}],\"backups\":{d},\"replace_after\":{d},\"copies\":{{{f}:1}}}}", .{ std.json.fmt(k.name, .{}), if (k.o.every or k.o.group > 0) EVERY else k.o.backups orelse 2, k.o.replace_after orelse REPLACE_AFTER, std.json.fmt(k.name, .{}) });
         const log = try Log.create(path, .{ .at = at, .members = plan });
         log.close();
         if (!k.o.every and k.o.group == 0) say("servers: one of them takes all events, and another takes its place if it fails", .{});
@@ -1209,17 +1211,18 @@ pub const Cluster = struct {
                 k.work.hands(k.work);
                 k.setPrefers("");
             },
-            .join, .remove, .backups, .leaves => {
+            .join, .remove, .backups, .replace_after, .leaves => {
                 try x.ask(switch (q.op) {
                     .join => .join,
                     .remove => .remove,
                     .leaves => .leaves,
+                    .replace_after => .replace_after,
                     else => .backups,
                 }, q.name, q.n);
                 // (soon, if nothing is in the way)
                 for (0..20) |_| {
                     const plan = (try x.servers(a)).plan;
-                    if (q.op == .join and isIn(plan.copies.map.keys(), addressOf(q.name)) or q.op == .remove and !isIn(plan.servers, q.name) or q.op == .backups and plan.backups == q.n or q.op == .leaves and plan.copies.map.get(q.name) orelse .hears == .hears) break;
+                    if (q.op == .join and isIn(plan.copies.map.keys(), addressOf(q.name)) or q.op == .remove and !isIn(plan.servers, q.name) or q.op == .backups and plan.backups == q.n or q.op == .replace_after and plan.replace_after == q.n or q.op == .leaves and plan.copies.map.get(q.name) orelse .hears == .hears) break;
                     pause(5);
                 }
                 // (it hears nothing more of what is agreed on, so it is told)
@@ -1259,6 +1262,17 @@ pub const Cluster = struct {
         p.pack = Pack.make(p.a, k.journal, .{ .n = n, .term = known.term, .at = at, .plan = known.plan, .files = &.{} }) catch null;
     }
 
+    // What this server was started with that holds for all.
+    fn tellsOptions(k: *Cluster, to: []const u8) void {
+        inline for (.{ "backups", "replace_after" }) |name| if (@field(k.o, name)) |n| {
+            var arena: std.heap.ArenaAllocator = .init(gpa);
+            defer arena.deinit();
+            if (question(&k.pool, arena.allocator(), to, k.key, .{ .op = @field(@TypeOf(@as(Question, undefined).op), name), .n = n })) |x| {
+                if (x.leads and x.why.len == 0) @field(k.o, name) = null;
+            } else |_| {}
+        };
+    }
+
     // Sees whether any copy leads, and, while none does as far as this one knows, whether it was removed.
     fn watch(k: *Cluster) void {
         var last = clock();
@@ -1268,24 +1282,25 @@ pub const Cluster = struct {
             if (k.isGuest()) continue;
             const now = k.copies.?.now();
             if (now.leader.len > 0) last = clock();
-            if (now.leader.len > 0) if (k.o.backups) |n| {
-                // (it holds for all)
-                k.o.backups = null;
-                var arena: std.heap.ArenaAllocator = .init(gpa);
-                defer arena.deinit();
-                _ = question(&k.pool, arena.allocator(), addressOf(now.leader), k.key, .{ .op = .backups, .n = n }) catch {
-                    k.o.backups = n;
-                };
-            };
+            if (now.leader.len > 0) k.tellsOptions(addressOf(now.leader));
             if (k.passer) |p| p.g.health.tells(k.leads.load(.acquire), clock() - last < HOLDING);
             if (!k.told.swap(false, .acq_rel) and (now.leader.len > 0 or clock() - last < 1000 or clock() - asked < 1000)) continue;
             asked = clock();
             var arena: std.heap.ArenaAllocator = .init(gpa);
             defer arena.deinit();
             const a = arena.allocator();
-            for (k.allOthers(a, k.copies.?) catch continue) |to| {
+            // (those that it knows of may all have been replaced meanwhile)
+            var all: std.ArrayList([]const u8) = .empty;
+            all.appendSlice(a, k.allOthers(a, k.copies.?) catch continue) catch continue;
+            for (if (k.o.join.len > 0) addresses(a, k.o.join) catch k.file.join else k.file.join) |to| if (!isIn(all.items, to) and !eql(u8, to, k.address)) all.append(a, to) catch continue;
+            var at: usize = 0;
+            while (at < all.items.len) : (at += 1) {
+                const to = all.items[at];
                 const x = question(&k.pool, a, to, k.key, .{ .op = .about }) catch continue;
-                if (!x.leads) continue;
+                if (!x.leads) {
+                    if (x.leader.len > 0 and !eql(u8, x.leader, k.address) and !isIn(all.items, x.leader)) all.append(a, x.leader) catch {};
+                    continue;
+                }
                 for (x.plan.servers) |s| {
                     if (eql(u8, s, k.name)) break;
                 } else {
@@ -1297,7 +1312,11 @@ pub const Cluster = struct {
                     k.gone.store(true, .release);
                     return k.work.removed(k.work);
                 }
-                if (!x.plan.copies.map.contains(k.name)) return k.work.spare(k.work);
+                if (!x.plan.copies.map.contains(k.name)) {
+                    // (without a log it would begin anew, if it is the only one that its file names)
+                    k.remember(x.plan);
+                    return k.work.spare(k.work);
+                }
             }
         }
     }
@@ -1325,14 +1344,14 @@ pub const Cluster = struct {
                 k.next_lead = gpa.dupe(u8, name) catch return;
             }
             const has = best orelse return;
-            if (has > 0 and has + NEAR >= k.copies.?.now().agreed or clock() > until) return;
+            if (has > 0 and has + NEXT >= k.copies.?.now().agreed or clock() > until) return;
         }
     }
 
     // Could the copy at that address lead at once?
     fn hasAll(k: *Cluster, a: Allocator, address: []const u8) bool {
         const y = question(&k.pool, a, address, k.key, .{ .op = .about }) catch return false;
-        return (y.given orelse return false) + NEAR >= k.copies.?.now().agreed;
+        return (y.given orelse return false) + NEXT >= k.copies.?.now().agreed;
     }
 
     fn setPrefers(k: *Cluster, address: []const u8) void {
@@ -1415,10 +1434,7 @@ pub const Cluster = struct {
                 for (x.plan.servers) |s| if (!eql(u8, s, k.name)) try all.append(gpa, try gpa.dupe(u8, addressOf(s)));
                 k.seeds = all.items;
             }
-            if (k.o.backups) |n| if (x.plan.backups != n) {
-                _ = question(&k.pool, a, x.leader, k.key, .{ .op = .backups, .n = n }) catch {};
-                k.o.backups = null;
-            };
+            k.tellsOptions(x.leader);
             if (x.plan.copies.map.contains(k.name)) {
                 try k.putAside();
                 if (fetch(a, k, x.leader, null)) |_| {

@@ -710,12 +710,14 @@ pub const Grpc = struct {
     pub fn drain(g: *Grpc, until: i64) void {
         g.health.shutdown();
         if (g.server) |*x| x.close();
+        if (g.passer) |p| p.inside.close();
         g.idle(until);
         if (g.passer) |p| p.stop(until);
         g.tell(.stopping);
         g.health.end();
         const last = @max(until, h2.clock() + 1000);
         if (g.server) |*x| while (x.open() > 0 and h2.clock() < last) pause(5);
+        if (g.passer != null) @import("pass.zig").Passer.sent(last);
     }
 
     /// Takes no more requests until server.bell.end, and waits as idle.

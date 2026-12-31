@@ -113,7 +113,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         } else {
             for ([_][]const u8{ "--rollback", "--upgrade", "--backup", "--restore", "--until" }) |y| if (eql(u8, name, y)) return wrong("{s} is given without --independent-by and the like: the server knows them", .{y});
             if (starts(u8, arg, "--%") or !try o.take(a, arg)) return wrong("unknown option {s}", .{arg});
-            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups" }) |y| {
+            for ([_][]const u8{ "--addr", "--grpc", "--journal", "--secret", "--join", "--address", "--cluster", "--backups", "--replace-after" }) |y| {
                 if (eql(u8, name, y)) break;
             } else try pass.append(a, arg);
         }
@@ -519,12 +519,14 @@ pub const Front = struct {
         const until = h2.clock() + 5000;
         while (f.busy.load(.acquire) > 0 and h2.clock() < until) pause(2);
         if (server) |x| x.close(5000);
+        if (f.among) |x| x.inside.close();
         f.end(.TERM);
         if (f.among) |x| if (!x.k.gone.load(.acquire)) x.leaves();
         // (what the groups said last is on its way to the clients)
         f.health.end();
         const last = h2.clock() + 1000;
         if (calls) |x| while (x.open() > 0 and h2.clock() < last) pause(2);
+        if (f.among != null) @import("pass.zig").Passer.sent(last);
         f.notes('d');
     }
 

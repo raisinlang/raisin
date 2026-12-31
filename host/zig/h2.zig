@@ -696,8 +696,13 @@ pub const Server = struct {
         };
         conn.ordered = s.ordered;
         s.mutex.lockUncancelable(files.io);
-        s.conns.put(gpa, conn, {}) catch {};
+        const late = s.closing.load(.acquire);
+        if (!late) s.conns.put(gpa, conn, {}) catch {};
         s.mutex.unlock(files.io);
+        if (late) { // (the other side tries again, elsewhere)
+            conn.hangUp();
+            return conn.drop();
+        }
         const t = std.Thread.spawn(.{ .stack_size = 1 << 20 }, one, .{ s, conn }) catch {
             s.forget(conn);
             conn.drop();
@@ -728,7 +733,9 @@ pub const Server = struct {
 
     /// No request is taken any more; the connections end with those that they have.
     pub fn close(s: *Server) void {
+        s.mutex.lockUncancelable(files.io);
         s.closing.store(true, .release);
+        s.mutex.unlock(files.io);
         _ = c.shutdown(s.fd, c.SHUT.RDWR);
         s.goAway();
     }

@@ -201,10 +201,14 @@ def propose(r, members = None):
     return n
 
 def may_change(r):
-    """Can the members be changed now? One change at a time, and none before this
-    leader's first entry counts."""
+    """Can the members be changed now? One change of those with a vote at a time, and none before this
+    leader's first entry counts. (A change of the others needn't count first: it may wait for a copy that has gone.)"""
+    if r["role"] != LEADER or r["commit"] < r["first"]:
+        return False
     ms = r["members"]
-    return r["role"] == LEADER and r["commit"] >= r["first"] and (not ms or ms[len(ms) - 1][0] <= r["commit"])
+    since = max([n for n, _ in ms if n <= r["commit"]] + [0]) ?? 0  # (the last that counts)
+    now = sorted(_voters(r))
+    return not [n for n, m in ms if n >= since and sorted([name for name, is_ in m.items() if is_ == VOTES]) != now]
 
 def _add(r, n, term):
     runs = r["runs"]
