@@ -105,6 +105,10 @@ def _wait(r):
     # (one that alone has a vote: another may have been made to lead meanwhile, and then says so)
     long = 4 if _voters(r) == [r["me"]] and len(members_of(r)) > 1 else 3 if r["patient"] == True else 1
     r["due"] = r["now"] + long * r["silence"] + r["random"](r["silence"])
+    if r["last"] == r["base"] and r["leader"] == "" and _voters(r)[:1] == [r["me"]]:
+        # (its log has nothing yet, as that of the new half of a group that was divided a moment ago: nobody led it, so
+        # its first copy needn't find out whether anyone does)
+        r["due"] = r["now"] + r["silence"] // 10
 
 def _become(r, role, leader):
     if r["role"] != role or r["leader"] != leader:

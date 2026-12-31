@@ -200,8 +200,9 @@ pub const Plain = struct {
                 // tell from it where a line's output ends)
                 p.put(1, l[@min(6, l.len)..]);
                 p.put(1, "\n");
-            } else if (starts(u8, l, ".ask ")) {
-                try p.give(try std.fmt.allocPrint(p.a, "\x00ask {s}", .{l[5..]}));
+            } else if (starts(u8, l, ".ask ") or starts(u8, l, ".divides ") or eql(u8, l, ".tops")) {
+                // (.divides: could the program be divided so? .tops: the largest keys that it has given. Both for servers)
+                try p.give(try std.fmt.allocPrint(p.a, "\x00{s}", .{l[1..]}));
                 return p.given;
             } else if (try changesLine(p.a, l)) |x| {
                 try p.give(x);
@@ -210,13 +211,19 @@ pub const Plain = struct {
                 if (p.journal) |j| try j.vtable.snapshot(j) else p.put(2, "raisin: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
             } else if (starts(u8, l, ".sent ") and p.journal != null and try p.journal.?.vtable.sent(p.journal.?, l[6..])) {
                 // (noted)
-            } else if (l.len > 0 and l[0] == 0) {
+            } else if (l.len > 0 and l[0] == 0 and !(p.called != null and isOfGroup(l))) {
                 p.put(2, "raisin: a line of standard input starting with a NUL byte: ignored\n");
             } else {
                 if (p.journal) |j| try j.vtable.add(j, l);
                 return l;
             }
         }
+    }
+
+    // The commands that are events of a program that is one group of several, and so lines of the journal: which keys the
+    // groups go by, and that this one is divided (divide.zig). Only a server gives them.
+    fn isOfGroup(l: []const u8) bool {
+        return starts(u8, l, "\x00owns ") or starts(u8, l, "\x00divide ");
     }
 
     // `.changes a,b`: from now on the changes of those variables only

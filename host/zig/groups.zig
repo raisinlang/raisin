@@ -455,7 +455,7 @@ pub const Front = struct {
 
     fn grows(f: *Front, n: usize) !void {
         const a = f.a;
-        for (f.everyone().len..n) |i| {
+        for (f.everyone().len..@max(n, f.everyone().len)) |i| {
             const k = i + 1;
             const path = try std.fmt.allocPrint(a, "{s}/{d}.grpc", .{ f.dir, k });
             f.groups[i] = .{ .f = f, .number = @intCast(k), .grpc_path = path, .grpc = .{ .address = path, .handler = &f.far, .dials = Group.dials }, .near = .{ .path = try std.fmt.allocPrint(a, "{s}/{d}.web", .{ f.dir, k }) }, .peers = if (f.among != null) try std.fmt.allocPrint(a, "{s}/{d}.peers", .{ f.dir, k }) else "" };
