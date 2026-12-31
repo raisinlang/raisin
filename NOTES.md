@@ -2515,6 +2515,9 @@ A server that stays away is replaced (`--replace-after`, 31 December 2026) as Go
 - With servers of unlike sizes, the lead of two groups could go back and forth for ever, and a move could leave a group without any copy that was there
   (cluster/placing.ray; found by trying some thousand clusters).
 
+**`--load`** was 1,000 lines of Go. The noting, minute by minute, is Zig (host/zig/load.zig), as it is done for each event; what is made of it, the weekly file and the tables is
+Raisin (load/report.ray, tests/load.mjs), started for the command alone. The files and the output are as Go's were.
+
 ## Quick native builds (December 2026)
 
 Can tests do without V8? `bin/raisin build --quick` (design/native.md, "Quick builds") keeps the compiler and Zig's (0.17.1, `-fincremental`) running. The 955 programs
