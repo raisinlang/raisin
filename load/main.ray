@@ -10,8 +10,8 @@ def _text(_state, sources, about, away, now, zone, cluster, rooms):
     moves = moves_text(cluster, sources, rooms, now, zone) if cluster is not None else ""
     return {"text": load_text(sources, about, away, now, zone) + moves}, ""
 
-def _next(_state, sources, cluster, rooms, now, when):
-    return next_change(cluster, sources, rooms, now, when), ""
+def _next(_state, sources, cluster, rooms, now, when, cant):
+    return next_change(cluster, sources, rooms, now, when, cant), ""
 
 # (the host keeps what test_catch is given: system/host.ray's entry)
 _kept = test_catch(entry({"text": _text, "next": _next}))

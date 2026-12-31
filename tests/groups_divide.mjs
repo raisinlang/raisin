@@ -9,7 +9,7 @@
 // orders: with a related key (examples/oms), whose prices go to both halves, and --spread.
 // timed: a program whose rows end at a time of their own.
 import { execFile, execFileSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
@@ -130,7 +130,7 @@ function load(cluster, workers, make) {
       const sent = Date.now();
       const { code, text } = await at.send(request);
       out.slowest = Math.max(out.slowest, Date.now() - sent);
-      if (code === 0) out.taken.push(note);
+      if (code === 0) out.taken.push([...note, `sent at ${((sent - began) / 1000).toFixed(2)} s to ${at.name}, answered after ${Date.now() - sent} ms`]);
       else out.refused.push([note, `${code} ${text}`]), await sleep(20);
       await sleep(5);
     }
@@ -150,7 +150,7 @@ const tests = {
     step("three servers");
     same("a group that isn't there", (await c.command("--divide=3")).text, "raisin: there is no group 3: the servers have 2\n");
 
-    const under = load(c, 4, (n) => [enter("CY", `N${n}`, symbols[n % symbols.length], 1, 1, 1), symbols[n % symbols.length]]);
+    const under = load(c, 4, (n) => [enter("CY", `N${n}`, symbols[n % symbols.length], 1, 1, 1), [symbols[n % symbols.length], `N${n}`]]);
     await sleep(1500);
     // (a stream of what all groups have ends, as one that answers it is another from then on)
     const reports = c.servers[1].send(["Reports", [[49, "ANN"]]]);
@@ -160,10 +160,14 @@ const tests = {
     same("a stream ends when a group is divided", (await reports).code, 14);
     const check = async (what) => {
       for (const symbol of symbols) {
-        const want = under.taken.filter((s) => s === symbol).length;
-        const most = want + under.refused.filter(([s]) => s === symbol).length;
+        const want = under.taken.filter(([s]) => s === symbol).length;
+        const most = want + under.refused.filter(([[s]]) => s === symbol).length;
         for (const s of c.servers) {
           const got = (await s.book(symbol)).length;
+          if (got < want) {
+            const has = readdirSync(c.dir).filter((f) => /^s1\.journal\.group\d+$/.test(f)).map((f) => readFileSync(`${c.dir}/${f}`, "utf8")).join("");
+            bad(`${what}: ${under.taken.filter(([b, name]) => b === symbol && !has.includes(`"${name}"`)).map(([, name, at]) => `${name} (${at})`)} lost`);
+          }
           if (got < want || got > most) bad(`${what}: ${got} orders for ${symbol} at ${s.name}, not ${want} (or ${most})`);
         }
       }

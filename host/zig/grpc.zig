@@ -401,6 +401,7 @@ pub const Grpc = struct {
                 continue;
             };
             g.of.put(gpa, r.stream, r) catch @panic("no memory");
+            std.debug.print("raisin: DBG gives {s} epoch={any} own={d}\n", .{ if (r.data.len > 12) r.data[4..12] else "", r.stream.epoch, g.s.epoch }); // DBG
             if (g.s.isStale(r.stream.epoch)) {
                 g.finish(r, null, .{ .code = .UNAVAILABLE, .message = divide.STALE });
             } else if (g.served.get(r.method.path) == null) { // (a rollback)

@@ -1,7 +1,5 @@
 # Keeping the load even
 
-**This is the plan for `bin/raisin serve`, which has of it: backups (one that runs the program, the others only keep the journal), their replacement when a server is lost, `--load`, and moving work to servers with room.** Dividing a busy group is left ([clusters.md](clusters.md), step 7e). "Built" below is about the server written in Go that had it, whose last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404).
-
 **Status: steps 1 to 5 and 7 are built, the rest is proposed** ([steps](#steps)). It is for every cluster, and in part for
 a server alone.
 
@@ -24,8 +22,8 @@ nothing to configure and nothing else to run.
     ...
     next change: divide group 3 (tonight, 3:00): room for 1.9 times
 
-(Invented numbers, to show the form. All but dividing is built: [How busy a server is](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#how-busy-a-server-is),
-[Moving work by itself](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#moving-work-by-itself).)
+(Invented numbers, to show the form. It is built: [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is),
+[Moving work by itself](../EXTENSIONS.md#moving-work-by-itself), [Dividing a group](../EXTENSIONS.md#dividing-a-group).)
 
 ## Words
 
@@ -214,7 +212,7 @@ low. There are two levels:
 | Memory | Less is free than twice the week's biggest rise within ten minutes, or under 15% of all | Under 5% |
 | Disk | It would be full within three days, at the rate of the week's fastest day, or under 10% is free | Less is free than 20 minutes of the week's fastest growth, or under 200 MB |
 
-**Low memory.** The first of these that is enough (3 and 4 are built: [Moving work by itself](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#moving-work-by-itself)):
+**Low memory.** The first of these that is enough (3 and 4 are built: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself)):
 
 1. Fewer processes for pages on that server. Nothing moves.
 2. A [reader](#readers) there ends. No order needs it.
@@ -444,12 +442,12 @@ flowchart LR
     a -- "a full copy, less ACME's rows" --> c["Group 9<br>BOLT, CORE"]
 ```
 
-This is built: [Dividing a group](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#dividing-a-group) says what it does, and which rows go where.
+This is built: [Dividing a group](../EXTENSIONS.md#dividing-a-group) says what it does, and which rows go where.
 
-- **The new group is a group from the start,** with its own journal, copies and leader. That leader pulls each line that the other's copies have agreed on, and proposes it to its own.
+- **The new group is a group from the start,** with its own journal, copies and leader. Until the division its copies are copies of the other group that have no vote, by that group's own log ([clusters.md](clusters.md#groups-on-several-servers)).
 - **The division is one line in the other group's journal.** The new one gets that line too, marked as its own half's. So every copy, replay and rollback does the same at the same event, and the
   servers' list only has to say that it happened.
-- **If a server fails** before that line, the division goes on or is called off, and nothing has changed. After it, the new group reads the line from whichever copy of the other leads, and goes on.
+- **If a server fails** before that line, the division goes on or is called off, and nothing has changed. After it, a copy of the new group that hasn't the line yet gets it from whichever copy of the other leads, or all that the new group has from one of its own.
 - **A server in front that doesn't know yet** says with each request which division it knows of. The group does nothing with it then, and it is sent again to the right one.
 - **Nothing is sent because rows go:** the program doesn't notice, as when a new version starts from the saved state.
 
@@ -549,13 +547,13 @@ These are guesses that nobody has confirmed:
 Sizes are guesses.
 
 1. **Refusing in time** (built): the critical level for the disk, for a server alone and in a cluster.
-2. **Measuring,** and `--load` (built): [How busy a server is](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#how-busy-a-server-is).
+2. **Measuring,** and `--load` (built): [How busy a server is](../EXTENSIONS.md#how-busy-a-server-is).
 3. **`--backups=N` and `--failover`** (built): [failover.md](failover.md#with-one-backup).
 4. **Replacing lost backups,** and giving them to a server that joins (built): [above](#when-a-server-is-lost).
 5. **Related events in batches** (built).
 6. **Groups as threads.** Large: the servers' processes are built around one group each.
-7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#moving-work-by-itself).
-8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](https://github.com/raisinlang/raisin/blob/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404/EXTENSIONS.md#dividing-a-group).
+7. **The job** (built): low disk and memory, and moves by load, `--balance`: [Moving work by itself](../EXTENSIONS.md#moving-work-by-itself).
+8. **Dividing a group** (built), by hand and by the job, which also widens `--spread`: [Dividing a group](../EXTENSIONS.md#dividing-a-group).
 9. **An alarm for each row.** Medium. It can come at any time.
 10. **Readers,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job. Large, with [#224](https://github.com/raisinlang/raisin/issues/224).
 11. **Related rows in shared memory,** if step 2 shows that it is worth it. Large.

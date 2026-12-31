@@ -8,12 +8,17 @@
 # the change back, and doesn't try that again for four weeks. When a server's disk or memory is low, something moves
 # away from there at once.
 #
+# Before that, a group that is over 60% busy in bursts, of the one core that it can use, is divided (EXTENSIONS.md, "Dividing a group"): its
+# busiest keys by name, so that each half gets as much, and the others by their hash. That isn't taken back.
+#
 # state: what the servers agreed on:
 #   servers  [{"address", "cores" (0: not known)}], of those that stay
 #   groups   [the addresses of its copies: the first leads, the second runs the program too, the rest keep the journal]
 #   names    has each group a number for people, or is there only "the program"?
 #   moves    [the changes so far: _change]
 #   off      whether nothing is to move (--balance=off)
+#   split, spreads: is there an --independent-by, and a --spread?  backups: how many backups each group is to have
+#   divisions, undivided: cluster/list.ray's
 # sources: report.ray's. rooms: {address: what it has left, in MB: "disk" (-1: not known), and under what that is low, "disk_low";
 # "memory", "memory_low"; "disk_is" and "memory_is": 0, or 1: low, or 2: critical}.
 
@@ -25,6 +30,9 @@ KEEPING = 0.1  # what a copy that only keeps the journal costs, of what the lead
 MEASURED = 48 * 60  # how many minutes there have to be before the first change
 BARRED = 28 * DAY  # how long a change that was taken back isn't tried again
 DAY_MINUTES = 24 * 60
+TOO_BUSY = 0.6  # a group that is busier than that in bursts is divided
+NAMED = 0.05  # a key with that much of what its group is asked goes by name, not by its hash
+ONE_KEY = 0.9  # a group of which the busier half would still do so much isn't divided
 
 def _change(at, group, kind, from_, to, what = "", reason = ""):
     """gives: the server that gives something up, gets: the one that gets it. kind: "lead": gives leads, and gets, which runs the program too, does from then on, and the other way round; "full": gives runs the program, and
@@ -98,9 +106,24 @@ def how_busy(b, server, k = -1, copies = []):
     times = b["per_ms"]
     return bursts_of([(times * (x + pages)) / y for x, y in zip(v, b["free"][server])])
 
+def _as_divided(sources, divisions):
+    """What was noted, as if each group had been divided all along: each half is taken to have done half of what was before."""
+    for d in divisions:
+        def half(n, i):
+            return dict(n, busy = [v // 2 + (v % 2) * (1 - i) for v in n["busy"]], reads = [v // 2 + (v % 2) * (1 - i) for v in n["reads"]], group = d["new"] if i == 1 else n["group"])
+
+        sources = [
+            dict(of, lines = [x for n in of["lines"] for x in ([half(n, 0), half(n, 1)] if n["group"] == d["of"] and n["t"] < d["at"] // 1000 and n["role"] != "asked" else [n])])
+            for of in sources
+        ]
+    return sources
+
+def _done(state):
+    return [d for d in state["divisions"] if d["done"]]
+
 def balancer(state, sources, rooms, now):
     """What is known when a change is chosen."""
-    sources = last_week(sources, now)
+    sources = _as_divided(last_week(sources, now), _done(state))
     groups, servers = load_sum(sources)
     names = [s["address"] for s in state["servers"]]
     copies = state["groups"]
@@ -113,11 +136,12 @@ def balancer(state, sources, rooms, now):
     first -= first % DAY_MINUTES
     days = (max(seen) - first) // DAY_MINUTES + 1 if seen else 0
     minutes = range(first, first + days * DAY_MINUTES)
-    free = {}
+    free, cores_of = {}, {}
     for at in state["servers"]:
         noted = [x for x in servers if x["name"] == at["address"]]
         other = noted[0]["other"] if noted else {}
         cores = 1000.0 * max(1, at["cores"] or (noted[0]["cores"] if noted else 1))
+        cores_of[at["address"]] = cores / 1000
         free[at["address"]] = [max(cores - other.get(t, 0), 100.0) for t in minutes]
     own = sum([v for x in servers for v in x["own"].values()])
     known, backs = 0.0, [0.0] * n
@@ -149,7 +173,7 @@ def balancer(state, sources, rooms, now):
             keeps[k] = min(runs[k], 100)
     b = {
         "state": state, "now": now, "names": names, "groups": copies, "rooms": rooms, "sources": sources, "moves": state["moves"],
-        "seen": len(seen), "free": free,  # thousandths of a core, by minute
+        "seen": len(seen), "start": first, "cores": cores_of, "free": free,  # thousandths of a core, by minute
         "busy": busy,  # by group and minute, what its leader takes: thousandths of a core
         "back": back,  # a full backup's part of that
         "reads": reads,  # by group and server: what the pages take, on average
@@ -188,6 +212,81 @@ def _needs(b, m):
     if m["kind"] == "give":
         return b["disk"][k], b["runs"][k] if m["gives"] in b["groups"][k][:2] else b["keeps"][k]
     return 0, 0
+
+def by_halves(b):
+    """(the division of the busiest group that is too busy, {"change", "goes", "stays", "only"}, or None; why there is none, or "": no group is too busy)."""
+    state, now = b["state"], b["now"]
+    if not state["split"] or b["seen"] < MEASURED:
+        return None, ""
+    n = len(b["groups"])
+    since = [0] * n  # each group is as it is since then
+    for d in _done(state):
+        since[d["of"] - 1] = d["at"] // 1000
+        since[d["new"] - 1] = d["at"] // 1000
+    is_ = [0.0] * n
+    any = False
+    for k, of_group in enumerate(b["busy"]):
+        any = any or bursts_of(of_group) > 1000 * TOO_BUSY
+        if now - since[k] >= MEASURED * 60:  # (else too little is known of what it is now)
+            gone = max(0, since[k] // 60 - b["start"] + 59) if since[k] > 0 else 0
+            is_[k] = bursts_of([0.0 if m < gone else x for m, x in enumerate(of_group)]) / 1000
+    most = max(is_) ?? 0.0
+    if most <= TOO_BUSY:
+        return None, "the group that is too busy was divided less than two days ago" if any else ""
+    at = [k for k, x in enumerate(is_) if x == most][0]
+    k = at + 1
+    busy = "group %d is %s busy in bursts" % (k, _percent(most))
+    if [d for d in state["divisions"] if not d["done"]]:
+        return None, busy + ", and another is being divided"
+    if state["undivided"].startswith("group %d " % k):
+        return None, state["undivided"]
+    # (half of it needs a core that is free enough in bursts: groups that do little are in nobody's way)
+    if (max([(1 - how_busy(b, s)) * b["cores"][s] for s in b["names"]]) ?? 0.0) < most / 2:
+        return None, busy + ", and no server has a core free for half of it"
+    # (each server gets another copy, unless there are more servers than copies)
+    copies = min(len(b["names"]), state["backups"] + 1)
+    rooms = [b["rooms"].get(s) ?? None for s in b["names"]]
+    room = [r for r in rooms if _takes(r, b["disk"][at], b["keeps"][at], 1) and not _is_low(r)]
+    if len(room) < copies or len([r for r in room if _takes(r, b["disk"][at], b["runs"][at], 1)]) < min(copies, 2):
+        return None, busy + ", and the servers' disks or memory have no room for another"
+    # what was asked of each group since then
+    keys, data, named, of_data = {}, [{} for _ in range(n)], 0, 0
+    for of in b["sources"]:
+        for x in of["lines"]:
+            i = x["group"] - 1
+            if x["role"] != "asked" or i < 0 or i >= n or x["t"] < since[i]:
+                continue
+            for c in x["data"]:
+                data[i][c["v"]] = data[i].get(c["v"], 0) + c["n"]
+            if i == at:
+                named += x["of"]
+                of_data += x["of_data"]
+                for c in x["keys"]:
+                    keys[c["v"]] = keys.get(c["v"], 0) + c["n"]
+    # The busiest keys go where there is less yet. The others go by a bit of their hash: half, about.
+    names = sorted(sorted(keys), key = lambda v: -keys[v])
+    goes, stays, going, staying, rest = [], [], 0, 0, named
+    for v in names:
+        m = min(keys[v], rest)
+        if m < NAMED * named or v.endswith("..."):  # (a long one is cut short)
+            continue
+        rest -= m
+        if going < staying:
+            going += m
+            goes.append(v)
+        else:
+            staying += m
+            stays.append(v)
+    if named > 0 and max(going, staying) + rest / 2 > ONE_KEY * named:
+        return None, "%s, and %s is nearly all of it: one key can't be divided" % (busy, names[0])
+    only, what = "", "group %d is divided, as it is %s busy in bursts: group %d gets half of it" % (k, _percent(most), n + 1)
+    # If it is one value of the related key, and all groups that have that are too busy, one more group gets that alone.
+    if state["spreads"]:
+        for v, m in data[at].items():
+            if 2 * m > of_data and not v.endswith("...") and not [i for i in range(n) if data[i].get(v, 0) > 0 and is_[i] <= TOO_BUSY]:
+                only, goes, stays = v, [], []
+                what = "%s is in one more group, as all that have it are over %s busy in bursts: group %d gets half of what group %d has of it" % (v, _percent(TOO_BUSY), n + 1, k)
+    return {"change": _change(now, k, "half", b["groups"][at][0], "", what), "goes": goes, "stays": stays, "only": only}, ""
 
 def _is_low(r):
     return r is not None and (r["disk_is"] > 0 or r["memory_is"] > 0)
@@ -311,7 +410,7 @@ def judge(b, sources):
     if waited < 0 or before < 0:
         return m, False, "too few requests came to tell what it did"
     then = "99%% of the clients waited %s at most in the day after it, and %s before" % (ms_text(waited), ms_text(before))
-    return m, waited > 1.2 * before and events <= 1.1 * was, then
+    return m, waited > 1.2 * before and events <= 1.1 * was and m["kind"] != "half", then
 
 def quietest(sources):
     """The hour of the day (UTC) that had the fewest events, with those beside it."""
@@ -330,18 +429,18 @@ def _undone(b, m):
         return None
     return dict(back, what = "taken back: " + text_of(b, back), then = "-")
 
-def next_change(state, sources, rooms, now, when):
-    """_next's, with the group's copies as they are, "was", and after the change, "copies"."""
-    got = _next(state, sources, rooms, now, when)
+def next_change(state, sources, rooms, now, when, cant = ""):
+    """_next's, with the group's copies as they are, "was", and after the change, "copies". cant: why the group can't be divided that it said, or ""."""
+    got = _next(state, sources, rooms, now, when, cant)
     m = got["change"]
     was = state["groups"][m["group"] - 1] if m is not None else []
-    return dict(got, was = was, copies = changed(was, m["kind"], m["gives"], m["gets"]) ?? was if m is not None else was)
+    return dict(got, was = was, copies = changed(was, m["kind"], m["gives"], m["gets"]) ?? was if m is not None and m["kind"] != "half" else was)
 
-def _next(state, sources, rooms, now, when):
+def _next(state, sources, rooms, now, when, cant):
     """{"change": what is to be done, or None; "said": it for people, or why there is none; "judged": what came of the last one, or None:
-    {"at": when it was made, "group", "then": what to say of it, "back": whether it is taken back}}.
+    {"at": when it was made, "group", "then": what to say of it, "back": whether it is taken back}; "half": how a group is divided, if the change is that, or None}.
     when: "night": if it is the hour for it, and none was made lately; "now"; or "room": only what a server needs whose disk or memory is low."""
-    none = {"change": None, "said": "", "judged": None}
+    none = {"change": None, "said": "", "judged": None, "half": None}
     if state["off"]:
         return dict(none, said = "the servers have --balance=off")
     if when == "room":
@@ -356,9 +455,16 @@ def _next(state, sources, rooms, now, when):
         undo = _undone(b, m) if back else None
         judged = {"at": m["at"], "group": m["group"], "then": then, "back": undo is not None}
         if undo is not None:
-            return {"change": undo, "said": undo["what"], "judged": judged}
+            return {"change": undo, "said": undo["what"], "judged": judged, "half": None}
+    half, no = by_halves(b) if cant == "" else (None, cant)
+    if half is not None:
+        return {"change": half["change"], "said": half["change"]["what"], "judged": judged, "half": {"goes": half["goes"], "stays": half["stays"], "only": half["only"]}}
+    # (something else may help meanwhile)
     change, why = by_load(b)
-    return {"change": change, "said": change["what"] if change is not None else "nothing is moved: " + why, "judged": judged}
+    return {"change": change, "said": change["what"] if change is not None else "nothing is moved: " + _both(no, why), "judged": judged, "half": None}
+
+def _both(no, why):
+    return no + "; " + why if no != "" else why
 
 def moves_text(state, sources, rooms, now, zone):
     """What --load says of the changes: those of the last week, and the next one."""
@@ -370,7 +476,7 @@ def moves_text(state, sources, rooms, now, zone):
                 out.append("    " + m["then"])
     if out:
         out = ["", "changes of the last week:"] + out
-    if len(state["servers"]) < 2:
+    if len(state["servers"]) < 2 and not state["split"]:
         return "".join([x + "\n" for x in out])
     b = balancer(state, sources, rooms, now)
     if state["off"]:
@@ -378,14 +484,17 @@ def moves_text(state, sources, rooms, now, zone):
     else:
         room, _ = for_room(b)
         _, back, then = judge(b, sources)
-        change, why = by_load(b) if room is None and not back else (room, "")
+        half, no = by_halves(b) if room is None and not back else (None, "")
+        change, why = (half["change"], "") if half is not None else by_load(b) if room is None and not back else (room, "")
         if back:
             next = "the last one is taken back: " + then
         elif room is not None:
             next = room["what"]
         else:
             hour = now - now % DAY + 3600 * quietest(sources) + zone
-            next = "%s (at about %s)" % (change["what"], clock_text(hour)) if change is not None else "none: " + why
+            next = "%s (at about %s)" % (change["what"], clock_text(hour)) if change is not None else "none: " + _both(no, why)
+    if state["undivided"] != "":
+        out += ["", state["undivided"]]
     out += ["", "next change: " + next]
     if b["seen"] >= MEASURED and (min([how_busy(b, s) for s in b["names"]]) ?? 0.0) > 0.6:
         out.append("all servers are over 60% busy in bursts: one more would help")

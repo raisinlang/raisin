@@ -43,7 +43,7 @@ pub fn stateOf(a: Allocator, pool: *clusters.Pool, key: @import("link.zig").Key,
         for (l.servers) |s| if (!s.leaving) try servers.append(a, .{ .address = s.address, .cores = s.cores });
         const groups = try a.alloc([]const []const u8, l.groups.len);
         for (groups, l.groups) |*to, g| to.* = g.copies;
-        return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .servers = servers.items, .groups = groups, .names = true, .moves = l.moves, .off = !l.balance }, .{})});
+        return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .servers = servers.items, .groups = groups, .names = true, .moves = l.moves, .off = !l.balance, .split = true, .spreads = std.mem.indexOf(u8, l.split, ",spread=") != null, .backups = l.backups, .divisions = l.divisions, .undivided = l.undivided }, .{})});
     }
     for (x.plan.servers) |s| try servers.append(a, .{ .address = copies.addressOf(s), .cores = 0 });
     var all: std.ArrayList([]const u8) = .empty; // the one that leads, those that run it too, and the others
@@ -52,7 +52,7 @@ pub fn stateOf(a: Allocator, pool: *clusters.Pool, key: @import("link.zig").Key,
         const at = copies.addressOf(s);
         if (!eql(u8, at, x.leader) and isIn(x.plan.keeps, s) == keeps) try all.append(a, at);
     };
-    return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .servers = servers.items, .groups = &[_][]const []const u8{all.items}, .names = false, .moves = x.plan.moves, .off = !x.plan.balance }, .{})});
+    return std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .servers = servers.items, .groups = &[_][]const []const u8{all.items}, .names = false, .moves = x.plan.moves, .off = !x.plan.balance, .split = false, .spreads = false, .backups = x.plan.backups, .divisions = &[0]fronts.Division{}, .undivided = "" }, .{})});
 }
 
 fn isIn(all: []const []const u8, name: []const u8) bool {
@@ -72,12 +72,28 @@ pub fn run(a: Allocator, pool: *clusters.Pool, key: @import("link.zig").Key, x: 
         return 1;
     }
     const r = load.program(a) catch |e| return if (e == error.Failed) 1 else e;
-    const Next = struct { change: ?copies.Moved, said: []const u8, judged: ?struct { at: i64, group: u32, then: []const u8, back: bool }, was: []const []const u8, copies: []const []const u8 };
+    const Next = struct { change: ?copies.Moved, said: []const u8, judged: ?struct { at: i64, group: u32, then: []const u8, back: bool }, was: []const []const u8, copies: []const []const u8, half: ?struct { goes: []const []const u8, stays: []const []const u8, only: []const u8 } };
     const now = @divFloor(files.now(), std.time.ns_per_s);
-    const got = r.get(Next, a, "next", .{ Raw{ .text = all.sources }, Raw{ .text = state }, Raw{ .text = all.rooms }, now, @tagName(when) }) catch |e| {
-        if (e != error.Failed) return e;
-        say("--balance: {s}", .{r.why});
-        return 1;
+    var cant: []const u8 = "";
+    const got = while (true) {
+        const got = r.get(Next, a, "next", .{ Raw{ .text = all.sources }, Raw{ .text = state }, Raw{ .text = all.rooms }, now, @tagName(when), cant }) catch |e| {
+            if (e != error.Failed) return e;
+            say("--balance: {s}", .{r.why});
+            return 1;
+        };
+        const h = got.half orelse break got;
+        const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .goes = h.goes, .stays = h.stays, .only = h.only, .change = got.change, .judged = got.judged }, .{ .emit_strings_as_arrays = false })});
+        const y = clusters.questionTo(pool, a, x.leader, 0, key, .{ .op = .divide, .n = got.change.?.group, .text = text }) catch |e| {
+            say("--balance: {s} can't be asked: {s}", .{ x.leader, files.why(e) });
+            return 1;
+        };
+        if (y.leads and y.why.len == 0) {
+            if (when == .now) files.put(1, try std.fmt.allocPrint(a, "{s}\n", .{got.said}));
+            return 0;
+        }
+        // (what is in the program's way is there each night: something else may help meanwhile)
+        cant = if (y.leads) y.why else "another server leads by now: ask again";
+        say("servers: {s}", .{cant});
     };
     if (got.change != null or got.judged != null) {
         const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .change = got.change, .judged = got.judged, .was = got.was, .copies = got.copies }, .{})});
@@ -137,7 +153,7 @@ pub const Keeper = struct {
         if (x.looks == 0) x.from = 0;
         if (leader.len == 0) return;
         const about = clusters.questionTo(&k.pool, a, leader, 0, k.key, .{ .op = .about }) catch return;
-        if (!about.leads or about.plan.servers.len < 2) return;
+        if (!about.leads or about.plan.servers.len < 2 and x.front == null) return;
         if (disk == .critical and !x.stays) {
             const left = try @import("room.zig").amount(a, x.room.free.load(.acquire));
             if (try x.without(a, about)) {

@@ -1,6 +1,6 @@
 # Failover for Raisin servers
 
-**This was built twice.** What is described here ran in a server written in Go, which is gone (its last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404)). `bin/raisin serve` has backups, upgrades and failover, built as [clusters.md](clusters.md) says; groups are still to come.
+**This was built twice.** What is described here ran in a server written in Go, which is gone (its last version is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404)). `bin/raisin serve` has all of it, built as [clusters.md](clusters.md) says.
 
 **Status: built.** The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Backups", and "Groups on several servers" for
 a program whose flow is split into groups. This is all about copies: what each does, what they cost, and what happens when one

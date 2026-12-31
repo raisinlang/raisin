@@ -183,14 +183,15 @@ def _divide(state, reports, half):
     why = _may_divide(state, reports, half)
     if why != "" or half["check"]:
         return state, why
-    m = half["change"]
-    can = [s for s in state["servers"] if s["address"] in reports and not s["leaving"] and not s["rests"] and (m is None or s["address"] == m["gets"])]
+    can = [s for s in state["servers"] if s["address"] in reports and not s["leaving"] and not s["rests"]]
     # (the one that would lead the fewest for its cores)
     leads = {s["address"]: len([1 for g in state["groups"] if g["copies"][0] == s["address"]]) for s in can}
     best = sorted(can, key = lambda s: (leads[s["address"]] + 1) / (s["cores"] or 1))[:1]
     if not best:
         return state, "no server can have another group now"
     of, new = half["of"], len(state["groups"]) + 1
+    m = half["change"]
+    m = dict(m, gets = best[0]["address"]) if m is not None else None
     if m is None:
         what = "group %d is divided, by hand: group %d gets half of %s" % (of, new, half["only"] or "it")
         m = {"at": half["when"], "group": of, "kind": "half", "gives": state["groups"][of - 1]["copies"][0], "gets": best[0]["address"], "what": what, "reason": "", "then": "", "back": False}
@@ -220,6 +221,8 @@ def asked_list(state, reports, what, value, n, was = "", move = None, half = Non
     key, "check": is only asked whether it can be, "at": a number for it, "when": the time in s, "change", "judged": as in moves.ray."""
     if what == "balance":
         return dict(state, balance = n > 0), ""
+    if what == "divide" and half is None:  # (balancing asked for it, and that is why not)
+        return dict(state, undivided = value), ""
     if half is not None:
         return _divide(state, reports, half)
     if move is not None:

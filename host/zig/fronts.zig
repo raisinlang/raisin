@@ -641,6 +641,11 @@ pub const Fronts = struct {
                 if (!got.leads) continue;
                 if (got.why.len > 0) {
                     out.why = try std.fmt.allocPrint(a, "group {d} can't be divided: {s}", .{ q.n, got.why });
+                    // (--load says so then)
+                    if (how.change != null) {
+                        var z = Asked{ .what = .divide, .was = "null", .name = out.why, .a = a };
+                        x.asks_(&z);
+                    }
                     return;
                 }
                 out.text = got.text;

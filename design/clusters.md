@@ -1,11 +1,10 @@
 # Clusters without Go
 
-**Status: steps 1 to 6 are built: one group with backups, upgraded and rolled back without a stop, and the same for groups on one server and on several, by `bin/raisin serve`. Balancing is next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
+**Status: built for `bin/raisin serve`. Native servers come next.** This is step 5 of [native.md](native.md): what several servers do together (backups, groups, moving
 work) was in a server written in Go, which is gone, and comes to `bin/raisin serve` and native servers. What a cluster does doesn't change:
 [failover.md](failover.md), [load.md](load.md) and [balance.md](balance.md) say that, and the same tests check it.
 
-The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code (host/serve), the reference of what isn't back yet (EXTENSIONS.md, from "Groups on several servers"
-to "Trying groups on several machines"), and the tests that come back with it. A cluster whose events are in groups can stay with that version until step 7.
+The last version with that server is commit [ab35efc](https://github.com/raisinlang/raisin/tree/ab35efc553c925433523099e3c2cc36780a572c8244d74dd0c8e8aa8af63d404): its code is in host/serve.
 
 ## What there was in Go
 
@@ -114,6 +113,8 @@ as for the groups of a server alone. So all that is said above, from the lead gi
 - **A related request** goes to all groups, and all have to take it in one order. The server that keeps the list gives that order: others send it theirs.
 - **Pages** ask each group here, or on a server that has it, for its part of the state, as in front of a server's own groups.
 - **Upgrades and rollbacks** go to each group in turn. The new program is checked against all of them first.
+- **A group is divided** without a second way to copy it: the new half's copies begin as copies of the group that have no vote and take no requests, by that group's own log. Go's asked the group for its
+  journal, and passed on what it had for the other half. At the entry that divides it each of them begins a log of its own from there, so the new half has its leader and its backups at once.
 - **The list says of each group's copies** who is to lead, who is to run the program too, and who only keeps the journal, each as evenly as can be. A lead moves only to a server whose program runs by then, so nothing waits for a start.
 
 ## In which order
@@ -133,7 +134,7 @@ Each step is a pull request, and ends with the tests that Go's server passes for
 | 7b. `--load` (done) | One sees how busy each group and server is | load | medium |
 | 7c. Backups that only keep the journal (done) | Three servers have 1.5 times the room of one | copies, placing, groups_* | medium |
 | 7d. Balancing (done) | Work moves to servers with room, for clusters without groups too | balance, balancing, moves, room | large |
-| 7e. Dividing | All that Go did | groups_divide | large |
+| 7e. Dividing (done) | All that Go did | groups_divide, divisions, balance | large |
 
 Go's server went before there are groups, and so did Node's host (Josh, 2026-12-30), so that nothing has to be done twice.
 

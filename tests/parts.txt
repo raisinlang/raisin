@@ -63,6 +63,8 @@ placing              together  bin/raisin --recursion tests/placing.ray
 # How a program's copies move between servers (cluster/servers.ray), and what is to move by load (load/balance.ray), in made-up clusters.
 moves                together  bin/raisin --recursion tests/moves.ray
 balancing            together  bin/raisin --recursion tests/balance.ray
+# How a group is divided (cluster/list.ray): who gets the other half, and when it is called off.
+divisions            together  bin/raisin --recursion tests/divisions.ray
 
 # What servers note of how busy they are.
 load                 together  node tests/load.mjs

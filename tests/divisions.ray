@@ -1,0 +1,82 @@
+# divisions.ray — cluster/list.ray when a group is divided: who gets the new half, which waits until its copies have
+# what the group has, when it is called off, and what is refused.
+
+load("../cluster/list.ray", "asked_list", "next_list")
+
+def wrong(what, got, want):
+    fail("%s: got %s, not %s" % (what, got, want))
+
+def same(what, got, want):
+    if str(got) != str(want):
+        wrong(what, got, want)
+
+def server(name, cores):
+    return {"address": name, "cores": cores, "leaving": False, "rests": 0}
+
+def cluster():
+    groups = [["a", "b"], ["b", "c"], ["a", "c"]]
+    return {
+        "split": "", "backups": 1, "replace_after": 0, "balance": True, "evens": False, "moves": [], "servers": [server("a", 4), server("b", 4), server("c", 4)],
+        "groups": [{"copies": g, "founded": True} for g in groups], "divisions": [], "undivided": "",
+    }
+
+def reports(state, half = {}, changing = False, without = []):
+    """What the servers say when each group has its copies, all there."""
+    return {s["address"]: {
+        "cores": s["cores"], "run": 1, "release": "", "has": {str(k + 1): g["copies"] for k, g in enumerate(state["groups"]) if g["copies"][0] == s["address"]},
+        "keeps": {}, "half": half if s["address"] == state["groups"][-1]["copies"][0] else {}, "changing": changing,
+    } for s in state["servers"] if s["address"] not in without}
+
+def half(of, only = "", check = False, spreads = False):
+    return {"of": of, "goes": ["x"], "stays": [], "only": only, "named": 0, "spreads": spreads, "check": check, "at": 77, "when": 7, "change": None, "judged": None}
+
+def settled(state, heard, n = 50):
+    """The list once it doesn't change any more, with what the servers say all along."""
+    for _ in range(n):
+        new, _gone = next_list(state, [s["address"] for s in state["servers"]], heard, [], True)
+        if new is None:
+            return state
+        state = new
+    fail("no end: %s" % state)
+    return state
+
+def main():
+    was = cluster()
+    heard = reports(was)
+    for what, h, more, want in (
+        ("no such group", half(4), {}, "there is no group 4: the servers have 3"),
+        ("no --spread", half(1, "ACME"), {}, "a value of the related key can only have more groups with --spread"),
+        ("only asked", half(1, "ACME", True, True), {}, ""),
+    ):
+        got, why = asked_list(was, heard, "divide", "", 0, half = h)
+        same(what, (why, got == was), (want, True))
+    same("while upgraded", asked_list(was, reports(was, changing = True), "divide", "", 0, half = half(1))[1], "the program is being upgraded or rolled back: ask again once that is done")
+
+    # c leads none: it gets the other half, and all its copies are named at once
+    state, why = asked_list(was, heard, "divide", "", 0, half = half(1))
+    same("divided", why, "")
+    same("who gets it", (state["groups"][3]["copies"], state["groups"][3]["founded"], len(state["groups"][3]["copies"])), (["c", "a"], False, 2))
+    d = state["divisions"][0]
+    same("the division", (d["of"], d["new"], d["at"], d["goes"], d["going"], d["done"]), (1, 4, 77, ["x"], False, False))
+    same("by hand", state["moves"][-1]["what"], "group 1 is divided, by hand: group 4 gets half of it")
+    same("one at a time", asked_list(state, heard, "divide", "", 0, half = half(2))[1], "group 1 is being divided: one at a time")
+
+    # it goes on once the new half has what the group has, and its copies
+    first = dict(reports(state), c = dict(reports(state)["c"], has = {"4": ["c"]}, half = {"4": "level 77"}))
+    same("a copy is missing", settled(state, first)["divisions"][0]["going"], False)
+    same("said of another", settled(state, reports(state, {"4": "level 76"}))["divisions"][0]["going"], False)
+    going = settled(state, reports(state, {"4": "level 77"}))
+    same("going", (going["divisions"][0]["going"], going["divisions"][0]["done"]), (True, False))
+    done = settled(going, reports(state, {"4": "divided 77"}))
+    same("done", (done["divisions"][0]["done"], len(done["groups"])), (True, 4))
+
+    # until then it can be called off
+    off = settled(state, reports(state, {"4": "undivided 77 whose is a row?"}))
+    same("called off", (off["divisions"], len(off["groups"]), off["undivided"]), ([], 3, "group 1 isn't divided: whose is a row?"))
+    same("what became of it", off["moves"][-1]["then"], "it was called off: whose is a row?")
+    off = settled(state, reports(was, without = ["c"]))
+    same("its server went away", (len(off["groups"]), off["undivided"]), (3, "group 1 isn't divided: c, which was to have the other half first, went away"))
+    same("balancing's own refusal", asked_list(was, heard, "divide", "group 1 isn't divided: no", 0)[0]["undivided"], "group 1 isn't divided: no")
+    return "divisions: ok"
+
+print(main())

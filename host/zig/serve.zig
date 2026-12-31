@@ -63,7 +63,7 @@ else
     \\              [--readers=N] [--independent-by=FIELD [--related-by=FIELD [--spread=N]] [--groups=N|auto]]
     \\              [--join=HOST:PORT,... [--address=HOST:PORT] [--cluster=FILE] [--backups=N] [--replace-after=DURATION|off] [--balance=on|off] [--backups_timeout=DURATION] [--backups_log=N] [--backups_check=N]]
     \\              [--globalreassign] [--recursion] [--starlarkcompat] <program.ray>
-    \\       raisin serve --servers|--load|--balance=now|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
+    \\       raisin serve --servers|--load|--balance=now|--divide=K[,VALUE]|--remove=HOST:PORT|--failover[=HOST:PORT] [--accept-loss] [--cluster=FILE] <program.ray>
     \\       raisin serve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE
     \\       raisin serve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=...] [--replay] [--release] <program.ray>
     \\       raisin serve --backup=DIR|--restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE
@@ -721,7 +721,7 @@ pub const Serve = struct {
                 s.ownsNow() catch |e| if (s.mends) continue else return e;
                 if (s.forked) divide.at_("agreed", k.address);
                 s.forked = false;
-            }
+            } else if (k.leader().len > 0) s.forked = false;
             if (k.mayDrop()) |n| {
                 // (what the log doesn't have is to be in the journal, on disk)
                 const j = s.called.?.journal.?;
