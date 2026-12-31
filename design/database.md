@@ -240,6 +240,13 @@ memory, so that a bad question can’t hold up the program.
   up to about 10 seconds more for the lines after it. A copy kept up to date between questions would end that
   ([issue 219](https://github.com/raisinlang/raisin/issues/219)).
 
+### Joins that follow both rows
+
+`customer[key]` triggers nothing, and following the customer too takes the long
+`on` of `order_page` above. A row can’t wait for a customer that comes later.
+[joins.md](joins.md) proposes `and` in `on` for an inner join and `or` for a left
+join.
+
 ### Seeing what is slow
 
 The type checker could say which definitions are recomputed in full, and which
