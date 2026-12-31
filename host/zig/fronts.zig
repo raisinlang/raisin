@@ -337,6 +337,7 @@ pub const Fronts = struct {
         const r = Raisin.start(t, "cluster", d) catch |e| return if (e == error.Failed) x.die(t.why) else e;
         var there: []const u8 = "";
         var since = clock();
+        var led = since; // when this one began to lead the others
         while (true) {
             x.lock();
             if (x.asks.items.len == 0) x.think.waitTimeout(files.io, &x.mutex, .{ .duration = .{ .raw = .fromMilliseconds(EVERY), .clock = .awake } }) catch {};
@@ -348,6 +349,7 @@ pub const Fronts = struct {
             if (!k.takes()) {
                 for (some.items) |q| q.why = "this server doesn't lead the others any more";
                 since = clock();
+                led = since;
                 continue;
             }
             var arena: std.heap.ArenaAllocator = .init(gpa);
@@ -364,6 +366,17 @@ pub const Fronts = struct {
                 since = clock();
             }
             const reports_ = Raw{ .text = said.text };
+            // (one that has only begun to lead hasn't heard of all: it would say that they are away)
+            if (some.items.len > 0 and clock() - led < CALM and said.count < x.now().?.servers.len) {
+                {
+                    x.lock();
+                    defer x.unlock();
+                    try x.asks.insertSlice(gpa, 0, some.items);
+                }
+                some.clearRetainingCapacity();
+                pause(20);
+                continue;
+            }
             for (some.items) |q| {
                 const list = Raw{ .text = x.text };
                 if (q.what == .text) {
@@ -399,7 +412,7 @@ pub const Fronts = struct {
         return true;
     }
 
-    const Said = struct { text: []const u8, names: []const u8, since: []const u8 };
+    const Said = struct { text: []const u8, names: []const u8, count: usize, since: []const u8 };
 
     // What those that are there said last, for list.ray; and who they are.
     fn reports(x: *Fronts, a: Allocator) !Said {
@@ -407,6 +420,7 @@ pub const Fronts = struct {
         var names: std.ArrayList(u8) = .empty;
         var gone: std.ArrayList(u8) = .empty;
         const at = clock();
+        var count: usize = 0;
         x.lock();
         defer x.unlock();
         for (x.heard.keys(), x.heard.values()) |name, *h| {
@@ -417,10 +431,11 @@ pub const Fronts = struct {
                 continue;
             }
             h.since = 0;
+            count += 1;
             try out.print(a, "{s}{f}:{s}", .{ if (out.items.len > 0) "," else "", std.json.fmt(name, .{}), h.text });
             try names.print(a, "{s} ", .{name});
         }
-        return .{ .text = try std.fmt.allocPrint(a, "{{{s}}}", .{out.items}), .names = names.items, .since = try std.fmt.allocPrint(a, "{{{s}}}", .{gone.items}) };
+        return .{ .text = try std.fmt.allocPrint(a, "{{{s}}}", .{out.items}), .names = names.items, .count = count, .since = try std.fmt.allocPrint(a, "{{{s}}}", .{gone.items}) };
     }
 
     // A server says that. What it is told: a Table.
