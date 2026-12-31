@@ -1,0 +1,29 @@
+# Types inferred from given_none.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in given_none.ray_t instead.
+
+d: dict[int, int]
+names: dict[int, str]
+lists: dict[int, list[int]]
+def double[T: (int, float)](n: T) -> T
+def items[T: PassesNone & Iterable[U], U](l: T) -> list[U]
+def ordered[X: Iterable[T] & Contagious, T](l: X) -> list[T]
+def upper(s: str) -> str
+def bang(s: str) -> str
+def by_length[X: Sized & NotNone](l: X) -> list[int]
+def later(v: int) -> int:
+    n: int
+def known(x: int) -> str
+def without(x: int) -> int:
+    s: set[int]
+def named(s: str) -> str
+def safe(s: str) -> dict[str, str]
+def size[T: Iterable[U], U](l: T) -> int:
+    n: int
+    _: U
+def total[T: Iterable[U], U](l: T) -> int
+def push(l: list[int]) -> list[int]
+def small[T: (int, float) & NotNone](x: T) -> str
+def guarded[T: Iterable[U], U](l: T) -> int
+def sizes[X: Sized & Iterable[T], T](l: X) -> list[int]:
+    n: int
+    _: T

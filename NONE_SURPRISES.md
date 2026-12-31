@@ -124,6 +124,19 @@ def limit(o): return str(o.limit)      # -> str
 print(limit(struct(limit = {}.get("a") ?? None)))   # None
 ```
 
+### 1.7 An `Any` given to a def that stores what an operation on it gives
+
+`boxed(v)` is refused for a `v` that may be None, but not for an `Any`:
+
+```python
+def boxed(n): return [n * 2]
+def entry(o, name): return getattr(o, name + "")          # -> Any
+print(boxed(entry(struct(n = None), "n")))                # [None], typed list[int]
+```
+
+Nor is a None seen that such a def passes to a function value, a nested def or
+itself.
+
 ---
 
 ## 2. In reactive programs

@@ -3226,6 +3226,14 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     `for: cannot iterate over None`. They are errors like any other: with
     a traceback, ending the program, or, during a reactive program's
     updates, becoming a None that carries the error (above).
+
+    In a call in the left operand of `??` they end nothing but the
+    functions called there: `size(x) ?? 0` is 0 for a `size` that loops
+    over x, and `(size(x) + 1) ?? 0` too. The failure goes through each
+    function (and builtin, as in `sorted(l, key = f)`) up to that call,
+    which is None. What they changed before that stays changed. Code:
+    `_stop`, `_mark_stops`, `rt_none_stop` and `rt_none_caught` in
+    ext/none.ray; test: tests/extensions/none_basic.ray (`stops`).
   - `??` replaces a None: `x ?? y` is y if x is None, else x (see "The
     coalescing operator" below). So `x ?? default`, `if x ?? False:`,
     `for v in x ?? []:`, `[v for v in x] ?? []`, `(a.b.c + 1) ?? 0`.
@@ -3277,10 +3285,11 @@ tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
     `s.remove(x)`, `s.discard(x)` (`LOOKUP` in none.ray). If it isn't
     there, it is missing as any other value would be. In `l[x]`, for a
     list, x is a position, so that is None, and so is `"a" in x`.
-  - Other statements: `a, b = x` gives each target that None; `x[i] = v` and
-    `x.name = v` do nothing when x is None, nor does `l[x] = v` (but
-    `d[x] = v` stores under the key None, in a dict); `y += x` makes y
-    None.
+  - Other statements: `a, b = x` gives each target that None, and `y += x`
+    makes y None. One that changes a value needs it, and fails as `if x:`
+    does: `x[i] = v`, `x.name = v`, `x.append(v)` and `l.extend(x)` when x
+    is None, and `l[x] = v` (but `d[x] = v` stores under the key None, in a
+    dict).
 - Comparisons look inside: a comparison written in the program (`==`,
   `!=`, `<`, `<=`, `>`, `>=`) that meets a None among
   the elements of its operands, at any depth, is that None, exactly as if
@@ -4213,7 +4222,7 @@ types (but see None below, and "infinity") and no classes; types are structural.
   to a local) it gets `NotNone`, as before. Statements keep their rule
   (`if`, `while`, `for` and unpacking fail on None), and so do a
   reactive definition's value, the receiver of a method that changes it
-  (`MUTATORS`: `xs.append(x)` with `xs` None stores nothing) and
+  (`MUTATORS`: `xs.append(x)`) and
   `write_file`'s arguments (`ACTS`), what an option of a builtin is given
   (`OPTIONS`), and what is called where the call is the statement (`v()`).
   An `Any` that may be None is checked as any other value is: stored, or
@@ -4233,6 +4242,24 @@ types (but see None below, and "infinity") and no classes; types are structural.
   `check_leaving`; `mark_contagious` with shallow, `passes_none` in
   typecheck/unify.ray; tests: tests/types/leaving.ray,
   err_leaving.ray, none_handled.ray, err_none_options.ray, err_none_any.ray.)
+- **A None given to a def** (with contagious None): in a def, a parameter
+  counts as having a value, and what the def does with a None is found where
+  a call may give it one (`_given_none` in typecheck/infer.ray). given.ray
+  follows the None through the body, and through the defs that it calls by
+  name: each value's state says whether it may be that None, the None of an
+  operation on it, or hold one of the two. So `f(x)` with x a `T | None` is
+  a `U | None` where f gives back what an operation gave; a `U` where f only
+  looks x up, or replaces the None; "a statement of f() needs one that isn't"
+  outside the left operand of `??` where a statement needs it; and "f()
+  stores what an operation on it gives" where the None would get into data
+  or an option, also for `[a == 1 for a in l]` with a None among l's
+  elements. A parameter that is tested for None or has its type tested is
+  checked in the def itself instead. Where the None can't be followed (into
+  a nested def, a function value, a struct's method, or a def that calls
+  itself), the parameter's bound decides, as at any other call. So it does
+  for an `Any`, whose None isn't refused for being stored, and in a reactive
+  definition outside `??`, whose value may not be None.
+  Tests: tests/types/given_none.ray, err_given_none.ray.
 - **Facts about numbers** (with contagious None): what the checker knows of
   a number's value says when `/`, `//` and `%` can't fail, nor `math.sqrt(x)`, nor an index. A
   *fact* is a lower and upper
@@ -4733,6 +4760,8 @@ reads as empty, and the exit status).
 - `nones.ray`: with contagious None, what the AST alone tells: reads of
   variables that may be unassigned, and item assignments that can't
   fail.
+- `given.ray`: with contagious None, what a def does with a None that it is
+  given ("A None given to a def").
 - `main.ray`: the command line, diagnostics, the `.ray_it` writer.
 
 ### Not covered

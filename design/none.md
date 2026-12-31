@@ -1,6 +1,6 @@
 # None
 
-**Status:** built, but for [functions that are given a None](#steps).
+**Status:** built.
 
 A None says that there is no value: nothing was found, an operation failed, or an input
 hasn’t come yet. Four rules say what a program can do with one, and each has a section
@@ -91,7 +91,7 @@ call with a maybe-None needs depends on what the function would do with it:
 | Tests it with `is None`, looks it up, or returns or stores it as it is | Is fine |
 | Operates on it in **an expression**, and gives back the result | May be None, like any operation on `v`: a `??` handles it there or later, or a function that can take a None |
 | Needs it in **a statement**: `if`, `for`, `x.append(1)` | Needs a `??` around the call itself |
-| Stores what an operation on it gives **in data** | Is refused |
+| Stores what an operation on it gives **in data**, or gives it to [an option](#options-of-builtins) | Is refused |
 
 ```python
 def double(n): return n * 2
@@ -115,6 +115,10 @@ A statement that needs a value can’t be carried out on a None. The function st
 so does one that called it, up to the `??`, which gives its default. What they changed before
 that stays changed.
 
+This holds for a function called by its name. A function that is a value or a struct’s field
+needs a `v` that isn’t None, unless it tests for one or only passes it on, and so does one that
+calls itself with it.
+
 ### Values of type `Any`
 
 An `Any` is held to the same rules as other possible Nones. Raisin uses the `Any` type when it
@@ -123,6 +127,9 @@ Say `o` is a non-None dict whose entries are `Any`, so
 that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passes the entry
 on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
 itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
+
+One thing isn’t refused: `boxed(o["n"])`, for the `boxed` above. The checker can’t know that the
+entry may be None, and nothing could be written to say that it isn’t.
 
 ## Expressions
 
@@ -291,20 +298,5 @@ learn from `is not None`, but differ in this:
 | `if v:`, `l[:v]` | Fine | Refused |
 | `[v]` | A list whose elements may be None | Refused, unless it says `v ?? None` |
 | `d[k]`, `l[i]`, `a / b` | A `T`: that it can fail isn’t in the type | A `T \| None` in a reactive program, unless it can’t fail |
-
-## Steps
-
-What is left to build. A step is taken out once it is done.
-
-1. **Functions that are given a None** (large):
-   - the checker finds what each function does with a None in each parameter: gives it back,
-     needs it in a statement, or stores it
-   - a call is accepted for every expression, such as `[a for a in x]`, `sorted(x)`,
-     `x.upper()` and `x + "a"`, as it is for `x * 2`, and where the function only looks it up
-   - a call is accepted inside `??` for a statement, and when running, `??` catches the
-     statement that can’t be carried out; `x.append(1)` and `x[0] = 1` on a None are such
-     statements, too
-   - a call is refused where the None would be stored: `def f(o): return [o == 1]`, also
-     `[a == 1 for a in l]` with a None in `l`
 
 What `on` and the fields of a row need is in [joins.md](joins.md#what-has-to-change).

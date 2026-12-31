@@ -16,18 +16,6 @@ tests/types/err_generic.ray:9:14: note: required here (for loop over it)
 tests/types/err_generic.ray:8:9: note: int is expected because of this (an int literal)
     8 |     t = 0
       |         ^
-tests/types/err_generic.ray:28:9: error: argument 'a' of biggest(): None values cannot be ordered with < or >
-   28 | biggest(None, None)
-      |         ^
-tests/types/err_generic.ray:14:19: note: required here (operand of >)
-   14 |     return a if a > b else b
-      |                   ^
-tests/types/err_generic.ray:28:9: error: argument 'a' of biggest(): the value may be None (it is None): give a value that isn't None (x ?? default)
-   28 | biggest(None, None)
-      |         ^
-tests/types/err_generic.ray:14:19: note: required here (the condition of a conditional expression)
-   14 |     return a if a > b else b
-      |                   ^
 tests/types/err_generic.ray:29:12: error: argument 'b' of biggest(): expected int, got str
    29 | biggest(1, "a")
       |            ^
@@ -79,4 +67,4 @@ tests/types/err_generic.ray:40:8: error: argument 'x' of copied(): a dict can't 
 tests/types/err_generic.ray:38:17: note: required here (argument of dict())
    38 |     return dict(x)
       |                 ^
-13 type errors in tests/types/err_generic.ray
+11 type errors in tests/types/err_generic.ray

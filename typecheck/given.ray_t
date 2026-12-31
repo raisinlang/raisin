@@ -1,0 +1,18 @@
+# Type annotations for given.ray, for the type checker checking itself. (A
+# parameter with no type is a node, of the syntax tree or a binding, or
+# what infer.ray gives.)
+
+type Place = tuple[str, tuple[int, int]]
+type Effects = dict[stops: Place | None, data: Place | None, kept: Place | None, ret: int, unknown: bool]
+type Env = dict[str, int]
+
+def given(cx, b: int, name: str, state: int) -> Effects
+def _new_effects() -> Effects
+def _join_env(a: Env | None, b: Env | None) -> Env | None
+def _stmts(cx, b: int, eff: Effects, stmts, env0: Env) -> Env | None
+def _stmt(cx, b: int, eff: Effects, s, env: Env) -> Env | None
+def _loop(cx, b: int, eff: Effects, over, targets, body, env0: Env) -> Env
+def _assigned_in(cx, b: int, stmts, env: Env) -> Env
+def _expr(cx, b: int, eff: Effects, e, env: Env, caught: bool) -> int
+def _reads(x: Any | None, env: Env) -> bool
+def _def_call(cx, b: int, eff: Effects, d: int, args, caught: bool) -> int

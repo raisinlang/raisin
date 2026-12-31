@@ -1,0 +1,563 @@
+# given.ray — what a def does with a None that it is given (design/none.md,
+# "In a function that is given a None"), used by infer.ray.
+#
+# In a def a parameter counts as having a value, so its body is checked as
+# if it had one. What a call that may give it a None needs depends on what
+# the def does with that None, which `given` finds by following it through
+# the body: an operation on it is None (an expression's), a statement that
+# needs it stops the def, and data may not hold an operation's None.
+#
+# A value's state is a set of bits, 0 for one that has no such None:
+
+RAW = 1  # it may be the None itself
+OP = 2  # it may be the None that an operation on it gave
+HAS_RAW = 4  # it may be a list, dict, tuple or struct with the None in it
+HAS_OP = 8  # ... with an operation's None in it, as `[x + 1]`
+ELEMS = 16  # its elements may be None: the def is given a list of them
+GIVES = 32  # a lambda that may give an operation's None
+
+NONES = RAW | OP
+
+load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+
+def _none(s):
+    return (s & NONES) != 0
+
+def _elem(s):
+    """The state of an element or a field of what has state s."""
+    out = 0
+    if (s & NONES) != 0:
+        out = out | OP
+    if (s & ELEMS) != 0:
+        out = out | RAW
+    if (s & HAS_RAW) != 0:
+        out = out | RAW | HAS_RAW
+    if (s & HAS_OP) != 0:
+        out = out | OP | HAS_OP
+    return out
+
+def _held(s):
+    """The state of a list, dict, tuple or struct holding what has state s."""
+    out = s & (HAS_RAW | HAS_OP | GIVES)
+    if (s & (RAW | ELEMS)) != 0:
+        out = out | HAS_RAW
+    if (s & OP) != 0:
+        out = out | HAS_OP
+    return out
+
+def _join_env(a, b):
+    """The variables' states where two ways meet (None: a way that ends)."""
+    if type(a) == "NoneType":
+        return b
+    if type(b) == "NoneType":
+        return a
+    out = dict(a)
+    for n, s in b.items():
+        out[n] = out.get(n, 0) | s
+    return out
+
+def _new_effects():
+    return {"stops": None, "data": None, "kept": None, "ret": 0, "unknown": False}
+
+def given(cx, b, name, state):
+    """What def b does with parameter `name` of state `state` (RAW, or ELEMS):
+    "stops": where a statement needs it, or None; "data": where the None of
+    an operation on it is stored; "kept": where it is stored itself (each a
+    (path, position)); "ret": the state of what the def gives; "unknown":
+    can't it be told?
+
+    b and the like are numbers that infer.ray gives defs. cx: what it knows,
+    as functions: node(b); path(b), of its module; callee(b, name), what a
+    name in b is: ("def", its number), ("builtin", 0) or ("other", 0);
+    kind_of(b, e), the name of the builtin type of an expression in b, or
+    "" if it isn't known; takes(b, name), does the parameter take a None by its type; memo."""
+    key = str(b) + ":" + name + ":" + str(state)
+    memo = cx.memo
+    if key in memo:
+        return memo[key]
+    eff = _new_effects()
+    eff["unknown"] = True  # (a def that calls itself)
+    memo[key] = eff
+    eff = _new_effects()
+    env = {}
+    node = cx.node(b)
+    if node["kind"] != "def":
+        return eff
+    for p in node["params"]:
+        if type(p["name"]) == "string":
+            env[p["name"]] = 0
+    env[name] = state
+    _stmts(cx, b, eff, node["body"], env)
+    memo[key] = eff
+    return eff
+
+def _set(cx, b, eff, what, e):
+    if type(eff[what]) == "NoneType":
+        eff[what] = (cx.path(b), e["pos"])
+
+def _leaves(cx, b, eff, s, e):
+    """What has state s is stored, or leaves the def: e."""
+    if (s & HAS_OP) != 0:
+        _set(cx, b, eff, "data", e)
+    if (s & HAS_RAW) != 0:
+        _set(cx, b, eff, "kept", e)
+    if (s & GIVES) != 0:
+        eff["unknown"] = True
+
+def _stored(cx, b, eff, s, e):
+    """What has state s is put into data: e."""
+    _leaves(cx, b, eff, _held(s), e)
+
+def _needs(cx, b, eff, env, s, e):
+    """A statement needs e, of state s, to have a value. After it, it has."""
+    if _none(s):
+        _set(cx, b, eff, "stops", e)
+        _has_value(env, e)
+
+def _has_value(env, e):
+    """e isn't None, so neither is what the operations in it are done on."""
+    k = e["kind"]
+    if k == "name":
+        if e["id"] in env:
+            env[e["id"]] = env[e["id"]] & ~NONES
+    elif k == "unop" or k == "dot":
+        _has_value(env, e["x"])
+    elif k == "index":
+        _has_value(env, e["x"])
+    elif k == "binop":
+        op = e["op"]
+        if op == "in" or op == "not in":
+            _has_value(env, e["y"])
+        elif op == "and" or op == "or":
+            _has_value(env, e["x"])
+        elif op != "??" and op != "is" and op != "is not" and op != "%":
+            _has_value(env, e["x"])
+            _has_value(env, e["y"])
+
+# ---------------------------------------------------------------- statements
+
+def _stmts(cx, b, eff, stmts, env0):
+    """The variables' states after stmts, or None if they end the def (or the
+    loop)."""
+    env = env0
+    for s in stmts:
+        after = _stmt(cx, b, eff, s, env)
+        if type(after) == "NoneType":
+            return None
+        env = after
+    return env
+
+def _stmt(cx, b, eff, s, env):
+    k = s["kind"]
+    if k == "expr":
+        x = s["x"]
+        if x["kind"] == "call":
+            _call(cx, b, eff, x, env, False, True)
+            f = x["fn"]
+            if f["kind"] == "name" and f["id"] == "fail":
+                return None
+        else:
+            _expr(cx, b, eff, x, env, False)
+        return env
+    if k == "return":
+        v = s["value"]
+        if type(v) != "NoneType":
+            r = _expr(cx, b, eff, v, env, False)
+            _leaves(cx, b, eff, r, v)
+            eff["ret"] = eff["ret"] | r
+        return None
+    if k == "assign":
+        r = _expr(cx, b, eff, s["rhs"], env, False)
+        lhs = s["lhs"]
+        if s["op"] != "=":
+            old = _expr(cx, b, eff, lhs, env, False)
+            r = OP if _none(old | r) else old | r
+        if (r & (HAS_RAW | HAS_OP | GIVES)) != 0:
+            _leaves(cx, b, eff, r, s["rhs"])
+        env = dict(env)
+        _target(cx, b, eff, lhs, r, env, s["rhs"])
+        return env
+    if k == "if":
+        env = dict(env)
+        _needs(cx, b, eff, env, _expr(cx, b, eff, s["test"], env, False), s["test"])
+        return _join_env(_stmts(cx, b, eff, s["body"], dict(env)), _stmts(cx, b, eff, s["else_"], dict(env)))
+    if k == "for":
+        return _loop(cx, b, eff, s["iter"], [s["target"]], s["body"], dict(env))
+    if k == "while":
+        return _loop(cx, b, eff, s["test"], [], s["body"], dict(env))
+    if k == "break" or k == "continue":
+        return None
+    if k == "def":
+        _closed(eff, s, env)
+        env = dict(env)
+        env[s["name"]] = 0
+        return env
+    if k != "pass":
+        _closed(eff, s, env)
+    return env
+
+def _loop(cx, b, eff, over, targets, body, env0):
+    """The variables' states after a loop: for the one of targets in over (or, if there
+    is none, while over)."""
+    env = env0
+    r = _expr(cx, b, eff, over, env, False)
+    _needs(cx, b, eff, env, r, over)
+    if targets and _none(r):
+        r = r & ~NONES
+    for _ in range(3):  # (what the body gives a variable reaches its start)
+        inner = dict(env)
+        for t in targets:
+            _target(cx, b, eff, t, _elem(r), inner, over)
+        if not targets:
+            _needs(cx, b, eff, inner, _expr(cx, b, eff, over, inner, False), over)
+        env = _join_env(env, _stmts(cx, b, eff, body, inner)) ?? env
+    # (a way out by break or continue: any state that the body gives)
+    for n, v in _assigned_in(cx, b, body, env).items():
+        env[n] = env.get(n, 0) | v
+    return env
+
+def _assigned_in(cx, b, stmts, env):
+    """The states that assignments in a loop's body may give variables, where
+    a break or continue ends it."""
+    out = {}
+    if not _breaks(stmts):
+        return out
+    scratch = _new_effects()
+    for s in stmts:
+        if s["kind"] == "assign":
+            env = _stmt(cx, b, scratch, s, env) ?? env
+        elif s["kind"] == "if":
+            out.update(_assigned_in(cx, b, s["body"], env))
+            out.update(_assigned_in(cx, b, s["else_"], env))
+    for n, v in env.items():
+        out[n] = (out.get(n) ?? 0) | v
+    return out
+
+def _breaks(stmts):
+    for s in stmts:
+        k = s["kind"]
+        if k == "break" or k == "continue":
+            return True
+        if k == "if" and (_breaks(s["body"]) or _breaks(s["else_"])):
+            return True
+    return False
+
+def _target(cx, b, eff, t, r, env, rhs):
+    """t is assigned the value of rhs, of state r."""
+    k = t["kind"]
+    if k == "name":
+        env[t["id"]] = r
+    elif k == "tuple" or k == "list":
+        for x in t["elems"]:
+            _target(cx, b, eff, x, _elem(r), env, rhs)
+    elif k == "index":
+        of = _expr(cx, b, eff, t["x"], env, False)
+        i = _expr(cx, b, eff, t["i"], env, False)
+        _needs(cx, b, eff, env, of, t["x"])
+        if _none(i):
+            kind = cx.kind_of(b, t["x"])
+            if kind == "dict":
+                _stored(cx, b, eff, i, t["i"])
+            elif kind == "list":
+                _needs(cx, b, eff, env, i, t["i"])
+            else:
+                eff["unknown"] = True
+        _stored(cx, b, eff, r, rhs)
+    elif k == "dot":
+        of = _expr(cx, b, eff, t["x"], env, False)
+        _needs(cx, b, eff, env, of, t["x"])
+        _stored(cx, b, eff, r, rhs)
+    else:
+        eff["unknown"] = True
+
+def _closed(eff, x, env):
+    """A def in it, or what isn't followed: does it read a variable that may
+    have the None?"""
+    if _reads(x, env):
+        eff["unknown"] = True
+
+def _name_in(x, env):
+    """Is x, a dict of the syntax tree, the name of a variable of env that may
+    have the None?"""
+    k = x.get("kind")
+    n = x.get("id")
+    return type(k) == "string" and k == "name" and type(n) == "string" and env.get(n, 0) != 0
+
+def _part(x):
+    """x, a part of a comprehension's body, never None."""
+    if type(x) == "NoneType":
+        fail("typecheck: a comprehension without a body")
+    return x
+
+def _reads(x, env):
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for y in x:
+            if _reads(y, env):
+                return True
+        return False
+    if t != "dict":
+        return False
+    if _name_in(x, env):
+        return True
+    for key in x:
+        if type(key) == "string" and key != "scope" and key != "pos" and not key.startswith("%"):
+            if _reads(x[key], env):
+                return True
+    return False
+
+# ---------------------------------------------------------------- expressions
+
+def _expr(cx, b, eff, e, env, caught):
+    """The state of expression e. caught: is it in the left operand of ??,
+    which a statement that stops a def called there gives None to?"""
+    k = e["kind"]
+    if k == "name":
+        return env.get(e["id"], 0)
+    if k == "call":
+        return _call(cx, b, eff, e, env, caught, False)
+    if k == "binop":
+        return _binop(cx, b, eff, e, env, caught)
+    if k == "unop":
+        return OP if _none(_expr(cx, b, eff, e["x"], env, caught)) else 0
+    if k == "dot":
+        return _elem(_expr(cx, b, eff, e["x"], env, caught))
+    if k == "index":
+        x = _expr(cx, b, eff, e["x"], env, caught)
+        i = _expr(cx, b, eff, e["i"], env, caught)
+        out = _elem(x)
+        if _none(i):
+            of = cx.kind_of(b, e["x"])
+            if of in ("list", "tuple", "str"):
+                out = out | OP
+            elif of != "dict":
+                eff["unknown"] = True
+        return out
+    if k == "slice":
+        x = _expr(cx, b, eff, e["x"], env, caught)
+        for part in [e["lo"], e["hi"], e["step"]]:
+            if type(part) != "NoneType" and _none(_expr(cx, b, eff, part, env, caught)):
+                _set(cx, b, eff, "data", part)  # (a None there means "not given")
+        return OP if _none(x) else x
+    if k == "cond":
+        test = _expr(cx, b, eff, e["test"], env, caught)
+        r = _expr(cx, b, eff, e["then"], env, caught) | _expr(cx, b, eff, e["else_"], env, caught)
+        return r | OP if _none(test) else r
+    if k == "list" or k == "tuple":
+        r = 0
+        for y in e["elems"]:
+            r = r | _held(_expr(cx, b, eff, y, env, caught))
+        return r
+    if k == "dict":
+        r = 0
+        for key, value in e["entries"]:
+            r = r | _held(_expr(cx, b, eff, key, env, caught)) | _held(_expr(cx, b, eff, value, env, caught))
+        return r
+    if k == "comp":
+        return _comp(cx, b, eff, e, env, caught)
+    if k == "lambda":
+        env = dict(env)
+        for p in e["params"]:
+            if type(p["name"]) == "string":
+                env[p["name"]] = 0
+        r = _expr(cx, b, eff, e["body"], env, False)
+        return GIVES if r != 0 else 0
+    if k != "int" and k != "string" and k != "float" and k != "bytes":
+        _closed(eff, e, env)
+    return 0
+
+def _binop(cx, b, eff, e, env, caught):
+    op = e["op"]
+    x = _expr(cx, b, eff, e["x"], env, caught or op == "??")
+    y = _expr(cx, b, eff, e["y"], env, caught)
+    if op == "??":
+        return (x & ~NONES) | y  # (x ?? None: it is meant)
+    if op == "is" or op == "is not":
+        if _none(x):
+            eff["unknown"] = True  # (what is known after it isn't followed)
+        return 0
+    if op == "in" or op == "not in":
+        return OP if _none(y) else 0
+    if op == "and" or op == "or":
+        return OP if _none(x | y) else x | y
+    if op == "+" or op == "|":
+        return OP if _none(x | y) else x | y
+    return OP if (x | y) != 0 else 0
+
+def _comp(cx, b, eff, e, env, caught):
+    env = dict(env)
+    out = 0
+    for c in e["clauses"]:
+        if c["kind"] == "for":
+            r = _expr(cx, b, eff, c["iter"], env, caught)
+            if _none(r):
+                out = OP
+            _target(cx, b, eff, c["target"], _elem(r & ~NONES), env, c["iter"])
+        else:
+            r = _expr(cx, b, eff, c["test"], env, caught)
+            if _none(r):
+                out = OP
+            _has_value(env, c["test"])
+    for x in (e["body"] if e["comp"] == "dict" else [e["body"]]):
+        out = out | _held(_expr(cx, b, eff, _part(x), env, caught))
+    return out
+
+# ---------------------------------------------------------------- calls
+
+# Builtins that take a None as it is.
+TAKES = {"type": True, "provenance": True, "print": True, "fail": True, "hasattr": True, "dir": True}
+
+def _call(cx, b, eff, e, env, caught, dropped):
+    """The state of call e. dropped: is it a statement?"""
+    f = e["fn"]
+    args = []
+    any_arg = 0
+    for a in e["args"]:
+        s = _expr(cx, b, eff, a["value"], env, caught)
+        args.append((a["name"], a["star"], s, a["value"]))
+        any_arg = any_arg | s
+    if f["kind"] == "dot":
+        return _method(cx, b, eff, e, f, args, any_arg, env, caught, dropped)
+    if f["kind"] != "name" or f["id"] in env:
+        g = _expr(cx, b, eff, f, env, caught)
+        if any_arg != 0 or (g & ~NONES) != 0:
+            eff["unknown"] = True
+        return OP if _none(g) else 0
+    if any_arg == 0:
+        # (a def that reads the None from around it isn't followed: _closed)
+        return 0
+    name = f["id"]
+    kind, d = cx.callee(b, name)
+    if kind == "def":
+        return _def_call(cx, b, eff, d, args, caught)
+    if kind != "builtin":
+        eff["unknown"] = True
+        return 0
+    if name == "type" and _none(any_arg):
+        eff["unknown"] = True  # (as after `is`)
+    if name in TAKES:
+        return 0
+    if name == "struct" or name == "dict":
+        r = 0
+        for given_name, star, s, value in args:
+            if type(given_name) != "NoneType":
+                r = r | _held(s)
+            else:
+                r = r | (OP if _none(s) else s)
+        return r
+    if name == "write_file":
+        eff["unknown"] = True
+        return 0
+    if name == "getattr":
+        r = _elem(args[0][2])
+        return r | args[2][2] if len(args) == 3 else r
+    if name in ("list", "tuple", "reversed", "enumerate", "zip"):
+        return OP if _none(any_arg) else _held(_elem(any_arg))
+    if name == "len":
+        return OP if _none(any_arg) else 0
+    for given_name, star, s, value in args:
+        if _none(s) and (given_name ?? "") in ("key", "reverse"):
+            _set(cx, b, eff, "data", value)
+    return OP
+
+def param_for(node, i, name):
+    """The name of the parameter of def node that an argument is for: the
+    i-th positional one, or one given by name. None for *args."""
+    if node["kind"] not in ("def", "lambda"):
+        fail("typecheck: the parameters of a " + node["kind"])
+    params = node["params"]
+    if type(name) == "NoneType":
+        return params[i]["name"] if i < len(params) and params[i]["star"] == "" else None
+    for q in params:
+        if q["star"] == "" and type(q["name"]) != "NoneType" and q["name"] == name:
+            return name
+    return None
+
+def _def_call(cx, b, eff, d, args, caught):
+    """The state of a call of def d."""
+    out = 0
+    i = 0
+    for given_name, star, s, value in args:
+        if star != "":
+            if s != 0:
+                eff["unknown"] = True
+            continue
+        p = param_for(cx.node(d), i, given_name)
+        if type(given_name) == "NoneType":
+            i += 1
+        if s == 0:
+            continue
+        if type(p) != "string":
+            eff["unknown"] = True
+            continue
+        if (s & (HAS_RAW | HAS_OP | GIVES)) != 0:
+            _leaves(cx, b, eff, s, value)
+            if (s & NONES) == 0:
+                continue
+        if cx.takes(d, p):
+            continue  # (it handles a None: its own type says what it gives)
+        g = given(cx, d, p, RAW if _none(s) else ELEMS)
+        if g["unknown"]:
+            eff["unknown"] = True
+        if type(g["data"]) != "NoneType" and type(eff["data"]) == "NoneType":
+            eff["data"] = g["data"]
+        if type(g["kept"]) != "NoneType" and type(eff["kept"]) == "NoneType":
+            eff["kept"] = g["kept"]
+        if type(g["stops"]) != "NoneType":
+            if caught:
+                out = out | OP
+            else:
+                _set(cx, b, eff, "stops", value)  # (stopped, it gives nothing)
+        r = g["ret"]
+        out = out | (r & ~RAW)
+        if (r & RAW) != 0:
+            out = out | (s & NONES)
+    return out
+
+def _method(cx, b, eff, e, f, args, any_arg, env, caught, dropped):
+    """The state of a call of a method: e, of f (x.name)."""
+    x = _expr(cx, b, eff, f["x"], env, caught)
+    if (x | any_arg) == 0:
+        return 0
+    name = f["name"]
+    if not cx.method(name):
+        # (a def that is a struct's field)
+        if any_arg != 0:
+            eff["unknown"] = True
+        return (_elem(x) & ~RAW) | (OP if (_elem(x) & RAW) != 0 else 0)
+    out = OP if _none(x) else 0
+    changes = name in cx.mutators
+    stores = cx.stored_args.get(name, [])
+    options = cx.options.get(name, ())
+    looks = name in cx.looks_up and cx.kind_of(b, f["x"]) != "str"
+    i = 0
+    for given_name, star, s, value in args:
+        positional = type(given_name) == "NoneType" and star == ""
+        if positional and i in stores:
+            _stored(cx, b, eff, s, value)
+        elif not _none(s):
+            if s != 0:
+                if name in ("extend", "update"):
+                    _leaves(cx, b, eff, s, value)
+                elif not looks:
+                    out = out | OP
+        elif positional and i in options or (given_name ?? "") in options:
+            _set(cx, b, eff, "data", value)
+        elif looks and positional and i == 0:
+            pass
+        elif looks and positional and i == 1:
+            out = out | s
+        elif changes and dropped:
+            _needs(cx, b, eff, env, s, value)
+        else:
+            out = out | OP
+        if positional:
+            i += 1
+    if changes and dropped:
+        _needs(cx, b, eff, env, x, f["x"])
+        return 0
+    if name in ("get", "pop", "setdefault", "popitem", "values", "items", "keys", "copy", "union"):
+        out = out | (_elem(x) if name in ("get", "pop", "setdefault") else (x & ~NONES))
+    elif (x & ELEMS) != 0 and not looks:
+        out = out | OP
+    return out

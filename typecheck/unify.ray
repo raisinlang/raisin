@@ -147,6 +147,9 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "leaving": [],  # [(path, expression, what)]
         "assigned": [],  # [(path, binding, expression)]: a local variable's values
         "defaulted": [],  # [(path, expression)]: the left operands of ??
+        "given_defs": [],  # the defs asked about, by the numbers it knows them by
+        "given_ids": {},
+        "given": {},  # what given.ray asks and remembers (infer.ray, _given_none)
         "time_at": {},  # name (_at_key) -> True: the builtin module time
         "text_at": {},  # expression (_at_key) -> True: text, which shows a None as "None"
         "assigned_ops": [],  # [(path, binding, x, y)]: a local variable's x op= y
@@ -2539,6 +2542,7 @@ def _dispatch(st, s, p, ctx):
         else:
             _pred_error(st, p, ctx, show(s) + " is not iterable")
     elif p["kind"] == "getitem":
+        key = p["key"]
         if name == "list" or name == "vtuple":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             _check(st, p, ctx, con_args(s)[0], args[1], None, True)
@@ -2554,10 +2558,10 @@ def _dispatch(st, s, p, ctx):
                 _check(st, p, ctx, con_args(s)[i], args[1], None, True)
             else:
                 _pred_error(st, p, ctx, "index " + str(i) + " is out of range for " + show(s))
-        elif name == "dict" and s["kind"] == "tcon" and type(p["key"]) != "NoneType" and len(con_args(s)) == 3:
+        elif name == "dict" and s["kind"] == "tcon" and type(key) != "NoneType" and len(con_args(s)) == 3:
             # a dict used as a record, read by a key written out: its entry
             _check_looked_up(st, p, ctx, con_args(s)[0], "dict key")
-            _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
+            _check(st, p, ctx, dict_field(st, s, key, _level_of(args[1]), pctx)[0], args[1], None, True)
         elif name == "dict" or name == MAP:
             _check_looked_up(st, p, ctx, con_args(s)[0], "dict key" if name == "dict" else "map key")
             _check(st, p, ctx, con_args(s)[1], args[1], None, True)
@@ -2575,13 +2579,14 @@ def _dispatch(st, s, p, ctx):
         else:
             _pred_error(st, p, ctx, show(s) + " is not indexable")
     elif p["kind"] == "setitem":
+        key = p["key"]
         if name == "list":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             _check(st, p, ctx, args[1], con_args(s)[0], "list element", True)
-        elif name == "dict" and s["kind"] == "tcon" and type(p["key"]) != "NoneType" and len(con_args(s)) == 3:
+        elif name == "dict" and s["kind"] == "tcon" and type(key) != "NoneType" and len(con_args(s)) == 3:
             # a dict used as a record, by a key written out: its entry
             _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
-            ft, added = dict_field(st, s, p["key"], _level_of(args[1]), pctx, args[1])
+            ft, added = dict_field(st, s, key, _level_of(args[1]), pctx, args[1])
             if not added:
                 flow_soft(st, args[1], ft, pctx)
             view_add(st, con_args(s)[1], args[1], pctx)

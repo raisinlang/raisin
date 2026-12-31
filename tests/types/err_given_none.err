@@ -1,0 +1,58 @@
+tests/types/err_given_none.ray:17:17: error: argument 'l' of size(): the value may be None (it is list[int] | None), and a statement of size() needs one that isn't: give a default for the call (size(...) ?? default), or a value that isn't None (x ?? default)
+   17 | print(size(lists.get(2)))       # (a statement needs it)
+      |                 ^
+tests/types/err_given_none.ray:9:14: note: here
+    9 |     for _ in l:
+      |              ^
+tests/types/err_given_none.ray:18:18: error: argument 'l' of total(): the value may be None (it is list[int] | None), and a statement of total() needs one that isn't: give a default for the call (total(...) ?? default), or a value that isn't None (x ?? default)
+   18 | print(total(lists.get(2)))
+      |                  ^
+tests/types/err_given_none.ray:13:27: note: here
+   13 | def total(l): return size(l) + 1
+      |                           ^
+tests/types/err_given_none.ray:19:15: error: argument 'v' of of(): the value may be None (it is list[int] | None), and a statement of of() needs one that isn't: give a default for the call (of(...) ?? default), or a value that isn't None (x ?? default)
+   19 | print(of(lists.get(2)))
+      |               ^
+tests/types/err_given_none.ray:15:24: note: here
+   15 | def of(v): return size(v)
+      |                        ^
+tests/types/err_given_none.ray:20:15: error: argument 'n' of double(): the value may be None (it is int | None), and double() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   20 | print(double(d.get(2)) ?? [])
+      |               ^
+tests/types/err_given_none.ray:22:23: note: here
+   22 | def double(n): return [n * 2]
+      |                       ^
+tests/types/err_given_none.ray:33:15: error: argument 'n' of double(): the value may be None (it is int | None), and double() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   33 | print(double(d.get(2)) ?? [])   # (stored: ?? doesn't replace it)
+      |               ^
+tests/types/err_given_none.ray:22:23: note: here
+   22 | def double(n): return [n * 2]
+      |                       ^
+tests/types/err_given_none.ray:34:13: error: argument 'o' of same(): the value may be None (it is int | None), and same() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   34 | print(same(d.get(2)) ?? [])
+      |             ^
+tests/types/err_given_none.ray:23:21: note: here
+   23 | def same(o): return [o == 1]
+      |                     ^
+tests/types/err_given_none.ray:35:15: error: argument 'o' of nested(): the value may be None (it is int | None), and nested() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   35 | print(nested(d.get(2)) ?? [])
+      |               ^
+tests/types/err_given_none.ray:22:23: note: here
+   22 | def double(n): return [n * 2]
+      |                       ^
+tests/types/err_given_none.ray:36:12: error: argument 'l' of each(): an element of the value may be None (it is list[int | None]), and each() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   36 | print(each([1, d.get(2) ?? None]))
+      |            ^
+tests/types/err_given_none.ray:25:21: note: here
+   25 | def each(l): return [a == 1 for a in l]
+      |                     ^
+tests/types/err_given_none.ray:37:22: error: argument 'n' of first(): the value may be None (it is int | None), and first() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)
+   37 | print(first([1, 2], d.get(2)) ?? [])
+      |                      ^
+tests/types/err_given_none.ray:26:28: note: here
+   26 | def first(l, n): return l[:n]
+      |                            ^
+tests/types/err_given_none.ray:44:14: error: the value of global 'x' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   44 | x = handled(d.get(2))           # (an operation's None, kept in a global)
+      |              ^
+10 type errors in tests/types/err_given_none.ray
