@@ -173,6 +173,7 @@ pub const Question = struct {
 
 pub const About = struct {
     leads: bool = false, // does the one that is asked lead?
+    takes: bool = false, // ... and its program takes events?
     leader: []const u8 = "", // the address of the one that does, or ""
     plan: copies.Plan = .{ .servers = &.{}, .backups = 0, .copies = .{} },
     away: []const []const u8 = &.{},
@@ -334,6 +335,7 @@ pub fn command(a: Allocator, o: Options, program: []const u8, journal: []const u
                 const y = question(&pool, a, to, f.key.?, .{ .op = .about }) catch continue;
                 files.put(1, "no server leads\n");
                 try list(a, y, true);
+                if (o.remove.len > 0) say("--remove={s}: if that one led, have the backup lead first (--failover)", .{o.remove});
                 return 1;
             }
             say("none of the servers can be reached: {s}", .{try std.mem.join(a, ", ", at)});
@@ -502,7 +504,9 @@ fn isIn(names: []const []const u8, address: []const u8) bool {
 fn list(a: Allocator, x: About, lost: bool) !void {
     var out: std.ArrayList(u8) = .empty;
     const n = x.plan.servers.len;
-    try out.print(a, "{d} server{s}, --backups={d}\n", .{ n, if (n == 1) "" else "s", x.plan.backups });
+    try out.print(a, "{d} server{s}", .{ n, if (n == 1) "" else "s" });
+    if (x.plan.backups != EVERY) try out.print(a, ", --backups={d}", .{x.plan.backups}); // (it is of the list of the groups)
+    try out.append(a, '\n');
     for (x.plan.servers) |s| {
         const does = if (eql(u8, addressOf(s), x.leader)) "leads" else if (x.plan.copies.map.get(s)) |is| (if (is != .hears) "backs up" else "backs up: on the way") else "has no copy";
         const away = for (x.away) |w| {
@@ -1184,7 +1188,7 @@ pub const Cluster = struct {
         }
         const x = k.copies.?;
         const now = x.now();
-        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .last = .{ now.last_term, now.last }, .given = if (k.runs.load(.acquire)) k.given.load(.acquire) else null };
+        var out = About{ .leader = addressOf(now.leader), .leads = now.role == .leader, .takes = k.takes(), .last = .{ now.last_term, now.last }, .given = if (k.runs.load(.acquire)) k.given.load(.acquire) else null };
         if (q.op == .read) {
             out.read = if (k.takes()) x.read() else null;
             return out;

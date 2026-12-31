@@ -140,6 +140,8 @@ groups_servers       alone     node tests/groups_servers.mjs
 groups_related_servers alone   node tests/groups_related_servers.mjs
 # ... whose file raisin-cluster says all that another server needs
 groups_file          alone     node tests/groups_file.mjs
+# Two servers share groups; one hands over by hand, and then is lost.
+groups_failover      alone     node tests/groups_failover.mjs
 # A disk that is nearly full: events refused in time, and taken again.
 room                 alone     node tests/room.mjs
 # Servers of one program started together from one directory.
