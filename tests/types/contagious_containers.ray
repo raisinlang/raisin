@@ -13,7 +13,7 @@ def defaulted(k):
 
 def updated(e, k):
     d = {"a": 1}
-    d.update({"b": e.get(k)})       # a value that may be None
+    d.update({"b": e.get(k) ?? None})       # a value that may be None
     d.update([("c", 3)], z = 4)
     return d
 
@@ -22,7 +22,7 @@ def put(d, x):
     return d                        # checked where it is (Updates[K, V])
 
 def put_maybe(e, k):
-    return put({"a": 1}, {"b": e.get(k)})   # so the literal's values widen
+    return put({"a": 1}, {"b": e.get(k) ?? None})   # so the literal's values widen
 
 def unioned(e, k):
     s = set([1])
@@ -30,6 +30,6 @@ def unioned(e, k):
     return s.union([2], [3])
 
 def made(e, k):
-    return (bytes([65, e.get(k)])) ?? None
+    return (bytes([65, e.get(k) ?? None])) ?? None
 
 tick : 1

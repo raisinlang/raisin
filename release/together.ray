@@ -172,7 +172,7 @@ def _roll_back(option, of, rounds, first):
         return first, ask(lambda k: "--rollback=check"), 0
     said, lists = rounds[1], {}  # (lists: of the groups that have problems)
     for k in _failed(said):
-        id = [_between(l, " (list ", ").") for l in said[k].text.split("\n") if l.startswith("Check failed: ")]
+        id = [_between(l, " (list ", ").") ?? None for l in said[k].text.split("\n") if l.startswith("Check failed: ")]
         if not id:
             return refuse(_together(_only(said, _failed(said)), of))
         lists[k] = id[0] ?? ""

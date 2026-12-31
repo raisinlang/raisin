@@ -35,7 +35,7 @@ def parse(s):
 def names(rows):
     out = []
     for r in rows:
-        out.append(r.get("name"))    # append keeps a maybe None
+        out.append(r.get("name") ?? None)  # append keeps a maybe None
     return out
 
 def depth(t):

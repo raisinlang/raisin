@@ -13,7 +13,7 @@ def named(n):
 
 rows = [[1, 2], [3, 4]]
 cols = zip(*rows)
-low = min(*[3, 1])
+low = min(*[3, 1]) ?? None
 copied = dict(**{"a": 1})
 opened = struct(**copied)
 ordered = sorted([struct(k = 1)], key = lambda x: x.k)

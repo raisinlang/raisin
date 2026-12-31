@@ -3944,7 +3944,7 @@ types (but see None below) and no classes; types are structural.
   call that may give it a None is an error, reported at the call, with a
   note where the def needs it. So is one of a def that tests a comparison
   of its parameters: `if a == b:` gives a and b the bound `NoneFree`, no
-  None anywhere in them, since a None inside (`[d.get(k)]`) would make
+  None anywhere in them, since a None inside (`[d.get(k) ?? None]`) would make
   the comparison None and the test fail (`def same[T: NoneFree, U:
   NoneFree](a: T, b: U) -> str`; a call `same([1, None], [1, None])` is
   an error: "a value compared may have a None in it (it holds int |
@@ -3980,7 +3980,7 @@ types (but see None below) and no classes; types are structural.
   they will be None: the type parameter gets the bound `Contagious`
   (`def n_ones[T: Iterable[U], U: Contagious](xs: T) -> int` for a def
   that compares each element with 1), and a call where it stands for a
-  type that may have a None in it (`n_ones([d.get(k)])`) is `int |
+  type that may have a None in it (`n_ones([d.get(k) ?? None])`) is `int |
   None`. The bound looks inside: a call with a None anywhere in what it
   stands for is lifted. A `.ray_t` annotation must give the bound
   where the def needs it ("give it the bound Contagious"). (Code:
@@ -4069,8 +4069,13 @@ types (but see None below) and no classes; types are structural.
   store. There it must not be an *unhandled* None: one that comes from an
   operation on a value that may be None, or from a fallible operation
   (above). A None the program asks for is fine: `None` itself, `x ?? y`
-  where `y` is, `d.get(k)`, an optional field or element, a parameter,
-  and a call of a def whose own result is optional. A def (or a lambda) may
+  where `y` is, an optional field or element, a parameter, and, but in data,
+  `d.get(k)` and a call of a def whose own result is optional. In *data* (a
+  list, a dict, a set, a struct, also in a tuple in one) those two need
+  `??` as well: `[0, d.get(k)]` and `[0, div(x, y)]` are errors, and `[0,
+  d.get(k) ?? None]` and `[0, None]` are fine. So a None that is stored
+  is one that the program wrote there. (A component's field isn't
+  data in this sense: `ok: not_negative(n)` may be a check that fails.) A def (or a lambda) may
   also return the None of a fallible operation as it is: `def div(x, y):
   return x // y` is `-> V | None`, and its callers handle the None; so may
   `return xs[i]`, `return x // y if c else 0` (as the same two returns in an

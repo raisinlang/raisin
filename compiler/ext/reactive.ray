@@ -1107,7 +1107,7 @@ def _top_parts(s):
     expression or an assignment) that may read a variable."""
     k = s["kind"]
     if k == "reactive":
-        return [s.get("cond"), s.get("on_expr"), s.get("value")]
+        return [s.get("cond") ?? None, s.get("on_expr") ?? None, s.get("value") ?? None]
     if k == "expr":
         return [s["x"]]
     if k == "assign":
@@ -2166,7 +2166,7 @@ def _row_meta(v, name, f, shared, oi, cx):
             was = True
         elif n != name and n in cx["reactive"]:
             if n in oi["events"]:
-                used[n] = _self_fields(v, n)
+                used[n] = _self_fields(v, n) ?? None
             elif n not in oi["reads"] and not _flag(u, "iter") and n not in [o[0] for o in other]:
                 other.append((n, n in shared))
     return {"own": f in (own if type(own) == "list" else []), "was": was, "other": other, "looks": looks, "used": used}
