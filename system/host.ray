@@ -83,8 +83,6 @@ def _encode(x, out, depth, html):
     elif t == "int":
         out.append(str(x))
     elif t == "float":
-        if x != x or x in (float("inf"), float("-inf")):
-            fail("json.encode: cannot encode non-finite float %s" % x)
         out.append(str(x))
     elif t == "string":
         out.append(_quote(x, html))

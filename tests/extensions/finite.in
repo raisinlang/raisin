@@ -1,0 +1,5 @@
+v : struct(id=1, side="buy", x=0.5)
+v : struct(id=2, side="buy", x=1e308)
+v : struct(id=3, side="buy", x=1.5e308)
+v : struct(id=2, side="buy", x=2.0)
+v : struct(id=3, side="buy", x=1.0)

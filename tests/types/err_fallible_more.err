@@ -25,34 +25,61 @@ tests/types/err_fallible_more.ray:20:13: error: an element of a list may be None
 tests/types/err_fallible_more.ray:20:29: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    20 |     return [int(total / n), int(100 * (total / n)), math.floor(total / n), math.ceil(-(total / n))]
       |                             ^
-tests/types/err_fallible_more.ray:20:57: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+tests/types/err_fallible_more.ray:20:70: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    20 |     return [int(total / n), int(100 * (total / n)), math.floor(total / n), math.ceil(-(total / n))]
-      |                                                         ^
-tests/types/err_fallible_more.ray:20:80: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+      |                                                                      ^
+tests/types/err_fallible_more.ray:20:94: error: an element of a list may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    20 |     return [int(total / n), int(100 * (total / n)), math.floor(total / n), math.ceil(-(total / n))]
-      |                                                                                ^
-tests/types/err_fallible_more.ray:23:17: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   23 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+      |                                                                                              ^
+tests/types/err_fallible_more.ray:23:17: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
       |                 ^
-tests/types/err_fallible_more.ray:23:37: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   23 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+tests/types/err_fallible_more.ray:23:31: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                               ^
+tests/types/err_fallible_more.ray:23:44: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                            ^
+tests/types/err_fallible_more.ray:23:60: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                            ^
+tests/types/err_fallible_more.ray:23:74: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                                          ^
+tests/types/err_fallible_more.ray:23:89: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                                                         ^
+tests/types/err_fallible_more.ray:23:105: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                                                                         ^
+tests/types/err_fallible_more.ray:23:128: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                                                                                                ^
+tests/types/err_fallible_more.ray:23:144: error: an element of a list may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   23 |     return [math.sqrt(x), math.log(x), math.log(2, y), math.acos(x), math.atanh(x), math.mod(x, y), math.pow(x, y), math.sin(x / y), math.sin(d.get(x))]
+      |                                                                                                                                                ^
+tests/types/err_fallible_more.ray:26:17: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+      |                 ^
+tests/types/err_fallible_more.ray:26:37: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
       |                                     ^
-tests/types/err_fallible_more.ray:23:67: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   23 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+tests/types/err_fallible_more.ray:26:67: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
       |                                                                   ^
-tests/types/err_fallible_more.ray:23:88: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   23 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+tests/types/err_fallible_more.ray:26:88: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 |     return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
       |                                                                                        ^
-tests/types/err_fallible_more.ray:26:16: error: the return value of hour() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   26 |     return time.parse_time(s).hour + 1
+tests/types/err_fallible_more.ray:29:16: error: the return value of hour() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   29 |     return time.parse_time(s).hour + 1
       |                ^
-tests/types/err_fallible_more.ray:29:13: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   29 |     t = time.parse_time(s)
+tests/types/err_fallible_more.ray:32:13: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   32 |     t = time.parse_time(s)
       |             ^
-tests/types/err_fallible_more.ray:33:25: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   33 |     return [time.second / n, (2 * time.hour) / n]
+tests/types/err_fallible_more.ray:36:25: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   36 |     return [time.second / n, (2 * time.hour) / n]
       |                         ^
-tests/types/err_fallible_more.ray:33:46: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
-   33 |     return [time.second / n, (2 * time.hour) / n]
+tests/types/err_fallible_more.ray:36:46: error: an element of a list may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   36 |     return [time.second / n, (2 * time.hour) / n]
       |                                              ^
-19 type errors in tests/types/err_fallible_more.ray
+28 type errors in tests/types/err_fallible_more.ray

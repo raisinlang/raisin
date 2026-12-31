@@ -74,7 +74,7 @@ ops = [per]                             # any def may be used as a value
 f = lambda a, d: (a // d) ?? 0
 
 def halves(n):
-    return n / 0                        # +inf, -inf or nan
+    return n / 0                        # None, as // is
 
 tick : 1
 print(cell(5), column(300), per(7, 2), checked(5, 0), early(4, 0), above(9, 3), loop(6, 4), mean([1, 2, 3]), at_least_one(5, 0), assigned(7, -3), halves(1))

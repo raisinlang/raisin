@@ -132,14 +132,14 @@ def sum(x, start = 0):
             _error("sum: got " + type(v) + ", want int or float")
         out += v
     if not floats or not exact:
-        return out
+        return _finite(out)
     if type(start) == "int":
         whole += start
     if not _fsum_number(parts, whole):
-        return out
+        return _finite(out)
     if type(start) == "int":
-        return _fsum_round(parts) + 0.0  # (an int adds +0: sum([-0.0]) is 0.0)
-    return _fsum_round(parts)
+        return _finite(_fsum_round(parts) + 0.0)  # (an int adds +0: sum([-0.0]) is 0.0)
+    return _finite(_fsum_round(parts))
 
 def _fsum_add(parts, x):
     """Add float x to parts, floats that don't overlap, smallest first, whose

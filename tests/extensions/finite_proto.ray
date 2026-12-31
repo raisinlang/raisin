@@ -1,0 +1,18 @@
+# option:changes
+# option:descriptor_set=tests/proto/test.binpb
+# An infinity or nan in a protobuf message: the message keeps it, and the
+# program reads None (EXTENSIONS.md, "Floats are finite").
+p3 = proto.file("p3.proto")
+
+m = proto.unmarshal_text(p3.Scalars, "d: inf f: nan")
+print(m.d, m.f, m)
+w = proto.unmarshal_text(p3.Scalars, "d: -inf")
+print((m.d + 1) ?? None, proto.marshal_text(m), proto.unmarshal(p3.Scalars, proto.marshal(w)))
+r = proto.unmarshal_text(p3.Repeats, "ds: [1.5, -inf, 2.5]")
+print([x for x in r.ds], r.ds[1], r)
+s = proto.unmarshal_text(p3.Maps, "s2d: {key: 1 value: nan}")
+print(s.s2d[1], s)
+# one too large for a float field
+tick : 1
+narrow : p3.Scalars(f = tick * 0.5).f
+wide : p3.Scalars(f = tick * 1e300).f ?? "too large"

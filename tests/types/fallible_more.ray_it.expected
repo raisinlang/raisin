@@ -7,9 +7,12 @@ def spread[T: Iterable[U], U: Add[U, V], V](xs: T) -> V | None
 def spread_any[T: Iterable[int]](xs: T) -> list[int]
 def shifted(n: int) -> int | None
 def shifted_ok(n: int) -> list[int]
-def mean[T: Div[U, V], U, V: NotNone](total: T, n: U) -> int | None
+def mean[T: Div[U, V], U, V](total: T, n: U) -> int | None
 def mean_ok(n: float) -> list[int]
 def halved(x: float) -> list[int]
+def roots[X: (int, float) & Add[T, U], T, U: (int, float), V: Mul[V, T]](x: X, y: V) -> list[float]
+def root[X: (int, float) & PassesNone](x: X) -> float | None
+def angle(x: float) -> float
 def seconds[T](s: T) -> Any | None
 def written() -> list[Any | None]
 def hour[T](s: T) -> int:

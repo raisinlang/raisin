@@ -81,20 +81,20 @@
 %row + struct(id = 0, x = 1e+300)
 %pick + struct(id = 18, n = 17, row_id = 1)
 %n = 17
-%x = +inf
-%both = [+inf, struct(n = 1, x = +inf)]
-%row + struct(id = 1, x = +inf)
+%x = 1e+301
+%both = [1e+301, struct(n = 1, x = 1e+301)]
+%row + struct(id = 1, x = 1e+301)
 %pick + struct(id = 19, n = 18, row_id = 0)
 %n = 18
-%row + struct(id = 0, x = +inf)
+%row + struct(id = 0, x = 1e+301)
 %pick + struct(id = 20, n = 19, row_id = 1)
 %n = 19
-%x = nan
-%both = [nan, struct(n = 1, x = nan)]
-%row + struct(id = 1, x = nan)
+%x = -1.5
+%both = [-1.5, struct(n = 1, x = -1.5)]
+%row + struct(id = 1, x = -1.5)
 %pick + struct(id = 21, n = 20, row_id = 0)
 %n = 20
-%row + struct(id = 0, x = nan)
+%row + struct(id = 0, x = -1.5)
 %pick + struct(id = 22, n = 21, row_id = 1)
 %n = 21
 %x = ""

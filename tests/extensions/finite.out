@@ -1,0 +1,31 @@
+[1.0, 1.0, 0.0, None, None] [1, 1, 0, None, None] [None, 0.0, None, 1.0, 1.0] [0.0, None, None, -1.0, -1.0] [1e+308, 1e+308, 1.0000000000000001e+307, None, None] [-1e+308, -1e+308, -1.0000000000000002e+303, None, None]
+None 3.5 [("error", "floating-point division by zero", "tests/extensions/finite.ray", 7, 14), ("function", "div", "tests/extensions/finite.ray", 7, 5)]
+None 6 [1, 1]
+[None, None, None, None, None, 1.5]
+None None 1e+308
+None None 1.0 None
+None None None None None None
+2.0 2.718281828459045 1024.0 2 1.5707963267948966
+[None, 1.0]
+%v = []
+%v_error = []
+%total_error = []
+%total = 0.0
+%ratio_error = []
+%ratio = -0.0
+%big_error = []
+%big = 0.0
+%book = []
+%book_error = []
+%v + struct(id = 1, side = "buy", x = 0.5)
+%total = 0.5
+%ratio = -0.5
+%big = 5e+307
+%book + struct(id = 1, side = "buy", total = 0.5)
+%ratio_error + struct(field = "", id = 1, ratio_id = None, trigger = "total", value = None)
+%big_error + struct(big_id = None, field = "", id = 1, trigger = "total", value = None)
+%ratio_error + struct(field = "", id = 2, ratio_id = None, trigger = "total", value = None)
+%big_error + struct(big_id = None, field = "", id = 2, trigger = "total", value = None)
+%ratio_error + struct(field = "", id = 3, ratio_id = None, trigger = "total", value = None)
+%big_error + struct(big_id = None, field = "", id = 3, trigger = "total", value = None)
+%ratio_error + struct(field = "", id = 4, ratio_id = None, trigger = "total", value = None)

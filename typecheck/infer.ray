@@ -49,7 +49,7 @@ load("envs.ray", env = "node")
 load("bindings.ray", binding = "node")
 load("implicits.ray", implicit = "node")
 load("names.ray", bound_name = "node")
-load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
+load("facts.ray", "NONNEG", "NONZERO", "POSITIVE", "FLIP", "above", "abs_", "add", "as_int", "at_least", "compared", "div", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.ray", "check_stmts")
@@ -2589,7 +2589,7 @@ def _forget_lengths(fc):
         fc["facts"].pop(k)
 
 # ---------------------------------------------------------------- facts
-# With contagious None, x // d and x % d may fail, as xs[i] may
+# With contagious None, x / d, x // d and x % d may fail, as xs[i] may
 # (_fallible_op), unless d is known not to be 0: a nonzero constant, or a
 # value a test showed isn't 0 (if d != 0: ...). facts.ray says what a fact
 # is; here they are found.
@@ -2612,8 +2612,16 @@ def _fact(st, fc, e):
         if op == "-":
             return sub(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]))
         if op == "*":
-            return mul(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]), _int_expr(st, fc, e["x"]) and _int_expr(st, fc, e["y"]))
+            f = mul(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]), _int_expr(st, fc, e["x"]) and _int_expr(st, fc, e["y"]))
+            kx = fact_key(e["x"], _special(fc, "len"))
+            if type(kx) != "NoneType" and kx == fact_key(e["y"], _special(fc, "len")):
+                return meet(f, NONNEG)  # (a square)
+            return f
+        if op == "/":
+            return div(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]))
         return None
+    if k == "dot" and _module_call(fc, e, "math", ("pi", "e")):
+        return POSITIVE
     if k == "cond":
         return fact_join(_fact(st, fc, e["then"]), _fact(st, fc, e["else_"]))
     if k == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] in ["abs", "max", "min"] and _special(fc, e["fn"]["id"]):
@@ -2770,7 +2778,7 @@ def _const_value(e, env):
         if type(v) == "NoneType":
             return None
         return -v if e["op"] == "-" else v
-    if k == "binop" and e["op"] in ["+", "-", "*", "//", "%"]:
+    if k == "binop" and e["op"] in ["+", "-", "*", "/", "//", "%"]:
         a = _const_value(e["x"], env)
         b = _const_value(e["y"], env)
         if type(a) == "NoneType" or type(b) == "NoneType":
@@ -2784,6 +2792,8 @@ def _const_value(e, env):
             return a * b
         if b == 0:
             return None
+        if op == "/":
+            return a / b
         return a // b if op == "//" else a % b
     return None
 
@@ -5284,19 +5294,17 @@ COMPARISONS = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": T
 
 def _fallible_op(st, fc, op, x, y, a):
     """Can binary operation x op y (a: x's type) fail on operands of the right types (and so,
-    with contagious None, give None)? // and a number's % can, by a y that
-    may be 0 (_fact), and so can `%` formatting with a format not written
-    out (one that is is checked against its values). Not /, which is IEEE
-    754's (x / 0 is an infinity or nan), but for a duration's. A shift can, by a count not known to be at
-    least 0 (and for <<, less than 512)."""
+    with contagious None, give None)? /, // and a number's % can, by a y
+    that may be 0 (_fact), and so can `%` formatting with a format not
+    written out (one that is is checked against its values). A shift can, by
+    a count not known to be at least 0 (and for <<, less than 512). A
+    result too large for a float isn't in the type."""
     if op == "<<" or op == ">>":
         f = _fact(st, fc, y)
         if type(f) == "NoneType" or type(f["lo"]) == "NoneType" or f["lo"] < 0:
             return True
         return op == "<<" and (type(f["hi"]) == "NoneType" or f["hi"] > (512 if f["his"] else 511))
-    if op == "/":
-        return _is_duration(fc, x) and not nonzero(_fact(st, fc, y))
-    if op != "//" and (op != "%" or x["kind"] == "string"):
+    if op != "/" and op != "//" and (op != "%" or x["kind"] == "string"):
         return False
     if op == "%" and not _numeric_left(a) and y["kind"] not in ["int", "float"]:
         return True  # (it may be formatting; but not by a number written out)
@@ -5862,13 +5870,13 @@ def _param_wants(ft, e, builtin):
 
 def _calls_builtin(fc, f, ft):
     """Does call expression f (of type ft) call a builtin function or method
-    (also as a value: f = abs)?"""
+    (also as a value: f = abs), or a function of module math?"""
     h = resolve(ft)
     o = h.get("at") if h["kind"] == "tfn" else None
     role = o.get("role") if type(o) != "NoneType" else None
     if type(role) != "NoneType" and role.startswith("builtin"):
         return True
-    return f["kind"] == "name" and _special(fc, f["id"])
+    return f["kind"] == "name" and _special(fc, f["id"]) or _of_math(fc, f)
 
 def _hashable_args(st, fc, e, f, args, t):
     """With contagious None: the elements of a set that set() makes must be
@@ -5959,14 +5967,15 @@ def _int_literal_ok(s, base):
         return False
     return len([c for c in low.elems() if c not in DIGITS[:base]]) == 0
 
-def _float_literal_ok(s):
-    """Does float(s) read s? (A sign, then inf, infinity, nan, or digits
-    with a point and an exponent; underscores pass, as in Go.)"""
+def _float_literal_ok(st, s):
+    """Does float(s) read s? (A sign, then digits with a point and an
+    exponent; underscores pass, as in Go. With --starlarkcompat also inf,
+    infinity and nan.)"""
     low = s.lower()
     if low.startswith("+") or low.startswith("-"):
         low = low[1:]
     if low in ["inf", "infinity", "nan"]:
-        return True
+        return not st["contagious"]
     mant, exp = low, None
     if "e" in low:
         mant, exp = low.split("e", 1)
@@ -6069,7 +6078,7 @@ def _literal_args(st, fc, e, args):
             base = written if type(written) == "int" else 10
             if not _int_literal_ok(v["val"], base):
                 report(st, _ctx(fc, v["pos"]), "int() can't read " + repr(v["val"]) + " (base " + str(base) + ")")
-        elif n == "float" and v["kind"] == "string" and not _float_literal_ok(v["val"]):
+        elif n == "float" and v["kind"] == "string" and not _float_literal_ok(st, v["val"]):
             report(st, _ctx(fc, v["pos"]), "float() can't read " + repr(v["val"]))
         elif n == "chr" and v["kind"] == "int" and v["val"] > 1114111:
             report(st, _ctx(fc, v["pos"]), "chr(" + str(v["val"]) + "): not a Unicode code point (at most 0x10FFFF)")
@@ -6111,22 +6120,44 @@ def _module_call(fc, f, module, names):
     `module` (math.floor)?"""
     return f["kind"] == "dot" and f["name"] in names and f["x"]["kind"] == "name" and f["x"]["id"] == module and _builtin_module(fc, module)
 
+def _of_math(fc, f):
+    """Is f, what a call calls, a function of the builtin module math?"""
+    return f["kind"] == "dot" and f["x"]["kind"] == "name" and f["x"]["id"] == "math" and _builtin_module(fc, "math")
+
 def _builtin_module(fc, name):
     """Is `name` here the builtin module of that name (not shadowed)?"""
     b = _find(fc["scope"], name)
     return type(b) != "NoneType" and b["pos"] == (0, 0)  # (builtins are at no place)
 
-def _divides(st, fc, e):
-    """Does arithmetic expression e divide by what may be 0 (`total / n`,
-    `total / n * 100`), so that its value may be an infinity or nan?"""
-    k = e["kind"]
-    if k == "unop" and e["op"] in ("-", "+"):
-        return _divides(st, fc, e["x"])
-    if k != "binop" or e["op"] not in ("+", "-", "*", "/"):
+def _fallible_math(st, fc, e):
+    """Can call e, of a function of module math, be of numbers for which it
+    has no value (math.sqrt(-1), math.log(0)), going by what is known of
+    them (_fact)? (A result too large for a float is None too, but isn't
+    in the type, as that of `*` isn't.)"""
+    args = [a["value"] for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""]
+    if len(args) < len(e["args"]) or len(args) == 0:
         return False
-    if e["op"] == "/" and not nonzero(_fact(st, fc, e["y"])):
-        return True
-    return _divides(st, fc, e["x"]) or _divides(st, fc, e["y"])
+    x = _fact(st, fc, args[0])
+    y = _fact(st, fc, args[1]) if len(args) > 1 else None
+    f = e["fn"]
+    if _module_call(fc, f, "math", ("sqrt",)):
+        return not at_least(x, 0)
+    if _module_call(fc, f, "math", ("log",)):
+        return not above(x, 0) or len(args) > 1 and not above(y, 1)
+    if _module_call(fc, f, "math", ("gamma",)):
+        return not above(x, 0)
+    if _module_call(fc, f, "math", ("acos", "asin")):
+        return not at_least(x, -1) or not at_least(neg(x), -1)
+    if _module_call(fc, f, "math", ("atanh",)):
+        return not above(x, -1) or not above(neg(x), -1)
+    if _module_call(fc, f, "math", ("acosh",)):
+        return not at_least(x, 1)
+    if _module_call(fc, f, "math", ("mod", "remainder")):
+        return not nonzero(y)
+    if _module_call(fc, f, "math", ("pow",)):
+        # (of a negative number, by a whole one)
+        return not above(x, 0) and not (at_least(y, 0) and (at_least(x, 0) or len(args) > 1 and args[1]["kind"] == "int"))
+    return False
 
 # the durations of module time
 DURATIONS = ("nanosecond", "microsecond", "millisecond", "second", "minute", "hour")
@@ -6184,8 +6215,8 @@ def _fallible_call(st, fc, e, args, later):
             # one that is)
             t = resolve(args[0]["type"])
             return t["kind"] == "tvar" and type(t["lit"]) == "NoneType"
-        if _module_call(fc, f, "math", ("floor", "ceil")):
-            return npos > 0 and _divides(st, fc, e["args"][0]["value"])
+        if _of_math(fc, f):
+            return _fallible_math(st, fc, e)
         if _fallible_time(fc, e):
             later["time"] = True  # (its type: _failed_any)
             return True
@@ -6195,17 +6226,11 @@ def _fallible_call(st, fc, e, args, later):
     n = f["id"]
     if n == "int" or n == "float":
         # from a string (not one written out: that is checked,
-        # _literal_args); int of a float that is infinite or not a
-        # number; int by a base not written out
+        # _literal_args); int by a base not written out
         if n == "int" and npos >= 2 and e["args"][1]["value"]["kind"] != "int":
             return True
         if len(args) == 0 or e["args"][0]["value"]["kind"] in ["string", "int", "float"]:
             return False
-        # (int of a float that is infinite or nan: where the division that
-        # gives one is written in it; else it fails at run time, with
-        # no None in the type)
-        if n == "int" and npos > 0 and _divides(st, fc, e["args"][0]["value"]):
-            return True
         t = resolve(args[0]["type"])
         if is_con(t, "opt"):
             t = resolve(t["args"][0])

@@ -134,10 +134,9 @@ def elems(self: bytes) -> list[int]
 """,
 }
 
-# The math module (lib/math.ray): its functions take ints or floats. None of
-# them gives None for a number: a domain error (math.sqrt(-1), math.log(0))
-# is nan or an infinity, and math.floor or math.ceil of nan or an infinity
-# fails at run time, as int() of one does (EXTENSIONS.md).
+# The math module (lib/math.ray): its functions take ints or floats. Of a
+# number for which one has no value (math.sqrt(-1), math.log(0)) it gives
+# None: infer.ray's _fallible_math.
 MATH = """
 def acos[X: (int, float)](self: math.Module, x: X) -> float
 def acosh[X: (int, float)](self: math.Module, x: X) -> float

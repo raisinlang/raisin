@@ -7,6 +7,9 @@ type Fact = dict[lo: float | None, los: bool, hi: float | None, his: bool, nz: b
 def fact(lo: float | None = ..., los: bool = ..., hi: float | None = ..., his: bool = ..., nz: bool = ...) -> Fact
 def point(v: float) -> Fact
 def nonzero(f: Fact | None) -> bool
+def at_least(f: Fact | None, n: int) -> bool
+def above(f: Fact | None, n: int) -> bool
+def div(a: Fact | None, b: Fact | None) -> Fact | None
 def _exact(f: Fact | None) -> bool
 def _big(f: Fact | None) -> bool
 def as_int(f: Fact | None) -> Fact | None

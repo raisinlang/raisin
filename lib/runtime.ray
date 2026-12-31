@@ -428,6 +428,9 @@ def _declare(m):
     add_tag(m, "caught", [V])
     add_global(m, "catch_depth", I32, True, i32(0))
     add_global(m, "catch_all", I32, True, i32(0))
+    # finite: set by a program whose floats are all finite (main; not with
+    # --starlarkcompat). See rt_finite.
+    add_global(m, "finite", I32, True, i32(0))
     # none_strict: set (inside such a `try`) around a comparison written in
     # the program: a None met while comparing, among the elements of the
     # operands, is thrown, and is the comparison's result.
@@ -749,30 +752,32 @@ def _ints(m):
         out.append(binop_err(m, A, sym, B))
         return seq_of(out)
 
-    add_func(m, "rt_sub", PAB, [V], locals = LXY, body = seq(
-        if_(small2(), seq(
-            xy(),
-            set("r", op("i64.sub", X, Y)),
-            if_(op("i64.ge_s", op("i64.and", op("i64.xor", X, Y), op("i64.xor", X, R)), i64(0)), ret(call("rt_int", R))),
-        )),
-        if_(ints2(), ret(call("rt_big_addsub", A, B, i32(1)))),
-        rest("-", "rt_fsub", "rt_set_difference"),
-    ))
+    for fin in ["", "_fin"]:  # (_fin: rt_finite)
+        add_func(m, "rt_sub" + fin, PAB, [V], locals = LXY, body = seq(
+            if_(small2(), seq(
+                xy(),
+                set("r", op("i64.sub", X, Y)),
+                if_(op("i64.ge_s", op("i64.and", op("i64.xor", X, Y), op("i64.xor", X, R)), i64(0)), ret(call("rt_int", R))),
+            )),
+            if_(ints2(), ret(call("rt_big_addsub", A, B, i32(1)))),
+            rest("-", "rt_fsub" + fin, "rt_set_difference"),
+        ))
 
     def int_zero_check(msg):
         return if_(and_(call("rt_is_small", B), op("i64.eqz", call("rt_i64", B))), fail_(m, msg))
 
-    add_func(m, "rt_floordiv", PAB, [V], locals = LXY, body = seq(
-        if_(ints2(), seq(
-            int_zero_check("floored division by zero"),
-            if_(small2(), seq(
-                xy(),
-                if_(eqz(and_(op("i64.eq", X, i64(MIN_I64)), op("i64.eq", Y, i64(-1)))), ret(call("rt_int", call("rt_floordiv64", X, Y)))),
+    for fin in ["", "_fin"]:  # (_fin: rt_finite)
+        add_func(m, "rt_floordiv" + fin, PAB, [V], locals = LXY, body = seq(
+            if_(ints2(), seq(
+                int_zero_check("floored division by zero"),
+                if_(small2(), seq(
+                    xy(),
+                    if_(eqz(and_(op("i64.eq", X, i64(MIN_I64)), op("i64.eq", Y, i64(-1)))), ret(call("rt_int", call("rt_floordiv64", X, Y)))),
+                )),
+                ret(call("rt_big_divmod", A, B, i32(0))),
             )),
-            ret(call("rt_big_divmod", A, B, i32(0))),
-        )),
-        rest("//", "rt_ffloordiv"),
-    ))
+            rest("//", "rt_ffloordiv" + fin),
+        ))
 
     add_func(m, "rt_mod", PAB, [V], locals = LXY, body = seq(
         if_(ints2(), seq(
@@ -1596,7 +1601,18 @@ def _floats(m):
         )),
         if_(op("i32.eq", get("r"), i32(1)), call("rt_fail", call("rt_str_concat", S(m, "invalid float literal: "), get("s")))),
         if_(op("i32.eq", get("r"), i32(2)), fail_(m, "floating-point number too large")),
-        call("rt_float", seq(i32(0), In("f64.load", 0))),
+        call("rt_finite", call("rt_float", seq(i32(0), In("f64.load", 0)))),
+    ))
+
+    # v, which is not to be an infinity or nan (an error) if the program's
+    # floats are all finite: what the prelude and lib/math.ray computed, or
+    # float("inf").
+    add_func(m, "rt_finite", [("v", V)], [V], locals = [("x", F64)], body = seq(
+        if_(gget("finite"), if_(is_("Float", get("v")), seq(
+            set("x", field("Float", "v", as_("Float", get("v")))),
+            if_(op("f64.ne", op("f64.sub", x, x), fc(0)), fail_(m, "not a finite number")),
+        ))),
+        get("v"),
     ))
 
     def binop(name, sym, code, zero_msg = None):
@@ -1608,18 +1624,26 @@ def _floats(m):
         ]
         if type(zero_msg) != "NoneType":
             body.append(if_(op("f64.eq", y, fc(0)), fail_(m, zero_msg)))
+        if name.endswith("_fin"):
+            body.append(set("z", code))
+            body.append(if_(op("f64.ne", op("f64.sub", get("z"), get("z")), fc(0)), fail_(m, "floating-point result too large")))
+            code = get("z")
         body.append(call("rt_float", code))
         add_func(m, name, [("a", V), ("b", V)], [V], seq_of(body), locals = [("x", F64), ("y", F64), ("z", F64)])
 
     # Float arithmetic, after the int fast paths (rt_add etc. dispatch here
     # when an operand is a float; rt_div is the / operator for all numbers).
-    binop("rt_fadd", "+", op("f64.add", x, y))
-    binop("rt_fsub", "-", op("f64.sub", x, y))
-    binop("rt_fmul", "*", op("f64.mul", x, y))
-    binop("rt_div", "/", op("f64.div", x, y), "floating-point division by zero")
-    # (with contagious None, / is IEEE 754's: x / 0 is +inf, -inf or nan)
+    # Those ending in _fin are what a program's own operators are, but with
+    # --starlarkcompat: a result too large for a float is an error, not an
+    # infinity. (The prelude, lib/math.ray and lib/proto.ray compute with
+    # infinities and nan, and so its / is IEEE 754's.)
+    for fin in ["", "_fin"]:
+        binop("rt_fadd" + fin, "+", op("f64.add", x, y))
+        binop("rt_fsub" + fin, "-", op("f64.sub", x, y))
+        binop("rt_fmul" + fin, "*", op("f64.mul", x, y))
+        binop("rt_div" + fin, "/", op("f64.div", x, y), "floating-point division by zero")
+        binop("rt_ffloordiv" + fin, "//", op("f64.floor", op("f64.div", x, y)), "floored division by zero")
     binop("rt_div_ieee", "/", op("f64.div", x, y))
-    binop("rt_ffloordiv", "//", op("f64.floor", op("f64.div", x, y)), "floored division by zero")
     # Go's x.Mod(y): fmod, then the sign of y
     binop("rt_fmod", "%", seq(
         set("z", call("host_float_mod", x, y)),
@@ -2699,58 +2723,60 @@ def _generic(m):
 
     a, b = get("a"), get("b")
 
-    add_func(m, "rt_add", [("a", V), ("b", V)], [V], locals = [("x", I64), ("y", I64), ("r", I64)], body = seq(
-        if_(and_(call("rt_is_small", a), call("rt_is_small", b)), seq(
-            set("x", call("rt_i64", a)),
-            set("y", call("rt_i64", b)),
-            set("r", op("i64.add", get("x"), get("y"))),
-            if_(op("i64.ge_s", op("i64.and", op("i64.xor", get("x"), get("r")), op("i64.xor", get("y"), get("r"))), i64(0)),
-                ret(call("rt_int", get("r")))),
-        )),
-        if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(call("rt_big_addsub", a, b, i32(0)))),
-        if_(or_(is_("Float", a), is_("Float", b)), ret(call("rt_fadd", a, b))),
-        if_(both("Str", a, b), ret(call("rt_str_concat", as_("Str", a), as_("Str", b)))),
-        if_(both("Bytes", a, b), ret(str_bytes(call("rt_str_concat", bstr(a), bstr(b))))),
-        if_(both("Struct", a, b), ret(call("rt_struct_add", as_("Struct", a), as_("Struct", b)))),
-        if_(both("List", a, b), ret(new(
-            "List",
-            op("i32.add", L("len", a), L("len", b)),
-            call("rt_vals_concat", L("items", a), L("len", a), L("items", b), L("len", b)),
-            i32(0),
-            i32(0),
-        ))),
-        if_(both("Tuple", a, b), ret(new(
-            "Tuple",
-            call("rt_vals_concat", T(a), arr_len(T(a)), T(b), arr_len(T(b))),
-        ))),
-        binop_err(m, a, "+", b),
-    ))
+    for fin in ["", "_fin"]:  # (_fin: rt_finite)
+        add_func(m, "rt_add" + fin, [("a", V), ("b", V)], [V], locals = [("x", I64), ("y", I64), ("r", I64)], body = seq(
+            if_(and_(call("rt_is_small", a), call("rt_is_small", b)), seq(
+                set("x", call("rt_i64", a)),
+                set("y", call("rt_i64", b)),
+                set("r", op("i64.add", get("x"), get("y"))),
+                if_(op("i64.ge_s", op("i64.and", op("i64.xor", get("x"), get("r")), op("i64.xor", get("y"), get("r"))), i64(0)),
+                    ret(call("rt_int", get("r")))),
+            )),
+            if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(call("rt_big_addsub", a, b, i32(0)))),
+            if_(or_(is_("Float", a), is_("Float", b)), ret(call("rt_fadd" + fin, a, b))),
+            if_(both("Str", a, b), ret(call("rt_str_concat", as_("Str", a), as_("Str", b)))),
+            if_(both("Bytes", a, b), ret(str_bytes(call("rt_str_concat", bstr(a), bstr(b))))),
+            if_(both("Struct", a, b), ret(call("rt_struct_add", as_("Struct", a), as_("Struct", b)))),
+            if_(both("List", a, b), ret(new(
+                "List",
+                op("i32.add", L("len", a), L("len", b)),
+                call("rt_vals_concat", L("items", a), L("len", a), L("items", b), L("len", b)),
+                i32(0),
+                i32(0),
+            ))),
+            if_(both("Tuple", a, b), ret(new(
+                "Tuple",
+                call("rt_vals_concat", T(a), arr_len(T(a)), T(b), arr_len(T(b))),
+            ))),
+            binop_err(m, a, "+", b),
+        ))
 
-    add_func(m, "rt_mul", [("a", V), ("b", V)], [V], locals = [("arr", VALS), ("x", I64), ("y", I64), ("r", I64)], body = seq(
-        if_(and_(call("rt_is_small", a), call("rt_is_small", b)), seq(
-            set("x", call("rt_i64", a)),
-            set("y", call("rt_i64", b)),
-            if_(op("i64.eqz", get("x")), ret(op("ref.i31", i32(0)))),
-            if_(eqz(and_(op("i64.eq", get("x"), i64(-1)), op("i64.eq", get("y"), i64(MIN_I64)))), seq(
-                set("r", op("i64.mul", get("x"), get("y"))),
-                if_(op("i64.eq", op("i64.div_s", get("r"), get("x")), get("y")), ret(call("rt_int", get("r")))),
+    for fin in ["", "_fin"]:  # (_fin: rt_finite)
+        add_func(m, "rt_mul" + fin, [("a", V), ("b", V)], [V], locals = [("arr", VALS), ("x", I64), ("y", I64), ("r", I64)], body = seq(
+            if_(and_(call("rt_is_small", a), call("rt_is_small", b)), seq(
+                set("x", call("rt_i64", a)),
+                set("y", call("rt_i64", b)),
+                if_(op("i64.eqz", get("x")), ret(op("ref.i31", i32(0)))),
+                if_(eqz(and_(op("i64.eq", get("x"), i64(-1)), op("i64.eq", get("y"), i64(MIN_I64)))), seq(
+                    set("r", op("i64.mul", get("x"), get("y"))),
+                    if_(op("i64.eq", op("i64.div_s", get("r"), get("x")), get("y")), ret(call("rt_int", get("r")))),
+                )),
             )),
-        )),
-        if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(call("rt_big_mul", a, b))),
-        if_(or_(is_("Float", a), is_("Float", b)), ret(call("rt_fmul", a, b))),
-        # put the int (if any) on the right
-        if_(call("rt_is_int", a), ret(call("rt_mul", b, a))),  # (b is no int)
-        if_(call("rt_is_int", b), seq(
-            if_(is_("Str", a), ret(call("rt_str_repeat", as_("Str", a), b))),
-            if_(is_("Bytes", a), ret(str_bytes(call("rt_str_repeat", bstr(a), b)))),
-            if_(is_("List", a), seq(
-                set("arr", call("rt_vals_repeat", L("items", a), L("len", a), b)),
-                ret(new("List", arr_len(get("arr")), get("arr"), i32(0), i32(0))),
+            if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(call("rt_big_mul", a, b))),
+            if_(or_(is_("Float", a), is_("Float", b)), ret(call("rt_fmul" + fin, a, b))),
+            # put the int (if any) on the right
+            if_(call("rt_is_int", a), ret(call("rt_mul" + fin, b, a))),  # (b is no int)
+            if_(call("rt_is_int", b), seq(
+                if_(is_("Str", a), ret(call("rt_str_repeat", as_("Str", a), b))),
+                if_(is_("Bytes", a), ret(str_bytes(call("rt_str_repeat", bstr(a), b)))),
+                if_(is_("List", a), seq(
+                    set("arr", call("rt_vals_repeat", L("items", a), L("len", a), b)),
+                    ret(new("List", arr_len(get("arr")), get("arr"), i32(0), i32(0))),
+                )),
+                if_(is_("Tuple", a), ret(new("Tuple", call("rt_vals_repeat", T(a), arr_len(T(a)), b)))),
             )),
-            if_(is_("Tuple", a), ret(new("Tuple", call("rt_vals_repeat", T(a), arr_len(T(a)), b)))),
-        )),
-        binop_err(m, a, "*", b),
-    ))
+            binop_err(m, a, "*", b),
+        ))
 
     add_func(m, "rt_len_i32", [("x", V)], [I32], locals = [("n", I64), ("v", V)], body = seq(
         if_(is_("Str", x), ret(arr_len(SB(x)))),

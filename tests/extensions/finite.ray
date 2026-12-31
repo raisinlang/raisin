@@ -1,0 +1,40 @@
+# option:changes
+# Every float is a finite number (EXTENSIONS.md, "Floats are finite"): what
+# would be an infinity or nan is None.
+def id(x):
+    return x
+def div(x, y):
+    return x / y
+def ops(x, y):
+    return [(x + y) ?? None, (x - y) ?? None, (x * y) ?? None, (x / y) ?? None, (x // y) ?? None]
+print(ops(1.0, 0), ops(1, 0), ops(1e308, 1e308), ops(1e308, -1e308), ops(1e308, 0.1), ops(-1e308, 1e-5))
+print(div(1, 0) ?? None, div(7, 2) ?? None, provenance(div(1, 0)))
+
+# += (and lists, which it extends, as ever)
+def twice(v):
+    s = v
+    s += v
+    return s
+print(twice(1e308) ?? None, twice(3), twice([1]))
+
+# read from text
+print([float(id(s)) ?? None for s in ["inf", "-inf", "nan", "Infinity", "1e999", "1.5"]])
+print(unrepr("[1.5, inf]") ?? None, unrepr("nan") ?? None, unrepr("1e308"))
+
+# made by a function
+print(sum([1e308, id(1e308)]) ?? None, sum([1e308, 1e308, -1e308]), sum([0.1] * 10), sum([id(1), 1e308, 1e308]) ?? None)
+print(math.sqrt(id(-1)) ?? None, math.log(id(0)) ?? None, math.exp(id(1000)) ?? None, math.pow(id(10), 400) ?? None, math.acos(id(2)) ?? None, math.log(100, id(1)) ?? None)
+print(math.sqrt(4), math.exp(1), math.pow(2, 10), math.floor(id(2.5)), math.atan(id(1e308)))
+print([f(-1.0) ?? None for f in [math.sqrt, math.fabs]])
+
+# in a definition, and running totals
+take a v on held id:
+    id id: 0
+    side: ""
+    x: 0.0
+total : sum([m.x for m in v], 0.0)
+ratio : total / (len(v) - 2)
+big : total * 1e308
+a book:
+    id side: v.side
+    total: book.total + v.x

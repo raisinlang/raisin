@@ -30,14 +30,6 @@ def value_at(s, t):
     x = t - s.t0
     return s.a * x * x + s.b * x + s.c
 
-def sqrt(v):                  # (no math module)
-    if v <= 0.0:
-        return 0.0
-    r = v if v > 1.0 else 1.0
-    for _ in range(60):
-        r = (r + v / r) / 2.0
-    return r
-
 QUANTUM = 0.000001
 
 def when(s, x):               # first time after s.t0 when s reaches x, or -1
@@ -50,7 +42,7 @@ def when(s, x):               # first time after s.t0 when s reaches x, or -1
     d = s.b * s.b - 4 * s.a * c
     if d < 0.0:
         return -1.0
-    r = sqrt(d)
+    r = math.sqrt(d)
     ts = [t for t in [(-s.b + r) / (2 * s.a), (-s.b - r) / (2 * s.a)] if t >= QUANTUM]
     return min(ts) + s.t0 if ts else -1.0
 

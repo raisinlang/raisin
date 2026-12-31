@@ -7595,13 +7595,13 @@ def _r_adds(values, state, name, f, part):
     to = type(old)
     tp = type(part)
     if to != "float" and tp != "float" or to != "int" and to != "float" or tp != "int" and tp != "float":
-        return old + part
+        return _finite(old + part)
     parts = _r_exact(values, name, k, f, old)
     if parts == None or not _fsum_number(parts, part):
-        return old + part
+        return _finite(old + part)
     if k != None and name + _R_EXACT in values:
         _r_rows_set(state, values[name + _R_EXACT], (k, f), parts)
-    return _fsum_round(parts)
+    return _finite(_fsum_round(parts))
 
 # values[name + _R_EXACT], of a relation with fields that only add (_adding):
 # (member's key, field) -> the exact total of a float field, as floats that
@@ -7715,6 +7715,8 @@ def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, sto
     edits = sorted(edits, key = lambda e: e[0])
     for f, parts in exact.items():
         sums[f] = _fsum_round(parts)
+        if sums[f] - sums[f] != 0.0:
+            return "no"  # (too large for a float)
     # the last row of each relation, and the fields that are made from those
     cur = {f: sums[f] if f in sums else getattr(old, f, None) for f, _, _, _ in fields}
     redone = {f: True for f in sums if sums[f] != getattr(old, f)}
@@ -8676,15 +8678,15 @@ def _r_binop(op, x, y):
     elif yi:
         y = _r_unit(op, x)
     if op == "+":
-        return x + y
+        return _finite(x + y)
     if op == "-":
-        return x - y
+        return _finite(x - y)
     if op == "*":
-        return x * y
+        return _finite(x * y)
     if op == "/":
-        return x / y
+        return _finite(x / y)
     if op == "//":
-        return x // y
+        return _finite(x // y)
     if op == "%":
         return x % y
     if op == "|":

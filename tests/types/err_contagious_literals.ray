@@ -1,7 +1,7 @@
 # What fails whatever the values are, written out: a type error.
 a = int("zz")
 b = int("12", 2)
-c = float("1e")
+c = [float("1e"), float("inf")]
 d = chr(1114112)
 e = ("{} {}".format(1)) ?? None
 f = ("{:d}".format(1)) ?? None

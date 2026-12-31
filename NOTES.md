@@ -2385,6 +2385,23 @@ a def, `time.parse_time(s) ?? x` gave None: calls of `time`'s, `math`'s and
 `proto`'s functions weren't compiled as operations that catch their failure
 (compiler/ext/none.ray, `_module_call`), so it ended the def.
 
+## Finite floats (December 2026)
+
+With contagious None, `/` used to follow IEEE 754 (`x / 0` was an infinity or
+nan), as did `math.sqrt(-1)`, so that `int(total / n)` needed a rule of its own,
+which `r = total / n; int(r)` escaped. Now an infinity or nan is None
+(EXTENSIONS.md, "Floats are finite"), and `/` is typed as `//` is. Of the some
+1,400 programs in the repository one test needed a change
+(tests/frp/c09_bounce.ray). The prelude still computes with infinities:
+its operators are other functions (`rt_add`, against the program's
+`rt_add_fin`). system/host.ray's JSON writer was the one place in raisin's own
+programs that tested for an infinity. A loop of nothing but float arithmetic takes
+about 10% longer for the test of each result; one of ints takes no longer.
+
+Module `math`'s functions took a `float | None` without the None showing in
+the result's type (they aren't builtins by name, `_calls_builtin`); found when
+`x / n` became one.
+
 ## A base for many programs (December 2026)
 
 A small program is mostly runtime and prelude, compiled again each time. With

@@ -68,12 +68,16 @@ def f(c):                  # f: (c: bool) -> int
     return y               # f(False) in an update  ->  None
 ```
 
-### 1.3 `float` of a huge int (update)
+### 1.3 Numbers too large for a float (update)
 
 `float(n)`, and `n` in arithmetic with floats (`n * 0.5`), fail for an int
 beyond about 1.8e308: "int too large to convert to float". The checker
-types them as `float`. Making every int-to-float conversion `| None` would
-cost every program for ints almost none has.
+types them as `float`. So does a result that is too large (`1e308 * 10`,
+`math.exp(1000)`). Making every int-to-float conversion, and every `*` and
+`+` of floats, `| None` would cost every program for numbers almost none has.
+
+A protobuf field of type `double` that holds an infinity or NaN also reads as
+None, and its type is `float`.
 
 ### 1.4 A statement that calls a function value, or stores in what is looped over (update)
 
@@ -100,15 +104,12 @@ A function value that returns something is fine: `each([500], price)` is
 Each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
 don't ask for one):
 
-- `int(x)`, `math.floor(x)` and `math.ceil(x)` of an infinity or nan, which `/`
-  gives for a division by 0. `int(total / n)` asks for a default, but `r =
-  total / n` and then `int(r)` doesn't.
 - `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
   `location`, of a text written out in the program that they can't read
   (`time.parse_duration("1")`).
 - A duration in a variable, divided by 0 (`d = time.second`, `d / n`): the
   checker knows a duration only where it is written.
-- `math.log(x, 1)`.
+- `math.sqrt` and the like as a value (`f = math.sqrt`, `f(-1)`).
 - An int beyond 64 bits as a count, an index of a slice, or the end of a
   `range`, and a string or list repeated so often that it doesn't fit.
 

@@ -201,16 +201,17 @@ def _misc(m):
     ))
 
     # x += y: lists are extended in place; everything else is x = x + y.
-    add_func(m, "rt_iadd", P, [V], seq(
-        # as starlark-go: only an iterable y extends x in place (else x + y,
-        # e.g. "unknown binary op: list + int")
-        if_(and_(is_("List", a), or_(or_(or_(is_("List", b), is_("Tuple", b)), or_(is_("Dict", b), is_("Set", b))), or_(is_("Range", b), is_("Lazy", b)))), seq(
-            check_mutable(m, field("List", "frozen", as_("List", a)), "cannot apply += to frozen list", "cannot apply += to list during iteration"),
-            call("rt_list_extend", as_("List", a), b),
-            ret(a),
-        )),
-        call("rt_add", a, b),
-    ))
+    for fin in ["", "_fin"]:  # (_fin: rt_finite)
+        add_func(m, "rt_iadd" + fin, P, [V], seq(
+            # as starlark-go: only an iterable y extends x in place (else x + y,
+            # e.g. "unknown binary op: list + int")
+            if_(and_(is_("List", a), or_(or_(or_(is_("List", b), is_("Tuple", b)), or_(is_("Dict", b), is_("Set", b))), or_(is_("Range", b), is_("Lazy", b)))), seq(
+                check_mutable(m, field("List", "frozen", as_("List", a)), "cannot apply += to frozen list", "cannot apply += to list during iteration"),
+                call("rt_list_extend", as_("List", a), b),
+                ret(a),
+            )),
+            call("rt_add" + fin, a, b),
+        ))
 
     # x |= y: for dicts, update x in place (as starlark-go); else x | y.
     add_func(m, "rt_ior", P, [V], locals = [("x", ref("Dict", True)), ("y", ref("Dict", True)), ("i", I32), ("k", V)], body = seq(
