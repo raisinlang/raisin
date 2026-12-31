@@ -14,6 +14,15 @@ def local[T, U: Sized](d: dict[T, U], k: T) -> int:
     n: int | None
 def stored[T](d: dict[T, int], k: T) -> dict[str, int]:
     xs: list[int]
+def div[T: FloorDiv[U, V], U, V](x: T, y: U) -> V | None
+def nth[T: GetItem[U, V], U, V](xs: T, i: U) -> V | None
+def either[T: FloorDiv[U, int], U, V: PassesNone](x: T, y: U, c: V) -> int | None
+def branches[T: FloorDiv[U, int], U, V: NotNone](x: T, y: U, c: V) -> int | None
+def by_name[T: FloorDiv[U, V], U, V](x: T, y: U) -> V | None:
+    q: V | None
+def by_default[T: GetItem[int, U | None], U, V: GetItem[int, U]](xs: T, ys: V) -> U | None
+halved: [T: FloorDiv[U, V], U, V](x: T, y: U) -> V | None
+sum2: int
 total: int
 first: int | None
 tick: int

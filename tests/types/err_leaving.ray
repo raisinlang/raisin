@@ -27,6 +27,34 @@ def set_entry(d, k):
 def fielded(d):
     return struct(n = d.get("n") - 1)         # a field of struct()
 
+def div3(x, y):
+    return x // y + 3                         # not as it is
+
+def divided(x, y):
+    return [0, 1, x // y, 3]                  # nor in a list
+
+def paired(x, y):
+    return (x // y, 1)                        # nor in a tuple
+
+def by_name(x, y):
+    q = x // y
+    return q + 3
+
+def operated(x, y):
+    q = x // y + 3
+    return q
+
+def either(x, y, c):
+    return x // y if c else y // x + 3        # (the else branch's)
+
+def dangerous(x, y):
+    if x == 0:
+        return None                           # (it excuses no other return)
+    return x // y + 3
+
+def read(d):
+    return int(d.get("a"))
+
 made = lambda d: d.get("a") + 1               # a lambda's value
 total = {"a": 1}.get("b") + 2                 # a global's value
 

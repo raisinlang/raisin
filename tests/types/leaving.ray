@@ -43,6 +43,31 @@ def stored(d, k):
     xs.append((d.get(k) + 1) ?? 0)
     return {"n": len(xs), "first": xs[0] ?? 0}
 
+def div(x, y):
+    return x // y                     # what may fail, returned as it is: T | None
+
+def nth(xs, i):
+    return xs[i]
+
+def either(x, y, c):
+    return x // y if c else 0
+
+def branches(x, y, c):                # the same
+    if c:
+        return x // y
+    else:
+        return 0
+
+def by_name(x, y):
+    q = x // y                        # as n = d.get(k), return n
+    return q
+
+def by_default(xs, ys):
+    return xs[0] ?? ys[0]
+
+halved = lambda x, y: x // y
+sum2 = (div(1, 0) + 2) ?? 0
+
 total = (add(1, 2) + inc({"a": 1}.get("b"))) ?? 0
 first = (lambda xs: xs[0] ?? None)([1])
 

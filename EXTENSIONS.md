@@ -4070,7 +4070,13 @@ types (but see None below) and no classes; types are structural.
   operation on a value that may be None, or from a fallible operation
   (above). A None the program asks for is fine: `None` itself, `x ?? y`
   where `y` is, `d.get(k)`, an optional field or element, a parameter,
-  and a call of a def whose own result is optional. So `return (x +
+  and a call of a def whose own result is optional. A def (or a lambda) may
+  also return the None of a fallible operation as it is: `def div(x, y):
+  return x // y` is `-> V | None`, and its callers handle the None; so may
+  `return xs[i]`, `return x // y if c else 0` (as the same two returns in an
+  `if` may) and `q = x // y`, `return q`. But not what an operation made of
+  that None (`return x // y + 3`, also where another `return` gives a None),
+  nor in a list, a dict, a struct or a tuple (`return [0, x // y]`). So `return (x +
   d.get(k) + z) ?? 0` and `return d.get(k)` are fine, and `return x +
   d.get(k) + z` and `return a.get(k)[0].b.c` are errors ("the return value
   of f() may be None (it is int | None) from an operation on a value that
@@ -4108,8 +4114,8 @@ types (but see None below) and no classes; types are structural.
   it is assigned), `len(xs)` (until something may change `xs`'s length:
   a call of a method that does, or passing it on) and a field `p.x`, kept
   with the narrowing of variables (above). So `return x // 2` and
-  `return k // n if n != 0 else 0` need no default, and `return k // n` is
-  an error, as `return xs[i]` is ("What leaves"). A value is nonzero if it is:
+  `return k // n if n != 0 else 0` are an int, and `return k // n` is
+  `int | None`, as `return xs[i]` may be ("What leaves"). A value is nonzero if it is:
   - a nonzero number written out, or a module constant (a variable
     assigned once at the top level, from numbers written out and other
     constants: `TILE = 32`, `W = TILE * 4`);
