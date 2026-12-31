@@ -68,6 +68,9 @@ async function make(what, cores, at, options) {
       for (; going; await sleep(20)) {
         const r = await w.servers[w.sent % 4].send(enter("CY", `o${++w.sent}`, symbols[w.sent % 10], 1, 1, 1));
         if (r.code !== 0) w.refused.push(r);
+        // (one that gives its copy up begins anew, and its clients connect again)
+        const s = w.servers[(w.sent - 1) % 4];
+        if (s.session.closed || s.session.destroyed) s.connect();
       }
     })();
     return async () => {
@@ -129,6 +132,10 @@ async function groups() {
   if (!(runs(at[0]) >= 3 && at.slice(1).every((s) => runs(s) <= 2))) bad(`the first has four times the cores, and: ${JSON.stringify(at)}`);
   const early = await cli("--balance=now");
   if (early.status !== 0 || !/^nothing is moved: it needs two days of measurements, and has 0 hours/.test(early.text)) bad(`without measurements: ${early.text}`);
+
+  // (what the servers start themselves each hour)
+  const night = await cli("--%balance=night");
+  if (night.status !== 3 || night.text !== "") bad(`for the night: ${JSON.stringify(night)}`);
 
   // (three days, with an hour each in which two groups that the same small server runs are busy)
   const busy = [1, 2, 3].find((i) => runs(at[i]) === 2);

@@ -68,9 +68,12 @@ export class Server {
       if (p.exitCode !== null) return false;
       await sleep(100);
     }
+    this.connect();
+    return true;
+  }
+  connect() {
     this.session = http2.connect(this.grpc);
     this.session.on("error", () => {});
-    return true;
   }
   stop(signal) {
     this.proc.kill(signal);
