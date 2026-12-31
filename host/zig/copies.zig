@@ -360,6 +360,7 @@ pub const Copies = struct {
             }
             return e;
         };
+        t.rests();
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const said = try x.raisin.get(Said, arena.allocator(), "start", .{ x.name, x.silence, seed(), clock(), x.log.term, x.log.vote, try x.runs(arena.allocator()), x.log.base.n, x.log.base.term, x.log.last(), Raw{ .text = try x.membersIn(arena.allocator()) }, x.agreed });

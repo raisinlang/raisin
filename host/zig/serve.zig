@@ -985,6 +985,7 @@ pub const Serve = struct {
             break :blk null;
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
+        s.shared.tools.rests();
         const status = @max(s.work(), @intFromBool(s.is_full));
         if (s.ledger) |l| l.close() else s.meter.say();
         if (s.switches) |l| l.close();

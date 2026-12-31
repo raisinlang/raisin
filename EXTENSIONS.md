@@ -3890,12 +3890,18 @@ types (but see None below) and no classes; types are structural.
   `(int, float)`), `//` and a number's `%` (and `//=`, `%=`) by a divisor
   not known to be other than 0 (see "Facts about numbers"),
   `.startswith` and `.endswith` by a prefix whose type
-  isn't known, `read_file`, `getattr` without a default, `min` and `max`
+  isn't known, a call with `*xs` or `**d` of a function that doesn't take any
+  arguments (it may not take those), a shift by a count not known to be at
+  least 0 (and below 512, for `<<`), `int`, `math.floor` and `math.ceil` of
+  arithmetic with a `/` in it by what may be 0 (`int(total / n)`),
+  `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
+  `location` with a text not written out, a duration divided by what may be 0
+  (`time.second / n`), `read_file`, `getattr` without a default, `min` and `max`
   of one sequence that may be empty, and `fail`. So
   `def f(xs, i): return xs[i]` is `-> V | None`, and so is what calls it.
   And `(1 // n) ?? 0` is an int, whatever `n` is. Not in the type, though
-  they fail at run time: a shift by a negative or too large count, and `int`
-  (or `math.floor`, `math.ceil`) of an infinity or nan. `/` doesn't fail: it
+  it fails at run time: `int` (or `math.floor`, `math.ceil`) of an infinity
+  or nan that isn't divided right there (`r = total / n`, then `int(r)`). `/` of numbers doesn't fail: it
   gives `+inf`, `-inf` or `nan` for a division by 0 (`rt_div_ieee`; with
   `--starlarkcompat` it fails, as Starlark's does), and `math` functions
   `nan` or an infinity for a domain error (`math.sqrt(-1)`).
@@ -6227,7 +6233,8 @@ from then on the first too:
   - `1`: failover is manual ("Failing over by hand"). So it is with two servers.
   - `2` and more: failover is automatic. With 2 or 3, one server can fail, with 4, two.
 - **One backup runs the program too,** and leads at once when the leader fails. The others only keep the journal, which costs about a tenth of the work,
-  and no memory for the program (a process of about 100 MB). When the one that runs the program is lost, another starts it.
+  and no memory for the program (but for a process of about 200 MB). When the one that runs the program is lost, another starts it.
+  If the leader fails in the seconds that this takes, clients wait for it, those of gRPC up to 2 s until `UNAVAILABLE`.
   If both are lost for good, `--failover` has one lead that kept the journal: it starts the program from the last state that it was sent, and the journal since.
   The leader sends the others that state after every 20,000 events (twice `--backups_log`), only what is new of it.
   With one backup, that one runs the program.

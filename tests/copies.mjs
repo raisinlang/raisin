@@ -101,6 +101,13 @@ class Copies {
     await until(() => this.leads() === first, `${this.name}: ${first} leads`);
     return this.places();
   }
+  // waits until one leads, and another is ready to: which leads
+  async whole() {
+    await this.up();
+    await until(() => this.places(), `${this.name}: three copies with a vote`);
+    await sleep(500);
+    return this.leader();
+  }
   // a signal for all processes of server i, as if it were for the machine
   signal(i, signal) {
     const of = new Map();
@@ -255,19 +262,19 @@ async function ledger() {
   await c.stop(at); // the leader, killed
   await c.leader(at);
   c.start(at);
-  at = await c.up();
-  await sleep(1000);
+  // (once another runs the program: else the clients would wait until one has started it)
+  at = await c.whole();
   c.signal(at, "SIGSTOP"); // the leader, held while another takes over
   const next = await c.leader(at);
   await sleep(500);
   c.signal(at, "SIGCONT");
   await sleep(1500);
+  await c.whole();
   const follower = [0, 1, 2].find((i) => i !== next);
   await c.stop(follower); // another
   await sleep(500);
   c.start(follower);
-  at = await c.up();
-  await sleep(1000);
+  at = await c.whole();
   same("the exit status of a leader that is stopped", await c.stop(at, "SIGTERM"), 0);
   await c.leader(at);
   c.start(at);
@@ -494,7 +501,8 @@ async function pages() {
     const i = [backup, third][k % 2];
     if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
     const from = performance.now();
-    same("pages: right after a post", await read(i), { by: i, says: "first", note });
+    // (the third only keeps the journal: the one that leads answers for it)
+    same("pages: right after a post", await read(i), { by: i === backup ? i : lead, says: "first", note });
     slow.push(performance.now() - from);
     await sleep(k % 5 * 30);
   }
@@ -557,7 +565,8 @@ async function pages() {
     [0, 1, 2].forEach((i) => console.log(c.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
   }
   const { by, says } = await read(newer) ?? {};
-  same("pages: with other pages", { by, says }, { by: newer, says: "first" });
+  same("pages: with other pages", says, "first");
+  if (by !== newer && by !== await c.leader()) bad(`pages: ${by} answered what ${newer} was asked`);
   await c.settled();
 
   // two of three gone: the one that is left can't know what was posted

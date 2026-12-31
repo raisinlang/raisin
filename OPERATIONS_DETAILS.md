@@ -198,7 +198,7 @@ leads it if the one that does fails, and the other servers' groups don't notice.
 - A server that joins gets its share, two groups at a time, while all go on.
 - **A server with groups can become the first of a cluster:** start it again with `--join` added. One without `--independent-by` can't be split later.
 - **To add a key** ([when](#adding-a-key)), start one of the servers again with the longer `--independent-by`. The others take it in while they run.
-- **Memory:** about 500 MB for each group that a server leads or backs up (`keeps the journal of` needs about 100 MB), for a busy program like [the exchange](examples/exchange).
+- **Memory:** about 500 MB for each group that a server leads or backs up (`keeps the journal of` needs about 200 MB), for a busy program like [the exchange](examples/exchange).
 
 `raisin serve --servers order.ray` shows who has what:
 
