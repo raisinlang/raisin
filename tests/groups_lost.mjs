@@ -70,9 +70,9 @@ const leads = (text, i) => has(text, i, "leads");
 // each group has as many copies, at these servers, which are there
 const settled = (at, backups) => async () => {
   const text = await about();
-  if (/on the way|nobody leads|no server leads/.test(text) || at.some((i) => !new RegExp(`^${names[i]}  leads \\S+  backs up \\S+$`, "m").test(text))) return false;
+  if (/on the way|nobody leads|no server leads/.test(text) || at.some((i) => !new RegExp(`^${names[i]}  leads \\S+  backs up \\S+(  keeps the journal of \\S+)?$`, "m").test(text))) return false;
   const count = (what) => at.reduce((n, i) => n + has(text, i, what).length, 0);
-  return count("leads") === 2 && count("backs up") === 2 * backups;
+  return count("leads") === 2 && count("backs up") === 2 && count("keeps the journal of") === 2 * (backups - 1);
 };
 
 let next = 0;
@@ -106,7 +106,7 @@ const journal = (i, k) => `${dir}/s${i + 1}.journal.group${k}`;
 const ids = (text) => [...text.matchAll(/Place_request : struct\(order_id = "(A\d+)"/g)].map((m) => m[1]);
 const check = async (what, at) => {
   const text = await about();
-  const of = (k) => at.filter((i) => [...leads(text, i), ...has(text, i, "backs up")].includes(String(k))).map((i) => readFileSync(journal(i, k), "utf8"));
+  const of = (k) => at.filter((i) => [...leads(text, i), ...has(text, i, "backs up"), ...has(text, i, "keeps the journal of")].includes(String(k))).map((i) => readFileSync(journal(i, k), "utf8"));
   await until(`${what}: the journals are the same`, () => [1, 2].every((k) => new Set(of(k)).size === 1));
   const had = [1, 2].flatMap((k) => ids(of(k)[0]));
   if (new Set(had).size !== had.length) bad(`${what}: an order is there twice`);
@@ -159,7 +159,7 @@ for (const backups of [2, 1]) {
   }
   await start(...back.map((i) => servers[i]));
   // (2 groups: 6 copies, or 4, so each of the four has one)
-  await until("they are back, and have their share", async () => (await settled(all, backups)()) && !/leads -  backs up -/.test(await about()));
+  await until("they are back, and have their share", async () => (await settled(all, backups)()) && !/leads -  backs up -( |$)(?!.*keeps)/m.test(await about()));
   await check(`--backups=${backups}: they are back`, all);
   await orders(servers[gone]);
   for (const i of back) for (const k of [1, 2]) if (existsSync(`${journal(i, k)}.unconfirmed`)) {
@@ -192,22 +192,23 @@ const wholeUntil = async (what, test) => {
   }
 };
 await start(...whole);
-const backs = (now) => now.filter((r) => r === "backs up").length;
+const has_copy = (r) => ["leads", "backs up", "keeps the journal"].includes(r);
+const full = (now) => ["leads", "backs up", "keeps the journal"].every((r) => now.includes(r));
 same("a price without groups", (await whole[3].send(["Price", [[1, "ACME"], [2, { double: 9.9 }], [3, { double: 10.1 }]]], () => {})).code, 0);
-await wholeUntil("four servers have two backups", (now) => now.includes("leads") && backs(now) === 2);
+await wholeUntil("four servers have two backups", (now) => full(now));
 for (let k = 0; k < 2; k++) {
   const was = await roles();
   const gone = was.indexOf(k === 0 ? "backs up" : "leads");
-  const spare = was.findIndex((r) => r !== "leads" && r !== "backs up");
+  const spare = was.findIndex((r) => !has_copy(r));
   await kill(whole[gone]);
-  await wholeUntil(`without a server that ${was[gone]}, the spare one has a copy`, (now) => now[spare] === "backs up" || now[spare] === "leads");
-  await wholeUntil("two of those that are there back up", (now) => now.includes("leads") && backs(now) === 2);
+  await wholeUntil(`without a server that ${was[gone]}, the spare one has a copy`, (now) => has_copy(now[spare]));
+  await wholeUntil("two of those that are there back up", (now) => full(now));
   for (const i of all.filter((i) => i !== gone)) {
     const { code, text } = await order(whole[i]);
     if (code !== 0) bad(`an order at w${i + 1} is refused: ${code} ${text}`);
   }
   await start(whole[gone]);
-  await wholeUntil("it is the spare one", (now) => now[gone] !== "leads" && now[gone] !== "backs up" && !/away|\?/.test(now[gone]));
+  await wholeUntil("it is the spare one", (now) => !has_copy(now[gone]) && !/away|\?/.test(now[gone]));
   const { code, text } = await order(whole[gone]);
   if (code !== 0) bad(`an order at the spare one is refused: ${code} ${text} (${await roles()})`);
   step(`one that ${was[gone]} is replaced`);

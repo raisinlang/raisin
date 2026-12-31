@@ -789,7 +789,7 @@ const does = async (c) => {
 };
 const doing = async (what, c, want) => {
   let got;
-  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want)) return;
+  for (const end = Date.now() + patience; Date.now() < end; await sleep(100)) if (JSON.stringify((got = await does(c))) === JSON.stringify(want) || typeof want === "function" && want(got)) return;
   bad(`${what}: the servers are ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 };
 const failover = (c, i, ...options) => c.ask(i, `--cluster=${c.cluster}`, ...options, "x.ray");
@@ -976,7 +976,7 @@ async function spare() {
   had = had.concat(await orders(c, "d", [1, 2]));
   await c.stop(1, "SIGTERM");
   c.start(1, ["--backups=2"]);
-  await doing("--backups=2", c, ["leads", "backs up", "backs up"]);
+  await doing("--backups=2", c, ([x, ...y]) => x === "leads" && y.sort().join() === "backs up,keeps the journal");
   await journals(c, "--backups=2", [0, 1, 2], had);
   await c.stop(0);
   const next = await c.leader(0);

@@ -66,7 +66,7 @@ const spread = async (at, many) => {
   const sizes = [0, 1, 2].map((r) => Object.values(now).map((s) => s.of[r].length));
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   if (sum(sizes[0]) !== N || sum(sizes.flat()) !== N * many) return false;
-  // (as placing.go does: those that lead, those that run the program, the keepers)
+  // (as placing.ray does: those that lead, those that run the program, the keepers)
   const run = sizes[0].map((n, i) => n + sizes[1][i]);
   return [sizes[0], run, sizes[2]].every((n) => Math.max(...n) - Math.min(...n) <= 1);
 };

@@ -47,7 +47,7 @@ def is_even(what, w, servers, names):
     n = {s: len([x for x in names if x == s]) for s in servers}
     for hi in servers:
         for lo in servers:
-            could = what == "copies" and [g for g in w["groups"] if hi in g and lo not in g] or what == "leaders" and len(set(w["cores"].values())) == 1
+            could = what == "copies" and [g for g in w["groups"] if hi in g and lo not in g] or what != "copies" and len(set(w["cores"].values())) == 1
             if could and n[hi] * w["cores"][lo] > (n[lo] + 1) * w["cores"][hi]:
                 return "%s: %s, cores %s, groups %s" % (what, n, w["cores"], w["groups"])
     return ""
@@ -95,6 +95,7 @@ def cluster(seed):
             if len(copies) != want:
                 wrong(seed, "group %d has %d copies, not %d" % (k, len(copies), want))
         uneven = is_even("copies", w, servers, [s for g in w["groups"] for s in g]) or is_even("leaders", w, servers, [g[0] for g in w["groups"]])
+        uneven = uneven or want > 2 and is_even("programs beside the leaders'", w, servers, [g[1] for g in w["groups"]])
         if uneven:
             wrong(seed, uneven)
     return moves
