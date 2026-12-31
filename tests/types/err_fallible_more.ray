@@ -1,0 +1,35 @@
+# The operations of fallible_more.ray, whose None leaves without ??.
+def add(a, b):
+    return a + b
+
+def named(a, **k):
+    return a
+
+def spread(xs, d):
+    return [add(*xs), named(**d), named(1, **d)]
+
+def shifted(n):
+    return [1 << n, 1 >> n, 1 << 512]
+
+def shifted_in_place(n):
+    x = 1
+    x <<= n
+    return [x]
+
+def means(total, n):
+    return [int(total / n), int(100 * (total / n)), math.floor(total / n), math.ceil(-(total / n))]
+
+def times(s):
+    return [time.parse_time(s), time.parse_duration(s), time.now().in_location(s), time.time(year = 2020, location = s)]
+
+def hour(s):
+    return time.parse_time(s).hour + 1
+
+def by_local(s):
+    t = time.parse_time(s)
+    return [t]
+
+def durations(n):
+    return [time.second / n, (2 * time.hour) / n]
+
+tick : 1

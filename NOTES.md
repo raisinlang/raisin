@@ -2371,10 +2371,19 @@ examples/ needed a change, nor did raisin's own code.
 
 A def may return such a None as it is, but data is strict: a list, dict or
 struct takes no `d.get(k)`, nor a call that may give None, without `??`
-(EXTENSIONS.md, "What leaves"). That took `?? None` in about 43 places of
+(EXTENSIONS.md, "What leaves"). That took `?? None` in about 44 places of
 raisin's own code and 37 of the tests, none in examples/. Most of the own ones are a
 list used at once (`[m for m in [_find(ms, i) ?? None for i in ids] if m is
 not None]`) or a record's entry that may be None.
+
+More operations became fallible in the same way (a shift, a call with `*xs`,
+`int(total / n)`, reading a time, a duration divided by 0). Two things came
+up. The `time` module's values are all Any, and an Any isn't checked for None
+where it leaves; a result that may have failed is a marked Any (`failed_any`),
+which narrowing and `??` drop, as they do an ordinary Any's None. And inside
+a def, `time.parse_time(s) ?? x` gave None: calls of `time`'s, `math`'s and
+`proto`'s functions weren't compiled as operations that catch their failure
+(compiler/ext/none.ray, `_module_call`), so it ended the def.
 
 ## A base for many programs (December 2026)
 
