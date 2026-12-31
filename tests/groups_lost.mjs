@@ -136,7 +136,8 @@ for (const backups of [2, 1]) {
     if (said.code !== 0) bad(`--failover --accept-loss: ${said.text}`);
   }
   text = await about();
-  if (!/ {2}away since .*, others get what it has 8s after/.test(text)) bad(`--servers doesn't say what happens: ${text}`);
+  // (another server may keep the list by now, and not know since when; on a busy machine the 8 s may be over)
+  if (!/ {2}away.*(, others get what it has 8s after|\n[^]*on the way to other servers)/.test(text)) bad(`--servers doesn't say what happens: ${text}`);
   await until(`--backups=${backups}: the others have what server ${gone + 1} had`, settled(left, backups));
   await under.stop();
   await check(`--backups=${backups}, without server ${gone + 1}`, left);

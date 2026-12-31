@@ -25,7 +25,7 @@ pub const FILE = "raisin-cluster"; // beside the program
 const HOLDING = 2000; // ms: how long a request waits for one that leads
 const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
 const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
-const NEAR = 100; // entries
+const NEXT = 10; // entries: a program that lacks no more than these may lead. Requests wait while it does them, on a busy machine 20 ms each
 const LEAP = 1 << 20; // terms, by which one that --failover has lead goes on (cluster/raft.ray)
 const EVERY = 1000; // backups: more than there are servers
 pub const REPLACE_AFTER = 300_000; // ms
@@ -1494,14 +1494,14 @@ pub const Cluster = struct {
                 k.next_lead = gpa.dupe(u8, name) catch return;
             }
             const has = best orelse return;
-            if (has > 0 and has + NEAR >= k.copies.?.now().agreed or clock() > until) return;
+            if (has > 0 and has + NEXT >= k.copies.?.now().agreed or clock() > until) return;
         }
     }
 
     // Could the copy at that address lead at once?
     fn hasAll(k: *Cluster, a: Allocator, address: []const u8) bool {
         const y = question(&k.pool, a, address, k.key, .{ .op = .about }) catch return false;
-        return (y.given orelse return false) + NEAR >= k.copies.?.now().agreed;
+        return (y.given orelse return false) + NEXT >= k.copies.?.now().agreed;
     }
 
     fn setPrefers(k: *Cluster, address: []const u8) void {
