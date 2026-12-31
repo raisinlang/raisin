@@ -129,7 +129,12 @@ pub const Options = struct {
                 return true;
             }
             if (after(x, On.OPTION)) |v| {
-                o.on = std.json.parseFromSliceLeaky(On, a, v, .{}) catch return false;
+                const on = std.json.parseFromSliceLeaky(On, a, v, .{}) catch return false;
+                // (what this process starts isn't to keep them)
+                for ([_]?c.fd_t{ if (on.addr) |y| y.fd else null, if (on.grpc) |y| y.fd else null, on.lock, on.to }) |fd| if (fd) |z| {
+                    _ = c.fcntl(z, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+                };
+                o.on = on;
                 return true;
             }
         }
@@ -1083,6 +1088,9 @@ pub const Serve = struct {
         };
         // (an address in use is found before the program starts)
         const again_ = if (files.env(AGAIN)) |x| std.json.parseFromSliceLeaky(Again, a, x, .{}) catch Again{} else Again{};
+        for ([_]?On.At{ again_.addr, again_.grpc }) |y| if (y) |z| {
+            _ = c.fcntl(z.fd, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+        };
         const on_addr = if (o.on) |x| x.addr else again_.addr;
         const on_grpc = if (o.on) |x| x.grpc else again_.grpc;
         var grpc_name: []const u8 = "";
