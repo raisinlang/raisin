@@ -56,6 +56,22 @@ another row is the one that just arrived.
   matching lines only when it arrives. In any other update, `customer` would be
   None in the block.
 
+### What triggered the update
+
+As today, a block compares with `previous` to see what changed:
+
+```python
+    renamed: customer.name != previous(customer).name
+```
+
+`previous(customer)` is the customer with the same key, as it was before the
+update. `from(order)` in a block doesn’t say it for a stored row, today either:
+it is True whenever the order belongs to the line. An event is None unless it
+came in this update.
+
+To read the customer without following it, leave it out of `on` and look it up
+in the block, as `customer[order.buyer]`.
+
 ## Today
 
 | `on` | What happens |
@@ -107,7 +123,8 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
 3. **The key picks the row** (medium), as described under “Which customer”.
 4. **Stored rows that wait** (large). For stored rows, `on` asks whether they
    belong together, not whether one just arrived. Corrections already work
-   that way. New is that a customer can make the lines of the orders that waited
+   that way. So `from(order)` in `on` is True also when only the customer changed.
+   New is that a customer can make the lines of the orders that waited
    for it, found by an index on `order.buyer`.
 5. **`**row`** (small to medium). It is useful without the others.
 
