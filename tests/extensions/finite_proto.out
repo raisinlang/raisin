@@ -1,0 +1,12 @@
+None None sw.p3.Scalars(d=+inf, f=nan)
+None d: inf
+f: nan
+ sw.p3.Scalars(d=-inf)
+[1.5, None, 2.5] None sw.p3.Repeats(ds=[1.5, -inf, 2.5])
+None sw.p3.Maps(s2d={1: nan})
+%tick_error = []
+%tick = 1
+%narrow_error = []
+%narrow = 0.5
+%wide_error = []
+%wide = "too large"

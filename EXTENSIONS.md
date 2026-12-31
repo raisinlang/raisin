@@ -87,7 +87,7 @@ the same type and with the same repr, for every value repr writes as a
 literal. Python has no such builtin (`ast.literal_eval` comes close).
 
 - Values: None, True, False; ints (any size, with a sign); floats as
-  repr writes them, `+inf`, `-inf` and `nan` included; strings and bytes
+  repr writes them (with `--starlarkcompat` also `+inf`, `-inf` and `nan`); strings and bytes
   with repr's escapes (`\n`, `\t`, `\"`, `\\`, `\xNN`, `\uXXXX`,
   `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
   writes a string that isn't valid UTF-8), in double or single quotes;
@@ -114,14 +114,48 @@ does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
 - Floats are added exactly and the total is rounded once, as Python's
   `math.fsum` does, so it doesn't depend on their order: `sum([0.1] * 10)` is
   `1.0`, and `sum([1e16, 1.0, -1e16])` is `1.0` (with `+` in a loop, `0.0`).
-  With an inf or a nan, or a total too large for a float, the total is what
-  `+` makes of them. Ints are added as they are: they are exact anyway.
+  A total too large for a float is None ("Floats are finite"). Ints are added as they are: they are exact anyway.
   So is a running total in a relation, `total: c.total + o.price` ("Rows and
   events").
 - To the type checker the numbers and start are of one type. `sum([])` is
   the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
 - Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
   tests/extensions/sum.ray, tests/types/err_sum.ray.
+
+## Floats are finite
+
+A float is always a number: there is no infinity and no NaN. What would be one
+fails, and so is None where a failure is ("Contagious None"):
+
+- a division by 0: `x / 0`, as `x // 0` and `x % 0`;
+- a result too large for a float: `1e308 * 10`, `sum([1e308, 1e308])`;
+- a `math` function of a number that it has no value for: `math.sqrt(-1)`,
+  `math.log(0)`, `math.acos(2)`; or whose value is too large, `math.exp(1000)`;
+- a text that says so: `float("inf")`, `float("nan")`, `unrepr("inf")`, as
+  `float("zz")`.
+
+So `x == x`, `x - x == 0` and `x * 0 == 0` hold for every float, any two floats
+compare, `int(x)`, `math.floor(x)` and `math.ceil(x)` can't fail, and every
+float can be written as JSON.
+
+- In the type: `/` is `float | None`, unless the divisor is known not to be 0,
+  and so are the `math` functions with numbers that they have no value for,
+  unless the argument is known not to be one ("Facts about numbers"). A result
+  too large isn't in the type (as an int too large to be a float isn't), since
+  that would make every `*` and `+` of floats a `float | None`.
+- A protobuf message may hold an infinity or NaN that its sender put there: it
+  keeps it, and its text and bytes have it, but the program reads None
+  (`m.price`, an element of a repeated field, a map's value), although the
+  field's type is `float`. A number too large for a field of proto type `float`
+  is an error.
+- With `--starlarkcompat`, floats are starlark-go's: `x / 0` is an error, and
+  infinities and NaN exist.
+- Code: lib/runtime.ray (`rt_finite`; `rt_add_fin` and the others that end so are a
+  program's operators, `rt_add` and `rt_div_ieee` those of the prelude, whose
+  own code computes with infinities), compiler/codegen.ray (`arith_fn`),
+  lib/math.ray and lib/prelude.ray (`_finite`), lib/proto.ray
+  (`_pr_to_value1`), typecheck/infer.ray (`_fallible_op`, `_fallible_math`).
+  Tests: tests/extensions/finite.ray, finite_proto.ray, tests/types/fallible_more.ray.
 
 ## cast()
 
@@ -1143,7 +1177,7 @@ diagnostics.
     - `on` is made of `from`s and tests of the row (`from(order) and
       order.qty > 0`), and doesn't read the member;
     - the correction doesn't change the member's ids, nor, where `on` names several relations, its first row,
-      nor takes its last row of a relation; and no total is an inf or a nan. The program remembers, for
+      nor takes its last row of a relation; and no total is too large for a float. The program remembers, for
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
@@ -1154,8 +1188,7 @@ diagnostics.
     What a row adds is worked out first, as written (`order.qty * rate`), and
     then added exactly. The exact totals are kept beside the members
     (`x~exact[]`), in snapshots and saved states too; where one is missing,
-    or no longer fits the field, it starts again from the field's value. A
-    total with an inf or a nan is added with `+`. (So a program's totals may
+    or no longer fits the field, it starts again from the field's value. (So a program's totals may
     differ in their last digit from what an older raisin made of them, and
     from what it sent then.)
   - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`, `_exactly`; at run
@@ -3887,26 +3920,21 @@ types (but see None below) and no classes; types are structural.
   (not written out), `bytes` of anything but a string, `int` by a base not
   written out, `%` formatting with a format written out of values whose
   types aren't known (a `%d`'s value not known yet must be a number,
-  `(int, float)`), `//` and a number's `%` (and `//=`, `%=`) by a divisor
+  `(int, float)`), `/`, `//` and a number's `%` (and `/=`, `//=`, `%=`) by a divisor
   not known to be other than 0 (see "Facts about numbers"),
   `.startswith` and `.endswith` by a prefix whose type
   isn't known, a call with `*xs` or `**d` of a function that doesn't take any
   arguments (it may not take those), a shift by a count not known to be at
-  least 0 (and below 512, for `<<`), `int`, `math.floor` and `math.ceil` of
-  arithmetic with a `/` in it by what may be 0 (`int(total / n)`),
+  least 0 (and below 512, for `<<`), `math.sqrt`, `math.log`, `math.pow`,
+  `math.acos` and others of a number that they may have no value for ("Floats
+  are finite"),
   `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
-  `location` with a text not written out, a duration divided by what may be 0
-  (`time.second / n`), `read_file`, `getattr` without a default, `min` and `max`
+  `location` with a text not written out, `read_file`, `getattr` without a default, `min` and `max`
   of one sequence that may be empty, and `fail`. So
   `def f(xs, i): return xs[i]` is `-> V | None`, and so is what calls it.
-  And `(1 // n) ?? 0` is an int, whatever `n` is. Not in the type, though
-  it fails at run time: `int` (or `math.floor`, `math.ceil`) of an infinity
-  or nan that isn't divided right there (`r = total / n`, then `int(r)`). `/` of numbers doesn't fail: it
-  gives `+inf`, `-inf` or `nan` for a division by 0 (`rt_div_ieee`; with
-  `--starlarkcompat` it fails, as Starlark's does), and `math` functions
-  `nan` or an infinity for a domain error (`math.sqrt(-1)`).
+  And `(1 // n) ?? 0` is an int, whatever `n` is.
   What is written out is checked instead, as a type error, since it fails
-  whatever the values are: `int("zz")`, `int("12", 2)`, `float("1e")`,
+  whatever the values are: `int("zz")`, `int("12", 2)`, `float("1e")`, `float("inf")`,
   `chr(1114112)`, a `.format` whose fields the arguments can't fill or
   that uses what starlark-go's doesn't (`{:d}`, `{a.b}`), a `%` format
   with another number of values than conversions, a value of the wrong
@@ -4119,7 +4147,7 @@ types (but see None below) and no classes; types are structural.
   typecheck/unify.ray; tests: tests/types/leaving.ray,
   err_leaving.ray.)
 - **Facts about numbers** (with contagious None): what the checker knows of
-  a number's value says when `//` and `%` can't fail, nor an index. A
+  a number's value says when `/`, `//` and `%` can't fail, nor `math.sqrt(x)`, nor an index. A
   *fact* is a lower and upper
   bound and whether it is nonzero, for a variable (its fact holds until
   it is assigned), `len(xs)` (until something may change `xs`'s length:
@@ -4140,8 +4168,11 @@ types (but see None below) and no classes; types are structural.
   - computed from such values: `-d`, `abs(d)`, `a + b` and `a - b` where
     the bounds show it (`n + 1` of an `n >= 0`), `a * b` of nonzero ints,
     `max(1, n)`, `min` of positive values, a conditional of two nonzero
-    values; the variable of a loop over `range(1, n)`;
+    values, `math.pi` and `math.e`; the variable of a loop over `range(1, n)`;
   - `len(xs)` after `if xs:` (or `if len(xs) > 0:`).
+  A number is known to be at least 0, for `math.sqrt`, if it is so bounded, or
+  is `x * x`, `abs(x)`, or a sum, product or quotient of such numbers
+  (`math.sqrt(x * x + y * y)`).
   The same facts make an index known to be in range, so not fallible:
   `xs[0]` and `xs[-1]` of a list (or string, tuple, range) after `if
   xs:`, `xs[2]` after `if len(xs) > 2:` (while nothing changes its

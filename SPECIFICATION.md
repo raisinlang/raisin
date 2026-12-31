@@ -1373,21 +1373,20 @@ Unless the program is checked with `--starlarkcompat`:
 - An operation that can fail on values of the right types, depending on
   the data, is *fallible*, and its result is `T | None`. Examples:
   indexing (except a tuple by a literal int, or a sequence by an index
-  known to be in range, below), `//` and `%` by what may be 0, a shift by a
+  known to be in range, below), `/`, `//` and `%` by what may be 0, a shift by a
   count that may be negative or too large, a call with `*xs` or `**d`,
-  `time.parse_time` of a text not written out, `int` and
+  `time.parse_time` of a text not written out, `math.sqrt` of a number that
+  may be negative (and other functions of `math` with numbers they have no
+  value for), `int` and
   `float` of a string, `min` and
   `max` of a sequence that may be empty, `.index`, `.pop` without a
   default, `getattr` without a default, `%` formatting with a format not
   written out, unpacking a list, and `fail`. A `def` that contains one,
   or that unpacks a possibly-None value, returns `T | None`.
-- `/` does not fail. It follows IEEE 754:
-  `x / 0` is `+inf`, `-inf` or `nan`. `int`, `math.floor` and `math.ceil`
-  fail on those. They are fallible where the division is written in their
-  argument and the divisor may be 0 (`int(total / n)`); otherwise they fail at
-  run time, without a None in the type. The functions of `math` give
-  `nan` or an infinity for a domain error (`math.sqrt(-1)`).
-- `//` and `%` (a number's `%`, not formatting), and `//=` and `%=`, are
+- Every float is a finite number: there is no infinity or NaN. What would be
+  one fails. A result too large for a float (`1e308 * 10`) fails too, without
+  a None in the type.
+- `/`, `//` and `%` (a number's `%`, not formatting), and `/=`, `//=` and `%=`, are
   fallible unless the divisor is known not to be 0. It is if it is:
   - a nonzero number written out, or a module constant: a variable
     assigned once at the top level, from numbers written out and other
@@ -1497,8 +1496,8 @@ These are added to Starlark's built-ins:
 | name | description |
 | --- | --- |
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
-| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program (or a `.proto` file of its descriptor set) creates. The result is new and not frozen. Anything else is an error. |
-| `sum(x, start = 0)` | The numbers of iterable `x`, ints or floats, added to `start`; floats exactly, rounded once (as Python's `math.fsum`). A None among them is the result. `sum([])` is the int 0. |
+| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (with `--starlarkcompat` also `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program (or a `.proto` file of its descriptor set) creates. The result is new and not frozen. Anything else is an error. |
+| `sum(x, start = 0)` | The numbers of iterable `x`, ints or floats, added to `start`; floats exactly, rounded once (as Python's `math.fsum`), None if too large for a float. A None among them is the result. `sum([])` is the int 0. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
 | `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). A reactive definition can't read one (see [Static types](#static-types)). |
 | `argv` | The program's command-line arguments. |
