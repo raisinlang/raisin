@@ -1045,10 +1045,10 @@ def _checks(tag):
         options = None
     return {
         "required": type(_attr(tag, "required")) != "NoneType" and t != "checkbox",
-        "min": num("min") if t in ("number", "range") else None,
-        "max": num("max") if t in ("number", "range") else None,
-        "minlength": num("minlength"),
-        "maxlength": num("maxlength"),
+        "min": (num("min") ?? None) if t in ("number", "range") else None,
+        "max": (num("max") ?? None) if t in ("number", "range") else None,
+        "minlength": num("minlength") ?? None,
+        "maxlength": num("maxlength") ?? None,
         "type": t if t in ("email", "url") else None,
         "options": options,
         # (how the input asks for it, for the admin's form: None for text)
@@ -1138,12 +1138,12 @@ def _loosest(a, b):
     form would let through is let through)."""
     return {
         "required": a["required"] and b["required"],
-        "min": _least(a["min"], b["min"]),
-        "max": _most(a["max"], b["max"]),
-        "minlength": _least(a["minlength"], b["minlength"]),
-        "maxlength": _most(a["maxlength"], b["maxlength"]),
+        "min": _least(a["min"], b["min"]) ?? None,
+        "max": _most(a["max"], b["max"]) ?? None,
+        "minlength": _least(a["minlength"], b["minlength"]) ?? None,
+        "maxlength": _most(a["maxlength"], b["maxlength"]) ?? None,
         "type": a["type"] if _same(a["type"], b["type"]) else None,
-        "options": _either(a["options"], b["options"]),
+        "options": _either(a["options"], b["options"]) ?? None,
         "widget": a["widget"] if _same(a["widget"], b["widget"]) else None,
     }
 
@@ -1347,7 +1347,7 @@ def form_types(files):
                         fname, _a(x["kind"]), _a(kinds[fname]), file, p[0], target)))
                 else:
                     optional[fname] = optional[fname] or x["optional"]
-                    checks[fname] = _loosest(checks[fname], x["checks"])
+                    checks[fname] = _loosest(checks[fname], x["checks"]) ?? None
         for f in forms:
             if not f["edits"]:
                 for fname in order:

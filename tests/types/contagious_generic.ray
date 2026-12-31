@@ -15,7 +15,7 @@ def n_ones(xs):
         n += 1 if (x == 1) ?? False else 0
     return n
 def use(d, k):
-    return n_ones([d.get(k)])
+    return n_ones([d.get(k) ?? None])
 def use_ok(xs):
     return n_ones([1, 2])
 def n_true(xs):
@@ -29,21 +29,21 @@ def use_true(d, k):
 def later(xs):
     return sorted(xs)
 def use_later(d, k):
-    return later([d.get(k)])
+    return later([d.get(k) ?? None])
 def same(a, b):
     return a == b
 def use_same(d, k):
-    return same([d.get(k)], [1])
+    return same([d.get(k) ?? None], [1])
 def ident(x):
     return x
 def use_ident(d, k):
-    return ident([d.get(k)])
+    return ident([d.get(k) ?? None])
 def through(xs):
     return n_ones(xs)
 def use_through(d, k):
-    return through([d.get(k)])
+    return through([d.get(k) ?? None])
 def count(xs):
     return len(xs)
 def use_count(d, k):
-    return count([d.get(k)])
+    return count([d.get(k) ?? None])
 tick : 1

@@ -26,7 +26,7 @@ def either(a, b):
     return a + [x for x in b if x not in a]
 
 def both(r, s):
-    return {"options": either(r["options"], s["options"])}
+    return {"options": either(r["options"], s["options"]) ?? None}
 
 def uses():
     return both({"options": None}, {"options": ["a"]}), both({"options": ["b"]}, {"options": ["a"]})

@@ -6,11 +6,11 @@
 # is checked on the argument without its Nones. Builtins that only copy,
 # count or show the elements (list, len, str, zip...) don't.
 def srt(d, k):
-    return sorted([1, d.get(k)])
+    return sorted([1, d.get(k) ?? None])
 def srt_ok(xs):
     return sorted(xs)
 def srt_tuples(d, k):
-    return sorted([(1, d.get(k))])
+    return sorted([(1, d.get(k) ?? None)])
 def srt_key(xs, d):
     return sorted(xs, key = lambda x: d.get(x))
 def by_text(x):
@@ -18,36 +18,36 @@ def by_text(x):
 def srt_key_elems(d, k):
     # (with a key that takes a None, what is compared is what the key
     # gives: a None among the elements is sorted as the key says)
-    return sorted([1, d.get(k)], key = by_text)
+    return sorted([1, d.get(k) ?? None], key = by_text)
 def srt_key_strict(d, k):
     # (a key that doesn't take one: the None is compared, as without a key)
-    return sorted([1, d.get(k)], key = lambda x: -x)
+    return sorted([1, d.get(k) ?? None], key = lambda x: -x)
 def srt_key_inside(d, k):
     return sorted([1, 2], key = lambda x: (x, d.get(k)))
 def mx(d, k):
-    return max([1, d.get(k)])
+    return max([1, d.get(k) ?? None])
 def mx_one(xs):
     return max(xs)
 def mx_two(a, b):
     return max(a, b)
 def mx_args(d, k):
-    return max(1, d.get(k))
+    return max(1, d.get(k)) ?? None
 def joined(d, k):
-    return ",".join(["a", d.get(k)])
+    return ",".join(["a", d.get(k) ?? None])
 def joined_ok(ss):
     return ",".join(ss)
 def pairs(d, k):
-    return dict([("a", 1), d.get(k)])
+    return dict([("a", 1), d.get(k) ?? None])
 def fmt(d, k):
     return ("%d items" % (d.get(k),)) ?? None
 def fmt_s(d, k):
     return "%s and %r" % (d.get(k), 1)
 def fmt_key(d, k):
-    return ("%(sum)d" % {"sum": d.get(k)}) ?? None
+    return ("%(sum)d" % {"sum": d.get(k) ?? None}) ?? None
 def fmt_ok(n):
     return "%d" % (n,)
 def starts(s, d, k):
     return s.startswith(("a", d.get(k)))
 def length(d, k):
-    return len([d.get(k)])
+    return len([d.get(k) ?? None])
 tick : 1

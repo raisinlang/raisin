@@ -71,7 +71,7 @@ def once_errors(stmts, implicit):
             errors.append((pos, "unique is for an input relation, which keeps its events: " + n + " is a lone variable"))
             continue
         uses = []
-        for part in [d["value"], d.get("on_expr")]:
+        for part in [d["value"], d.get("on_expr") ?? None]:
             free_names(part, {}, uses)
         names = [plain_name(_text(u["id"])) for u in uses]  # (x, for previous(x))
         reads = sorted({m: True for m in names if m != n and m in known})

@@ -14,6 +14,15 @@ def local[T, U: Sized](d: dict[T, U], k: T) -> int:
     n: int | None
 def stored[T](d: dict[T, int], k: T) -> dict[str, int]:
     xs: list[int]
+def stored_none(d: dict[str, Any], k: str, x: Any) -> dict[str, Any | None]:
+    opt: dict[str, int | None]
+    row: struct[a: None, b: Any, c: int | None, d: Any | None]
+    xs: list[Any | None]
+    n: Any | None
+def find[T: NoneFree](k: T) -> T | None
+def tested[T](d: dict[T, int], k: T) -> list[int]:
+    n: int | None
+def both[T, U](d: dict[T, U], k: T) -> tuple[U | None, int]
 def div[T: FloorDiv[U, V], U, V](x: T, y: U) -> V | None
 def nth[T: GetItem[U, V], U, V](xs: T, i: U) -> V | None
 def either[T: FloorDiv[U, int], U, V: PassesNone](x: T, y: U, c: V) -> int | None
