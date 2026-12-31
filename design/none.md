@@ -274,6 +274,7 @@ What is left to build, about medium in all. A step is taken out once it is done.
    - a comparison with a None inside, `(1, v) == (1, 2)`, or with a value that is only ever
      None
    - `s.startswith(v)` and `h(**v)`
+   - the None in a reactive definition such as `limit: n if n > 0 else None`
    - `if o < 3.5:` in a function that is given a None
      ([issue 389](https://github.com/raisinlang/raisin/issues/389))
 8. **Docs:** SPECIFICATION.md (“Operations on None”), EXTENSIONS.md (“Contagious None”) and
