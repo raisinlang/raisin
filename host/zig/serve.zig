@@ -1940,7 +1940,7 @@ pub const Serve = struct {
         try argv.appendSlice(a, if (native) &.{ make_, journal } else &.{ "serve", make_, journal, try with(a, "--templates=", n.templates) });
         for (o.run.items) |y| for ([_][]const u8{ "--release", "--replay", "--forms", "--descriptor_set", "--journal", "--savestate", "--mode" }) |z| {
             if (starts(u8, y, z)) break;
-        } else try argv.append(a, if (after(y, "--keys=")) |v| try with(a, groups.GROUP, v) else y);
+        } else try argv.append(a, if (after(y, "--keys=")) |v| try std.fmt.allocPrint(a, "{s}{d}:{s}", .{ groups.GROUP, o.among.group, v }) else y);
         if (!native and n.descriptor.len > 0) try argv.append(a, try with(a, "--descriptor_set=", n.descriptor));
         const mode = if (u.mode.len > 0) u.mode else o.mode;
         if (mode.len > 0) try argv.append(a, try with(a, "--mode=", mode));
