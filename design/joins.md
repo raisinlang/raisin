@@ -38,11 +38,6 @@ wherever `on` is True.** If there is no such customer, the comparison is None, s
 
 The type checker knows from the `on` whether `customer` can be None in the block.
 
-Lone variables already treat a missing row this way. `last: order.qty` is None
-until the first order comes, by design, where a None from `d.get(k)` is refused
-([“Transactions and errors”](../SPECIFICATION.md#transactions-and-errors), “explicit”). In both, a definition may
-wait for a row that it follows.
-
 Any other None in `on` stays an error, as today: a field that is None in a row
 that is there, a lone variable without a value, or a lookup such as
 `customer[order.buyer]` that finds nothing (`on` doesn’t follow a lookup, so it
@@ -61,6 +56,34 @@ Joins combine. Here a line needs its customer, but not its product:
 ```python
 a line on (from(order) or product.sku == order.sku) and customer.customer_id == order.buyer:
 ```
+
+## Where a None may stand
+
+**The None of a missing row may stand where the value is worked out again once the
+row comes, but not where it is stored as data.**
+
+| | |
+| --- | --- |
+| `last: order.qty`, a lone variable | May stand: it is worked out again when an order comes |
+| `look: order[k].qty`, a lookup in one | May stand: it is worked out again when that order comes |
+| `on` | May stand for a row that `on` names, which it follows, but not for a lookup, which it doesn’t: the None would mean “never” |
+| `c: customer.cid`, a field of a row | May not stand: the row is data. It needs a `??`, unless `on` guarantees the customer |
+
+The first two are so today ([“Transactions and
+errors”](../SPECIFICATION.md#transactions-and-errors), “explicit”). A field is
+refused today too, but only when running: the type checker takes a row that is
+read to be there. That would become a type error. A lookup in a field stays as it
+is, since `name: customer[order.buyer].name` is how a program says that an order
+without its customer is refused.
+
+Today breaks the rule in these places:
+
+- **A lone variable with a trigger**, `look from(k): order[k].qty`, keeps the None,
+  though only `k` works it out again. It should be refused without a `??`.
+- **A list or struct in a field**, `n: [order.qty, 1]`, is stored as `[None, 1]`,
+  and typed `list[int]`. It should be a type error, as `[d.get(k), 1]` is.
+- **A def with an `if`**, `box: size(order.qty)`, can end the program at startup,
+  where every relation is empty. It should be a type error.
 
 ## Which customer
 
@@ -176,7 +199,10 @@ Field templates (`*f: order.f`) stay, for choosing or changing fields.
    that way. So `from(order)` in `on` is True also when only the customer changed.
    New is that a customer can make the lines of the orders that waited
    for it, found by an index on `order.buyer`.
-5. **`**row`** (small to medium). It is useful without the others.
+5. **A missing row in a block** (small), as under “Where a None may stand”. In a
+   trial, 22 fields in 14 programs of this repository needed a `??`, and 4 other
+   places in 3.
+6. **`**row`** (small to medium). It is useful without the others.
 
 ## To check when building
 
