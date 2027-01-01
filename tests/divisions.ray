@@ -30,6 +30,11 @@ def reports(state, half = {}, changing = False, without = []):
 def half(of, only = "", check = False, spreads = False):
     return {"of": of, "goes": ["x"], "stays": [], "only": only, "named": 0, "spreads": spreads, "check": check, "at": 77, "when": 7, "change": None, "judged": None}
 
+def caught(state, has):
+    """... with a division that is level, when those of the new half's copies have caught up."""
+    r = reports(state, {"4": "level 77"})
+    return r | {"a": r["a"] | {"has": r["a"]["has"] | {"4": has}}}
+
 def settled(state, heard, n = 50):
     """The list once it doesn't change any more, with what the servers say all along."""
     for _ in range(n):
@@ -69,6 +74,23 @@ def main():
     same("going", (going["divisions"][0]["going"], going["divisions"][0]["done"]), (True, False))
     done = settled(going, reports(state, {"4": "divided 77"}))
     same("done", (done["divisions"][0]["done"], len(done["groups"])), (True, 4))
+
+    # with two backups: once all of the new half's copies have caught up. The one that is only to keep the old group's journal may run the
+    # program too (its keeps aren't said), as the one that is to run it lags
+    three = dict(was, backups = 2, groups = [{"copies": g, "founded": True} for g in [["a", "b", "c"], ["b", "c", "a"], ["c", "a", "b"]]])
+    divided, _ = asked_list(three, reports(three), "divide", "", 0, half = half(1))
+    same("who gets it, with two backups", divided["groups"][3]["copies"], ["a", "b", "c"])
+    busy = dict(three, groups = [{"copies": g, "founded": True} for g in [["b", "a", "c"], ["c", "b", "a"], ["b", "c", "a"], ["c", "b", "a"]]])
+    same("who runs its program", asked_list(busy, reports(busy), "divide", "", 0, half = half(1))[0]["groups"][4]["copies"], ["a", "c", "b"])
+    same("two of three", settled(divided, caught(divided, ["a", "c"]))["divisions"][0]["going"], False)
+    same("all three", settled(divided, caught(divided, ["a", "b", "c"]))["divisions"][0]["going"], True)
+    led = caught(divided, ["a", "b", "c"])
+    led = led | {"a": led["a"] | {"has": {n: has for n, has in led["a"]["has"].items() if n != "1"}}, "b": led["b"] | {"has": led["b"]["has"] | {"1": ["b", "a", "c"]}}}
+    same("another leads the group yet", settled(divided, led)["divisions"][0]["going"], False)
+    lacks = caught(divided, ["a", "b", "c"])
+    lacks = lacks | {"a": lacks["a"] | {"has": lacks["a"]["has"] | {"1": ["a", "b"]}}}
+    same("the group lacks a copy", settled(divided, lacks)["divisions"][0]["going"], False)
+    same("a server is away", settled(divided, {n: r for n, r in caught(divided, ["a", "b", "c"]).items() if n != "b"})["divisions"][0]["going"], False)
 
     # until then it can be called off
     off = settled(state, reports(state, {"4": "undivided 77 whose is a row?"}))
