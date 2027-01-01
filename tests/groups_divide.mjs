@@ -16,7 +16,7 @@ import { Server, enter, symbols, trade, raisin, serve } from "./groups/exchange.
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const top = "out/groups_divide";
-rmSync(process.argv[2] ? `${top}/${process.argv[2]}` : top, { recursive: true, force: true });
+rmSync(process.argv[2] ? `${top}/${process.argv[2]}` : top, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // (one that ran just before may still be ending)
 const base = Number(process.env.GROUPS_DIVIDE_PORT ?? 19300);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const began = Date.now();

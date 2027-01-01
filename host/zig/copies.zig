@@ -120,6 +120,9 @@ const Event = union(enum) {
     ask: struct { what: Ask, name: []const u8, n: u32 },
 };
 
+/// How many plans this process has had, of any group.
+var plans: std.atomic.Value(u64) = .init(0);
+
 const Role = enum { follower, candidate, leader };
 
 pub const Copies = struct {
@@ -233,13 +236,13 @@ pub const Copies = struct {
         return out;
     }
 
-    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, last_term: u64, base: u64, least: u64 };
+    pub const Now = struct { role: Role, leader: []const u8, agreed: u64, first: u64, term: u64, last: u64, last_term: u64, base: u64, least: u64, plans: u64 };
 
     /// leader: in memory that stays.
     pub fn now(x: *Copies) Now {
         x.mutex.lockUncancelable(files.io);
         defer x.mutex.unlock(files.io);
-        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .last_term = if (x.log.entries.getLastOrNull()) |e| e.term else x.log.base.term, .base = x.log.base.n, .least = x.least };
+        return .{ .role = x.role, .leader = x.leader, .agreed = x.agreed, .first = x.first, .term = x.term, .last = x.log.last(), .last_term = if (x.log.entries.getLastOrNull()) |e| e.term else x.log.base.term, .base = x.log.base.n, .least = x.least, .plans = plans.load(.acquire) };
     }
 
     /// Returns once one of the copies leads, or after ms; whether one does.
@@ -256,6 +259,7 @@ pub const Copies = struct {
     // What the log's last plan is, after a change of the log (with mutex).
     fn planned(x: *Copies) void {
         x.replanned = true;
+        defer _ = plans.fetchAdd(1, .release);
         var i = x.log.entries.items.len;
         x.plan = while (i > 0) : (i -= 1) {
             if (x.log.entries.items[i - 1].kind == .members) break x.log.entries.items[i - 1].text;
