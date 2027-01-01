@@ -5,6 +5,8 @@
 #   give a Place_response:       what bin/raisin serve sends as the message that
 #       ...                      method Place answers with (--descriptor_set)
 #   give open_count : ...        what a page shows as $open_count (--form)
+#   give a circle:               a shape that the web REPL draws (--shapes)
+#       r: 45
 #   give def orders_of(who):     a component that a page asks,
 #       return: ...              $for="orders_of(query.who).rows"
 #
@@ -24,6 +26,7 @@ load("../compiler/ext/ask.ray", "is_asked", "why_not")
 load("../compiler/ext/files.ray", "files_written", "grpc_given")
 load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
+load("shapes.ray", "NEEDED", "SHAPES")
 load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name", "without_inf")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
@@ -80,9 +83,13 @@ def check_gives(st, scope, stmts, gives, comps, path):
             continue
         name = _str(s["name"])
         b = scope["vars"].get(name)
-        if type(b) == "NoneType" or b["kind"] not in ("relation", "var") or b["pos"] != s["pos"]:
+        if type(b) == "NoneType" or b["kind"] not in ("relation", "var"):
             continue
         at = {"file": path, "pos": s["pos"], "role": ""}
+        if st["shapes"] and name in SHAPES and _check_shape(st, b, s, name, at, len([n for n in defined if n == name]) > 1):
+            continue
+        if b["pos"] != s["pos"]:
+            continue
         mine = [r for r in reads if r["path"][0] == name and type(r["call"]) == "NoneType"]
         if name in files and not _misspelt(st, name, reads, defined):
             _check_file(st, b["kind"] == "var", b["type"], name, at)
@@ -94,6 +101,47 @@ def check_gives(st, scope, stmts, gives, comps, path):
             _check_message(st, b, s, role, at, mine)
         for r in mine:
             _check_read(st, b, name, r, at)
+
+# ---- shapes
+
+def _check_shape(st, b, s, name, at, again):
+    """The fields of a shape that a page draws (shapes.ray) are those that it
+    may have, of their types. False if it is none: a lone variable that holds
+    something else than a struct. again: has a session defined it more than
+    once? (Then its type has the fields of all.)"""
+    t = _plain(st, b["type"])
+    if t["kind"] != "trec":
+        return b["kind"] == "relation"
+    shape = an(name) + " " + name
+    fields = SHAPES[name]
+    own = _written(s["value"])
+    apart = {"id": True, "del": True}
+    apart.update({f: True for f, a in own.items() if "idfield" in a})
+    for m in st["modules"].values():
+        _fields_read(m["stmts"], apart)
+    have = {label_name(it["label"]): it["type"] for it in flatten(t["row"]) if it["kind"] == "tf" and (not again or label_name(it["label"]) in own)}
+    near = ""
+    for f, typ in have.items():
+        here = {"file": at["file"], "pos": own[f]["pos"], "role": ""} if f in own else at
+        if f in fields:
+            if not _holds(st, typ, fields[f]):
+                want = "a number" if "int" in fields[f] else "a str"
+                report(st, here, name + "." + f + " is " + show(typ) + ", and " + shape + "'s is " + want)
+        elif f not in apart:
+            meant = hint(f, [n for n in fields if n not in have])
+            near += meant
+            report(st, here, name + "." + f + " isn't drawn: " + shape + " has no such field" + meant + ", and nothing reads it")
+    if len([it for it in flatten(t["row"]) if it["kind"] != "tf"]) == 0:
+        for f in NEEDED[name]:
+            if f not in have and "'" + f + "'" not in near:
+                report(st, at, name + " leaves out " + f + ", without which " + shape + " isn't seen")
+    return True
+
+def _holds(st, typ, types):
+    """May a value of type typ be of one of types (names), as far as is known?"""
+    t = _plain(st, typ)
+    shown = show(t)  # (a literal's type is a variable, which shows as what it holds)
+    return shown in types or _unsure(t) and shown not in _TEXTS or is_con(t, "None")
 
 # ---- files
 
@@ -444,13 +492,17 @@ def _is_text(t):
 # ---- completion
 
 def give_names(st):
-    """What a definition after `give` can be for, of the services: for
-    each name, a line of it, and one for each of its message's fields: the
+    """What a definition after `give` can be for, of the services and the
+    shapes: for each name, a line of it, and one for each of its message's fields: the
     name, the field and its type, with tabs."""
     pool = st["pb"]
-    if type(pool) == "NoneType":
-        return []
     out = []
+    if st["shapes"]:
+        for name, fields in SHAPES.items():
+            out.append(name)
+            out += [name + "\t" + f + "\t" + " | ".join(types) for f, types in fields.items()]
+    if type(pool) == "NoneType":
+        return out
     for name in sorted(_grpc_names(pool)):
         role = grpc_role(pool, name)
         if type(role) == "NoneType":

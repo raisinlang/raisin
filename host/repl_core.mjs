@@ -93,6 +93,8 @@ export class Session {
   journal() { return this.call("journal"); }
   /** The state of its program (compiler/ext/reactive.ray, "snapshots"). */
   state() { return this.call("state"); }
+  /** What it gives to draw (web pages only): an SVG document, or "" (session/drawing.ray). */
+  drawing() { return this.call("drawing"); }
   diagnose(line) { return this.call("diagnose", line); }
   /** Completions at cursor: {from, to, items: [{name, detail}]}, each to replace text[from:to]. */
   complete(text, cursor = text.length, at = null) {

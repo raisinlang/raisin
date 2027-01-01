@@ -1,0 +1,56 @@
+# typecheck/shapes.ray — what `give a circle:` may hold in the web REPL, which
+# draws it with ThorVG (EXTENSIONS.md, "Drawing in the web REPL").
+#
+# The shapes are SVG Tiny's, and the fields of each those of its attributes that
+# ThorVG's SVG loader reads (src/modules/svg/tvgSvgLoader.cpp of ThorVG 1.1.4:
+# _attrParseCircleNode, ..., and styleTags), with _ for -. ThorVG ignores any
+# other. The type checker (gives.ray) and the session (session/drawing.ray)
+# share this.
+
+_NUMBERS = ["int", "float"]
+_TEXT = ["str"]
+
+# what each shape may have
+_STYLE = {
+    "fill": _TEXT,
+    "fill_opacity": _NUMBERS,
+    "fill_rule": _TEXT,
+    "stroke": _TEXT,
+    "stroke_width": _NUMBERS,
+    "stroke_opacity": _NUMBERS,
+    "stroke_linecap": _TEXT,
+    "stroke_linejoin": _TEXT,
+    "stroke_miterlimit": _NUMBERS,
+    "stroke_dasharray": _TEXT,
+    "stroke_dashoffset": _NUMBERS,
+    "opacity": _NUMBERS,
+    "transform": _TEXT,
+}
+
+def _shape(numbers, texts = []):
+    fields = {f: _NUMBERS for f in numbers}
+    fields.update({f: _TEXT for f in texts})
+    fields.update(_STYLE)
+    return fields
+
+# shape -> {field: the types it may have}
+SHAPES = {
+    "circle": _shape(["cx", "cy", "r"]),
+    "ellipse": _shape(["cx", "cy", "rx", "ry"]),
+    "rect": _shape(["x", "y", "width", "height", "rx", "ry"]),
+    "line": _shape(["x1", "y1", "x2", "y2"]),
+    "polyline": _shape([], ["points"]),
+    "polygon": _shape([], ["points"]),
+    "path": _shape([], ["d"]),
+}
+
+# those without which nothing of it is seen
+NEEDED = {
+    "circle": ["r"],
+    "ellipse": ["rx", "ry"],
+    "rect": ["width", "height"],
+    "line": [],
+    "polyline": ["points"],
+    "polygon": ["points"],
+    "path": ["d"],
+}

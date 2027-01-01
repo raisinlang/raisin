@@ -6,6 +6,8 @@ file of this repository, to read, run and change:
 - [README.md](https://raisinlang.github.io/raisin/README.md),
   [ON.md](https://raisinlang.github.io/raisin/ON.md): Markdown is rendered,
   with each block of code in a text box, which **Run** (or Ctrl+Enter) runs.
+  The shapes that it gives are drawn
+  ([Drawing in the web REPL](https://raisinlang.github.io/raisin/EXTENSIONS.md#drawing-in-the-web-repl)).
   It then has a prompt to go on from, as in the REPL. All code is taken for
   Raisin, but for blocks marked `text`. **source** shows the file as text.
 - [tests/cast_test.ray](https://raisinlang.github.io/raisin/tests/cast_test.ray):
@@ -137,5 +139,5 @@ this page has a token: DOMPurify lets only harmless HTML through.
                      browser_test.mjs: the built site in Chromium, with a
                      fake GitHub (needs Playwright; test.sh doesn't run it)
 
-Shared with the REPL: `web/text_field.js` (typing, completion),
+Shared with the REPL: `web/text_field.js` (typing, completion), `web/drawing.js` (shapes),
 `web/theme.css`, `web/repl_worker.js` and all of `web/github/`.

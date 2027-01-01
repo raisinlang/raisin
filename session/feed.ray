@@ -3,6 +3,7 @@
 # (compiler/ext/reactive.ray, "\0changes").
 
 load("../system/host.ray", "json_decode")
+load("drawing.ray", "shape_of_still")
 load("text.ray", "digits_end", "is_name", "starts_name", "word_end")
 
 # The start of the line that says where the None of an error started, which
@@ -127,7 +128,7 @@ def _why_of(name):
 def shown_values(lines):
     """The values that a snapshot holds, as they are shown: a relation's
     errors (x_error) only if it has some."""
-    return [l for l in lines if _why_of(l[:word_end(l, 0)]) == "" and not l.endswith("_error = []")]
+    return [l for l in lines if _why_of(l[:word_end(l, 0)]) == "" and shape_of_still(l[:word_end(l, 0)]) == "" and not l.endswith("_error = []")]
 
 def why_comment(rest, inputs):
     """"# x.field was None: <why>, <where>" for a WHY line's rest ("x.field\\t"

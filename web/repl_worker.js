@@ -33,6 +33,8 @@
 // if the session kept it, else null; src: that input as the session holds
 // it, else null; refused: the number of the input it completed, if the
 // session refused it, else null),
+// {type: "draw", svg} when what the session gives to draw changes (Session.drawing;
+// "": nothing),
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
@@ -70,6 +72,14 @@ const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 let inRepo = null; // reads the repository's files (repo_reader.js), if a file is open
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
+let drawn = "";
+function draw() {
+  let svg = "";
+  try {
+    svg = session?.drawing() ?? "";
+  } catch {}
+  if (svg !== drawn) post({ type: "draw", svg: (drawn = svg) });
+}
 
 async function compiled(name, response) {
   const res = await response;
@@ -150,12 +160,15 @@ async function init(flags, journal, schema, file, tools) {
   } else if (file) {
     let r;
     try {
+      // (shapes are checked first: start in session/session.ray)
+      if (file.inputs.some((c) => /^give\s/m.test(c.src ?? ""))) await checkerThere;
       r = session.start(file.inputs);
     } catch (e) {
       r = { ok: false, error: `${e.message}\n` };
     }
     post({ type: "started", error: r.ok ? null : r.error, transcript: r.transcript ?? [] });
   }
+  draw();
   post({ type: "ready" });
   await checkerThere;
 }
@@ -194,6 +207,7 @@ onmessage = ({ data: m }) => {
       } catch (e) {
         r = { ok: false, error: `internal error: ${e.stack || e}\n` };
       }
+      draw();
       post({ type: "edited", num: m.num, ...r });
     });
   }
@@ -205,6 +219,7 @@ onmessage = ({ data: m }) => {
       } catch (e) {
         r = { ok: false, error: `internal error: ${e.stack || e}\n` };
       }
+      draw();
       post({ type: "edited", num: m.num, key: m.key, ...r });
     });
   }
@@ -240,6 +255,7 @@ onmessage = ({ data: m }) => {
         const stack = e.stack && !e.stack.includes(e.message) ? `${e}\n${e.stack}` : e.stack || e;
         post({ type: "err", text: `internal error: ${stack}\n` });
       }
+      if (r !== "more") draw();
       if (r === "quit") post({ type: "out", text: "(nothing to quit in a web page: .reset starts over)\n" });
       const now = session?.status;
       const accepted = r !== "more" && now && now.last > lastNum ? now.last : null;

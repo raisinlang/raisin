@@ -10,7 +10,8 @@
 #       and --params-probe likewise the parameters a call can name, and
 #       --names the
 #       names in scope, --gives what `give` can name and --takes what
-#       `take` can (for completion)
+#       `take` can (for completion); --shapes: a page draws the shapes that
+#       the session gives, `give a circle:` (shapes.ray)
 #   bin/raisin check [--print] prog.ray...        (the usual way)
 #
 # Infers the types of prog.ray (and of the modules it loads), checking
@@ -302,7 +303,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = ""):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", shapes = False):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"), as
     the compiler has it unless --starlarkcompat.
@@ -313,16 +314,17 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     forms: the HTML templates whose forms post to the program's reactive
     variables (bin/raisin serve's), as file names: they type those variables
     (infer.ray, _form_inputs). host: the host whose builtins the program
-    has too (builtins.ray, HOSTS), or ""."""
+    has too (builtins.ray, HOSTS), or "". shapes: a page draws the shapes
+    that the program gives (shapes.ray)."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, shapes)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = ""):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", shapes = False):
     st = new_state(contagious, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
     builtins = new_scope(None, 0, new_module("<builtins>", contagious))
     for name, (kind, t) in load_builtins(st).items():
@@ -330,6 +332,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         b["name"] = name
         builtins["vars"][name] = b
     st["builtins"] = builtins
+    st["shapes"] = shapes
     if forms:
         files = [(f, read_file(f)) for f in forms]
         for f, src in files:
@@ -366,6 +369,7 @@ def main():
     types_too = False
     defining = False
     host = ""
+    shapes = False
     for a in argv:
         if a == "--print":
             printing = True
@@ -395,6 +399,8 @@ def main():
             forms.append(a[len("--form="):])
         elif a == "--reactive_only":
             reactive_only = True
+        elif a == "--shapes":
+            shapes = True
         elif a == "--starlarkcompat":
             contagious = False
         elif a.startswith("--host="):
@@ -406,7 +412,7 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.ray>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, shapes)
     if mod["skipped"]:
         return  # (--reactive_only, and the program has no reactive variables: not checked)
     if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing != "":

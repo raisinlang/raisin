@@ -7,7 +7,7 @@
 
 load("../system/host.ray", "entry")
 load("marks.ray", "diagnostic_range")
-load("session.ray", "command", "completions", "edit", "feed", "finish", "insert", "journal", "marks", "new_session", "restore", "snapshot", "start", "state", "transcript")
+load("session.ray", "command", "completions", "drawn", "edit", "feed", "finish", "insert", "journal", "marks", "new_session", "restore", "snapshot", "start", "state", "transcript")
 load("text.ray", "needs_more", "next_indent", "pasted_input")
 load("updates.ray", "utf16_len")
 
@@ -71,6 +71,7 @@ FUNCTIONS = {
     "start": lambda state, inputs: (start(state["session"], inputs), ""),
     "snapshot": _snapshot,
     "state": _state,
+    "drawing": lambda state: (drawn(state["session"]), ""),
     "needs_more": lambda state, text: (needs_more(text), ""),
     "next_indent": lambda state, text: (next_indent(text), ""),
     "pasted_input": lambda state, text: (pasted_input(text), ""),
