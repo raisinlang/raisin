@@ -431,7 +431,7 @@ def new_fc(name, fscope, has_env):
         "ntemp": 0,
         "scopes": [],  # active comprehension scopes, innermost last
         "loops": 0,
-        "iters": [],  # loop_setup infos of the enclosing for loops (for return)
+        "iters": [],  # loop_setup infos of the enclosing for loops and comprehensions (for return, and ext/none.ray)
         "depth": False,  # counts itself in call_depth (see gen_function)
     }
 
@@ -1711,7 +1711,10 @@ def gen_clauses(mc, fc, e, i, res):
         if type(w) != "NoneType" and w[0] == "scope_u":
             e["scope"]["wasm"][n] = ("scope", w[1])
     assign_code = gen_assign(mc, fc, c["target"], info["elem"], c["pos"])
-    return loop_code(info, assign_code, gen_clauses(mc, fc, e, i + 1, res))
+    fc["iters"].append(info)
+    rest = gen_clauses(mc, fc, e, i + 1, res)
+    fc["iters"].pop()
+    return loop_code(info, assign_code, rest)
 
 # ---------------------------------------------------------------- statements
 

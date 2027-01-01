@@ -584,7 +584,13 @@ def _op_pos(e):
         p = e.get("lparen")
     return e["pos"] if type(p) == "NoneType" else p
 
-def _protect(cg, mc, fc, code, marked = [], result = V, strict = False, stops = False):
+def _leave_loops(fc):
+    """Code for leaving, by a throw, the loops around what is being compiled:
+    they no longer iterate over their lists, which may change again (as at a
+    return in them: codegen.ray, iter_end)."""
+    return seq_of([call("rt_iter_track", get(info["iterable"]), i32(-2)) for info in reversed(fc["iters"]) if type(info["iterable"]) != "NoneType"])
+
+def _protect(cg, mc, fc, code, marked = [], result = V, strict = False, stops = False, calls = False):
     """code (an operation on values that aren't None), not failing: an
     error that rt_fail_ex throws while catch_depth is up (one whose message
     mentions NoneType, so the doing of a None further in, among a list's
@@ -595,7 +601,8 @@ def _protect(cg, mc, fc, code, marked = [], result = V, strict = False, stops = 
     and the iteration counts of the values in the locals `marked` (the
     operation's arguments), which a builtin looping over them had raised.
     stops: code is a call in the left operand of ??, where a statement that
-    a None stopped ends too (_stop); it goes on through any other."""
+    a None stopped ends too (_stop); it goes on through any other.
+    calls: code may call a def, which may be stopped so."""
     d = cg["temp"](fc, I32)
     cd = cg["temp"](fc, I32)
     err = cg["temp"](fc, V)
@@ -607,6 +614,8 @@ def _protect(cg, mc, fc, code, marked = [], result = V, strict = False, stops = 
         begin = seq(set(ns, gget("none_stops")), gset("none_stops", i32(1)))
         caught = gset("none_stopped", i32(0))
         end = gset("none_stops", get(ns))
+    elif calls and fc["iters"]:
+        caught = if_(gget("none_stopped"), _leave_loops(fc))
     saves = []
     restores = []
     for t in marked:
@@ -649,13 +658,13 @@ def _block(cg, mc, fc, x, what, error = False):
         hint = "; to test for None, write x is None (or x is not None)" if what in ("==", "!=") else ""
         cg["cerr"](mc, x["pos"], what + " None: " + why + " (contagious None)" + hint)
 
-def _stop(cg, mc, posn, msg):
+def _stop(cg, mc, fc, posn, msg):
     """Code for a statement that can't be carried out, as a value it needs
     is None: the function stops, and so does one that called it, up to a
     call in the left operand of ??, which is None. If there is none, the
     program fails with msg at posn. (msg doesn't mention NoneType: it is no
     error for _protect to turn into a None outside updates.)"""
-    return seq(S(mc["m"], msg), cg["at"](mc, posn), call("rt_none_stop"), I("unreachable"))
+    return seq(S(mc["m"], msg), cg["at"](mc, posn), _leave_loops(fc), call("rt_none_stop"), I("unreachable"))
 
 def _comp_none(mc, t):
     """Code noting that the comprehension being compiled met the None in
@@ -744,7 +753,7 @@ def expr(cg, mc, fc, e):
         t = cg["temp"](fc, V)
         if it == "for":
             _block(cg, mc, fc, e, "for loop over", error = True)
-            return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), _stop(cg, mc, e["pos"], "for: cannot iterate over None")), get(t))
+            return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), _stop(cg, mc, fc, e["pos"], "for: cannot iterate over None")), get(t))
         _block(cg, mc, fc, e, "iteration over")
         return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), seq(_comp_none(mc, t), new("Tuple", arr_fixed("Vals"))), get(t), result = V))
     if k == "comp":
@@ -818,7 +827,7 @@ def cond(cg, mc, fc, e):
             none = seq(_comp_none(mc, t), i32(0))
         else:
             _block(cg, mc, fc, e, must, error = True)
-            none = _stop(cg, mc, e["pos"], must + ": the condition is None")
+            none = _stop(cg, mc, fc, e["pos"], must + ": the condition is None")
         return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), none, call("rt_truth", get(t)), result = I32))
     if k == "binop" and COMPARE.get(e["op"], False):
         lookup = LOOKUP.get(e["op"], False)
@@ -857,7 +866,7 @@ def assign(cg, mc, fc, t, value, posn):
             set(tv, value),
             set(tx, cg["gen"](mc, fc, t["x"])),
             set(ti, cg["gen"](mc, fc, t["i"])),
-            if_(or_(_is_none(tx), and_(_is_none(ti), eqz(is_("Dict", get(tx))))), _stop(cg, mc, posn, "item assignment to or by None"), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
+            if_(or_(_is_none(tx), and_(_is_none(ti), eqz(is_("Dict", get(tx))))), _stop(cg, mc, fc, posn, "item assignment to or by None"), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
         )
     if k == "dot":
         _block(cg, mc, fc, t["x"], "field assignment to")
@@ -867,7 +876,7 @@ def assign(cg, mc, fc, t, value, posn):
         return seq(
             set(tv, value),
             set(tx, cg["gen"](mc, fc, t["x"])),
-            if_(_is_none(tx), _stop(cg, mc, posn, "field assignment to None"), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
+            if_(_is_none(tx), _stop(cg, mc, fc, posn, "field assignment to None"), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
         )
     if k == "tuple" or k == "list":
         return cg["gen_assign"](mc, fc, _core(t), call("rt_none_spread", value, i32(len(t["elems"]))), posn)
@@ -987,7 +996,7 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
         fail("none: a call that isn't a call node: " + e["kind"])
     fn = {"kind": "%code", "code": get(f), "pos": e["fn"]["pos"], "orig": None}
     code = cg["gen"](mc, fc, _core(e, fn = fn, args = [dict(a) for a in args2]))
-    code = _protect(cg, mc, fc, code, [t for _, t in pairs], stops = _flag(e, "%stops"))
+    code = _protect(cg, mc, fc, code, [t for _, t in pairs], stops = _flag(e, "%stops"), calls = True)
     stars = [t for a, t in pairs if a["star"] != ""]
     pos = [get(t) for a, t in pairs if a["star"] == "" and type(a["name"]) == "NoneType"]
     named = [get(t) for a, t in pairs if a["star"] == "" and type(a["name"]) != "NoneType"]
@@ -1025,7 +1034,7 @@ def _call(cg, mc, fc, e):
                     return None  # generated
                 _block_args(cg, mc, fc, e, None)
                 setup, args2, pairs = _args(cg, mc, fc, e)
-                code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)), stops = _flag(e, "%stops"))
+                code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)), stops = _flag(e, "%stops"), calls = True)
                 stars = [t for a, t in pairs if a["star"] != ""]
                 return seq(setup, _first_none(stars, code, _spread(mc, plain_name(name) + "()", _op_pos(e))) if stars else code)
     if type(builtin) != "NoneType":
@@ -1033,7 +1042,7 @@ def _call(cg, mc, fc, e):
         setup, args2, pairs = _args(cg, mc, fc, e)
         code = cg["gen"](mc, fc, _core(e, args = args2))
         if builtin != "fail":
-            code = _protect(cg, mc, fc, code, [t for _, t in pairs], stops = _flag(e, "%stops"))
+            code = _protect(cg, mc, fc, code, [t for _, t in pairs], stops = _flag(e, "%stops"), calls = True)
         code = _result(mc, e, builtin, code)
         return seq(setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e))))
 
@@ -1084,10 +1093,10 @@ def _method_call(cg, mc, fc, e):
         code = through_value()
     else:
         code = cg["gen"](mc, fc, _core(e, fn = fn2, args = [dict(a) for a in args2]))
-        code = _result(mc, e, name, _protect(cg, mc, fc, code, [recv] + [t for _, t in pairs], stops = _flag(e, "%stops")))
+        code = _result(mc, e, name, _protect(cg, mc, fc, code, [recv] + [t for _, t in pairs], stops = _flag(e, "%stops"), calls = True))
         guards = _builtin_guards(name, pairs)
         if guards and e.get("%discard", False) and MUTATES.get(name, False):
-            code = seq(seq_of([if_(_is_none(t), _stop(cg, mc, _op_pos(fn), "." + name + "() with None")) for t in guards]), code)
+            code = seq(seq_of([if_(_is_none(t), _stop(cg, mc, fc, _op_pos(fn), "." + name + "() with None")) for t in guards]), code)
         elif guards:
             code = _first_none(guards, code, _spread(mc, "." + name + "()", _op_pos(fn)))
         holder = None  # i32: x holds its own fields
@@ -1100,7 +1109,7 @@ def _method_call(cg, mc, fc, e):
     none = _passed(get(recv), _spread(mc, "." + name + "()", _op_pos(fn)))
     if e.get("%discard", False) and MUTATES.get(name, False):
         # (a statement that changes x: x.append(1), l.extend(None))
-        none = _stop(cg, mc, _op_pos(fn), "." + name + "() of None")
+        none = _stop(cg, mc, fc, _op_pos(fn), "." + name + "() of None")
     return seq(set(recv, cg["gen"](mc, fc, x)), setup, if_(_is_none(recv), none, code, result = V))
 
 def _module_call(cg, mc, fc, e):

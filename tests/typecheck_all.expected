@@ -968,7 +968,7 @@ tests/extensions/noeffect_err.ray: ok
 tests/extensions/noeffect_err_top.ray: ok
 tests/extensions/noeffect_ok.ray: ok
 tests/extensions/noeffect_starlarkcompat.ray: 1 type error
-tests/extensions/none_basic.ray: 122 type errors
+tests/extensions/none_basic.ray: 100 type errors
 tests/extensions/none_err_is_chain.ray: tests/extensions/none_err_is_chain.ray:3:19: is does not associate with == (use parens)
 tests/extensions/none_err_is_expr.ray: tests/extensions/none_err_is_expr.ray:3:12: is must be followed by None or not None: x is None, x is not None
 tests/extensions/none_err_is_not_value.ray: tests/extensions/none_err_is_not_value.ray:3:16: is must be followed by None or not None: x is None, x is not None
