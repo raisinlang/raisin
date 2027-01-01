@@ -419,15 +419,21 @@ async function testReset() {
   await eve.waitForFunction(() => document.querySelector(".drawing").hidden);
   step("a drawing");
 
-  // charts (web/charts.js): the data steps by VegaFusion; again as events come
+  // charts (web/charts.js): by Vega, again as events come; a large one's data by VegaFusion
   await enter(eve, "take a sale", "a row:", "    k: sale.k", "    v: sale.v", "",
     "give chart:", "    data: [struct(k = r.k, v = r.v) for r in row]", '    mark: "bar"', '    x: "k"', '    y: "sum(v)"', "",
     'sale: struct(k = "north", v = 3)', 'sale: struct(k = "south", v = 5)', 'sale: struct(k = "north", v = 4)');
   await eve.waitForFunction(() => {
-    const axes = [...document.querySelectorAll('.charts > [data-by="vegafusion"] [aria-label*="-axis"]')].map((e) => e.getAttribute("aria-label"));
+    const axes = [...document.querySelectorAll('.charts > [data-by="vega"] [aria-label*="-axis"]')].map((e) => e.getAttribute("aria-label"));
     return axes.length === 2 && /2 values: north, south$/.test(axes[0]) && /'Sum of v' for a linear scale with values from 0 to 7$/.test(axes[1]);
   }, null, { timeout: 30000 });
   await shot(eve, "charts");
+  const fusion = () => eve.evaluate(() => performance.getEntriesByType("resource").some((e) => e.name.includes("/vegafusion/")));
+  if (await fusion()) throw new Error("a small chart loads VegaFusion");
+  await reset();
+  await enter(eve, 'large = [struct(k = "k" + str(i % 3), v = 1) for i in range(100000)]',
+    "give a chart:", "    data: large", '    mark: "bar"', '    x: "k"', '    y: "sum(v)"', "");
+  await eve.waitForFunction(() => /3 values: k0, k1, k2$/.test(document.querySelector('.charts > [data-by="vegafusion"] [aria-label*="-axis"]')?.getAttribute("aria-label")), null, { timeout: 30000 });
   await reset();
   await eve.waitForFunction(() => document.querySelector(".charts").hidden);
   step("charts");

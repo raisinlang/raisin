@@ -4880,8 +4880,9 @@ has them: data, a mark, and what of the data each channel shows.
       #>>> sale: struct(region = "south", price = 5)
 
 - No Python runs: the session makes Vega-Lite's specification, as Altair does.
-  VegaFusion, compiled to WebAssembly, computes the bins and aggregates, and Vega (JavaScript)
-  the picture. Where VegaFusion fails, Vega does both.
+  Vega (JavaScript, 0.3 MB to download) draws it. For a chart of 100,000 rows or more,
+  VegaFusion, compiled to WebAssembly (4.8 MB more), computes the bins and aggregates first;
+  where it fails, Vega does that too.
 - Code: typecheck/chart.ray (marks, channels, shorthand), `_check_chart` in
   typecheck/gives.ray, session/chart.ray (the specification), web/charts.js,
   web/vendor/vegafusion/host.js. web/build.mjs fetches the four packages from npm (19 MB, their
