@@ -184,7 +184,7 @@ class Guide {
   async change(b, code) {
     // (it would end the block)
     if (b.fenced && /^\s*(```|~~~)/m.test(code)) return b.marks.replaceChildren(el("span", { className: "err", textContent: "not kept: a line with ``` ends the block (change the file's source instead)" }));
-    const lines = this.text.split("\n"), now = code.split("\n");
+    const lines = this.text.split("\n"), now = code === "" ? [] : code.split("\n");
     lines.splice(b.at.start, b.at.count, ...now.map((l) => (l === "" ? "" : b.at.prefix + l)));
     for (const other of this.blocks) if (other.at && other.at.start > b.at.start) other.at.start += now.length - b.at.count;
     b.at.count = now.length;

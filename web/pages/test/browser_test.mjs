@@ -301,6 +301,26 @@ async function testChange() {
   await eve.press(".code textarea", "Control+Enter");
   await eve.waitForFunction(() => /line 3:5: undefined: nope/.test(document.querySelector(".code .out").textContent));
   step("someone's Markdown: no scripts; code run, completed, an error");
+
+  // code that is empty, or ends in a blank line: changed in its place
+  const blank = (...codes) => `# Blank\n\n\`\`\`raisin\n${codes[0]}\`\`\`\n\n\`\`\`raisin\n${codes[1]}\`\`\`\n\n- item\n\n  \`\`\`\n${codes[2]}  \`\`\`\n\n> ~~~\n${codes[3]}> ~~~\n`;
+  hub.put("bob/raisin", p.head.ref, "ON.md", blank("x = 1\n\n", "", "", ">\n"), "blank");
+  const fay = await (await visitor()).open(`ON.md?file=${p.head.ref.split("/").at(-1)}`);
+  await fay.waitForSelector("article h1#blank");
+  const boxes = () => fay.$$eval(".code textarea", (all) => all.map((t) => [t.value, t.readOnly]));
+  assert.deepEqual(await boxes(), [["x = 1\n", false], ["", false], ["", false], ["", false]]);
+  for (const [i, code] of ["x = 2\n", "y = 1\nprint(y)", "z = 1", "w = 1"].entries()) await fay.locator(".code textarea").nth(i).fill(code);
+  const source = async () => {
+    await fay.click("#file-bar >> text=source");
+    const text = await fay.inputValue("#viewer-text");
+    await fay.click("#file-bar >> text=rendered");
+    return text;
+  };
+  assert.equal(await source(), blank("x = 2\n\n", "y = 1\nprint(y)\n", "  z = 1\n", "> w = 1\n"));
+  await fay.locator(".code textarea").nth(1).fill("");
+  assert.equal(await source(), blank("x = 2\n\n", "", "  z = 1\n", "> w = 1\n"));
+  assert.deepEqual(await boxes(), [["x = 2\n", false], ["", false], ["z = 1", false], ["w = 1", false]]);
+  step("empty code, and code that ends in a blank line, changed");
 }
 
 for (const t of [testMarkdown, testTests, testRevert, testChange]) if (!process.env.ONLY || t.name.includes(process.env.ONLY)) await t();
