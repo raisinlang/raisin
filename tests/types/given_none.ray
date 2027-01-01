@@ -93,3 +93,21 @@ print(apply(boxed, d.get(2) ?? 0), apply(boxed, cast(d.get(1), int)), outer(d.ge
 def shown(x): return "none" if x is None else str(x)
 gs = [shown]
 print(gs[0](d.get(2)))
+
+# a struct, or a dict used as a record, with a None in a field: fine for a def
+# that doesn't operate on that field, gives the result back, or means the None
+rec = struct(n = d.get(2) ?? None, k = 1)
+entry = {"x": d.get(2) ?? None, "y": 2}
+def other(s): return [s.k + 1]
+def gives(s): return s.n + 1
+def meant(s): return [(s.n + 1) ?? None]
+def second(m): return [m["y"] + 1]
+print(other(rec), gives(rec) ?? 0, meant(rec), second(entry))
+
+# a list of such structs
+recs = [rec]
+def others(l): return [s.k + 1 for s in l]
+def means(l): return [(s.n + 1) ?? None for s in l]
+def kept(l): return [s for s in l if s.k > 0]
+def ns(l): return [s.n for s in l]
+print(others(recs), means(recs), kept(recs), ns(recs))

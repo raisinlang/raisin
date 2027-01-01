@@ -115,6 +115,11 @@ A statement that needs a value can’t be carried out on a None. The function st
 so does one that called it, up to the `??`, which gives its default. What they changed before
 that stays changed.
 
+A None in a field of `v`, or in an entry of a dict that is used by its name, counts in the same
+way: with `def plus(s): return [s.n + 1]`, `plus(struct(n = v ?? None))` is refused, and so is a
+list of such structs for `def each(l): return [s.n + 1 for s in l]`. Either the
+field gets a default, or the function says that the None is meant: `[(s.n + 1) ?? None]`.
+
 This holds for a function called by its name. A None isn’t followed into a function that is a
 value, or into a nested one, so `v` may not be None there, unless the type of the parameter says
 that it may be (it is tested for None, for instance):
