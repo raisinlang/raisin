@@ -29,6 +29,7 @@ load("../compiler/descriptors.ray", "GRPC_OUT", "GRPC_ROLES", "grpc_role")
 load("../compiler/ext/take.ray", "taken_as", "takes")
 load("../compiler/spell.ray", "article")
 load("proto.ray", "grpc_struct")
+load("shapes.ray", "POINTER", "POINTER_FIELDS")
 load("types.ray", "CASE", "con_args", "flatten", "is_con", "label_name", "show", "without_inf")
 load("unify.ray", "head", "hint", "note_at", "report")
 
@@ -169,4 +170,7 @@ def take_names(st):
         out.append(name)
         for f, kind, _ in forms[name]["fields"]:
             out.append(name + "\t" + f + "\t" + kind)
+    if st["shapes"]:
+        for name in POINTER:
+            out += [name] + [name + "\t" + f + "\tint" for f in POINTER_FIELDS]
     return out

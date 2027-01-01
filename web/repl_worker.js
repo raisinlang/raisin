@@ -33,8 +33,10 @@
 // if the session kept it, else null; src: that input as the session holds
 // it, else null; refused: the number of the input it completed, if the
 // session refused it, else null),
-// {type: "draw", svg} when what the session gives to draw changes (Session.drawing;
-// "": nothing),
+// {type: "draw", svg, events} when what the session gives to draw changes
+// (Session.drawing; "": nothing), or what of the pointer on it it takes (Session.events):
+// {type: "click", x, y} is then answered as the line `click: struct(...)`,
+// and {type: "move", x, y}, which isn't shown, with {type: "moved"},
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
@@ -72,13 +74,25 @@ const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 let inRepo = null; // reads the repository's files (repo_reader.js), if a file is open
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
-let drawn = "";
-function draw() {
-  let svg = "";
+let drawn = "", events = [];
+let deaf = false; // (a move was refused: no more of them until another input)
+function draw(moved = false) {
+  let svg = "", now = events;
   try {
     svg = session?.drawing() ?? "";
+    if (!moved) now = session?.events() ?? [];
   } catch {}
-  if (svg !== drawn) post({ type: "draw", svg: (drawn = svg) });
+  if (!moved) deaf = false;
+  if (svg !== drawn || now.join() !== events.join()) post({ type: "draw", svg: (drawn = svg), events: (events = now) });
+}
+// (the journal is long after many moves: saved once they pause)
+let moving = false, saving = null;
+function save() {
+  clearTimeout(saving);
+  saving = null;
+  const saved = {};
+  for (const [p, data] of files) if (!SESSION_FILES.has(p)) saved[p] = toBase64(data);
+  post({ type: "journal", journal: { ...session.journal(), files: saved } });
 }
 
 async function compiled(name, response) {
@@ -143,9 +157,9 @@ async function init(flags, journal, schema, file, tools) {
       return tools || !checker ? checker : against(checker, base);
     },
     onChange() {
-      const saved = {};
-      for (const [p, data] of files) if (!SESSION_FILES.has(p)) saved[p] = toBase64(data);
-      post({ type: "journal", journal: { ...session.journal(), files: saved } });
+      if (!moving) return save();
+      clearTimeout(saving);
+      saving = setTimeout(save, 300);
     },
   });
   if (journal) {
@@ -223,8 +237,29 @@ onmessage = ({ data: m }) => {
       post({ type: "edited", num: m.num, key: m.key, ...r });
     });
   }
-  else if (m.type === "line") {
+  else if (m.type === "move") {
     busy = busy.then(async () => {
+      moving = true;
+      try {
+        if (session && !deaf) deaf = !session.point("move", m.x, m.y);
+      } catch (e) {
+        deaf = true;
+        post({ type: "err", text: `internal error: ${e.stack || e}\n` });
+      }
+      moving = false;
+      draw(true);
+      post({ type: "moved" });
+    });
+  }
+  else if (m.type === "line" || m.type === "click") {
+    busy = busy.then(async () => {
+      const click = m.type === "click";
+      if (click) {
+        // (not amid the lines of an input)
+        const { buffer, indent } = session.status;
+        if (buffer.length) return post({ type: "prompt", more: true, indent, accepted: null, src: null });
+        m.line = `click: struct(x = ${m.x}, y = ${m.y})`;
+      }
       let r = null;
       const edit = /^\s*\.edit(?:\s+(\S*))?\s*$/.exec(m.line);
       if (edit && session && session.status.buffer.length === 0) {
@@ -244,12 +279,13 @@ onmessage = ({ data: m }) => {
       // for the page to mark in the lines echoed
       let marks = null;
       try {
-        if (session) marks = session.diagnose(m.line);
+        if (session && !click) marks = session.diagnose(m.line);
       } catch {}
       post({ type: "echo", text: (session?.status.buffer.length ? "... " : ">>> ") + m.line + "\n", marks });
       if (m.line.trim() === ".reset" && session?.status.buffer.length === 0) post({ type: "reset" });
       try {
-        r = session ? session.feed(m.line) : null;
+        if (click) session.point("click", m.x, m.y);
+        else r = session ? session.feed(m.line) : null;
       } catch (e) {
         // (Safari's stack has no message)
         const stack = e.stack && !e.stack.includes(e.message) ? `${e}\n${e.stack}` : e.stack || e;

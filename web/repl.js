@@ -76,7 +76,14 @@ addEventListener("pagehide", () => {
 });
 
 // (the shapes that the session gives: drawing.js)
-const drawing = new Drawing();
+const drawing = new Drawing((m) => {
+  if (!worker || loading) return;
+  if (m.type === "click") {
+    pending++;
+    setBusy();
+  }
+  worker.postMessage(m);
+});
 $("main").before(drawing.element);
 
 let worker = null;
@@ -337,7 +344,8 @@ function start(note) {
       entered = m.journal.history;
       github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
-    else if (m.type === "draw") drawing.show(m.svg);
+    else if (m.type === "draw") drawing.show(m.svg, m.events);
+    else if (m.type === "moved") drawing.moved();
     else if (m.type === "completions") completion.answered(m);
     else if (m.type === "checked") {
       // (not if the line changed since, or was entered)
@@ -844,6 +852,7 @@ function showTranscript(transcript) {
   closeEditor();
   clearScreen();
   for (const { num, src, out: printed } of transcript) {
+    if (/^move: struct\(/.test(src)) continue; // (the pointer's, not shown before either)
     const lines = src.split("\n");
     // (a block ended with an empty line when it was typed)
     const block = /^[ \t]/.test(lines[lines.length - 1]) || (lines.length === 1 && lines[0].replace(/#.*$/, "").trimEnd().endsWith(":"));

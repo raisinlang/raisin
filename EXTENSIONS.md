@@ -4784,12 +4784,38 @@ draw the shapes that a program gives, with [ThorVG](https://www.thorvg.org):
   [20, 60]`; with a reactive variable, `dots: [20, 60]`, the shapes are drawn
   when it changes.) `give circle:`, a lone
   variable, is one circle, drawn from the start and again when what it reads changes.
+- The mouse (or a finger) on the drawing gives two events to a program that gives
+  a shape and takes them: `click` and `move`, each with the place, `x` and `y`, ints, in
+  the shapes' coordinates. Here each click adds a dot, and a ring follows the mouse:
+
+      take a click
+      give a circle:
+          cx: click.x
+          cy: click.y
+          r: 10
+
+      take move : struct(x = 0, y = 0)
+      give ellipse:
+          cx: move.x
+          cy: move.y
+          rx: 15
+          ry: 15
+          fill: "none"
+          stroke: "blue"
+
+  - Each is an input, `click: struct(x = 20, y = 50)`, as if typed: it is saved with the
+    session and replayed. A click is shown like one; a move isn't, nor is what it prints.
+  - Moves that come faster than the program answers are left out, but for the last.
+  - `click.z` is a type error. (Of a variable with a value until then, as `move` here, the
+    fields are those of the value.)
+  - The canvas is then at least 400 by 300, also before anything is drawn.
 - The shapes are drawn in the order of their definitions, each over those
   before. The canvas is as large as what they cover.
 - Only the browser draws: bin/raisin refuses a relation that no page or gRPC method
   reads ("Names that something outside refers to").
 - Code: typecheck/shapes.ray (the shapes and their fields), `_check_shape` in
-  typecheck/gives.ray (the checker's `--shapes`), session/drawing.ray (the
+  typecheck/gives.ray and `_pointer_inputs` in infer.ray (the checker's `--shapes`), `point`
+  in session/session.ray, session/drawing.ray (the
   shapes as an SVG document), web/drawing.js, and web/vendor/thorvg/
   (@thorvg/webcanvas 1.1.4, MIT, as published on npm). Tests: tests/repl/drawing.mjs,
   web/github/test/browser_test.mjs.

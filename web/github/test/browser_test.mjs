@@ -388,6 +388,35 @@ async function testReset() {
   await shot(eve, "drawing");
   await reset();
   await eve.waitForFunction(() => document.querySelector(".drawing").hidden);
+  for (const l of ["take a click", "give a circle:", "    cx: click.x", "    cy: click.y", "    r: 10", "",
+    "take move : struct(x = 0, y = 0)", "give rect:", "    x: move.x", "    y: move.y", "    width: 20", "    height: 20", '    fill: "red"', ""]) {
+    await eve.fill("#input", l);
+    await eve.press("#input", "Enter");
+  }
+  const color = (x, y) => eve.$eval(".drawing canvas", (c, [x, y]) => {
+    const k = c.width / parseFloat(c.style.width);
+    return [...c.getContext("2d").getImageData(x * k, y * k, 1, 1).data].join();
+  }, [x, y]);
+  const until = async (x, y, want) => {
+    for (let i = 0; i < 100 && (await color(x, y)) !== want; i++) await eve.waitForTimeout(50);
+    assert.equal(await color(x, y), want);
+  };
+  await until(5, 5, "255,0,0,255");
+  const canvas = eve.locator(".drawing canvas"), BLACK = "0,0,0,255";
+  await canvas.click({ position: { x: 100, y: 60 } });
+  await canvas.click({ position: { x: 200, y: 60 } });
+  for (let x = 200; x <= 300; x += 5) await canvas.hover({ position: { x, y: 200 } });
+  await until(310, 210, "255,0,0,255");
+  await until(93, 60, BLACK);
+  await until(193, 60, BLACK);
+  await eve.waitForTimeout(500); // (the moves are saved)
+  await eve.reload();
+  await eve.waitForSelector(".drawing canvas");
+  await until(310, 210, "255,0,0,255");
+  await until(193, 60, BLACK);
+  await shot(eve, "pointer");
+  await reset();
+  await eve.waitForFunction(() => document.querySelector(".drawing").hidden);
   step("a drawing");
 }
 

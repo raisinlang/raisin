@@ -364,6 +364,16 @@ def _statements(s, toks):
         depth += depth_of([t])
     return starts
 
+def takes_of(s):
+    """The names that s takes: `take a click`, `take qty : 3`."""
+    toks = tokens(s)
+    names = []
+    for k in _statements(s, toks):
+        if _word(s, toks, k) == "take":
+            n = k + 2 if _word(s, toks, k + 1) in ("a", "an") and _word(s, toks, k + 2) != "" else k + 1
+            names.append(_word(s, toks, n))
+    return names
+
 def reactive_defs(s):
     """The reactive definitions in s, `name : ...` (or `a name :` / `an name
     :` / `a name on expr :`, a relation; or `name on expr :`), with or
