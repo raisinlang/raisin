@@ -48,16 +48,20 @@ pub fn ask(a: std.mem.Allocator, args: []const [:0]const u8) ?i32 {
     return stay.askAt(a, files.env("RAISIN_QUICK") orelse return null, args);
 }
 
-fn serve(t: *Tools, socket: ?[]const u8) !i32 {
+fn serve(t: *Tools, socket: ?[]const u8) anyerror!i32 {
     const a = t.a;
     const dir = try std.fmt.allocPrint(a, "{s}/raisin-quick.{d}", .{ files.env("TMPDIR") orelse "/tmp", std.c.getpid() });
     try std.Io.Dir.cwd().createDirPath(files.io, dir);
     defer std.Io.Dir.cwd().deleteTree(files.io, dir) catch {};
-    var q = Quick{ .a = a, .with = try t.nativeCompiler(), .dir = dir, .base = try native.keptBase(t) };
+    var q = Quick{ .a = a, .with = try t.nativeCompiler(), .dir = dir, .base = try native.keptBase(t), .warm = t };
     defer for (q.zigs.items) |z| z.child.kill(files.io);
     native.quick = &q;
     command.warm = t;
-    if (socket) |path| return q.listen(path);
+    if (socket) |path| {
+        // (warm, so that what each build loads of the compiler and the checker is what is loaded here, and quick)
+        _ = try stay.Warm.init(t, .no);
+        return q.listen(path);
+    }
     var room: [1 << 16]u8 = undefined;
     var in = std.Io.File.stdin().readerStreaming(files.io, &room);
     while (try in.interface.takeDelimiter('\n')) |line| {
@@ -75,6 +79,7 @@ pub const Quick = struct {
     dir: []const u8, // its own, for as long as it stays
     base: []const u8, // native.keptBase
     zigs: std.ArrayList(*Zig) = .empty,
+    warm: ?*Tools = null, // what each build's tools are a copy of (command.warm)
 
     /// The program in file, as Zig for the Zig that stays (lib/zig.ray's _quick_source).
     pub fn translate(q: *Quick, t: *Tools, file: []const u8, flags: []const []const u8) ![]const u8 {
@@ -180,7 +185,7 @@ pub const Quick = struct {
     }
 
     // What `raisin ARGS...` does, its standard output and error those: its exit status.
-    fn runs(_: *Quick, args: []const []const u8, to: [2]c.fd_t) anyerror!i32 {
+    fn runs(q: *Quick, args: []const []const u8, to: [2]c.fd_t) anyerror!i32 {
         var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
         defer arena.deinit();
         const x = arena.allocator();
@@ -192,7 +197,9 @@ pub const Quick = struct {
             _ = c.close(fd);
         };
         for (to, 1..) |fd, i| _ = c.dup2(fd, @intCast(i));
-        return command.run(argv.items) catch |e| {
+        // (what V8 still has of it is given back too)
+        defer q.warm.?.engine.tidies();
+        return command.runWith(x, argv.items) catch |e| {
             files.put(2, try std.fmt.allocPrint(x, "raisin: {s}\n", .{files.why(e)}));
             return 3;
         };

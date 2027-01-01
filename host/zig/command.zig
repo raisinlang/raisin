@@ -321,7 +321,11 @@ const Options = struct {
 /// The exit status.
 pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
-    const a = arena.allocator();
+    return runWith(arena.allocator(), args);
+}
+
+/// ... with what it takes from a, which one that stays and does one command after another gives back (quick.zig).
+pub fn runWith(a: Allocator, args: []const [:0]const u8) !i32 {
     if (native) {
         var shared = Shared{ .tools = .{ .a = a } };
         return runIn(a, &shared, args);

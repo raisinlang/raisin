@@ -2693,6 +2693,8 @@ to build, most of it serve.ray making the program's server (prog.serve.ray) in V
   (tests/upgrade_grpc.sh): the tests' kept programs (NATIVE_KEEP) had another name for a program given its templates' directory than for one that found them beside it.
 - *Servers that a test starts together come one after another*, as one process builds them. tests/grpc.sh only waited for the last one of three: it waits for all now.
 - *The first program of each kind takes Zig 20 to 60 s*, once: tests/quick_builder.sh builds one of each before the tests.
+- *Memory*: the process that builds them grew to 12 GB over the 85 builds of tests/native_quick.sh, as each took what a command takes and kept it, and loaded the compiler and the
+  checker anew. Warm once (stay.zig's Warm), and given back after each build (`command.runWith`, and V8's), it stays under 0.9 GB.
 - *The program's variables* were in no place of their own, as Zig's own linker makes no sections: they are fields of one variable now, which the host swaps for another run's, as a group's.
   Reactive test programs took no longer with them so.
 
