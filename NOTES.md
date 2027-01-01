@@ -2714,6 +2714,38 @@ in V8: a copy that was started again answers none of the pages asked of it.
 
 `node tests/quick.mjs 1 --fresh=20`: the 961 small programs, and every 20th built again by a Zig that starts anew, in 92 s; all print what they should, and the same both ways.
 
+### Without V8 (January 2027)
+
+The rest of issue 358: could development do without V8? Raisin's compiler, translator and checker built natively (`bin/raisin build --recursion --starlarkcompat
+compiler/native.ray`, and typecheck/main.ray: 80 and 45 s, with LLVM, optimized), each run as a process of its own, against them in V8 that stays, in the process that
+builds quick (ms, the best of three, 4 cores):
+
+| | check: native / V8 | compile and translate: native / V8 |
+| --- | --- | --- |
+| the exchange | 34 / 45 | 136 / 110 |
+| tests/frp/c04_pump.ray | 26 / 30 | 108 / 95 |
+| c07_zombies.ray | 25 / 27 | 77 / 66 |
+| c13_drag_refactor.ray | 20 / 21 | 65 / 55 |
+| `print(1)` | | 8 / 8 |
+
+About 8 ms of each native one is its start, which one that stays wouldn't have. So the checker would be a third faster, and the translator about as fast as in V8. That isn't worth a
+native program that stays, kept and built again (over a minute) whenever the compiler changes. So they stay in V8, which also runs serve.ray's making of a server's program,
+and the compiler made from compiler/stored.wasm. (A start without V8 is possible: starlark-go runs the compiler's sources, as `node tools/stored_compiler.mjs --check` does, and
+could run compiler/native.ray on them for a native compiler. That wasn't tried.)
+
+Where Zig's time goes (`RAISIN_ZIG_TIMES=1 bin/raisin build --quick`, Zig's own account, ms): for c04_pump.ray (1.4 MB of Zig) built again unchanged, 9 to read the file and 36 to
+make its first form (AstGen), of 57; another program after it, 181: 133 of it analysis (Sema), 52 code, 33 linking. So it is most of all the code that there is, whatever its shape:
+
+- *What is at the top level in parts* (lib/zig.ray's `_part`, of about 800 instructions): a reactive program's Zig took 83 ms, the median 67 (72 before), one after another.
+  The exchange built again unchanged, 70 (95), as AstGen takes longer for a large function.
+- *Lines and columns as values, in a table*: 348 places of the exchange's code had the line of a None's origin or of a reactive variable, so an edit that moves lines
+  changed 288 of its functions. With each of them a global whose value is set from one table (lib/runtime.ray's `place`, `smalls` in lib/zig.ray), only
+  the function that sets them is. A line added at the top of the exchange: 264 ms before, 180 with parts, 83 with the table. As a `var` the table didn't help: Zig analyzes again
+  what reads a variable whose first value changed.
+- *Several Zigs at once*: tests/quick.mjs starts a process that builds for each core. All 961 programs: 46 s one at a time, 18 s with 4 (each program takes longer then,
+  as they share the processors: 198 ms, not 134, for a reactive one). tests/compile.sh, extensions.sh and frp.sh, which run the same programs in V8 that stays and also check
+  what must not compile, take 15, 23 and 10 s. So tests/native.sh builds all of them now, not every 40th.
+
 ## Native servers together (December 2026)
 
 Backups, readers and groups in native servers (design/native.md, "Native servers"). The tests of `bin/raisin serve` run with them unchanged but for building the programs first, and found:

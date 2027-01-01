@@ -404,7 +404,7 @@ def _mergeoperands(e, self, reactive, relations):
 
 def _place(cx, posn):
     """The arguments that say where posn is: file, line, column."""
-    return [_str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
+    return [_str(cx["mod"]["path"], posn), _placed(posn[0], posn), _placed(posn[1], posn)]
 
 def _top_uses(cx, defined, e, self = None, listed = False, reader = None, triggers = None, so_far = False, shared = {}):
     """The reactive variables top-level expression e reads, checked to be
@@ -473,7 +473,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
         if type(triggers) != "NoneType" and triggers.get(n, False):
             # a trigger of `x from(t): ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
-                                              _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
+                                              _str(cx["mod"]["path"], posn), _placed(posn[0], posn), _placed(posn[1], posn)], posn)
         u.update(read)
     _wheres(cx, e)
     return deps, has_self
@@ -925,6 +925,10 @@ def _defines(e, name):
 def _str(s, posn):
     return {"kind": "string", "val": s, "pos": posn}
 
+def _placed(n, posn):
+    """A line or a column of the source, n (lib/runtime.ray's place)."""
+    return {"kind": "int", "val": n, "pos": posn, "%place": True}
+
 def _guard(v, cond, name, on, main, posn):
     """v, the value of lone variable name, where its definition has a
     condition (cond; else v itself): `v if cond else ...`, where ... leaves
@@ -933,7 +937,7 @@ def _guard(v, cond, name, on, main, posn):
     hasn't been set yet, as a variable with triggers before one fires)."""
     if type(cond) == "NoneType":
         return v
-    where = [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
+    where = [_str(name, posn), _str(main["path"], posn), _placed(posn[0], posn), _placed(posn[1], posn)]
     other = _prelude_call("_r_skip", where, posn) if on else _prelude_call("_r_kept", [_name(VALUES, posn)] + where, posn)
     return {"kind": "cond", "then": v, "test": _copied(cond), "else_": other, "pos": posn, "ifpos": cond["pos"], "gen": True}
 
@@ -1358,7 +1362,7 @@ def transform(cg, mc):
     if type(txn) != "NoneType":
         # (a None that says no event has come yet, till the first one)
         args = [_name(VALUES, txn), _name(STATE, txn), _str(main["path"], txn),
-                {"kind": "int", "val": txn[0], "pos": txn}, {"kind": "int", "val": txn[1], "pos": txn}]
+                _placed(txn[0], txn), _placed(txn[1], txn)]
         out.append({"kind": "expr", "pos": txn, "x": _prelude_call("_r_transaction", args, txn)})
         out.append({"kind": "expr", "pos": txn, "x": _prelude_call("_r_relation", [_name(VALUES, txn), _str(TRANSACTION + ERRORS, txn)], txn)})
         defined[TRANSACTION] = True
@@ -1562,7 +1566,7 @@ def transform(cg, mc):
                     # a None that says so, until a trigger fires (_r_on)
                     trig = {"kind": "tuple", "pos": posn, "elems": [_str(_text(tr["id"]), posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
-                    unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
+                    unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), _placed(posn[0], posn), _placed(posn[1], posn)], posn)
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
             if relation or type(on) != "NoneType":
                 pass
@@ -1574,7 +1578,7 @@ def transform(cg, mc):
                     value = _guard(value, _copied(cond), name, False, main, posn)
                 # (an unhandled None on startup makes it fail: _r_init)
                 value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
-                                                  _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
+                                                  _str(main["path"], posn), _placed(posn[0], posn)], posn)
                 if redef:
                     redef_value = value  # assigned once its node is in place
                 else:
@@ -2937,7 +2941,7 @@ def _call(fn, args, posn):
 def _input_call(before, posn):
     """_reactive_input(%reactive, %nodes, %rstate, before) as a
     statement."""
-    args = [_name(VALUES, posn), _name(NODES, posn), _name(STATE, posn), {"kind": "int", "val": before, "pos": posn}]
+    args = [_name(VALUES, posn), _name(NODES, posn), _name(STATE, posn), _placed(before, posn)]
     return {"kind": "expr", "pos": posn, "x": _call(_name("%prelude._reactive_input", posn), args, posn)}
 
 def direct_call(cg, mc, fc, e, kind, w):
