@@ -1,5 +1,5 @@
 # typecheck/chart.ray — what `give a chart:` may hold in the web REPL, which
-# draws it with Vega and VegaFusion, as Vega-Altair's charts (EXTENSIONS.md,
+# draws it with Vega, as Vega-Altair's charts (EXTENSIONS.md,
 # "Charts in the web REPL").
 #
 # The marks, the channels and their fields are some of Vega-Lite's (its
