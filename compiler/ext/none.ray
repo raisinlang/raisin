@@ -581,7 +581,7 @@ def _guard(cg, mc, fc, e, keys, takes = [], unless = None):
         if key not in takes:
             _block(cg, mc, fc, e[key], _what(e))
         t = cg["temp"](fc, V)
-        setup.append(set(t, cg["gen"](mc, fc, e[key])))
+        setup.append(set(t, cg["gen"](mc, fc, cast(e[key], dict))))
         if key not in takes:
             temps.append(t)
         elif type(unless) != "NoneType":

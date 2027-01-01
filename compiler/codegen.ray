@@ -1814,9 +1814,9 @@ def gen_stmt(mc, fc, s):
         if type(s["value"]) == "NoneType":
             return seq(seq_of(ends), leave, ret(NONE))
         if not fc["iters"] and type(leave) == "NoneType":
-            return ret(gen(mc, fc, s["value"]))
+            return ret(gen(mc, fc, cast(s["value"], dict)))
         t = temp(fc, V)
-        return seq(set(t, gen(mc, fc, s["value"])), seq_of(ends), leave, ret(get(t)))
+        return seq(set(t, gen(mc, fc, cast(s["value"], dict))), seq_of(ends), leave, ret(get(t)))
     if k == "break" or k == "continue":
         if fc["loops"] == 0:
             cerr(mc, s["pos"], k + " not in a loop")

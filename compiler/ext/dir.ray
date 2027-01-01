@@ -128,7 +128,7 @@ def gen_dir(cg, mc, fc):
             v = call("rt_dict_get", as_("Dict", gget(values)), S(m, name))
             code.append(if_(op("i32.eqz", op("ref.is_null", v)), app))
             continue
-        kind, w = cg["lookup"](mc, fc, name, None)
+        kind, w = cg["lookup"](mc, fc, name, (0, 0))
         if kind == "scope" or kind == "param":
             code.append(app)
             continue

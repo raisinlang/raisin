@@ -49,3 +49,24 @@ def entries(text):
     a = double(o["n"])
     b = size(o["l"])
     return a, b
+
+# a None isn't followed into a function that is a value, nor into a nested one
+def apply(f, x): return f(x)
+def through(x): return apply(double, x)
+def outer(x):
+    def inner(): return [x * 2]
+    return inner()
+fs = {"double": double}
+f = fs["double"]
+s = struct(f = double)
+inc = lambda x: x + 1
+def values(text):
+    o = cast(unrepr(text), dict)
+    return apply(double, o["n"])
+print(apply(double, d.get(2)))
+print(through(d.get(2)))
+print(outer(d.get(2)))
+print(f(d.get(2)))
+print(fs["double"](None))
+print(s.f(d.get(2)))
+print(inc(d.get(2)) ?? 0)

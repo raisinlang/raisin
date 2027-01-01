@@ -1215,8 +1215,8 @@ def refill(src, target, values, invalid = []):
     checkboxes are checked as they were sent (a checkbox not sent was not
     checked). Hidden inputs keep theirs (the page's: a version is the
     current one). values may be a function instead, of the value of a
-    form's input named id (None if it has none), that gives
-    that form's values, or None to leave it as it is."""
+    form's input named id, that gives that form's values, or None to leave
+    it as it is (as a form without such an input is)."""
     out = []
     n = len(src)
     i = 0
@@ -1255,7 +1255,11 @@ def refill(src, target, values, invalid = []):
             these = None
             if (type(method) != "NoneType" and _or_empty(method[0]).lower() == "post" and type(action) != "NoneType" and
                 _or_empty(action[0]).strip().partition("?")[0] == "/" + target):
-                these = values(_form_id(src, i, target)) if type(values) == "function" else values
+                if type(values) == "function":
+                    id = _form_id(src, i, target)
+                    these = values(id) if type(id) != "NoneType" else None
+                else:
+                    these = values
             continue
         if type(these) == "NoneType":
             continue

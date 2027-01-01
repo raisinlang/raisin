@@ -1437,8 +1437,6 @@ def _member_values(server, name, id, me = None):
     """The member of relation name with key ("id") id (text), as a
     form sends it: a dict of field to text (a False or a None not sent), or
     None if there is no such member."""
-    if id is None:
-        return None
     found = [m for m in _members_seen(server, me, _members(server, name)) if type(m) == "dict" and str(m.get("id") ?? None) == id]
     if not found:
         return None
