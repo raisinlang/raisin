@@ -36,7 +36,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           and the sites of `raisin serve` run by the browser
                           (web/serve_sw.js, a service worker)
     web/drawing.js        the shapes that a session gives, drawn by ThorVG
-    web/charts.js         the charts that a session gives, drawn by VegaFusion and Vega
+    web/charts.js         the charts that a session gives, drawn by Vega (and VegaFusion)
                           (EXTENSIONS.md, "Drawing in the web REPL")
     web/pages/            the repository's files as pages, at their paths on
                           that site: Markdown whose code runs, and tests,
@@ -2676,6 +2676,22 @@ Backups, readers and groups in native servers (design/native.md, "Native servers
 - Slower starts showed two mistakes that V8's servers had too: an order that came to a server just as that lost its copy was held for 2 s and refused, and such a server, started again, only asked the server
   that it was first told of.
 - Disk: tests/groups_upgrade.mjs writes 5 GB of releases.
+
+## Charts (January 2027)
+
+Time to draw a chart in Chromium, in ms, the best of 2 or 3, once all is loaded (web/charts.js):
+
+| rows | histogram: Vega / VegaFusion | median by group | scatter plot |
+|---|---|---|---|
+| 1,000 | 8 / 43 | 10 / 32 | 14 / 35 |
+| 10,000 | 14 / 50 | 9 / 34 | 73 / 101 |
+| 50,000 | 24 / 102 | 23 / 72 | 419 / 410 |
+| 200,000 | 107 / 255 | 82 / 245 | 1393 / 1599 |
+| 1,000,000 | 649 / 1304 | 503 / 1228 | |
+
+So VegaFusion wasn't faster at any size. Writing the rows as JSON for it, which is how it
+takes data from a page, is about 260 ms of its time at 1,000,000 rows. It is used from 100,000
+rows on, where the download (4.8 MB, against Vega's 0.3) is least felt.
 
 ## Known deviations / not yet done
 
