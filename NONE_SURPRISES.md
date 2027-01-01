@@ -130,11 +130,12 @@ An operation's None needs a `?? None` to be put into data, but some defs put
 one there without it. The type of the data says so in each case
 (`list[int | None]`), so what reads it is checked:
 
-- a def that is given a dict or a struct with a None in it:
+- a def that is given a list of structs (or dicts) with a None in a field (one
+  that is given such a struct itself is refused):
 
   ```python
-  def plus(s): return [s.n + 1]
-  print(plus(struct(n = {"a": 1}.get("b") ?? None)))   # [None]
+  def plus(l): return [s.n + 1 for s in l]
+  print(plus([struct(n = {"a": 1}.get("b") ?? None)]))   # [None]
   ```
 
 - a def that is given a list with a None among its elements, and gives the

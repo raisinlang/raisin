@@ -41,3 +41,9 @@ fs: dict[str, (n: int) -> list[int]]
 f: (n: int) -> list[int]
 def shown[T](x: T | None) -> str
 gs: list[(x: int | None) -> str]
+rec: struct[n: int | None, k: int]
+entry: dict[x: int | None, y: int]
+def other[T: (int, float), **R](s: struct[k: T, **R]) -> list[T]
+def gives[T: (int, float), **R](s: struct[n: T, **R]) -> T
+def meant[T: (int, float), **R](s: struct[n: T, **R]) -> list[T | None]
+def second[T: GetItem[Literal["y"], U], U: (int, float)](m: T) -> list[U]

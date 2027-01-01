@@ -52,7 +52,7 @@ load("names.ray", bound_name = "node")
 load("facts.ray", "NONNEG", "NONZERO", "POSITIVE", "FLIP", "above", "abs_", "add", "as_int", "at_least", "compared", "div", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
-load("given.ray", "ELEMS", "OP", "RAW", "given", "param_for")
+load("given.ray", "ELEMS", "FIELDS", "OP", "RAW", "given", "param_for")
 load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
@@ -6327,6 +6327,28 @@ def _none_elements(st, t):
         return None
     return con(r["name"], r["args"][:-1] + [s], r["at"])
 
+def _has_fields(t):
+    """Is t the type of a struct, or of a dict used as a record?"""
+    r = resolve(t)
+    return r["kind"] == "trec" or is_rdict(r)
+
+def _none_fields(st, t):
+    """The fields of struct type t (the entries of a dict used as a record)
+    that may be None."""
+    r = resolve(t)
+    if is_rdict(r):
+        fields = rdict_fields(r)
+    elif r["kind"] == "trec":
+        fields = [it for it in flatten(r["row"]) if it["kind"] == "tf"]
+    else:
+        return []
+    out = []
+    for it in fields:
+        l = resolve_label(it["label"])
+        if l["kind"] == "tlit" and (is_con(resolve(it["type"]), "None") or type(maybe_none(st, it["type"])) != "NoneType"):
+            out.append(l["name"])
+    return sorted(out)
+
 def _given_def(st, b):
     """The number of def b, for given.ray."""
     key = _str(b["scope"]["mod"]["path"]) + ":" + str(b["pos"])
@@ -6353,18 +6375,9 @@ def _callee_of(st, d, name):
 # The methods that look their first argument up, whatever they are of.
 LOOKED_UP = {"pop": True, "index": True, "remove": True, "discard": True, "get": True, "setdefault": True}
 
-def _given_none(st, fc, name, args, outer):
-    """With contagious None, a call of `name`: where it is a def, and one of
-    args may be None, does the def's use of it make the call maybe None
-    (given.ray)? What it can't be given is reported. Such an argument then
-    loses its None."""
-    b = _def_called(fc, name)
-    if type(b) == "NoneType":
-        return False
-    if len([a for a in args if a["star"] == "" and (_is_none(a["x"]) or type(maybe_none(st, a["type"])) != "NoneType" or type(_none_elements(st, a["type"])) != "NoneType")]) == 0:
-        return False
-    d = _given_def(st, b)
-    cx = struct(
+def _given_cx(st, fields):
+    """What given.ray knows (fields: see its FIELDS)."""
+    return struct(
         node = lambda d: st["given_defs"][d]["node"],
         path = lambda d: _str(st["given_defs"][d]["scope"]["mod"]["path"]),
         callee = lambda d, n: _callee_of(st, d, n),
@@ -6377,7 +6390,20 @@ def _given_none(st, fc, name, args, outer):
         options = OPTIONS,
         looks_up = LOOKED_UP,
         memo = st["given"],
+        fields = fields,
     )
+
+def _given_none(st, fc, name, args, outer):
+    """With contagious None, a call of `name`: where it is a def, and one of
+    args may be None, does the def's use of it make the call maybe None
+    (given.ray)? What it can't be given is reported. Such an argument then
+    loses its None."""
+    b = _def_called(fc, name)
+    if type(b) == "NoneType":
+        return False
+    if len([a for a in args if a["star"] == "" and (_is_none(a["x"]) or type(maybe_none(st, a["type"])) != "NoneType" or type(_none_elements(st, a["type"])) != "NoneType" or _has_fields(a["type"]))]) == 0:
+        return False
+    d = _given_def(st, b)
     maybe = False
     i = 0
     for a in args:
@@ -6394,9 +6420,13 @@ def _given_none(st, fc, name, args, outer):
             continue  # (a node: its entries' None isn't told from their kinds)
         anything = type(s) != "NoneType" and is_con(resolve(s), "Any")
         inside = type(s) == "NoneType"
-        if inside:
-            if type(_none_elements(st, t)) == "NoneType":
-                continue
+        fields = []
+        if inside and _has_fields(t):
+            # (first whatever fields may be None, which is found once for a def)
+            if type(given(_given_cx(st, ["*"]), d, p, FIELDS)["data"]) != "NoneType":
+                fields = _none_fields(st, t)
+        if inside and not fields and type(_none_elements(st, t)) == "NoneType":
+            continue
         if _takes_a_none(st, b, p):
             continue
         pt = _param_type(b, p)
@@ -6406,7 +6436,12 @@ def _given_none(st, fc, name, args, outer):
             h = resolve(pt)
             if h["kind"] == "tcon" and h["args"] and (type(maybe_none(st, h["args"][-1])) != "NoneType" or maybe_any(st, resolve(h["args"][-1]))):
                 continue  # (it handles them)
-        g = given(cx, d, p, ELEMS if inside else RAW)
+        if fields:
+            taken = _none_fields(st, pt)  # (the def tests them for None)
+            fields = [n for n in fields if n not in taken]
+            g = given(_given_cx(st, fields), d, p, FIELDS)
+        else:
+            g = given(_given_cx(st, []), d, p, ELEMS if inside else RAW)
         what = "argument '" + p + "' of " + name + "()"
         by_value = g["hidden"]
         nested = g["nested"]
@@ -6431,7 +6466,11 @@ def _given_none(st, fc, name, args, outer):
         how = "(x ?? default" + (", or cast(x, int) if it never is" if anything else "") + ")"
         if type(data) != "NoneType":
             path, at = data
-            has = "an element of the value" if inside else "the value"
+            if fields:
+                # (which one it is)
+                fields = [n for n in fields if type(given(_given_cx(st, [n]), d, p, FIELDS)["data"]) != "NoneType"] or fields
+                how = "(" + fields[0] + " = x ?? default)"
+            has = "its " + ", ".join(fields) if fields else "an element of the value" if inside else "the value"
             report(st, _ctx(fc, a["pos"], what), what + ": " + has + " may be None (it is " + show(t) + "), and " + name + "() stores what an operation on it gives, or gives it to an option: give a value that isn't None " + how, [{"file": path, "pos": at, "msg": "here"}])
             a["type"] = _fresh(st, fc)
             continue

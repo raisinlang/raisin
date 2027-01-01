@@ -15,6 +15,7 @@ HAS_RAW = 4  # it may be a list, dict, tuple or struct with the None in it
 HAS_OP = 8  # ... with an operation's None in it, as `[x + 1]`
 ELEMS = 16  # its elements may be None: the def is given a list of them
 GIVES = 32  # a lambda that may give an operation's None
+FIELDS = 64  # a parameter given a struct or dict whose fields (entries) cx.fields may be None (["*"]: any): only p.name, p["name"], p.get("name") and giving p to a def see it
 
 NONES = RAW | OP
 
@@ -72,7 +73,7 @@ def given(cx, b, name, state):
     name in b is: ("def", its number), ("builtin", 0) or ("other", 0);
     kind_of(b, e), the name of the builtin type of an expression in b, or
     "" if it isn't known; takes(b, name), does the parameter take a None by its type; memo."""
-    key = str(b) + ":" + name + ":" + str(state)
+    key = str(b) + ":" + name + ":" + str(state) + ":" + (",".join(cx.fields) if state == FIELDS else "")
     memo = cx.memo
     if key in memo:
         return memo[key]
@@ -289,7 +290,7 @@ def _name_in(x, env):
     have the None?"""
     k = x.get("kind")
     n = x.get("id")
-    return type(k) == "string" and k == "name" and type(n) == "string" and env.get(n, 0) != 0
+    return type(k) == "string" and k == "name" and type(n) == "string" and (env.get(n, 0) & ~FIELDS) != 0
 
 def _part(x):
     """x, a part of a comprehension's body, never None."""
@@ -321,7 +322,7 @@ def _expr(cx, b, eff, e, env, caught):
     which a statement that stops a def called there gives None to?"""
     k = e["kind"]
     if k == "name":
-        return env.get(e["id"], 0)
+        return env.get(e["id"], 0) & ~FIELDS
     if k == "call":
         return _call(cx, b, eff, e, env, caught, False)
     if k == "binop":
@@ -329,8 +330,12 @@ def _expr(cx, b, eff, e, env, caught):
     if k == "unop":
         return OP if _none(_expr(cx, b, eff, e["x"], env, caught)) else 0
     if k == "dot":
+        if _has_fields(e["x"], env):
+            return _field(cx, e["name"])
         return _elem(_expr(cx, b, eff, e["x"], env, caught))
     if k == "index":
+        if _has_fields(e["x"], env) and e["i"]["kind"] == "string":
+            return _field(cx, e["i"]["val"])
         x = _expr(cx, b, eff, e["x"], env, caught)
         i = _expr(cx, b, eff, e["i"], env, caught)
         out = _elem(x)
@@ -373,6 +378,14 @@ def _expr(cx, b, eff, e, env, caught):
     if k != "int" and k != "string" and k != "float" and k != "bytes":
         _closed(eff, e, env)
     return 0
+
+def _field(cx, name):
+    """The state of field `name` of the struct (or dict) the def is given."""
+    return RAW if name in cx.fields or cx.fields == ["*"] else 0
+
+def _has_fields(x, env):
+    """Is x the parameter that is given a struct or dict with a None in it?"""
+    return x["kind"] == "name" and (env.get(x["id"], 0) & FIELDS) != 0
 
 def _binop(cx, b, eff, e, env, caught):
     op = e["op"]
@@ -420,7 +433,9 @@ def _call(cx, b, eff, e, env, caught, dropped):
     f = e["fn"]
     args = []
     any_arg = 0
+    fields = False
     for a in e["args"]:
+        fields = fields or _has_fields(a["value"], env)
         s = _expr(cx, b, eff, a["value"], env, caught)
         args.append((a["name"], a["star"], s, a["value"]))
         any_arg = any_arg | s
@@ -431,13 +446,15 @@ def _call(cx, b, eff, e, env, caught, dropped):
         if any_arg != 0 or (g & ~NONES) != 0:
             _hide(cx, b, eff, e)
         return OP if _none(g) else 0
-    if any_arg == 0:
+    if any_arg == 0 and not fields:
         # (a def that reads the None from around it isn't followed: _closed)
         return 0
     name = f["id"]
     kind, d = cx.callee(b, name)
     if kind == "def":
-        return _def_call(cx, b, eff, d, args, caught)
+        return _def_call(cx, b, eff, d, args, env, caught)
+    if any_arg == 0:
+        return 0
     if kind != "builtin":
         if name.startswith("%"):
             eff["unknown"] = True  # (a part of a match)
@@ -490,7 +507,7 @@ def param_for(node, i, name):
             return name
     return None
 
-def _def_call(cx, b, eff, d, args, caught):
+def _def_call(cx, b, eff, d, args, env, caught):
     """The state of a call of def d."""
     out = 0
     i = 0
@@ -502,7 +519,8 @@ def _def_call(cx, b, eff, d, args, caught):
         p = param_for(cx.node(d), i, given_name)
         if type(given_name) == "NoneType":
             i += 1
-        if s == 0:
+        has_fields = _has_fields(value, env)
+        if s == 0 and not has_fields:
             continue
         if type(p) != "string":
             eff["unknown"] = True
@@ -513,7 +531,7 @@ def _def_call(cx, b, eff, d, args, caught):
                 continue
         if cx.takes(d, p):
             continue  # (it handles a None: its own type says what it gives)
-        g = given(cx, d, p, RAW if _none(s) else ELEMS)
+        g = given(cx, d, p, FIELDS if has_fields else RAW if _none(s) else ELEMS)
         if g["unknown"]:
             eff["unknown"] = True
         if type(g["hidden"]) != "NoneType" and type(eff["hidden"]) == "NoneType":
@@ -537,6 +555,10 @@ def _def_call(cx, b, eff, d, args, caught):
 
 def _method(cx, b, eff, e, f, args, any_arg, env, caught, dropped):
     """The state of a call of a method: e, of f (x.name)."""
+    if f["name"] == "get" and _has_fields(f["x"], env) and args:
+        key = args[0][3]
+        if key["kind"] == "string":
+            return _field(cx, key["val"]) | (args[1][2] if len(args) == 2 else 0)
     x = _expr(cx, b, eff, f["x"], env, caught)
     if (x | any_arg) == 0:
         return 0

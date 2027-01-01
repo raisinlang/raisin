@@ -4255,7 +4255,9 @@ types (but see None below, and "infinity") and no classes; types are structural.
   outside the left operand of `??` where a statement needs it; and "f()
   stores what an operation on it gives" where the None would get into data
   or an option, also for `[a == 1 for a in l]` with a None among l's
-  elements. A parameter that is tested for None or has its type tested is
+  elements, and for `[s.n + 1]` of a struct or a dict used as a record whose
+  n may be None ("its n may be None"; also `m["n"]` and `m.get("n")`, but
+  not those in a list). A parameter that is tested for None or has its type tested is
   checked in the def itself instead. Into a function that is a value (a
   parameter, an entry of a dict, a struct's field, a lambda in a variable)
   and a nested def the None isn't followed: a def that gives its parameter

@@ -15,4 +15,4 @@ def _loop(cx, b: int, eff: Effects, over, targets, body, env0: Env) -> Env
 def _assigned_in(cx, b: int, stmts, env: Env) -> Env
 def _expr(cx, b: int, eff: Effects, e, env: Env, caught: bool) -> int
 def _reads(x: Any | None, env: Env) -> bool
-def _def_call(cx, b: int, eff: Effects, d: int, args, caught: bool) -> int
+def _def_call(cx, b: int, eff: Effects, d: int, args, env: Env, caught: bool) -> int

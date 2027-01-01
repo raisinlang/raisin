@@ -393,7 +393,8 @@ def _html_directive(st, tag, attr, els, p, t0, closes):
     src = st["src"]
     n = len(src)
     kind = attr["name"][1:]
-    words = _words(attr["value"]) if kind != "include" else attr["value"].split()
+    value = attr["value"] ?? ""  # (_directive_attrs: it has one)
+    words = _words(value) if kind != "include" else value.split()
     name = tag["name"]
     if kind == "include" and name not in _INCLUDE_TAGS:
         _fail(st, p, "$include can be an attribute of <div>, <span> or <section>, not <%s>" % name)
@@ -437,9 +438,9 @@ def _html_directive(st, tag, attr, els, p, t0, closes):
         if not files:
             _fail(st, p, "the $else attribute takes a list of file names")
         tok = node("alt", _line(st, p), "html")
-        tok["path"] = _check_path(st, p, "$if", attr["value"].strip())
-        tok["args"] = _check_args(st, p, "$if", attr["value"].strip())
-        tok["called"] = "(" in attr["value"]
+        tok["path"] = _check_path(st, p, "$if", value.strip())
+        tok["args"] = _check_args(st, p, "$if", value.strip())
+        tok["called"] = "(" in value
         tok["files"] = files
         tok["inline"] = not own
         tok["nl"] = own and nl >= 0
