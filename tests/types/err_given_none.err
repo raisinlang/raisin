@@ -127,4 +127,34 @@ tests/types/err_given_none.ray:83:18: error: argument 'm' of plus_entry(): its x
 tests/types/err_given_none.ray:76:27: note: here
    76 | def plus_entry(m): return [m["x"] + 1]
       |                           ^
-24 type errors in tests/types/err_given_none.ray
+tests/types/err_given_none.ray:96:14: error: argument 'l' of pluses(): the n of an element may be None (it is list[struct[n: int | None, k: int, other: int | None]]), and pluses() stores what an operation on it gives, or gives it to an option: give a value that isn't None (n = x ?? default)
+   96 | print(pluses(recs))
+      |              ^
+tests/types/err_given_none.ray:86:23: note: here
+   86 | def pluses(l): return [s.n + 1 for s in l]
+      |                       ^
+tests/types/err_given_none.ray:97:14: error: argument 'l' of looped(): the n of an element may be None (it is list[struct[n: int | None, k: int, other: int | None]]), and looped() stores what an operation on it gives, or gives it to an option: give a value that isn't None (n = x ?? default)
+   97 | print(looped(recs))
+      |              ^
+tests/types/err_given_none.ray:90:24: note: here
+   90 |         out.append(s.n + 1)
+      |                        ^
+tests/types/err_given_none.ray:98:16: error: argument 'l' of first_of(): the n of an element may be None (it is list[struct[n: int | None, k: int, other: int | None]]), and first_of() stores what an operation on it gives, or gives it to an option: give a value that isn't None (n = x ?? default)
+   98 | print(first_of(recs))
+      |                ^
+tests/types/err_given_none.ray:92:25: note: here
+   92 | def first_of(l): return [l[0].n + 1]
+      |                         ^
+tests/types/err_given_none.ray:99:15: error: argument 'l' of each_of(): the n of an element may be None (it is list[struct[n: int | None, k: int, other: int | None]]), and each_of() stores what an operation on it gives, or gives it to an option: give a value that isn't None (n = x ?? default)
+   99 | print(each_of(recs))
+      |               ^
+tests/types/err_given_none.ray:75:21: note: here
+   75 | def plus(s): return [s.n + 1, s.k + 1]
+      |                     ^
+tests/types/err_given_none.ray:100:12: error: argument 'l' of rest(): the n of an element may be None (it is list[struct[n: int | None, k: int, other: int | None]]), and rest() stores what an operation on it gives, or gives it to an option: give a value that isn't None (n = x ?? default)
+  100 | print(rest(recs))
+      |            ^
+tests/types/err_given_none.ray:86:23: note: here
+   86 | def pluses(l): return [s.n + 1 for s in l]
+      |                       ^
+29 type errors in tests/types/err_given_none.ray

@@ -16,6 +16,7 @@ HAS_OP = 8  # ... with an operation's None in it, as `[x + 1]`
 ELEMS = 16  # its elements may be None: the def is given a list of them
 GIVES = 32  # a lambda that may give an operation's None
 FIELDS = 64  # a parameter given a struct or dict whose fields (entries) cx.fields may be None (["*"]: any): only p.name, p["name"], p.get("name") and giving p to a def see it
+ITEMS = 128  # a parameter given a list (or set) of those: seen by a loop over it, p[i].name and giving p to a def
 
 NONES = RAW | OP
 
@@ -73,7 +74,7 @@ def given(cx, b, name, state):
     name in b is: ("def", its number), ("builtin", 0) or ("other", 0);
     kind_of(b, e), the name of the builtin type of an expression in b, or
     "" if it isn't known; takes(b, name), does the parameter take a None by its type; memo."""
-    key = str(b) + ":" + name + ":" + str(state) + ":" + (",".join(cx.fields) if state == FIELDS else "")
+    key = str(b) + ":" + name + ":" + str(state) + ":" + (",".join(cx.fields) if state == FIELDS or state == ITEMS else "")
     memo = cx.memo
     if key in memo:
         return memo[key]
@@ -213,10 +214,11 @@ def _loop(cx, b, eff, over, targets, body, env0):
     _needs(cx, b, eff, env, r, over)
     if targets and _none(r):
         r = r & ~NONES
+    item = _item(over, env) if targets else 0
     for _ in range(3):  # (what the body gives a variable reaches its start)
         inner = dict(env)
         for t in targets:
-            _target(cx, b, eff, t, _elem(r), inner, over)
+            _target(cx, b, eff, t, _elem(r) | item, inner, over)
         if not targets:
             _needs(cx, b, eff, inner, _expr(cx, b, eff, over, inner, False), over)
         env = _join_env(env, _stmts(cx, b, eff, body, inner)) ?? env
@@ -290,7 +292,7 @@ def _name_in(x, env):
     have the None?"""
     k = x.get("kind")
     n = x.get("id")
-    return type(k) == "string" and k == "name" and type(n) == "string" and (env.get(n, 0) & ~FIELDS) != 0
+    return type(k) == "string" and k == "name" and type(n) == "string" and (env.get(n, 0) & ~(FIELDS | ITEMS)) != 0
 
 def _part(x):
     """x, a part of a comprehension's body, never None."""
@@ -322,7 +324,7 @@ def _expr(cx, b, eff, e, env, caught):
     which a statement that stops a def called there gives None to?"""
     k = e["kind"]
     if k == "name":
-        return env.get(e["id"], 0) & ~FIELDS
+        return env.get(e["id"], 0) & ~(FIELDS | ITEMS)
     if k == "call":
         return _call(cx, b, eff, e, env, caught, False)
     if k == "binop":
@@ -384,8 +386,27 @@ def _field(cx, name):
     return RAW if name in cx.fields or cx.fields == ["*"] else 0
 
 def _has_fields(x, env):
-    """Is x the parameter that is given a struct or dict with a None in it?"""
-    return x["kind"] == "name" and (env.get(x["id"], 0) & FIELDS) != 0
+    """Is x the parameter that is given a struct or dict with a None in it,
+    or an item of the one that is given a list of them?"""
+    if x["kind"] == "name":
+        return (env.get(x["id"], 0) & FIELDS) != 0
+    return x["kind"] == "index" and _has_items(x["x"], env)
+
+def _has_items(x, env):
+    """Is x the parameter that is given a list of such structs, or a part or
+    another order of it?"""
+    if x["kind"] == "name":
+        return (env.get(x["id"], 0) & ITEMS) != 0
+    if x["kind"] == "slice":
+        return _has_items(x["x"], env)
+    if x["kind"] == "call":
+        f = x["fn"]
+        return f["kind"] == "name" and f["id"] in ("sorted", "reversed", "list") and len(x["args"]) > 0 and _has_items(x["args"][0]["value"], env)
+    return False
+
+def _item(over, env):
+    """What a loop over `over` adds to the state of its variable."""
+    return FIELDS if _has_items(over, env) else 0
 
 def _binop(cx, b, eff, e, env, caught):
     op = e["op"]
@@ -413,7 +434,7 @@ def _comp(cx, b, eff, e, env, caught):
             r = _expr(cx, b, eff, c["iter"], env, caught)
             if _none(r):
                 out = OP
-            _target(cx, b, eff, c["target"], _elem(r & ~NONES), env, c["iter"])
+            _target(cx, b, eff, c["target"], _elem(r & ~NONES) | _item(c["iter"], env), env, c["iter"])
         else:
             r = _expr(cx, b, eff, c["test"], env, caught)
             if _none(r):
@@ -435,7 +456,7 @@ def _call(cx, b, eff, e, env, caught, dropped):
     any_arg = 0
     fields = False
     for a in e["args"]:
-        fields = fields or _has_fields(a["value"], env)
+        fields = fields or _has_fields(a["value"], env) or _has_items(a["value"], env)
         s = _expr(cx, b, eff, a["value"], env, caught)
         args.append((a["name"], a["star"], s, a["value"]))
         any_arg = any_arg | s
@@ -519,8 +540,8 @@ def _def_call(cx, b, eff, d, args, env, caught):
         p = param_for(cx.node(d), i, given_name)
         if type(given_name) == "NoneType":
             i += 1
-        has_fields = _has_fields(value, env)
-        if s == 0 and not has_fields:
+        within = FIELDS if _has_fields(value, env) else ITEMS if _has_items(value, env) else 0
+        if s == 0 and within == 0:
             continue
         if type(p) != "string":
             eff["unknown"] = True
@@ -531,7 +552,7 @@ def _def_call(cx, b, eff, d, args, env, caught):
                 continue
         if cx.takes(d, p):
             continue  # (it handles a None: its own type says what it gives)
-        g = given(cx, d, p, FIELDS if has_fields else RAW if _none(s) else ELEMS)
+        g = given(cx, d, p, RAW if _none(s) else within if within != 0 else ELEMS)
         if g["unknown"]:
             eff["unknown"] = True
         if type(g["hidden"]) != "NoneType" and type(eff["hidden"]) == "NoneType":
