@@ -76,10 +76,10 @@ tests/types/err_none_options.ray:32:5: error: what is called may be None (it is 
 tests/types/err_none_options.ray:33:15: error: the value whose .append() is called may be None (it is list[int] | None): give a value that isn't None (x ?? default)
    33 |     {"a": [1]}.get(k).append(2)
       |               ^
-tests/types/err_none_options.ray:40:29: error: argument 'x' of small(): the value may be None (it is int | None): give a value that isn't None (x ?? default)
+tests/types/err_none_options.ray:40:29: error: argument 'x' of small(): the value may be None (it is int | None), and a statement of small() needs one that isn't: give a default for the call (small(...) ?? default), or a value that isn't None (x ?? default)
    40 | def sizes(k): return small(d.get(k))
       |                             ^
-tests/types/err_none_options.ray:36:10: note: required here (the condition of if)
+tests/types/err_none_options.ray:36:10: note: here
    36 |     if x < 3.5:
       |          ^
 27 type errors in tests/types/err_none_options.ray

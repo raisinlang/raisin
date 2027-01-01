@@ -435,6 +435,10 @@ def _declare(m):
     # the program: a None met while comparing, among the elements of the
     # operands, is thrown, and is the comparison's result.
     add_global(m, "none_strict", I32, True, i32(0))
+    # none_stops: is there a call in the left operand of ?? that a statement
+    # stopped by a None ends at? none_stopped: such a stop is on its way there.
+    add_global(m, "none_stops", I32, True, i32(0))
+    add_global(m, "none_stopped", I32, True, i32(0))
     # second results of rt_mag_divsmall / rt_mag_divmod (the remainder)
     add_global(m, "big_rem", I64, True, i64(0))
     add_global(m, "big_remm", ref("I32A", True), True, null("I32A"))

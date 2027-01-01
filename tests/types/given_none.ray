@@ -1,0 +1,64 @@
+# A None given to a def whose parameter can't be None (EXTENSIONS.md, "A
+# None given to a def"): what the def does with it says what the call needs.
+
+d = {1: 5}
+names = {1: "a"}
+lists = {1: [1]}
+
+# an expression gives it back: the call may be None
+def double(n): return n * 2
+def items(l): return [a for a in l]
+def ordered(l): return sorted(l)
+def upper(s): return s.upper()
+def bang(s): return s + "!"
+def by_length(l): return sorted([2, 1], key = lambda a: a + len(l))
+print((double(d.get(2)) + 1) ?? 0, (items(lists.get(2)) + [3]) ?? [], ordered(lists.get(2)) ?? [])
+print(upper(names.get(2)) ?? "-", bang(names.get(2)) ?? "-", by_length(lists.get(2)) ?? [])
+
+def later(v):
+    n = double(v)
+    return (n + 1) ?? 0
+
+print(later(d.get(2)))
+
+# only looked up, or replaced: nothing to handle
+def known(x):
+    if x in [1, 2]:
+        return "known"
+    return "unknown"
+
+def without(x):
+    s = set([1, 2])
+    s.discard(x)
+    return len(s)
+
+def named(s): return s.upper() ?? "NONE"
+def safe(s): return {"name": s.upper() ?? "NONE"}
+print(known(d.get(2)), without(d.get(2)), named(names.get(2)), safe(names.get(2)))
+
+# a statement needs it: ?? around the call
+def size(l):
+    n = 0
+    for _ in l:
+        n += 1
+    return n
+
+def total(l): return size(l) + 1
+def push(l):
+    l.append(1)
+    return l
+def small(x):
+    if x < 3:
+        return "small"
+    return "big"
+def guarded(l): return size(l) ?? 0
+print(size(lists.get(2)) ?? 0, (size(lists.get(2)) + 1) ?? 0, total(lists.get(2)) ?? 0, push(lists.get(2)) ?? [], small(d.get(2)) ?? "?")
+print(guarded(lists.get(2)))
+
+# after a statement that needed it, it has a value
+def sizes(l):
+    n = size(l)
+    for _ in l:
+        n += 1
+    return [n, len(l)]
+print(sizes(lists.get(2)) ?? [])

@@ -1,0 +1,44 @@
+# A None given to a def whose parameter can't be None, refused (EXTENSIONS.md,
+# "A None given to a def").
+
+d = {1: 5}
+lists = {1: [1]}
+
+def size(l):
+    n = 0
+    for _ in l:
+        n += 1
+    return n
+
+def total(l): return size(l) + 1
+
+def of(v): return size(v)
+
+print(size(lists.get(2)))       # (a statement needs it)
+print(total(lists.get(2)))
+print(of(lists.get(2)))
+print(double(d.get(2)) ?? [])
+
+def double(n): return [n * 2]
+def same(o): return [o == 1]
+def nested(o): return double(o)
+def each(l): return [a == 1 for a in l]
+def first(l, n): return l[:n]
+def kept(s):
+    if s == "":
+        return []
+    t = s.upper()
+    return [t]
+
+print(double(d.get(2)) ?? [])   # (stored: ?? doesn't replace it)
+print(same(d.get(2)) ?? [])
+print(nested(d.get(2)) ?? [])
+print(each([1, d.get(2) ?? None]))
+print(first([1, 2], d.get(2)) ?? [])
+
+def add(n):
+    out = n + 1
+    return out
+
+def handled(v): return add(v)
+x = handled(d.get(2))           # (an operation's None, kept in a global)

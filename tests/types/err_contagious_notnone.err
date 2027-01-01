@@ -10,10 +10,10 @@ tests/types/err_contagious_notnone.ray:37:35: error: argument 'reverse' of sorte
 tests/types/err_contagious_notnone.ray:38:11: error: the value of global 'b' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    38 | b = size(d.get("a"))                           # NotNone, in a def's bound
       |           ^
-tests/types/err_contagious_notnone.ray:39:15: error: argument 'x' of test(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_notnone.ray:39:15: error: argument 'x' of test(): the value may be None (it is _ | None), and a statement of test() needs one that isn't: give a default for the call (test(...) ?? default), or a value that isn't None (x ?? default)
    39 | c = test(flags.get("off"))
       |               ^
-tests/types/err_contagious_notnone.ray:22:8: note: required here (the condition of if)
+tests/types/err_contagious_notnone.ray:22:8: note: here
    22 |     if x:
       |        ^
 tests/types/err_contagious_notnone.ray:40:16: error: argument 'xs' of first_true(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
@@ -58,16 +58,13 @@ tests/types/err_contagious_notnone.ray:55:19: error: the value of global 'it' ma
 tests/types/err_contagious_notnone.ray:56:11: error: the value of global 'up' may be None (it is str | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    56 | up = names.get(1).upper()                      # a method
       |           ^
-tests/types/err_contagious_notnone.ray:59:17: error: argument 's' of shout(): expected str, got str | None: the value may be None
+tests/types/err_contagious_notnone.ray:59:17: error: the value of global 'sh' may be None (it is str | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    59 | sh = shout(names.get(1))                       # (s is a str: s.strip())
       |                 ^
-tests/types/err_contagious_notnone.ray:58:13: note: str is expected because of this (.strip is used here)
-   58 |     return s.strip()
-      |             ^
-tests/types/err_contagious_notnone.ray:65:13: error: argument 'xs' of total(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_notnone.ray:65:13: error: argument 'xs' of total(): the value may be None (it is list[int] | None), and a statement of total() needs one that isn't: give a default for the call (total(...) ?? default), or a value that isn't None (x ?? default)
    65 | tt = total(d.get("a"))                         # (xs: Iterable)
       |             ^
-tests/types/err_contagious_notnone.ray:62:14: note: required here (for loop over it)
+tests/types/err_contagious_notnone.ray:62:14: note: here
    62 |     for x in xs:
       |              ^
 tests/types/err_contagious_notnone.ray:73:10: error: the value of global 'p' may be None (it is list[str] | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None

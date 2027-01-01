@@ -366,14 +366,19 @@ None`: see [Static types](#static-types)).
   error. `if x:` and `while x:` fail with "if: the condition is None"
   (or "while: ..."), and `for v in x:` fails with "for: cannot iterate
   over None".
+- A function that such a statement ends takes the one that called it with
+  it, up to a call in the left operand of `??`, which is then None:
+  `size(x) ?? 0` is 0 for a `size` that loops over `x`. What the functions
+  changed before stays changed. With no such call, the program ends (in a
+  reactive program, the call of the function is None, as for any error).
 - The type checker rejects a statement that needs a value and gets one
   that may be None (see [Static types](#static-types)): what happens at
   run time is for a program that isn't checked.
 
-**Other statements.** `a, b = x` gives each target the None. `x[i] = v`
-and `x.f = v` do nothing when `x` is None. `l[x] = v` does nothing
-either, but `d[x] = v` stores under the key None. `y += x` makes `y`
-None.
+**Other statements.** `a, b = x` gives each target the None, and `y += x`
+makes `y` None. A statement that changes a value needs one, as `if` does:
+`x[i] = v`, `x.f = v`, `x.append(v)` and `l.extend(x)` fail when `x` is
+None, and so does `l[x] = v`, but `d[x] = v` stores under the key None.
 
 **Comparisons look inside.** A comparison written in the program (`==`,
 `!=`, `<`, `<=`, `>`, `>=`) that meets a None anywhere inside its
@@ -1482,6 +1487,16 @@ Unless the program is checked with `--starlarkcompat`:
   `return x + d.get(k)` is one, `return (x + d.get(k)) ?? 0` and
   `return d.get(k)` aren't. A parameter that the return value uses so
   gets the bound `PassesNone`: a call that gives it a None is `T | None`.
+- A call of a `def` by its name may give a possible None to a parameter
+  that can't be None, as the parameter's use in the body says:
+  - only looked up, or used in the left operand of `??`: the call is as
+    ever;
+  - operated on in an expression whose value the `def` gives back
+    (`[a for a in x]`, `x.upper()`): the call is `T | None`;
+  - needed by a statement (`for a in x:`, `x.append(1)`), also in a `def`
+    called there: an error, unless the call is in the left operand of `??`;
+  - an operation on it is stored in data (`return [x * 2]`) or given as an
+    option (`l[:x]`): an error.
 - Text made of what may be None is `str | None`, though it is the text
   "None" when it runs: `str(x)`, `repr(x)`, `.format(x)` and `"%s" % x`.
   The default goes inside, `str(x ?? "-")`, or `str(x ?? None)` if "None"
