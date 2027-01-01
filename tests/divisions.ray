@@ -80,6 +80,8 @@ def main():
     three = dict(was, backups = 2, groups = [{"copies": g, "founded": True} for g in [["a", "b", "c"], ["b", "c", "a"], ["c", "a", "b"]]])
     divided, _ = asked_list(three, reports(three), "divide", "", 0, half = half(1))
     same("who gets it, with two backups", divided["groups"][3]["copies"], ["a", "b", "c"])
+    busy = dict(three, groups = [{"copies": g, "founded": True} for g in [["b", "a", "c"], ["c", "b", "a"], ["b", "c", "a"], ["c", "b", "a"]]])
+    same("who runs its program", asked_list(busy, reports(busy), "divide", "", 0, half = half(1))[0]["groups"][4]["copies"], ["a", "c", "b"])
     same("two of three", settled(divided, caught(divided, ["a", "c"]))["divisions"][0]["going"], False)
     same("all three", settled(divided, caught(divided, ["a", "b", "c"]))["divisions"][0]["going"], True)
     led = caught(divided, ["a", "b", "c"])

@@ -2181,7 +2181,8 @@ pub const Cluster = struct {
         while (true) {
             if (k.takes()) return null;
             const to = k.leader();
-            if (to.len > 0 and !eql(u8, to, k.address)) {
+            // (not while this one only follows the group that it is to have half of: see pass.zig's attempt)
+            if (to.len > 0 and !eql(u8, to, k.address) and !k.shadows()) {
                 var taken = false;
                 const text = try std.fmt.allocPrint(a, "{f}", .{std.json.fmt(.{ .method = r.method, .path = r.path, .query = r.query, .headers = r.headers }, .{})});
                 if (k.pool.ask(a, to, copies.own_group, k.key, .page, &.{ text, r.body }, 2, &taken)) |got| {

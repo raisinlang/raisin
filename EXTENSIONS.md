@@ -6278,7 +6278,7 @@ A cluster can make two groups of one while events come. It does so by itself for
     group 9 follows group 3, and its backups come
     group 3 is divided: group 9 has the other half
 
-The new group's copies begin as copies of the other, the first on the server that leads the fewest groups for its cores. They follow the
+The new group's copies begin as copies of the other, the first on the server that leads the fewest groups for its cores, the second, which runs the program too, on the one that runs the fewest. They follow the
 other group until they have caught up: each has what was agreed a second before. (A copy on a busy server may be given what comes a batch at a time, and never lack
 only the last few events while events come.) Then its journal gets one more line, the division. At that line each half drops the rows that belong to the other's keys, and
 works out again what is computed from them. From then on requests go to the group that has their key. So:

@@ -208,7 +208,12 @@ def _divide(state, reports, half):
     copies = [best[0]["address"]]
     has = {s["address"]: len([1 for g in state["groups"] if s["address"] in g["copies"]]) for s in state["servers"]}
     more = [s for s in state["servers"] if s["address"] in reports and not s["leaving"] and s["address"] != copies[0]]
-    copies += [s["address"] for s in sorted(more, key = lambda s: (has[s["address"]] + 1) / (s["cores"] or 1))][:copies_wanted(state) - 1]
+    more = sorted(more, key = lambda s: (has[s["address"]] + 1) / (s["cores"] or 1))
+    # (the one that is to run the program too: of those, the one that runs the fewest for its cores. Else, with as many copies as there are
+    # servers, it would be the same one each time, and that one would run the programs of all groups that came of divisions)
+    runs = {s["address"]: len([1 for g in state["groups"] if s["address"] in g["copies"][:2]]) for s in more}
+    second = sorted(more, key = lambda s: (runs[s["address"]] + 1) / (s["cores"] or 1))[:1]
+    copies += [s["address"] for s in second + [s for s in more if s not in second]][:copies_wanted(state) - 1]
     moves = moved(state["moves"], {"change": m, "judged": half["judged"], "was": [], "copies": []})
     return dict(state, divisions = state["divisions"] + [d], undivided = "", moves = moves, groups = state["groups"] + [{"copies": copies, "founded": False}]), ""
 
