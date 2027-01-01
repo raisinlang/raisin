@@ -58,6 +58,47 @@ assert.match(wrong.error, /<input 1>:5:5: error: circle\.fil isn't drawn/);
 type(s, ".reset");
 assert.equal(s.drawing(), "");
 
+// several of one kind: `for` over a list of constants
+const LIST = 'give a circle for x, color in [\n    (20, "red"),  # (one)\n    (60, "blue"),\n]:\n    cx: x + 1  # its place\n    r: max(5, x // 4)\n    cy: r * 2\n    fill: color\n';
+const DOTS = svg('<circle cx="21" cy="10" r="5" fill="red"/>', '<circle cx="61" cy="30" r="15" fill="blue"/>');
+const many = start();
+assert.equal(type(many, LIST), "");
+assert.equal(many.drawing(), DOTS);
+assert.match(type(many, "circle"), /^\[struct\(cx = 21, .*struct\(cx = 61, .*\]\n$/);
+type(many, "ws = [1, 2, 3]\nhigh = 7\ngive a rect for i, w in enumerate(ws) if w != 2:\n    x: i * 10\n    width: w\n    height: high\n    rx: height\n");
+assert.equal(many.drawing(), DOTS.replace("</svg>", '<rect x="0" width="1" height="7" rx="7"/><rect x="20" width="3" height="7" rx="7"/></svg>'));
+assert.match(type(many, "1 // 0\n"), /<input 6>:1:/); // (places after it are right)
+const manyAgain = start();
+assert.equal(manyAgain.restore(JSON.parse(JSON.stringify(many.journal()))), null);
+assert.equal(manyAgain.drawing(), many.drawing());
+assert.equal(manyAgain.edit(1, LIST.replace("60", "80").trimEnd()).ok, true);
+assert.match(manyAgain.drawing(), /cx="81" cy="40" r="20"/);
+const manyFile = start();
+assert.equal(manyFile.start([{ src: LIST }]).ok, true);
+assert.equal(manyFile.drawing(), DOTS);
+// (a field's name means the global, if there is one, as in any block)
+const C = "give a circle:\n    cx: 1\n    r: cx + 1\n    cy: r * 2";
+for (const shape of [C, C.replace(":", " for x in [1]:")]) {
+  const s = start();
+  assert.equal(s.start([{ src: "r = 7" }, { src: shape }]).ok, true);
+  assert.equal(s.drawing(), svg('<circle cx="1" cy="14" r="2"/>'));
+}
+// (and the variable of the `for`)
+const own = start();
+assert.equal(own.start([{ src: "give a circle for i, (r, w) in enumerate([(5, 1), (9, 1)]):\n    r: r + i\n    cy: r * 2" }]).ok, true);
+assert.equal(own.drawing(), svg('<circle cy="10" r="5"/>', '<circle cy="18" r="10"/>'));
+// (a reactive variable named as a field is isn't read by it)
+const named = start();
+type(named, "r: 3\n" );
+type(named, "give a circle for x in [1]:\n    cx: x\n    r: 45\n");
+type(named, "give a rect:\n    width: 1\n    height: 2\n");
+assert.equal(named.drawing(), svg('<circle cx="1" r="45"/>', '<rect width="1" height="2"/>'));
+// (and of events, as ever)
+const events = start();
+type(events, "take a spot\ngive a circle for x in spot.xs:\n    cx: x\n    r: 1\n");
+type(events, "spot: struct(id = 1, xs = [3, 4])");
+assert.equal(events.drawing(), svg('<circle cx="3" r="1"/>', '<circle cx="4" r="1"/>'));
+
 // what doesn't check
 const refused = (text, message) => {
   const s = start();
@@ -67,6 +108,7 @@ const refused = (text, message) => {
 refused(CIRCLE.replace("fill", "fil"), /<input 1>:5:5: error: circle\.fil isn't drawn: a circle has no such field \(did you mean 'fill'\?\)/);
 refused(CIRCLE.replace("45", '"45"'), /circle\.r is str, and a circle's is a number/);
 refused(CIRCLE.replace('"red"', "3"), /circle\.fill is int, and a circle's is a str/);
+refused(LIST.replace("fill", "fil"), /<input 1>:8:5: error: circle\.fil isn't drawn/);
 refused("give a circle:\n    cx: 3\n", /circle leaves out r, without which a circle isn't seen/);
 // a second one is only for --globalreassign, and is checked by itself
 const twice = start();

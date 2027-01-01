@@ -228,6 +228,32 @@ def defines_function(s):
             return True
     return False
 
+def globals_of(s):
+    """The names that s binds at column 0, other than reactive variables:
+    `a = 1`, `a, b = f()`, a def's and a load's. name -> True."""
+    names = {}
+    toks = tokens(s)
+    for k in _statements(s, toks):
+        first = _word(s, toks, k)
+        if first == "def":
+            names[_word(s, toks, k + 1)] = True
+        elif first == "load":
+            # (`load("a.ray", "f", g = "h")`, h too, which does no harm)
+            for t in toks[k:match_close(toks, k + 1)]:
+                if t.kind in ("name", "string"):
+                    names[s[t.start:t.end].strip("\"'")] = True
+        else:
+            targets = []
+            for t in toks[k:]:
+                if t.kind == "name":
+                    targets.append(s[t.start:t.end])
+                elif t.kind == "=" and s[t.end:t.end + 1] != "=":
+                    names.update([(n, True) for n in targets])
+                    targets = []
+                elif t.kind not in (",", "(", ")", "[", "]"):
+                    break
+    return names
+
 def looks_like_statement(s):
     toks = _code(tokens(s))
     first = _word(s, toks, 0)
@@ -328,20 +354,25 @@ def _definition(s, toks):
             return k
     return -1
 
-def reactive_defs(s):
-    """The reactive definitions in s, `name : ...` (or `a name :` / `an name
-    :` / `a name on expr :`, a relation; or `name on expr :`), with or
-    without a `give` or a `take` before it (`take qty : 3`), starting a
-    statement at the top level (at column 0, outside brackets and strings):
-    struct(name, rest, relation, give), rest being the definition's text after
-    its name."""
+def _statements(s, toks):
+    """The first token of each statement at column 0, outside brackets and strings."""
     starts = []
-    toks = tokens(s)
     depth = 0
     for k, t in enumerate(toks):
         if depth == 0 and t.kind not in ("newline", "comment") and (t.start == 0 or s[t.start - 1] == "\n") and _kind(toks, k - 1) in ("", "newline"):
             starts.append(k)
         depth += depth_of([t])
+    return starts
+
+def reactive_defs(s):
+    """The reactive definitions in s, `name : ...` (or `a name :` / `an name
+    :` / `a name on expr :`, a relation; or `name on expr :`), with or
+    without a `give` or a `take` before it (`take qty : 3`), starting a
+    statement at the top level (at column 0, outside brackets and strings):
+    struct(name, rest, relation, give, start), rest being the definition's text
+    after its name, and start where the statement begins in s."""
+    toks = tokens(s)
+    starts = _statements(s, toks)
     out = []
     for n, k in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(toks)
@@ -355,7 +386,7 @@ def reactive_defs(s):
         if d < 0 or _word(s, stmt, d) in _NOT_NAMES:
             continue
         stop = toks[end].start if end < len(toks) else len(s)
-        out.append(struct(name = _word(s, stmt, d), rest = s[stmt[d].end:stop], relation = d == 1, give = give))
+        out.append(struct(name = _word(s, stmt, d), rest = s[stmt[d].end:stop], relation = d == 1, give = give, start = toks[k].start))
     return out
 
 def words(s):

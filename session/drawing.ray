@@ -2,8 +2,8 @@
 # as an SVG document, which the page draws with ThorVG (web/drawing.js).
 
 load("../typecheck/shapes.ray", "SHAPES")
-load("text.ray", "reactive_defs", "words")
-load("updates.ray", "name_of")
+load("text.ray", "depth_of", "reactive_defs", "tokens", "words")
+load("updates.ray", "block_fields", "name_of")
 
 # The name of the lone variable that a session adds for a shape that reads no
 # reactive variable: _shown<input's number>_drawn_<shape>. (As a relation it
@@ -18,7 +18,74 @@ def still_shapes(code, num, known):
     return ["_shown%s%s%s%s" % (num, _DRAWN, d.name, d.rest.rstrip())
             for d in reactive_defs(code)
             if d.give and d.relation and d.name in SHAPES and d.rest.lstrip()[:1] == ":" and
-            not [w for w in words(d.rest) if w == "del" or w in known and w != d.name]]
+            not _reads("", block_fields(d.rest.lstrip()[1:]) or [("", d.rest)], known, d.name)]
+
+def _reads(header, fields, known, name):
+    """Does a shape's definition read a reactive variable, one of known (or
+    delete members)? fields: its block's. (A field's own name is none: `r: 45`
+    where r is a reactive variable.)"""
+    text = " ".join([header] + [v for _, v in fields])
+    return any([w == "del" or w in known and w != name for w in words(text)])
+
+def listed_shapes(code, known, globals):
+    """code, with each `give a circle for v in list:` in it that reads none of the
+    reactive variables known as the list of its members, `give circle :
+    [struct(...) for v in list]`, on as many lines. (As a relation it
+    wouldn't compile, as nothing would ever update it.) globals: the names
+    of the program's so far, which a field's name means in the block, as in any."""
+    out = ""
+    at = 0
+    for d in reactive_defs(code):
+        if not (d.give and d.relation and d.name in SHAPES and d.rest.split()[:1] == ["for"]):
+            continue
+        end = _header_end(d.rest)
+        fields = block_fields(d.rest[end + 1:]) if end >= 0 else []
+        if not fields or _reads(d.rest[:end], fields, known, d.name):
+            continue
+        # (the fields that no global or variable of the `for` hides are
+        # variables, which those below them may read)
+        clauses = d.rest[:end].strip()
+        hidden = _loop_names(clauses)
+        hidden.update(globals)
+        clauses += "".join([" for %s in [%s]" % (f, v) for f, v in fields if f not in hidden])
+        args = [(f, v if f in hidden else f) for f, v in fields]
+        made = "give %s : [struct(%s) %s]" % (d.name, ", ".join(["%s = %s" % (f, v) for f, v in args]), clauses)
+        stop = code.index(d.rest, d.start) + len(d.rest)
+        lines = code[d.start:stop].count("\n") - made.count("\n")
+        out += code[at:d.start] + made + "\n" * lines
+        at = stop
+    return out + code[at:]
+
+def _loop_names(clauses):
+    """The variables of `for a, (b, c) in list if cond for d in list`. name -> True."""
+    names = {}
+    depth = 0
+    within = False
+    for t in tokens(clauses):
+        word = clauses[t.start:t.end] if t.kind == "name" else ""
+        if depth == 0 and word in ("for", "in"):
+            within = word == "for"
+        elif within and word != "":
+            names[word] = True
+        depth += depth_of([t])
+    return names
+
+def _header_end(rest):
+    """Where the ":" is that ends the header `for v in list:` and begins a
+    block, or -1."""
+    depth = 0
+    lambdas = 0
+    toks = tokens(rest)
+    for i, t in enumerate(toks):
+        if depth == 0 and rest[t.start:t.start + 6] == "lambda" and t.kind not in ("string", "comment"):
+            lambdas += 1
+        elif depth == 0 and t.kind == ":":
+            if lambdas == 0:
+                after = [x.kind for x in toks[i + 1:] if x.kind != "comment"][:1]
+                return t.start if after == ["newline"] else -1
+            lambdas -= 1
+        depth += depth_of([t])
+    return -1
 
 def shape_of_still(name):
     """The shape that a name still_shapes made is for, or ""."""
