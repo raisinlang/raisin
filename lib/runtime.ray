@@ -173,6 +173,18 @@ MAX_I64 = 9223372036854775807
 # elements a list, tuple or materialized range can hold.
 MAX_ARRAY = 134217724
 
+def place(m, n):
+    """Code for the int n that is a line or a column of the program's source: a global of its own, in
+    the order that they are asked for, whatever their values. So the code that reads it is the
+    same when lines move, and Zig's compiler that stays has less to do again (lib/zig.ray's
+    _quick_source: the globals' values are set by code of their own there)."""
+    if "places" not in m:
+        m["places"] = 0
+    g = "place%d" % m["places"]
+    m["places"] += 1
+    add_global(m, g, EQREF, False, vi(n))
+    return gget(g)
+
 def vi(n):
     """Code for the int constant n, normalized like rt_int / rt_big_make."""
     if n >= SMALL_MIN and n <= SMALL_MAX:

@@ -129,7 +129,7 @@ load(
     "while_",
 )
 load("../../lib/builtins.ray", "METHODS")
-load("../../lib/runtime.ray", "S", "vi")
+load("../../lib/runtime.ray", "S", "place", "vi")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "add_global", "ref")
 load("../resolve.ray", "as_pos", "module_name", "plain_name", "start_of")
 
@@ -514,7 +514,7 @@ def _entry(mc, entry):
     kind, name, l, c = entry
     line, col = as_pos(l, c)
     key = "e:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line) + ":" + str(col)
-    return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), vi(line), vi(col))))
+    return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), place(m, line), place(m, col))))
 
 def _origin(mc, entry):
     """Code for the None that starts at entry."""

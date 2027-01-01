@@ -19,7 +19,9 @@ flowchart TB
 - **The compiler and its WebAssembly stay.** Browsers run it, V8 runs it, and native
   code is translated from it. There is one compiler, and one runtime (lib/runtime.ray).
 - **V8 stays, for programs that aren't built yet.** An optimized native build takes 5 to 10 seconds, and V8 runs a program at once. Quick
-  builds (below), a trial, may take its place in development. Raisin's compiler itself still runs in V8.
+  builds (below) can take its place in tests. Raisin's compiler, translator and checker still run in V8: built natively (`bin/raisin build --recursion
+  --starlarkcompat compiler/native.ray`, and typecheck/main.ray), they are only about as fast as in V8 that stays (NOTES.md, "Without V8"), and the compiler that
+  compiles itself (compiler/stored.wasm) and serve.ray's making of a server's program need V8 anyway.
 - **Node is gone too.** JavaScript stays where it runs in a browser (web/, host/*.mjs), and scripts that
   test and build the site are still run by Node (tests/, tools/, web/build.mjs).
 - **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
@@ -142,6 +144,8 @@ natively without waiting for LLVM ([issue 358](https://github.com/raisinlang/rai
   that stays for each kind: plain programs, those with a journal, servers. What the program says of itself (about.zig) is added to the file, as there.
 - **A program built twice isn't the same file twice**, as Zig patches the last one, and a server started with another file makes a release of it. So the tests keep what
   they built (NATIVE_KEEP) and use it again.
+- **Several at once**: each process builds one program at a time, so tests/quick.mjs starts one for each core (`--jobs=J`). All 961 small programs are built and run in
+  18 s on 4 cores, where tests/compile.sh, extensions.sh and frp.sh take 48 s in V8 (which do more: they also check what must not compile).
 
 How:
 
@@ -150,6 +154,11 @@ How:
 - **Zig's own code generator and linker**, which this needs, are for Linux on x86-64. The program's code isn't optimized. The base, the host and the collector are, and they do most of the work.
 - **The program is translated in another form** (`_quick_source` in lib/zig.ray): one part, functions named for what they are and not by their position, and the base's
   functions called by name (host/zig/native/quick/objects.zig), not built in. What is slow without optimization is called there too (host/zig/native/rt_quick.zig).
+- **So that an edit changes little**: Zig compiles again only what changed, but it reads all of the file again, and a large function takes it longer to read. So a large function
+  that returns nothing, as what is at the top level, is in parts of about 800 instructions (`_part`), functions of their own that it calls one after another, as the body of a try. And the lines and
+  columns of the source that the program has as values (where a None came from, where a reactive variable is read) are globals of their own (lib/runtime.ray's `place`), whose
+  values are set from one table (`smalls`): when lines move, only that table changes. The exchange after a line was added above its code took Zig 264 ms before, and 83 now (when nothing
+  changed, 95 before and 70 now).
 - **The program's own variables, which are another for each run of it** (a group's, say, engine_native.zig), are the fields of one variable, `vars`, as Zig's own linker
   makes no sections for them: the host puts those of another run in their place. native/quick/start.s and stop.s make the names of the sections of the units that LLVM compiled.
 - **Where an error happened**: Zig's own assembler knows no sections. So two instructions that do nothing follow each call, `cmpl $NUMBER, %esp`, and their numbers say which function

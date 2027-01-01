@@ -15,6 +15,7 @@
 //!   With "fresh": true, by a Zig started anew, which has nothing from before, to compare with an edit's (tests/quick.mjs --fresh).
 //!
 //! With a SOCKET, it builds for whoever asks there instead (ask), one after another: `raisin build`, with RAISIN_QUICK=SOCKET.
+//! With RAISIN_ZIG_TIMES in its environment, it says on standard error what each program took Zig's compiler, by its own account.
 const std = @import("std");
 const files = @import("files.zig");
 const native = @import("native.zig");
@@ -288,7 +289,7 @@ const Zig = struct {
         var argv: std.ArrayList([]const u8) = .empty;
         if (files.env("ZIG")) |z| try argv.append(a, z) else try argv.appendSlice(a, &.{ "python3", "-m", "ziglang" });
         const prog = try std.fmt.allocPrint(a, "{s}/prog.zig", .{dir});
-        try argv.appendSlice(a, &.{ "build-exe", "-OReleaseFast", "-fstrip", "-fno-llvm", "-fno-lld", "-fincremental", "-fno-omit-frame-pointer", "-lc", "--listen=-", "--name", "program", "--cache-dir", try std.fmt.allocPrint(a, "{s}/cache", .{dir}) });
+        try argv.appendSlice(a, &.{ "build-exe", "-OReleaseFast", "-fstrip", "-fno-llvm", "-fno-lld", "-fincremental", "-fno-omit-frame-pointer", "-lc", "--listen=-", if (files.env("RAISIN_ZIG_TIMES") != null) "--time-report" else "-fincremental", "--name", "program", "--cache-dir", try std.fmt.allocPrint(a, "{s}/cache", .{dir}) });
         try argv.appendSlice(a, objects);
         try argv.appendSlice(a, &.{
             "--dep",                                                                         "rt",
@@ -325,12 +326,23 @@ const Zig = struct {
             try z.read(std.mem.asBytes(&head));
             const body = try a.alloc(u8, head[1]);
             try z.read(body);
+            if (head[0] == TIME_REPORT) z.times(a, body);
             if (head[0] != 1) continue;
             const extra = std.mem.readInt(u32, body[0..4], .little);
             if (extra > 0) return try std.mem.replaceOwned(u8, a, body[8 + 4 * @as(usize, extra) ..], "\x00", "\n");
             if (std.mem.eql(u8, z.made, z.cache)) z.made = try std.fmt.allocPrint(std.heap.c_allocator, "{s}/o/{s}/program", .{ z.made, (try files.list(a, try std.fmt.allocPrint(a, "{s}/o", .{z.made})))[0].name });
             return null; // (an empty list of errors)
         }
+    }
+
+    // With RAISIN_ZIG_TIMES in the environment, what Zig's compiler says it took (std.Build.abi.time_report's Stats,
+    // in ms): a line on standard error for each program.
+    const TIME_REPORT = 11;
+    fn times(_: *Zig, a: std.mem.Allocator, body: []const u8) void {
+        if (body.len < 88) return;
+        var ms: [9]u64 = undefined;
+        for (&ms, 0..) |*m, i| m.* = std.mem.readInt(u64, body[16 + 8 * i ..][0..8], .little) / std.time.ns_per_ms;
+        files.put(2, std.fmt.allocPrint(a, "zig: parse {d}, astgen {d}, sema {d}, codegen {d}, link {d} ms of processors; files {d}, decls {d}, flush {d} ms\n", .{ ms[0], ms[1], ms[2], ms[3], ms[4], ms[5], ms[6], ms[8] }) catch return);
     }
 
     fn read(z: *Zig, to: []u8) !void {

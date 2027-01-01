@@ -235,11 +235,14 @@ def _finish(e, c, body):
     st.append(("t%d" % n, c["res"], n))
 
 def _run(e):
-    """Translate until the end, or else, of what was opened last: which."""
+    """Translate until the end, or else, of what was opened last: which. ("part": a part (_part)
+    is long enough, and can end here.)"""
     code = e["code"]
     for _ in range(1 << 30):
         if e["pc"] >= len(code):
             return "end"
+        if e["stop"] >= 0 and e["pc"] >= e["stop"] and len(e["ctrl"]) == 2 and not e["dead"] and len(e["st"]) == e["ctrl"][1]["h"]:
+            return "part"
         ins = code[e["pc"]]
         e["pc"] += 1
         op = ins[0]
@@ -374,6 +377,54 @@ def _try(e, ins):
         _unreachable(e, ins)
     elif res[0] != _NONE:
         _put(e, "c.x_" + _zt(res), res, [], True)
+
+# A large function of a quick unit's (_quick_source) that returns nothing, such as what is at the top level (init0):
+# its code is in parts, functions of their own that it calls one after another, as the body of a try is. Zig's
+# compiler takes longer for one large function than for the same code in several, and a program that was edited
+# changes only some of them.
+_PART = 800  # instructions, about, of a part
+
+def _parts(e):
+    for _ in range(1 << 30):
+        if e["dead"]:
+            _run(e)  # (what can't be reached, to its end)
+            return
+        if _part(e) == "end":
+            return
+
+def _part(e):
+    """The code from here, to where a part can end after _PART instructions: how that was reached (_run)."""
+    c = _open(e, "part", (_NONE, False, ""), "")
+    outer = e["fn"]
+    exits = e["exits"]
+    e["ntry"] += 1
+    mine = e["ntry"]
+    e["fn"] = mine
+    c["fn"] = mine
+    e["exits"] = []
+    e["stop"] = e["pc"] + _PART
+    save, op = _nested(e)
+    e["stop"] = -1
+    falls = not e["dead"]
+    if falls:
+        _line(e, "return 0;")
+    body = e["lines"]
+    left = e["exits"]
+    e["lines"] = save
+    e["fn"] = outer
+    e["exits"] = exits
+    e["ctrl"].pop()
+    name = "%s_part%d" % (e["name"], mine)
+    e["extra"].append("fn %s(c: *%s_C) i32 {\n    @setEvalBranchQuota(10000000);\n    _ = &c;\n%s}\n" % (name, e["name"], _render(body)))
+    e["dead"] = False
+    n = e["nt"]
+    e["nt"] = n + 1
+    e["lines"].append((n, False, "const t%d: i32 = %s(c);" % (n, name), [], "", []))
+    for i, x in enumerate(left):
+        _line(e, "if (t%d == %d) %s" % (n, i + 1, _jump(e, x, "c.x_" + x["type"] if _takes(x) else "")), [n])
+    if not falls:
+        _unreachable(e, None)
+    return op
 
 def _throw(e, ins):
     v = _pop(e)
@@ -799,6 +850,8 @@ def _function(z, lay, name, params, results, locals, code, frame, index, fname =
             is_set[names[ins[1]]] = True
         elif ins[0] == "try_table":
             has_try = True
+    parts = z["quick"] and not results and len(code) > 2 * _PART
+    has_try = has_try or parts
     in_place = [not has_try and i < len(params) and not is_set.get(i, False) for i in range(len(ltypes))]
     res = results[0] if results else (_NONE, False, "")
     e = {
@@ -808,10 +861,13 @@ def _function(z, lay, name, params, results, locals, code, frame, index, fname =
         "locals": names, "ltypes": ltypes, "in_place": in_place, "params_used": {},
         "at": "c.L" if has_try else "L",
         "frame": index if frame else -1,
-        "extra": [], "fname": fname, "first": first if type(first) == "list" else [0],
+        "extra": [], "fname": fname, "first": first if type(first) == "list" else [0], "stop": -1,
     }
     _open(e, "fn", res, "")
-    _run(e)
+    if parts:
+        _parts(e)
+    else:
+        _run(e)
     if not e["dead"]:
         if results:
             v = _pop(e)
@@ -922,12 +978,17 @@ def _quick_source(m):
     z = {"funcs": funcs, "globals": globals_, "data": data, "unit": "main", "quick": True}
     inits = [[]]
     fields = []
+    # (the globals that are small ints that never change, such as lines and columns of the source (lib/runtime.ray's
+    # place), are set from a table: when lines move, only that changes)
+    smalls = []
     for g in m["globals"]:
         name, _ = globals_[g["name"]]
         init = instructions(g["init"])
         start = "0"
         if len(init) == 1 and init[0][0] in ("i32.const", "i64.const"):
             start = str(init[0][3])
+        elif len(init) == 2 and init[0][0] == "i32.const" and init[1][0] == "ref.i31" and not g["mutable"]:
+            smalls.append((name, init[0][3]))
         elif len(init) != 1 or init[0][0] != "ref.null":
             if len(inits[-1]) > 500:
                 inits.append([])
@@ -940,6 +1001,8 @@ def _quick_source(m):
     out.append("pub var vars: extern struct {\n" + "".join(fields) + "} = .{};\n")
     for i, code in enumerate(inits):
         out.append(_function(z, lay, "init%d" % i, [], [], [], code, False, -1))
+    out.append("const smalls = [_]i32{%s};\nfn init_smalls() void {\n    const all = [_]*usize{%s};\n    for (all, smalls) |g, v| g.* = rt.ref31(v);\n}\n" % (
+        ", ".join([str(v) for _, v in smalls]), ", ".join(["&" + n for n, _ in smalls])))
     frames = []
     ids = {}
     n = len(m["imports"])
@@ -954,7 +1017,7 @@ def _quick_source(m):
             ids[k] = f["name"]
             frames.append("%d, %d, %d,\n" % (k, n + i, first[0]))
     out.append("pub const frames = [_]u32{\n" + "".join(frames) + "};\n")
-    out.append("pub fn init() void {\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\n")
+    out.append("pub fn init() void {\n    init_smalls();\n" + "".join(["    init%d();\n" % i for i in range(len(inits))]) + "}\n")
     for ename, kind, i in m["exports"]:
         if kind == 0 and ename == "main":
             out.append("pub const main = %s;\n" % funcs[m["funcs"][i - n]["name"]][0])

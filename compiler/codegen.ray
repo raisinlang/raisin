@@ -84,7 +84,7 @@ load(
     "setfield",
     "tee",
 )
-load("../lib/runtime.ray", "S", "add_runtime", "add_strings", "add_unicode_tables", "add_value_types", "vi")
+load("../lib/runtime.ray", "S", "add_runtime", "add_strings", "add_unicode_tables", "add_value_types", "place", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
 load("host.ray", "as_list", "read_text")
@@ -654,6 +654,8 @@ def gen(mc, fc, e):
     if type(code) != "NoneType":
         return code
     if k == "int":
+        if e.get("%place", False):
+            return place(m, cast(e["val"], int))
         return vi(cast(e["val"], int))
     if k == "string":
         return S(m, e["val"])
