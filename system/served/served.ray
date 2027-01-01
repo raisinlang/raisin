@@ -1,0 +1,23 @@
+# served.ray — a small server's program. A process that stays for `raisin watch serve` (host/zig/stay.zig) makes upgrades
+# between versions of it before anything else, so that V8 has compiled what those take in raisin's own programs.
+
+take an order_request on held id
+take fee : 0.5
+
+def checked(qty, price):
+    if qty * price > 1000000:
+        fail("too much")
+    return qty
+
+give an order:
+    id id: order_request.id
+    id order_request_id: order_request.id
+    symbol: order_request.symbol
+    qty: checked(order_request.qty, order_request.price)
+    price: order_request.price
+    lastupdate: order_request.time
+    version: (previous(order).version ?? 0) + 1
+    del: (order_request.cancel ?? "") == "yes"
+
+give total : sum([o.qty * o.price for o in order]) + fee
+by_symbol : {o.symbol: o.qty for o in order if o.qty > EDITION}

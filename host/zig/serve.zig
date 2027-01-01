@@ -77,7 +77,7 @@ else
 // (as question.zig's ask says it)
 const NO_PROMPT = "{\"error\": \"this server can't answer: a question is compiled, and a server that raisin build made has no compiler. `raisin serve` has\"}";
 
-const MAKE = "--%upgrade";
+pub const MAKE = "--%upgrade";
 pub const AT = "--%at=";
 const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
