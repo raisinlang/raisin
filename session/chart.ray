@@ -1,0 +1,58 @@
+# chart.ray — the charts that a web REPL's session gives (`give a chart:`), as
+# Vega-Lite specifications, which the page draws (web/charts.js).
+
+load("../typecheck/chart.ray", "CHANNELS", "CHANNEL_FIELDS", "shorthand")
+
+def _fields(row):
+    return {f: getattr(row, f) for f in dir(row) if getattr(row, f) is not None}
+
+def _plain(v):
+    """v as JSON has it: a struct as a dict."""
+    if type(v) == "struct":
+        return {f: _plain(x) ?? None for f, x in _fields(v).items()}
+    if type(v) == "list" or type(v) == "tuple":
+        return [_plain(x) ?? None for x in v]
+    return v if type(v) in ("int", "float", "string", "bool") else str(v)
+
+def _type_of(rows, field):
+    """The type of a field of the data that a channel doesn't say, as Altair has it:
+    numbers are quantitative, all else nominal."""
+    for r in rows:
+        if field in r:
+            return "quantitative" if type(r[field]) in ("int", "float") else "nominal"
+    return "nominal"
+
+def _channel(value, rows):
+    """A channel's Vega-Lite: value is a shorthand, or a struct whose field
+    may be one."""
+    given = _fields(value) if type(value) == "struct" else {"field": str(value)}
+    said = shorthand(str(given["field"] ?? "")) if "field" in given else shorthand("count()")
+    if said.error != "":
+        fail("chart: %s: %s" % (repr(value), said.error))
+    out = {f: v for f, v in given.items() if f in CHANNEL_FIELDS}
+    out.pop("field", None)
+    if said.aggregate != "":
+        out["aggregate"] = said.aggregate
+    if said.field != "":
+        out["field"] = said.field
+    if said.type != "":
+        out["type"] = said.type
+    elif "type" not in out:
+        out["type"] = "quantitative" if "aggregate" in out or "bin" in out else _type_of(rows, said.field)
+    return out
+
+def spec(chart):
+    """The Vega-Lite of chart, a struct as `give a chart:` has it."""
+    there = _fields(chart)
+    data = there.get("data") ?? []
+    rows = [{f: _plain(x) ?? None for f, x in _fields(r).items()} for r in data if type(r) == "struct"] if type(data) == "list" else []
+    out = {
+        "data": {"values": rows},
+        "height": 200,  # (Vega-Lite's 300 leaves the page little room)
+        "mark": {"type": str(there.get("mark") ?? "point"), "tooltip": True},
+        "encoding": {c: _channel(there[c], rows) for c in CHANNELS if c in there},
+    }
+    for f in ("title", "width", "height"):
+        if f in there:
+            out[f] = there[f]
+    return out

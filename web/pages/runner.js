@@ -3,6 +3,7 @@
 // given values, or anything typed as in the REPL (whose worker runs it:
 // web/repl_worker.js).
 import { inFile, splitFile } from "../github/file.js";
+import { Charts } from "../charts.js";
 import { Drawing } from "../drawing.js";
 import { ready, text as typing } from "../session_text.js";
 import { Completion } from "../text_field.js";
@@ -30,12 +31,13 @@ export class Runner {
     this.input = el("input", { spellcheck: false, autocomplete: "off", ariaLabel: "type here as in the REPL", placeholder: "type here as in the REPL" });
     this.input.setAttribute("autocapitalize", "off");
     this.line = el("div", { className: "line", hidden: true }, this.prompt, this.input);
+    this.charts = new Charts();
     this.drawing = new Drawing((m) => {
       if (!this.worker) return;
       if (m.type === "click") this.pending++;
       this.worker.postMessage(m);
     }); // (the shapes that it gives)
-    this.term = el("div", { className: "term", hidden: true }, this.drawing.element, this.out, this.line);
+    this.term = el("div", { className: "term", hidden: true }, this.drawing.element, this.charts.element, this.out, this.line);
     this.completion = new Completion((req) => this.worker?.postMessage({ type: "complete", ...req }));
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.input.addEventListener("paste", (e) => {
@@ -79,6 +81,7 @@ export class Runner {
     const run = (this.running = {}); // (not another's, started meanwhile)
     this.out.textContent = "";
     this.drawing.show("");
+    this.charts.show([]);
     this.line.hidden = true;
     let inputs = [], gaps = [];
     this.busy("starting…");
@@ -124,6 +127,9 @@ export class Runner {
     if (m.type === "draw") {
       this.term.hidden = false;
       this.drawing.show(m.svg, m.events);
+    } else if (m.type === "charts") {
+      this.term.hidden = false;
+      this.charts.show(m.charts);
     } else if (m.type === "moved") this.drawing.moved();
     else if (m.type === "out") this.write(m.text);
     else if (m.type === "err" || m.type === "fatal") this.write(where(m.text), "err");

@@ -7,6 +7,8 @@
 # other. The type checker (gives.ray) and the session (session/drawing.ray)
 # share this.
 
+load("chart.ray", "CHANNELS")
+
 _NUMBERS = ["int", "float"]
 _TEXT = ["str"]
 
@@ -33,6 +35,15 @@ def _shape(numbers, texts = []):
     fields.update(_STYLE)
     return fields
 
+# (a chart isn't a shape, but is given as one: chart.ray. gives.ray checks the
+# data, the mark and the channels itself: _check_chart)
+CHART = "chart"
+
+def _chart():
+    fields = {"data": ["a list of structs"], "mark": _TEXT, "title": _TEXT, "width": _NUMBERS, "height": _NUMBERS}
+    fields.update({c: ["str", "struct"] for c in CHANNELS})
+    return fields
+
 # shape -> {field: the types it may have}
 SHAPES = {
     "circle": _shape(["cx", "cy", "r"]),
@@ -42,6 +53,7 @@ SHAPES = {
     "polyline": _shape([], ["points"]),
     "polygon": _shape([], ["points"]),
     "path": _shape([], ["d"]),
+    "chart": _chart(),
 }
 
 # those without which nothing of it is seen
@@ -53,6 +65,7 @@ NEEDED = {
     "polyline": ["points"],
     "polygon": ["points"],
     "path": ["d"],
+    "chart": ["data", "mark"],
 }
 
 # What the page gives a program that draws and takes it, `take a click`: the

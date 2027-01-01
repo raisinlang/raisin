@@ -21,7 +21,7 @@
 // .github/workflows/pages.yml publishes it with GitHub Pages.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileServe, compileBase, compileSession, compileStar, TOOL_FLAGS, withoutBase } from "../tools/wasmcache.mjs";
@@ -30,11 +30,47 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
 // The site's files: published path -> contents.
 const files = new Map();
-for (const f of ["index.html", "theme.css", "repl.js", "drawing.js", "text_field.js", "repl_worker.js", "session_text.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
+for (const f of ["index.html", "theme.css", "repl.js", "drawing.js", "charts.js", "text_field.js", "repl_worker.js", "session_text.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
 for (const f of ["wasmhost.mjs", "system.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs", "warnings.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // (ThorVG, as published on npm: web/drawing.js)
 for (const f of ["webcanvas.esm.js", "thorvg.wasm", "LICENSE"]) files.set(`vendor/thorvg/${f}`, readFileSync(join(ROOT, "web/vendor/thorvg", f)));
+
+// (Vega and VegaFusion, for web/charts.js, as published on npm: 19 MB, so they
+// aren't in the repository, but fetched here, by npm, once: out/npm/ keeps them)
+const NPM = {
+  "vega@6.5.0": "sha512-PUXDp+JTqx2XbskDKb5nElmHQV2crMFqX8nr8G1bpNkT+kJDc1T9HHOEALmn6Z7feTpYhCXk9Z78nAdQX+S2BA==",
+  "vega-lite@6.6.0": "sha512-DxKaxBjoswcTcDK1Yq65VfJL3mrtzKfuZYlQg3julv27Bv5XsrcYycyFHFpdUp/Y/m4ibHAKslG9HxdZY7vWDA==",
+  "vega-embed@7.5.0": "sha512-yMWESpohQ/l9UIRtjZSC73pMjQfaxJSxBc77TFfvWU5ppczdqclyidWK0+hM62uaY+hx4x8TDgFJbwG+MbyGUQ==",
+  "vegafusion-wasm@2.0.3": "sha512-hNAViyNtGOYFoCznu0sr/Otwk8FkqVBNF1poxRNKtomTM+6556pN72xSI+gtT2DLYenss2A1qXreA1rAEeYLwQ==",
+};
+function npm(name, path) {
+  const dir = join(ROOT, "out/npm"), tgz = join(dir, `${name.replace("@", "-")}.tgz`);
+  mkdirSync(dir, { recursive: true });
+  if (!existsSync(tgz)) execFileSync("npm", ["pack", name, "--silent", "--pack-destination", dir], { stdio: ["ignore", "ignore", "inherit"] });
+  const is = `sha512-${createHash("sha512").update(readFileSync(tgz)).digest("base64")}`;
+  if (is !== NPM[name]) throw new Error(`web/build.mjs: ${tgz} is ${is}, not ${NPM[name]}`);
+  return execFileSync("tar", ["-xzOf", tgz, `package/${path}`], { maxBuffer: 1 << 26 });
+}
+for (const [name, lib] of [["vega@6.5.0", "vega"], ["vega-lite@6.6.0", "vega-lite"], ["vega-embed@7.5.0", "vega-embed"]]) {
+  files.set(`vendor/vega/${lib}.min.js`, npm(name, `build/${lib}.min.js`));
+  files.set(`vendor/vega/LICENSE.${lib}`, npm(name, "LICENSE"));
+}
+files.set("vendor/vegafusion/vegafusion.wasm", npm("vegafusion-wasm@2.0.3", "vegafusion_wasm_bg.wasm"));
+files.set("vendor/vegafusion/host.js", readFileSync(join(ROOT, "web/vendor/vegafusion/host.js"), "utf8"));
+{
+  // (its module, which imports bare names, for a bundler, and a file that the package lacks)
+  let text = npm("vegafusion-wasm@2.0.3", "vegafusion_wasm_bg.js").toString();
+  for (const [was, is] of [
+    [/^import \{ (.*) \} from '\.\/snippets\/.*';$/m, 'import { $1, embed as default1, fetch } from "./host.js";'],
+    [/^import \{ default as default1 \} from 'vega-embed';$/m, ""],
+    [/arg0\.fetch\(arg1\)/, "fetch(arg1)"],
+  ]) {
+    if (!was.test(text)) throw new Error(`web/build.mjs: vegafusion_wasm_bg.js should have ${was}`);
+    text = text.replace(was, is);
+  }
+  files.set("vendor/vegafusion/vegafusion.js", text);
+}
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
 const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "review.js", "saver.js", "site_files.js", "viewer.js"];
@@ -132,6 +168,9 @@ const refs = [ // [file, the reference in it, exactly]
   ["repl.js", 'from "./drawing.js"'],
   ["drawing.js", 'import("./vendor/thorvg/webcanvas.esm.js")'],
   ["drawing.js", 'new URL("./vendor/thorvg/thorvg.wasm"'],
+  ["repl.js", 'from "./charts.js"'],
+  ["charts.js", 'import("./vendor/vegafusion/vegafusion.js")'],
+  ["charts.js", 'new URL("./vendor/vegafusion/vegafusion.wasm"'],
   ["repl.js", 'from "./text_field.js"'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./session_text.js"'],

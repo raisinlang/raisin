@@ -26,7 +26,8 @@ load("../compiler/ext/ask.ray", "is_asked", "why_not")
 load("../compiler/ext/files.ray", "files_written", "grpc_given")
 load("../compiler/spell.ray", an = "article")
 load("proto.ray", "grpc_struct")
-load("shapes.ray", "NEEDED", "SHAPES")
+load("chart.ray", "AGGREGATES", "CHANNELS", "CHANNEL_FIELDS", "MARKS", "TYPES", "shorthand")
+load("shapes.ray", "CHART", "NEEDED", "SHAPES")
 load("types.ray", "CASE", "case_items", "con_args", "flatten", "is_con", "label_name", "resolve", "resolve_label", "show", "source_name", "without_inf")
 load("unify.ray", "head", "hint", "note_at", "report")
 load("../template/template.ray", "page_reads")
@@ -123,7 +124,9 @@ def _check_shape(st, b, s, name, at, again):
     near = ""
     for f, typ in have.items():
         here = {"file": at["file"], "pos": own[f]["pos"], "role": ""} if f in own else at
-        if f in fields:
+        if name == CHART and (f in ("data", "mark") or f in CHANNELS):
+            _check_chart(st, f, typ, own.get(f), _columns(st, have.get("data")), here)
+        elif f in fields:
             if not _holds(st, typ, fields[f]):
                 want = "a number" if "int" in fields[f] else "a str"
                 report(st, here, name + "." + f + " is " + show(typ) + ", and " + shape + "'s is " + want)
@@ -136,6 +139,75 @@ def _check_shape(st, b, s, name, at, again):
             if f not in have and "'" + f + "'" not in near:
                 report(st, at, name + " leaves out " + f + ", without which " + shape + " isn't seen")
     return True
+
+def _columns(st, data):
+    """The names of the fields of a chart's data, whose type is data; [] if
+    they aren't known."""
+    t = _plain(st, data) if type(data) != "NoneType" else None
+    if type(t) == "NoneType" or not is_con(t, "list"):
+        return []
+    row = _plain(st, con_args(t)[0])
+    items = flatten(row["row"]) if row["kind"] == "trec" else []
+    names = [label_name(it["label"]) for it in items if it["kind"] == "tf"]
+    return names if len(names) == len(items) else []
+
+def _literal(arg):
+    """The text of a field's argument (_written), if it is written out, or None."""
+    value = arg["value"]
+    return _str(value["val"]) if value["kind"] == "string" else None
+
+def _check_chart(st, f, typ, arg, columns, at):
+    """Field f of a chart, of type typ, written as arg (None if it isn't
+    known): its data, its mark or one of its channels (chart.ray), for
+    which the data has the fields columns."""
+    t = _plain(st, typ)
+    text = _literal(arg) if type(arg) != "NoneType" else None
+    if f == "data":
+        if is_con(t, "list"):
+            row = _plain(st, con_args(t)[0])
+            if row["kind"] == "trec" or _unsure(row):
+                return
+        elif _unsure(t):
+            return
+        report(st, at, "chart.data is " + show(typ) + ", and a chart's is a list of structs")
+    elif f == "mark":
+        if not _holds(st, typ, ["str"]):
+            report(st, at, "chart.mark is " + show(typ) + ", and a chart's is a str")
+        elif type(text) != "NoneType" and text not in MARKS:
+            report(st, at, "chart.mark: there is no mark '" + text + "'" + hint(text, list(MARKS)) + ": " + ", ".join(MARKS))
+    elif t["kind"] == "trec":
+        own = _written(arg["value"]) if type(arg) != "NoneType" else {}
+        for it in flatten(t["row"]):
+            if it["kind"] != "tf":
+                continue
+            g = label_name(it["label"])
+            here = {"file": at["file"], "pos": own[g]["pos"], "role": ""} if g in own else at
+            if g not in CHANNEL_FIELDS:
+                report(st, here, "chart." + f + "." + g + " isn't read: a channel has no such field" + hint(g, list(CHANNEL_FIELDS)))
+            elif not _holds(st, it["type"], CHANNEL_FIELDS[g]):
+                report(st, here, "chart." + f + "." + g + " is " + show(it["type"]) + ", and a channel's is " + CHANNEL_FIELDS[g][0])
+            elif g in own:
+                _check_shorthand(st, f + "." + g, g, _literal(own[g]), columns, here)
+    elif not _holds(st, typ, ["str"]):
+        report(st, at, "chart." + f + " is " + show(typ) + ", and a chart's is a str, or a block with a field")
+    else:
+        _check_shorthand(st, f, "field", text, columns, at)
+
+def _check_shorthand(st, what, f, text, columns, at):
+    """text, written for field f of a channel (what, as the program names
+    it): fields of the data, an aggregate, or a type."""
+    if type(text) == "NoneType":
+        return
+    if f == "aggregate" and text not in AGGREGATES:
+        report(st, at, "chart." + what + ": there is no aggregate '" + text + "'" + hint(text, list(AGGREGATES)))
+    elif f == "type" and text not in TYPES:
+        report(st, at, "chart." + what + ": there is no type '" + text + "'" + hint(text, list(TYPES)))
+    elif f == "field":
+        said = shorthand(text)
+        if said.error != "":
+            report(st, at, "chart." + what + ": " + said.error)
+        elif said.field != "" and columns and said.field not in columns:
+            report(st, at, "chart." + what + ": the data has no field '" + said.field + "'" + hint(said.field, columns) + "; it has " + ", ".join(["'" + c + "'" for c in columns]))
 
 def _holds(st, typ, types):
     """May a value of type typ be of one of types (names), as far as is known?"""

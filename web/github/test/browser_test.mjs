@@ -418,6 +418,19 @@ async function testReset() {
   await reset();
   await eve.waitForFunction(() => document.querySelector(".drawing").hidden);
   step("a drawing");
+
+  // charts (web/charts.js): the data steps by VegaFusion; again as events come
+  await enter(eve, "take a sale", "a row:", "    k: sale.k", "    v: sale.v", "",
+    "give chart:", "    data: [struct(k = r.k, v = r.v) for r in row]", '    mark: "bar"', '    x: "k"', '    y: "sum(v)"', "",
+    'sale: struct(k = "north", v = 3)', 'sale: struct(k = "south", v = 5)', 'sale: struct(k = "north", v = 4)');
+  await eve.waitForFunction(() => {
+    const axes = [...document.querySelectorAll('.charts > [data-by="vegafusion"] [aria-label*="-axis"]')].map((e) => e.getAttribute("aria-label"));
+    return axes.length === 2 && /2 values: north, south$/.test(axes[0]) && /'Sum of v' for a linear scale with values from 0 to 7$/.test(axes[1]);
+  }, null, { timeout: 30000 });
+  await shot(eve, "charts");
+  await reset();
+  await eve.waitForFunction(() => document.querySelector(".charts").hidden);
+  step("charts");
 }
 
 await Promise.all([testAnn(), testBob(), testLink(), testFollow(), testReset()]);

@@ -2,8 +2,8 @@
 # compiled as, its compilation, its runs and its type check.
 
 load("../system/programs.ray", "run_program", "send_lines", "start_program", "stop_program")
-load("../typecheck/shapes.ray", "POINTER")
-load("drawing.ray", "listed_shapes", "shapes_given", "still_shapes", "svg")
+load("../typecheck/shapes.ray", "CHART", "POINTER")
+load("drawing.ray", "charts", "listed_shapes", "shapes_given", "still_shapes", "svg")
 load("feed.ray", "END", "WHY", "new_feed", "read_events", "why_comment")
 load("text.ray", "fields_read_of", "globals_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "takes_of", "tokens", "words")
 load("updates.ray", "map_positions", "map_values", "name_of", "update_line")
@@ -284,10 +284,13 @@ def dump(p):
     return struct(lives = r.id != 0, state = did.state, values = did.values, err = r.err)
 
 def drawing(p, entries):
-    """What the program p, of entries, gives to draw: an SVG document, or ""."""
+    """What the program p, of entries, gives to draw: {"svg": an SVG
+    document, or "", "charts": Vega-Lite's specifications}."""
     line = "\0changes"
     r = send_lines(p["id"], [line])
-    return svg(shapes_given([e.code for e in entries if e.kind == "code"]), read_events(p["feed"], [line], r.events).values)
+    shapes = shapes_given([e.code for e in entries if e.kind == "code"])
+    values = read_events(p["feed"], [line], r.events).values
+    return {"svg": svg(shapes, values), "charts": charts(shapes, values)}
 
 def draws(s, entries):
     """Does the session of entries give a shape to draw? (Only a web page
@@ -297,7 +300,7 @@ def draws(s, entries):
 def pointed(s, entries):
     """The events of the pointer that the session of entries takes (shapes.ray's
     POINTER), if it gives a shape to draw."""
-    if not draws(s, entries):
+    if not s["web"] or not [n for n in shapes_given([e.code for e in entries if e.kind == "code"]).values() if n != CHART]:
         return []
     taken = [n for e in entries if e.kind == "code" for n in takes_of(e.code)]
     return [n for n in POINTER if n in taken]
