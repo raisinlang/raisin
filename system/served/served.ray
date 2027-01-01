@@ -1,3 +1,4 @@
+# descriptor_set: system/served/served.binpb
 # served.ray — a small server's program, with something of most that those have. A process that stays for `raisin watch serve`
 # (host/zig/stay.zig) makes upgrades between versions of it, or serves one after the other, before anything else, so that V8 has
 # compiled what that takes in raisin's own programs.
