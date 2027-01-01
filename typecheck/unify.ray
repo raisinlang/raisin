@@ -306,9 +306,11 @@ def describe_failure(st, ctx, actual, expected, err, flowing, tail = ""):
 
 def unify_report(st, a, b, ctx):
     """Unify; report a failure at ctx. Returns whether it worked."""
+    if a is None or b is None:
+        fail("typecheck: unify_report of no type")
     err = unify(st, a, b, ctx)
     if type(err) != "NoneType":
-        msg, notes = describe_failure(st, ctx, cast(a, dict), cast(b, dict), err, False)
+        msg, notes = describe_failure(st, ctx, a, b, err, False)
         report(st, ctx, msg, notes)
         return False
     return True
