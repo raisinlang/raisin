@@ -2681,6 +2681,39 @@ of tests/compile, errors, extensions and frp that can run so print what is expec
 - Its assembler takes `cmpl $N, %esp`, but no `nopl` with an address, no labels that are numbers, and no `.long`.
 - When the root module has no `main` of Zig's, it needs `pub const _start = {};`, or std's own start is compiled, and fails.
 
+### Journals, servers and clusters (January 2027)
+
+`bin/raisin build --quick SOCKET` now builds what `raisin build` and `raisin build --serve` build, linked with the same units (the journal's and a server's own programs, which LLVM
+compiled once), and `bin/raisin build` has it do that with `RAISIN_QUICK=SOCKET` (design/native.md, "Quick builds"). On 4 cores, tests/native_quick.sh, which runs the 25 tests of journals,
+releases and servers with native ones, takes 100 s, of it 10 s to start and to build one of each kind. tests/native.sh, which runs 4 of them with LLVM's builds of the
+programs (not optimized) and a few small programs, takes 4½ minutes, once raisin's own programs are compiled and kept. A server takes 1 to 4 s
+to build, most of it serve.ray making the program's server (prog.serve.ray) in V8, and Zig 0.3 s.
+
+- *A program built twice isn't the same file twice*: Zig patches the file of the last one. A server that was started again with the same program built again made a release of it
+  (tests/upgrade_grpc.sh): the tests' kept programs (NATIVE_KEEP) had another name for a program given its templates' directory than for one that found them beside it.
+- *Servers that a test starts together come one after another*, as one process builds them. tests/grpc.sh only waited for the last one of three: it waits for all now.
+- *The first program of each kind takes Zig 20 to 60 s*, once: tests/quick_builder.sh builds one of each before the tests.
+- *Memory*: the process that builds them grew to 12 GB over the 85 builds of tests/native_quick.sh, as each took what a command takes and kept it, and loaded the compiler and the
+  checker anew. Warm once (stay.zig's Warm), and given back after each build (`command.runWith`, and V8's), it stays under 0.9 GB.
+- *The program's variables* were in no place of their own, as Zig's own linker makes no sections: they are fields of one variable now, which the host swaps for another run's, as a group's.
+  Reactive test programs took no longer with them so.
+
+The tests of clusters and groups (tests/native_cluster.sh all: copies.mjs, join.mjs, groups_*.mjs, balance.mjs, room.mjs), one at a time, s:
+
+| | V8 | native, built quick (its start apart, 30 s) |
+| --- | --- | --- |
+| copies (rollback, ledger, caller, checks, cut, two, spare, alone, upgrade) | 275 | 256 |
+| many --readers=2, join, groups, groups_failover, groups_file, groups_keys | 174 | 99 |
+| groups_related, groups_servers, groups_related_servers, groups_lost, groups_upgrade | 331 | 289 |
+| groups_divide | 315 | 132 |
+| balance, room | 77 | 50 |
+| all, with copies pages (and natively tests/cluster_commands.sh, 3 s) | 1,191 | 846 |
+
+So nearly all of their time is waiting, in both: building is a few seconds of each. With LLVM's builds the same took about 50 minutes. `copies pages` fails in both, and on main before this too,
+in V8: a copy that was started again answers none of the pages asked of it.
+
+`node tests/quick.mjs 1 --fresh=20`: the 961 small programs, and every 20th built again by a Zig that starts anew, in 92 s; all print what they should, and the same both ways.
+
 ## Native servers together (December 2026)
 
 Backups, readers and groups in native servers (design/native.md, "Native servers"). The tests of `bin/raisin serve` run with them unchanged but for building the programs first, and found:

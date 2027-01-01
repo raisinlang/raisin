@@ -5,7 +5,7 @@
 # its tracebacks), and tests/extensions' and tests/frp's their .out.
 #   tests/native.sh           a few of each: a build takes 5 to 20 seconds
 #   tests/native.sh N         every Nth program of all (1: all, half an hour)
-# Then it builds every 40th of them, or Nth, in one process that stays (tests/quick.mjs), and runs tests/journal.sh, releases.sh, native_releases.sh and native_serving.sh with native programs, and
+# Then it builds every 40th of them, or Nth (and of those every 20th again, anew), in one process that stays (tests/quick.mjs), and runs tests/journal.sh, releases.sh, native_releases.sh and native_serving.sh with native programs, and
 # with N the other tests of a journal, and those of servers (tests/native_serve.sh; about 15 minutes).
 # It says so and does nothing without Zig, or not on Linux on x86-64, which
 # is all that the translator knows.
@@ -36,6 +36,7 @@ fi
 
 export RAISIN=tests/native_run.sh
 export NATIVE_OUT=out/native
+export RAISIN_QUICK= # (built by LLVM, optimized, as they are shipped: not as tests/native_quick.sh builds them)
 rm -rf "$NATIVE_OUT"
 mkdir -p "$NATIVE_OUT"
 
@@ -78,7 +79,7 @@ for r in "$NATIVE_OUT"/*.result; do
 done
 echo "native: $n programs ok"
 # (built by one process that stays: a trial, design/native.md)
-node tests/quick.mjs $([ $# -eq 0 ] && echo 40 || echo "$1") || fail=1
+node tests/quick.mjs $([ $# -eq 0 ] && echo 40 || echo "$1 --fresh=20") || fail=1
 [ "$n" -gt 0 ] || fail=1
 
 mkdir -p "$NATIVE_OUT/kept"

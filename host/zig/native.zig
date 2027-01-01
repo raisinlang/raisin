@@ -10,24 +10,33 @@ const Site = @import("site.zig").Site;
 
 const Unit = struct { name: []const u8, source: []const u8 }; // (native/common.zig)
 
+/// In a process that stays ("raisin build --quick", quick.zig): the program is translated and linked by Zig's own
+/// compiler, which stays too, in a fraction of the time. What it is linked with is as here.
+pub var quick: ?*@import("quick.zig").Quick = null;
+
 /// Writes the program built from file, compiled with flags, to output.
 /// error.Failed: t.why says why not.
 /// options: the checker's. site: what a server is served from.
 pub fn build(t: *Tools, file: []const u8, flags: []const []const u8, options: []const []const u8, site: ?Site, output: []const u8) !void {
     const a = t.a;
-    const source = try t.translate(file, flags, "main");
+    const source = if (quick) |q| try q.translate(t, file, flags) else try t.translate(file, flags, "main");
     const base = try keptBase(t);
     const dir = try std.fmt.allocPrint(a, "{s}.build{d}", .{ output, std.c.getpid() });
     defer if (files.env("RAISIN_KEEP") == null) std.Io.Dir.cwd().deleteTree(files.io, dir) catch {};
     // (only a program with reactive variables can have a journal)
     var more: std.ArrayList([]const u8) = .empty;
-    const reactive = std.mem.indexOf(u8, source, "\"f f_prelude._r_start\"") != null;
+    const reactive = std.mem.indexOf(u8, source, "f f_prelude._r_start\"") != null;
     if (reactive) try more.append(a, try kept(t, "journal", &JOURNAL, base));
     if (site != null) for ([_][]const u8{ try kept(t, "serve", &SERVE, base), try kept(t, "cluster", &CLUSTER, base) }) |x| try more.append(a, x);
-    try more.append(a, base);
-    try compile(t, dir, base, &.{.{ .name = "main", .source = source }});
-    try script(t, try std.mem.concat(a, []const u8, &.{ &.{ "program", dir, if (site != null) "serve" else "main" }, more.items }));
     const made = try std.fmt.allocPrint(a, "{s}/program", .{dir});
+    if (quick) |q| {
+        try std.Io.Dir.cwd().createDirPath(files.io, dir);
+        try q.link(t, source, if (site != null) "serve" else "main", more.items, made);
+    } else {
+        try more.append(a, base);
+        try compile(t, dir, base, &.{.{ .name = "main", .source = source }});
+        try script(t, try std.mem.concat(a, []const u8, &.{ &.{ "program", dir, if (site != null) "serve" else "main" }, more.items }));
+    }
     if (reactive or site != null) {
         const about = About{ .file = file, .definitions = try t.definitions(file, options), .recursion = for (flags) |f| {
             if (std.mem.eql(u8, f, "--recursion")) break true;

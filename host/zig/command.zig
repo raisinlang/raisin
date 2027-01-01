@@ -321,12 +321,16 @@ const Options = struct {
 /// The exit status.
 pub fn run(args: []const [:0]const u8) !i32 {
     var arena: std.heap.ArenaAllocator = .init(std.heap.c_allocator);
-    const a = arena.allocator();
+    return runWith(arena.allocator(), args);
+}
+
+/// ... with what it takes from a, which one that stays and does one command after another gives back (quick.zig).
+pub fn runWith(a: Allocator, args: []const [:0]const u8) !i32 {
     if (native) {
         var shared = Shared{ .tools = .{ .a = a } };
         return runIn(a, &shared, args);
     }
-    if (args.len > 1 and eql(u8, args[0], "build") and eql(u8, args[1], "--quick")) return @import("quick.zig").run(a);
+    if (args.len > 1 and eql(u8, args[0], "build") and eql(u8, args[1], "--quick")) return @import("quick.zig").run(a, args[2..]);
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], "repl") or args.len == 0 and std.c.isatty(0) != 0) return @import("repl.zig").run(a, args[@min(args.len, 1)..]);
     if (args.len > 0 and eql(u8, args[0], "check")) return @import("typecheck.zig").run(a, args[1..]);

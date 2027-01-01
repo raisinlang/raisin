@@ -133,6 +133,9 @@ site                 together  tests/parts.sh site
 
 # Programs built to native code, which print the same.
 native               alone     tests/native.sh
+# The tests of journals, releases and servers again, with native programs and servers, which one process that
+# stays builds in a second or a few (raisin build --quick).
+native_quick         alone     tests/native_quick.sh
 # Native servers together, with readers and with groups.
 native_cluster       alone     tests/native_cluster.sh
 

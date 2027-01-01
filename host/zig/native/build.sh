@@ -4,7 +4,7 @@
 #                                   BASE: where the base is that they were compiled against
 #   build.sh clean DIR              without those
 #   build.sh program DIR HOST [MORE...]  those in DIR and MOREs, with the host and Whippet, to DIR/program
-#   build.sh quick DIR HOST BASE    what a program is linked with by quick.zig, whose names it writes to DIR/objects;
+#   build.sh quick DIR HOST BASE    what a program is linked with by quick.zig, whose names it writes to DIR/objects-HOST;
 #                                   DIR/names.zig: the base's names (lib/zig.ray)
 # HOST: main, or serve for a server, which has nghttp2 too.
 # The host is only compiled again when it changed, and so is Whippet, whose source it gets
@@ -111,7 +111,7 @@ if [ "$what" = quick ]; then
       --dep base "-Mnames=$dir/names.zig" --dep rt --dep own "-Mbase=$base/base.zig" "-Mown=$base/own.zig" --name quick "-femit-bin=$dir/quick.new.o"
     mv "$dir/quick.new.o" "$dir/quick.o"
   fi
-  printf '%s\n' "$dir/start.o" "$host" "$base"/*.o "$dir/quick.o" "$lib"/*.o "$dir/stop.o" > "$dir/objects"
+  printf '%s\n' "$dir/start.o" "$host" "$base"/*.o "$dir/quick.o" "$lib"/*.o "$dir/stop.o" > "$dir/objects-$kind"
   exit
 fi
 

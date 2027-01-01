@@ -128,22 +128,35 @@ they print. tests/native_releases.sh tests what native programs do with releases
 and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh, and those of
 several servers and of groups by tests/native_cluster.sh.
 
-### Quick builds (a trial)
+### Quick builds
 
-`bin/raisin build --quick` builds one program after another in 0.04 to 0.4 s each, so that testing needn't have V8. It is a trial, for tools: each
-line of its input asks for a program, as JSON (host/zig/quick.zig). `node tests/quick.mjs [N]` runs the other tests' programs, or every Nth, so. What is left to do is
-[issue 358](https://github.com/raisinlang/raisin/issues/358); what was measured is in [NOTES.md](../NOTES.md), "Quick native builds".
+`bin/raisin build --quick` builds one program after another in 0.04 to 0.4 s each, and a server in a few seconds, so that tests can run what we ship
+natively without waiting for LLVM ([issue 358](https://github.com/raisinlang/raisin/issues/358)). It is for tests and tools:
+
+- **`bin/raisin build --quick SOCKET`** stays, and whoever has `RAISIN_QUICK=SOCKET` in its environment has it do `bin/raisin build`, with or without
+  `--serve`, unknowingly (as `RAISIN_STAY` has commands done, whose way of asking it is). It builds one at a time. tests/native_quick.sh runs the tests of journals,
+  releases and servers so, in the usual test run (RAISIN=tests/native_run.sh, RAISIN_SERVE=tests/native_serve.sh): 25 of them in under two minutes.
+- **Without a socket**, each line of its input asks for a program, as JSON (host/zig/quick.zig). `node tests/quick.mjs [N]` runs the other tests' programs, or
+  every Nth, so, and with `--fresh=K` builds every Kth again with a Zig that starts anew, to compare (tests/native.sh 1 does that, before a release say).
+- **The same units as `raisin build`** are linked (the journal's and a server's own programs, compiled by LLVM once and kept), with the host of the same kind, as a Zig
+  that stays for each kind: plain programs, those with a journal, servers. What the program says of itself (about.zig) is added to the file, as there.
+- **A program built twice isn't the same file twice**, as Zig patches the last one, and a server started with another file makes a release of it. So the tests keep what
+  they built (NATIVE_KEEP) and use it again.
+
+How:
 
 - **Processes that stay**: the compiler, the checker and the translator stay loaded in V8, and Zig's compiler gets each program as an edit of the last one
   (`-fincremental`), and patches the file it made. That file can be run at once, until the next program is asked for.
 - **Zig's own code generator and linker**, which this needs, are for Linux on x86-64. The program's code isn't optimized. The base, the host and the collector are, and they do most of the work.
 - **The program is translated in another form** (`_quick_source` in lib/zig.ray): one part, functions named for what they are and not by their position, and the base's
   functions called by name (host/zig/native/quick/objects.zig), not built in. What is slow without optimization is called there too (host/zig/native/rt_quick.zig).
+- **The program's own variables, which are another for each run of it** (a group's, say, engine_native.zig), are the fields of one variable, `vars`, as Zig's own linker
+  makes no sections for them: the host puts those of another run in their place. native/quick/start.s and stop.s make the names of the sections of the units that LLVM compiled.
 - **Where an error happened**: Zig's own assembler knows no sections. So two instructions that do nothing follow each call, `cmpl $NUMBER, %esp`, and their numbers say which function
   it is in and which place there. An error reads them from the code after each return address (`quick` in host/zig/engine_native.zig).
 
 V8 in a process that stays (NOTES.md, "A process that stays") builds and runs a program faster than this, as there is no Zig: the difference is what testing
-without V8 would cost.
+without V8 would cost. What was measured is in [NOTES.md](../NOTES.md), "Quick native builds".
 
 ### Native servers
 
