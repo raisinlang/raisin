@@ -254,9 +254,34 @@ an order:
 #      %order + struct(after = [None], id = 1, stock = None, total = 0)
 ```
 
-With `total: sum(after)` instead, the checker asks for nothing; `total` is
-`int | None`, and the update fails and is undone, as any reactive definition
-that gives None does.
+### 1.8 A reactive definition that reads a None in data (update)
+
+**Too lax**: what reads 1.7's data in a reactive definition is let through,
+and the update fails.
+
+Without the test for None, `sum(after)` asks for nothing: `total` is
+`int | None`, as any reactive definition that may give None is (`stock + 1`
+too), and the update that gives it a None fails and is undone:
+
+```python
+take a request
+
+STOCK = {"pen": 5}
+
+def plus(m): return [s.n + 1 for s in m.values()]
+
+an order:
+    id id: request.id
+    stock: STOCK.get(request.item) ?? None
+    after: plus({1: struct(n = stock)})     # list[int | None]
+    total: sum(after)                       # int | None
+
+# in:  request : struct(id = 1, item = "pen")
+#      %order + struct(after = [6], id = 1, stock = 5, total = 6)
+# in:  request : struct(id = 2, item = "ink")
+#      update not applied: order.total would be None (after a change of request)
+#      %order_error + struct(field = "total", id = 1, order_id = 2, trigger = "request", value = None)
+```
 
 ---
 
