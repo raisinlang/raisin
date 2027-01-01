@@ -6,28 +6,16 @@ without `| None`; and where the checker gives `Any`. What the checker does
 model is described in EXTENSIONS.md ("Fallible operations", "Input that
 doesn't fit"); this file lists only what it doesn't.
 
-**When a None appears.** Contagious None turns errors into None in two
-situations:
+**We prefer too strict to too lax.** A checker that is too strict costs
+the programmer a `??`, a `cast()` or a declaration; one that is too lax
+lets a None or a failure through to run time. Each case says which way
+the checker is off:
 
-- **Reactive programs**: on startup and while a line of input is
-  applied, *every* error becomes a None.
-- **Anywhere else**: in a non-reactive program (not compiled with
-  `--starlarkcompat`), only errors caused by a None, and Nones that are
-  passed along, are silent.
-
-An unhandled None (one that isn't explicit: EXTENSIONS.md, "Errors in a
-reactive program") that reaches a reactive definition makes the update
-fail, into `x_error`, or startup fail, so reactive variables stay as
-typed. The cases below are about the defs, locals and parameters that
-run along the way.
-
-**Too strict or too lax.** Each case says which way the checker is off:
-
-- **a) Too strict**: the value is never None (or the code can't fail),
+- **Too strict**: the value is never None (or the code can't fail),
   but the checker can't tell, so the programmer must say so, with a `??`
   default, a `cast()`, or a declaration in a `.ray_t` file. The example
   shows that extra handling.
-- **b) Too lax**: the checker gives a type without `| None`, or lets an
+- **Too lax**: the checker gives a type without `| None`, or lets an
   operation through, where at run time there may be a None or a failure.
   Nothing asks for handling, so expect it: in an update the None
   reaches a reactive definition, and the update fails and is undone (the
@@ -46,7 +34,7 @@ input after `# in:`.
 
 ### 1.1 `Hashable` and declared open structs (update)
 
-**b) Too lax**: a value that isn't hashable is let through as a key.
+**Too lax**: a value that isn't hashable is let through as a key.
 
 A struct used as a dict key or set element must be hashable, and so must
 the fields its row variable (`**R`) turns out to stand for. The checker
@@ -78,7 +66,7 @@ declaration, that call is a type error.
 
 ### 1.2 A name bound by several defs (update)
 
-**b) Too lax**: a def that may fail is typed as if it couldn't.
+**Too lax**: a def that may fail is typed as if it couldn't.
 
 A def redefined (`--globalreassign`, the REPL) has one function type for
 all its definitions, compared exactly. Its defs don't get the marks that
@@ -112,7 +100,7 @@ an order:
 
 ### 1.3 Numbers too large for a float (update)
 
-**b) Too lax**, on purpose: the conversion is typed as if it couldn't fail.
+**Too lax**, on purpose: the conversion is typed as if it couldn't fail.
 
 `float(n)`, and `n` in arithmetic with floats (`n * 0.5`), fail for an int
 beyond about 1.8e308: "int too large to convert to float". The checker
@@ -140,7 +128,7 @@ an order:
 
 ### 1.4 A statement that calls a function value, or stores in what is looped over (update)
 
-**b) Too lax**: the def around the call is typed as if it couldn't fail.
+**Too lax**: the def around the call is typed as if it couldn't fail.
 
 A call alone on a line that fails makes the def around it give None
 (EXTENSIONS.md, "Failed statements"). The checker sees that for a def
@@ -173,7 +161,7 @@ A function value that returns something is fine: `each([500], price)` is
 
 ### 1.5 Other operations that fail on some values (update)
 
-**b) Too lax**: each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
+**Too lax**: each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
 don't ask for one):
 
 - `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
@@ -204,7 +192,7 @@ an order:
 
 ### 1.6 Text made of a field or an element of an unknown type
 
-**b) Too lax**, but nothing fails: the text is "None", not a None.
+**Too lax**, but nothing fails: the text is "None", not a None.
 
 `str(v)` is `str | None` where `v` may be None, and a def that returns the text
 of a parameter passes that on to its callers. The text of anything else whose
@@ -232,7 +220,7 @@ an order:
 
 ### 1.7 The None of an operation that gets into data unasked
 
-**b) Too lax**: the None stays in the data, and the update that reads it
+**Too lax**: the None stays in the data, and the update that reads it
 fails.
 
 An operation's None needs a `?? None` to be put into data, but some defs put
@@ -280,7 +268,7 @@ Without `total`, the request stands, and its member holds `after = [None]`.
 
 ### 2.1 Input checked against a value that says little (update)
 
-**b) Too lax**: input of the wrong type is taken.
+**Too lax**: input of the wrong type is taken.
 
 A value from standard input must be of the type of the value it replaces
 (EXTENSIONS.md, "Input that doesn't fit"). Where that value says nothing,
@@ -318,7 +306,7 @@ update is undone: xs stays `[]`, and `xs : [2]` is then accepted. Without
 
 ### 2.2 Fields that only functions read (update)
 
-**b) Too lax**: a member without the field is taken.
+**Too lax**: a member without the field is taken.
 
 A member of an implicit relation must have the fields that the relations'
 definitions read (except before `??`). A field that only a function reads,
@@ -349,7 +337,7 @@ Without `total`, the second req stands, and plus_one is `[6, None]`.
 
 ## 3. Where the checker gives `Any`
 
-**a) Too strict** about None, and **b) too lax** about the rest of the
+**Too strict** about None, and **too lax** about the rest of the
 type.
 
 With contagious None, every `Any` the checker infers is `Any | None`, and
@@ -394,7 +382,7 @@ These are the places it infers one:
 
 An `Any` written in a `.ray_t` file (`dict[str, Any]`, and a bare `list`,
 `dict` or `tuple`) means a value that isn't None; `Any | None` one that
-may be. Either opts the value out of checking (**b) too lax**): it may be
+may be. Either opts the value out of checking (**too lax**): it may be
 of any type at run time, and an operation it doesn't support fails, which
 in an update gives None where the checker gives a type without `| None`:
 
