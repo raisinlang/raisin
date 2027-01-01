@@ -935,7 +935,8 @@ def show_tparams(nm, start = 0):
         start += 1
         name = nm["names"][v["id"]]
         if v["sort"] == "row":
-            parts.append("**" + name)
+            # (Hashable, the one bound a row variable has: unify.ray)
+            parts.append("**" + name + (": Hashable" if len([p for p in v["preds"] if p["kind"] == "hashable"]) > 0 else ""))
         elif v["sort"] == "label":
             parts.append(name + ": str")
         else:

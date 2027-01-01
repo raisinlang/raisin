@@ -1,0 +1,107 @@
+# Texts written out in a program that module time reads as lib/time.ray
+# (Go's time package) does: a duration (time.parse_duration) and a time in
+# the default layout, RFC 3339 (time.parse_time). The checker takes only what
+# it is sure of: where a text isn't one of these, or a layout or a location
+# other than UTC is given too, the call may fail, and so gives None
+# (infer.ray, _fallible_time; EXTENSIONS.md, "Fallible operations").
+
+# Go's units of a duration, in nanoseconds (lib/time.ray's _TM_UNITS)
+UNITS = {"ns": 1, "us": 1000, "µs": 1000, "μs": 1000, "ms": 1000000, "s": 1000000000, "m": 60000000000, "h": 3600000000000}
+
+DIGITS = "0123456789"
+
+# the largest duration, in nanoseconds (an int64)
+MOST = (1 << 63) - 1
+
+# zones that every host has (lib/time.ray, _tm_location)
+ZONES = ("", "UTC", "Local")
+
+def _digits(s, i):
+    """The end of the run of digits of s that starts at i."""
+    for j in range(i, len(s)):
+        if s[j] not in DIGITS:
+            return j
+    return len(s)
+
+def reads_duration(s):
+    """Can time.parse_duration read s, as Go's time.ParseDuration does: an
+    optional sign, then numbers each with its unit ("1h30m", "1.5s"), or
+    "0" alone? (And isn't it more than an int64 of nanoseconds?)"""
+    if s != "" and (s[0] == "-" or s[0] == "+"):
+        s = s[1:]
+    if s == "0":
+        return True
+    if s == "":
+        return False
+    total = 0
+    i = 0
+    for _ in range(len(s)):
+        if i >= len(s):
+            break
+        j = _digits(s, i)
+        whole = s[i:j]
+        frac = ""
+        if j < len(s) and s[j] == ".":
+            k = _digits(s, j + 1)
+            frac = s[j + 1:k]
+            j = k
+        if whole == "" and frac == "":
+            return False
+        k = j
+        for m in range(j, len(s)):
+            if s[m] == "." or s[m] in DIGITS:
+                break
+            k = m + 1
+        unit = UNITS.get(s[j:k])
+        if type(unit) == "NoneType":
+            return False
+        total += int(whole or "0") * unit
+        if frac != "":
+            total += (int(frac) * unit) // _power(10, len(frac))
+        if total > MOST:
+            return False
+        i = k
+    return True
+
+def _power(b, n):
+    out = 1
+    for _ in range(n):
+        out *= b
+    return out
+
+def _number(s, i, n):
+    """The number that the n digits of s at i write, or None."""
+    if i + n > len(s) or _digits(s, i) < i + n:
+        return None
+    return int(s[i:i + n])
+
+def _days(year, month):
+    if month == 2:
+        return 29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28
+    return 30 if month in (4, 6, 9, 11) else 31
+
+def reads_time(s):
+    """Can time.parse_time read s in its default layout, RFC 3339: as
+    "2020-01-02T15:04:05Z", with an optional fraction of a second (".5"),
+    and "Z" or an offset ("+01:00")? Only the dates and times that exist."""
+    if len(s) < 20 or s[4] != "-" or s[7] != "-" or s[10] != "T" or s[13] != ":" or s[16] != ":":
+        return False
+    year, month, day = _number(s, 0, 4), _number(s, 5, 2), _number(s, 8, 2)
+    hour, minute, second = _number(s, 11, 2), _number(s, 14, 2), _number(s, 17, 2)
+    if type(year) == "NoneType" or type(month) == "NoneType" or type(day) == "NoneType" or type(hour) == "NoneType" or type(minute) == "NoneType" or type(second) == "NoneType":
+        return False
+    if month < 1 or month > 12 or day < 1 or day > _days(year, month) or hour > 23 or minute > 59 or second > 59:
+        return False
+    i = 19
+    if s[i] == ".":
+        j = _digits(s, i + 1)
+        if j == i + 1 or j - i - 1 > 9:
+            return False
+        i = j
+    rest = s[i:]
+    if rest == "Z":
+        return True
+    if len(rest) != 6 or (rest[0] != "+" and rest[0] != "-") or rest[3] != ":":
+        return False
+    oh, om = _number(rest, 1, 2), _number(rest, 4, 2)
+    return type(oh) != "NoneType" and type(om) != "NoneType" and oh <= 23 and om <= 59

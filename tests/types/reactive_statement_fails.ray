@@ -41,7 +41,7 @@ def removed(xs, n):
     xs.remove(n)
     return xs
 
-def each(xs, f):
+def each(xs, f):  # (f may fail, returning nothing, as check does: its type doesn't say, so each may)
     for x in xs:
         f(x)
     return len(xs)

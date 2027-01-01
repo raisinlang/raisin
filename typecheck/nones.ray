@@ -449,6 +449,40 @@ def _list(x):
     """x, any value, if it is a list, else []."""
     return x if type(x) == "list" else []
 
+# A method that changes a list, dict or set (`xs.append(x)`) fails on one
+# that is being iterated over: in a loop over an expression that reads the
+# variable the method is called on. (A frozen value, a global's, is the
+# mutation check's: mutation.ray.)
+CHANGERS = ("append", "insert", "extend", "remove", "pop", "popitem", "clear", "setdefault", "update", "add", "discard")
+
+def _lm_stmts(stmts, loops, out):
+    for s in stmts:
+        k = s["kind"]
+        if k == "expr":
+            x = s["x"]
+            f = x["fn"] if x["kind"] == "call" else None
+            r = f["x"] if type(f) != "NoneType" and f["kind"] == "dot" and _among(f["name"], CHANGERS) else None
+            if type(r) != "NoneType" and r["kind"] == "name":
+                if len([it for it in loops if _reads(it, r["id"])]) > 0:
+                    out[x["pos"]] = True
+        elif k == "for":
+            _lm_stmts(s["body"], loops + [s["iter"]], out)
+        elif k == "if":
+            _lm_stmts(s["body"], loops, out)
+            _lm_stmts(s["else_"], loops, out)
+        elif k == "while":
+            _lm_stmts(s["body"], loops, out)
+
+def looped_changes(node):
+    """{position of a call: True} of the statements of def node's body (not
+    its nested defs') that call a method that changes a list, dict or set on
+    one being iterated over (CHANGERS): each fails."""
+    if node["kind"] != "def":
+        fail("typecheck: not a def: a " + node["kind"])
+    out = {}
+    _lm_stmts(node["body"], [], out)
+    return out
+
 def safe_setitems(node):
     """{position of an item assignment target in def node's body: True}:
     the ones that can't fail. An item assignment not listed may."""

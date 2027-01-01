@@ -1,0 +1,31 @@
+tests/types/err_none_surprises.ray:12:16: error: the return value of unread() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   12 |     return time.parse_duration("1") + time.second
+      |                ^
+tests/types/err_none_surprises.ray:16:14: error: the return value of per() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   16 |     return d / n + time.second
+      |              ^
+tests/types/err_none_surprises.ray:19:16: error: the return value of bad_day() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   19 |     return time.parse_time("2021-02-29T00:00:00Z").year + 1
+      |                ^
+tests/types/err_none_surprises.ray:22:34: error: the return value of zone() may be None (it is Any) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   22 |     return time.from_timestamp(0).in_location("Mars/Base").year + 1
+      |                                  ^
+tests/types/err_none_surprises.ray:26:12: error: the return value of side() may be None (it is float | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
+   26 |     return f(a) + 1.0
+      |            ^
+tests/types/err_none_surprises.ray:33:16: error: the value of order.total may be None (it is int | None): it reads a value that may be None here and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), or end it with ?? None to let it be None
+   33 |     total: sum(after)
+      |                ^
+tests/types/err_none_surprises.ray:34:11: error: the value of order.more may be None (it is int | None): it reads a value that may be None here and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), or end it with ?? None to let it be None
+   34 |     more: stock + 1
+      |           ^
+tests/types/err_none_surprises.ray:35:11: error: the value of order.same may be None (it is int | None): it reads a value that may be None here and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), or end it with ?? None to let it be None
+   35 |     same: stock
+      |           ^
+tests/types/err_none_surprises.ray:36:17: error: the value of order.first may be None (it is int | None): it reads a value that may be None here and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), or end it with ?? None to let it be None
+   36 |     first: after[0]
+      |                 ^
+tests/types/err_none_surprises.ray:45:8: error: the value of copy may be None (it is int | None): it reads a value that may be None here and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), or end it with ?? None to let it be None
+   45 | copy : NOTHING if not closed else 1
+      |        ^
+10 type errors in tests/types/err_none_surprises.ray

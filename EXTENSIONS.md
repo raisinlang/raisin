@@ -4008,9 +4008,15 @@ types (but see None below, and "infinity") and no classes; types are structural.
   arguments (it may not take those), a shift by a count not known to be at
   least 0 (and below 512, for `<<`), `math.sqrt`, `math.log`, `math.pow`,
   `math.acos` and others of a number that they may have no value for ("Floats
-  are finite"),
+  are finite"; used as a value, `f = math.sqrt`, of any number: its type is
+  then `(x: X) -> float | None`),
   `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
-  `location` with a text not written out, `read_file`, `getattr` without a default, `min` and `max`
+  `location` with a text that the checker can't read: one not written out,
+  or written out but not a duration (`"1h30m"`; not `"1"`), a time in the
+  default layout, RFC 3339 (`"2020-02-29T00:00:00Z"`, of a day that exists),
+  or a zone that every host has (`"UTC"`, `"Local"`), and `time.parse_time`
+  with a layout, or another location (typecheck/times.ray); a duration
+  divided, one in a variable too (`d = time.second`, `d / n`), `read_file`, `getattr` without a default, `min` and `max`
   of one sequence that may be empty, and `fail`. So
   `def f(xs, i): return xs[i]` is `-> V | None`, and so is what calls it.
   And `(1 // n) ?? 0` is an int, whatever `n` is.
@@ -4127,7 +4133,26 @@ types (but see None below, and "infinity") and no classes; types are structural.
   block's fields', have no None unless its definition (or the field's)
   ends in `?? None`, is `None`, or is a conditional with a None written out
   (`n if n > 0 else None`): an update in which it would be None
-  fails as a whole ("Atomic updates"). A field that allows None is
+  fails as a whole ("Atomic updates"). A program refuses an update so, on
+  purpose, with the None of a fallible operation (`xs[0]`, `10 // n`) or one
+  it asks for (`COSTS.get(qty)`, a def whose result is optional, one that
+  calls `fail()`), or what an operation makes of those. But a definition
+  that reads a None from what the program lets be None, as it is or
+  through an operation, is an error: a variable or field that allows None
+  (`stock: STOCK.get(item) ?? None`, then `more: stock + 1`, or `same:
+  stock`), a global that may be None, a struct's field or a list's element
+  that may be, data with a None in it that a builtin looks inside
+  (`sum(after)` of a `list[int | None]`): "the value of order.more may be
+  None (it is int | None): it reads a value that may be None here and
+  doesn't handle its None, ...". Give a default, or end the definition with
+  `?? None`; a conditional that tests it counts (`stock + 1 if stock is not
+  None else 0`, a block's field too). Not a None that the runtime takes as
+  explicit: a trigger's that may not have fired (and its fields), a
+  relation's that may have no member, an input's field (one that every
+  member must have), `previous(x)`, and in a relation's block a lone
+  variable that is None, which is no event. (Code: `_check_reactive_nones`
+  in typecheck/infer.ray; tests: tests/types/none_surprises.ray,
+  err_none_surprises.ray.) A field that allows None is
   `T | None` where the block reads it too, its own previous value
   included (`price: (new.price ?? price) ?? None`;
   tests/types/reactive_self_none.ray). With contagious None every
@@ -4149,7 +4174,11 @@ types (but see None below, and "infinity") and no classes; types are structural.
   fallible operations, above), one with an expression statement that may
   give a None from an error (`check(n)`, of a def that may fail or whose
   result is `T | None`: "Failed statements" under "Errors in a reactive
-  program"), a recursive one (a call may go too
+  program"; `f(x)`, of a function that is a value, a parameter, a variable
+  or a struct's field, whose result is None or not known, as its type
+  doesn't say whether it may fail; `xs.append(x)` and the other methods that
+  change a list, dict or set, in a loop over it: `for x in xs:
+  xs.append(x)`), a recursive one (a call may go too
   deep) and one that assigns an item (`x[k] = v`, `x[k] += v`) of
   anything but a dict it made itself, not while looping over it, or a
   list it made, by an index each of its literals has, that it doesn't
@@ -4159,7 +4188,11 @@ types (but see None below, and "infinity") and no classes; types are structural.
   lambda that may fail is `T | None` itself. A call with `*args` or
   `**kwargs` is `T | None` in a reactive program (how many arguments, and which names, isn't
   checked). A dict key or set element must be hashable (`Hashable`,
-  below): a list, dict or set, or a tuple or struct with one in it, fails.
+  below): a list, dict or set, or a tuple or struct with one in it, fails;
+  so must the fields that a struct's row variable stands for, which its
+  type parameter says: `def keyed[T: Hashable, **R: Hashable](s: struct[a:
+  T, **R]) -> dict[struct[a: T, **R], T]` (declared without the bound, the
+  def is an error: "give it the bound (**R: Hashable)").
   What a builtin method stores is checked as an item assignment is:
   `d.setdefault(k)` with no default stores None and gives it back (`V |
   None`), `d.update(...)` stores a dict's entries, pairs and keyword
@@ -4563,7 +4596,8 @@ Comments, strings and indentation are Starlark's.
 - A def's type parameters go in brackets after its name, as in PEP 695:
   `T` (any type; with bounds: `T: Iterable[E] & Sized`, `T: (int,
   float)`), `**R` (a row: the rest of a struct's fields, as `**kwargs` is
-  the rest of the arguments), and `L: str` (a field name; in `struct[L:
+  the rest of the arguments; `**R: Hashable`, fields that can be hashed,
+  the one bound it takes), and `L: str` (a field name; in `struct[L:
   T]`, a name that is such a parameter is the parameter, and `"L": T` is
   the field called L). Nested defs see the enclosing def's parameters.
   A variable that a lambda is assigned (as above: once, and bound in no

@@ -8,8 +8,11 @@
 #   - a trigger's that hasn't fired (doubled).
 # A None that reaches the definition another way isn't: one read from a
 # global (copy), or returned by a function (gone).
-# Input: reactive_explicit.in; stderr: reactive_explicit.err.
+# Input: reactive_explicit.in; stderr: reactive_explicit.err. The checker
+# refuses copy ("it reads a value that may be None here and doesn't handle
+# its None"): this tests what the run time does with it.
 # option:changes
+# option:unchecked
 NOTHING = None
 PRICES = {"apple": 3}
 
