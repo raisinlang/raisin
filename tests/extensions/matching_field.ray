@@ -17,5 +17,5 @@ a replace:
 an order on new(order, newordersingle) or ((replace.origclordid == order.clordid) ?? False) or matching(order, executionreport) or matching(order.pending, executionreport):
     pending: replace ?? order.pending ?? None
     acked: matching(order.pending, executionreport) and executionreport.status == "replaced"
-    id clordid: order.pending.clordid if order.acked else (newordersingle ?? order).clordid
-    qty: order.pending.qty if order.acked else (newordersingle ?? order).qty
+    id clordid: order.pending.clordid if order.acked and order.pending is not None else (newordersingle ?? order).clordid
+    qty: order.pending.qty if order.acked and order.pending is not None else (newordersingle ?? order).qty

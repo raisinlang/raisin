@@ -1,0 +1,64 @@
+# What NONE_SURPRISES.md had as too lax, and the checker now types with
+# `| None` (where the None asks for handling), or lets through because the
+# runtime takes the None as explicit. Their errors: err_none_surprises.ray.
+take a request
+
+STOCK = {"pen": 5}
+COSTS = {1: 10}
+
+# a statement that calls a function value, which may have failed: the def
+# may give None (as 1.4 was)
+def check(n):
+    if n > 100: fail("too big")
+
+def each(xs, f):
+    for x in xs: f(x)
+    return len(xs)
+
+# .append on the list being looped over fails
+def grow(n):
+    xs = [n]
+    for x in xs: xs.append(x)
+    return len(xs)
+
+# a text that time can't read, written out; a duration in a variable
+# divided; math.sqrt as a value (as 1.5 was): optional, as each may fail
+def unread():
+    return time.parse_duration("1")
+
+def read_ok():
+    return [time.parse_duration("1h30m") + time.second, time.parse_time("2020-02-29T00:00:00.5+01:00").in_location("UTC")]
+
+def per(n):
+    d = time.second
+    return d / n
+
+def side(a):
+    f = math.sqrt
+    return f(a)
+
+def checked(q):
+    if q > 10: fail("too many")
+    return q
+
+an order:
+    id id: request.id
+    qty: request.qty
+    lines: each([qty], check) ?? 0
+    grown: grow(qty) ?? 0
+    width: side(cast(request.area, float)) ?? 0.0
+    stock: STOCK.get(cast(request.item, str)) ?? None
+    # a None handled, or tested for
+    more: (stock ?? 0) + 1
+    tested: stock + 1 if stock is not None else 0
+    big: stock is not None and stock > 2
+    # a None the program refuses an update with, on purpose: one it asks
+    # for, of a def that fails, of a fallible operation
+    cost: COSTS.get(qty)
+    valid: checked(qty)
+    tenth: 10 // qty
+
+# a relation's block reading a lone variable that is None: no event
+high : request.qty if request.qty > 100 else None
+a big_one:
+    qty: high + 1

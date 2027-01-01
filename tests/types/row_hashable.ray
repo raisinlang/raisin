@@ -1,0 +1,13 @@
+# A struct used as a dict key or set element must be hashable, and so
+# must the fields that its row variable stands for: the type parameter
+# says so, **R: Hashable (NONE_SURPRISES.md, as 1.1 was), which
+# row_hashable.ray_it.expected, used as annotations, reads back.
+take a request
+
+def keyed(s):
+    return {s: s.a}
+
+an order:
+    id id: request.id
+    qty: cast(request.qty, int)
+    by_qty: keyed(struct(a = qty, sizes = (qty, 1)))

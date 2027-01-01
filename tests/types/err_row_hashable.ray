@@ -1,0 +1,16 @@
+# A struct used as a dict key, declared (err_row_hashable.ray_t) with a
+# row parameter: without the bound Hashable, the def is refused; with it,
+# a call with a list in the fields it stands for is (as 1.1 was).
+take a request
+
+def keyed(s):
+    return {s: s.a}
+
+def loose(s):
+    return {s: s.a}
+
+an order:
+    id id: request.id
+    qty: request.qty
+    by_qty: keyed(struct(a = qty, sizes = [qty]))
+    by_a: loose(struct(a = qty))

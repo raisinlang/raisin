@@ -32,39 +32,7 @@ input after `# in:`.
 
 ## 1. In the checker
 
-### 1.1 `Hashable` and declared open structs (update)
-
-**Too lax**: a value that isn't hashable is let through as a key.
-
-A struct used as a dict key or set element must be hashable, and so must
-the fields its row variable (`**R`) turns out to stand for. The checker
-keeps that requirement on the row variable, but the annotation language
-has no way to write it (`**R` takes no bound), so the `.ray_it` file
-doesn't show it. A def whose signature is declared in a `.ray_t` file
-(the `.ray_it` used as one, too) has a rigid `**R` without it, and a list
-in one of those fields isn't seen:
-
-```python
-# keyed.ray_t:  def keyed[T: Hashable, **R](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
-take a request
-
-def keyed(s):
-    return {s: s.a}
-
-an order:
-    id id: request.id
-    qty: request.qty
-    by_qty: keyed(struct(a = request.qty, sizes = [request.qty]))   # dict[struct[a: Data, sizes: list[Data]], Data]
-
-# in:  request : struct(id = 1, qty = 2)
-#      Error: unhashable type: list
-#      %order_error + struct(field = "by_qty", id = 1, order_id = 1, trigger = "request", value = None)
-```
-
-The request is undone: order and request get no member. Without the
-declaration, that call is a type error.
-
-### 1.2 A name bound by several defs (update)
+### 1.1 A name bound by several defs (update)
 
 **Too lax**: a def that may fail is typed as if it couldn't.
 
@@ -98,7 +66,7 @@ an order:
 #      %order_error + struct(field = "n", id = 1, order_id = 2, trigger = "request", value = None)
 ```
 
-### 1.3 Numbers too large for a float (update)
+### 1.2 Numbers too large for a float (update)
 
 **Too lax**, on purpose: the conversion is typed as if it couldn't fail.
 
@@ -126,71 +94,33 @@ an order:
 #      %order_error + struct(field = "half", id = 1, order_id = 2, trigger = "request", value = None)
 ```
 
-### 1.4 A statement that calls a function value, or stores in what is looped over (update)
+### 1.3 Ints beyond 64 bits (update)
 
-**Too lax**: the def around the call is typed as if it couldn't fail.
+**Too lax**: the operation is typed as if it couldn't fail (`(1 // n) ?? 0` needs
+its default; these don't ask for one).
 
-A call alone on a line that fails makes the def around it give None
-(EXTENSIONS.md, "Failed statements"). The checker sees that for a def
-called by name, but the type of a function value doesn't say that a
-function that returns nothing may fail. Nor does it see a method such as
-`.append` failing on a list that is being looped over:
+An int beyond 64 bits as a count, an index of a slice, or the end of a
+`range`, and a string or list repeated so often that it doesn't fit:
 
 ```python
 take a request
 
-def check(n):
-    if n > 100: fail("too big")
-
-def each(xs, f):           # -> int
-    for x in xs: f(x)
-    return len(xs)
+def row(n):                # def row(n: int) -> int
+    return len(range(n))
 
 an order:
     id id: request.id
-    qty: cast(request.qty, int)
-    lines: each([qty], check)     # int
+    n: cast(request.n, int)
+    cells: row(n)
 
-# in:  request : struct(id = 1, qty = 500)
-#      Error in fail: fail: too big
-#      %order_error + struct(field = "lines", id = 1, order_id = 1, trigger = "request", value = None)
+# in:  request : struct(id = 1, n = 3)
+#      %order + struct(cells = 3, id = 1, n = 3)
+# in:  request : struct(id = 2, n = 100000000000000000000)
+#      Error in range: range: for parameter 1: 100000000000000000000 out of range (want value in signed 64-bit range)
+#      %order_error + struct(field = "cells", id = 1, order_id = 2, trigger = "request", value = None)
 ```
 
-A function value that returns something is fine: `each([500], price)` is
-`int | None` where price gives an `int | None`.
-
-### 1.5 Other operations that fail on some values (update)
-
-**Too lax**: each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
-don't ask for one):
-
-- `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
-  `location`, of a text written out in the program that they can't read
-  (`time.parse_duration("1")`).
-- A duration in a variable, divided by 0 (`d = time.second`, `d / n`): the
-  checker knows a duration only where it is written.
-- `math.sqrt` and the like as a value (`f = math.sqrt`, `f(-1)`).
-- An int beyond 64 bits as a count, an index of a slice, or the end of a
-  `range`, and a string or list repeated so often that it doesn't fit.
-
-```python
-take a request
-
-def side(a):
-    f = math.sqrt          # def side[X: (int, float)](a: X) -> float
-    return f(a)            # math.sqrt(a) here would make it -> float | None
-
-an order:
-    id id: request.id
-    area: cast(request.area, float)
-    width: side(area)
-
-# in:  request : struct(id = 1, area = -1.0)
-#      Error in sqrt: not a finite number
-#      %order_error + struct(field = "width", id = 1, order_id = 1, trigger = "request", value = None)
-```
-
-### 1.6 Text made of a field or an element of an unknown type
+### 1.4 Text made of a field or an element of an unknown type
 
 **Too lax**, but nothing fails: the text is "None", not a None.
 
@@ -218,7 +148,7 @@ an order:
 #      %order + struct(cap = None, id = 1, shown = "limit None")
 ```
 
-### 1.7 The None of an operation that gets into data unasked
+### 1.5 The None of an operation that gets into data unasked
 
 **Too strict**: the None is in the data's type, so what reads it must
 handle it, and `x ?? 0` on its elements is refused.
@@ -233,9 +163,10 @@ puts one there is refused where it is called, except in these cases:
 - a def that calls itself (`--recursion`) with a None that it was given.
 
 The call is let through, but the data's type says that it may hold a None
-(`list[int | None]`), so what reads it is checked. The handling it needs is a
-test for None; `sum([x ?? 0 for x in after])` is refused ("expected int, got
-int | None"):
+(`list[int | None]`), so what reads it is checked: in a reactive definition
+too, where `sum(after)` is refused ("it reads a value that may be None here and
+doesn't handle its None"). The handling it needs is a test for None;
+`sum([x ?? 0 for x in after])` is refused ("expected int, got int | None"):
 
 ```python
 take a request
@@ -252,35 +183,6 @@ an order:
 
 # in:  request : struct(id = 1, item = "ink")
 #      %order + struct(after = [None], id = 1, stock = None, total = 0)
-```
-
-### 1.8 A reactive definition that reads a None in data (update)
-
-**Too lax**: what reads 1.7's data in a reactive definition is let through,
-and the update fails.
-
-Without the test for None, `sum(after)` asks for nothing: `total` is
-`int | None`, as any reactive definition that may give None is (`stock + 1`
-too), and the update that gives it a None fails and is undone:
-
-```python
-take a request
-
-STOCK = {"pen": 5}
-
-def plus(m): return [s.n + 1 for s in m.values()]
-
-an order:
-    id id: request.id
-    stock: STOCK.get(request.item) ?? None
-    after: plus({1: struct(n = stock)})     # list[int | None]
-    total: sum(after)                       # int | None
-
-# in:  request : struct(id = 1, item = "pen")
-#      %order + struct(after = [6], id = 1, stock = 5, total = 6)
-# in:  request : struct(id = 2, item = "ink")
-#      update not applied: order.total would be None (after a change of request)
-#      %order_error + struct(field = "total", id = 1, order_id = 2, trigger = "request", value = None)
 ```
 
 ---
@@ -385,7 +287,7 @@ an order:
 
 What the cast says is only that it is a struct: its fields are still
 `Any`, so a `qty` that is text (`{"qty": str(qty)}`) passes the checker,
-and the update fails on `o.qty > 10`, as in 1.1.
+and the update fails on `o.qty > 10`.
 
 These are the places it infers one:
 

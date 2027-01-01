@@ -1069,7 +1069,7 @@ tests/extensions/reactive_err_starlarkcompat.ray: ok
 tests/extensions/reactive_err_twice.ray: ok
 tests/extensions/reactive_err_when.ray: tests/extensions/reactive_err_when.ray:3:3: an instance that exists for a while is a member of a relation of instances: `a name on event: component(args)`, which returns `struct(..., del = cond)`
 tests/extensions/reactive_errors_all.ray: ok
-tests/extensions/reactive_explicit.ray: ok
+tests/extensions/reactive_explicit.ray: 1 type error
 tests/extensions/reactive_fields.ray: ok
 tests/extensions/reactive_fields_order.ray: ok
 tests/extensions/reactive_fields_order_err_cycle.ray: ok
@@ -1374,6 +1374,7 @@ tests/types/err_none.ray: 6 type errors
 tests/types/err_none_any.ray: 5 type errors
 tests/types/err_none_entry.ray: 1 type error
 tests/types/err_none_options.ray: 27 type errors
+tests/types/err_none_surprises.ray: 10 type errors
 tests/types/err_once.ray: 3 type errors
 tests/types/err_percent_kinds.ray: 1 type error
 tests/types/err_precedence.ray: 28 type errors
@@ -1386,6 +1387,7 @@ tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_reads.ray: 18 type errors
+tests/types/err_row_hashable.ray: 2 type errors
 tests/types/err_some_fields.ray: 9 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
@@ -1439,6 +1441,7 @@ tests/types/narrow_type_local.ray: ok
 tests/types/narrow_type_loop.ray: ok
 tests/types/none_handled.ray: ok
 tests/types/none_meant_reactive.ray: ok
+tests/types/none_surprises.ray: ok
 tests/types/none_tested_entry.ray: ok
 tests/types/none_type_local.ray: ok
 tests/types/none_type_test.ray: ok
@@ -1466,6 +1469,7 @@ tests/types/records.ray: ok
 tests/types/records_any.ray: ok
 tests/types/recursion.ray: ok
 tests/types/redefine.ray: ok
+tests/types/row_hashable.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
 tests/types/some_fields.ray: ok

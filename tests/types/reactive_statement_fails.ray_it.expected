@@ -12,7 +12,7 @@ def listed(n: int) -> int | None
 def paired[T: (int, float) & NotNone](n: T) -> T | None
 def chosen[T: (int, float) & NotNone](n: T) -> T | None
 def removed[T: NotNone & HasAttr["remove", (U) -> V], U, V](xs: T, n: U) -> T | None
-def each[X: Sized & Iterable[T] & PassesNone, T, U: Contagious](xs: X, f: (T) -> U) -> int:
+def each[X: Sized & Iterable[T] & PassesNone, T, U](xs: X, f: (T) -> U) -> int | None:
     x: T
 def nothing[T: (int, float)](n: T) -> None:
     m: T

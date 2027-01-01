@@ -51,7 +51,8 @@ load("implicits.ray", implicit = "node")
 load("names.ray", bound_name = "node")
 load("facts.ray", "NONNEG", "NONZERO", "POSITIVE", "FLIP", "above", "abs_", "add", "as_int", "at_least", "compared", "div", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.ray", "analyze_module", "receiver_key")
-load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
+load("times.ray", "ZONES", "reads_duration", "reads_time")
+load("nones.ray", "looped_changes", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("given.ray", "ELEMS", "FIELDS", "ITEMS", "OP", "RAW", "given", "param_for")
 load("precedence.ray", "check_stmts")
 load("stalls.ray", "stalled")
@@ -389,6 +390,8 @@ def check_module(st, path, from_ctx = None):
         if resolve(v)["kind"] == "tvar":
             unify(st, v, any_of([], some = True), _ctx(fc, (0, 0)))  # (standard input's: data)
     _pin_committed(st, fc)
+    if type(from_ctx) == "NoneType" and reactive and st["contagious"]:
+        _check_reactive_nones(st, stmts)
     # what its functions mutate, and reactive definitions that mutate what
     # they didn't make (mutation.ray)
     loaded = {}
@@ -1469,6 +1472,7 @@ def _infer_def_node(st, b, node):
             b["fails"] = True
             b["fails_why"] = "it may read '" + bad[0] + "' before it is assigned"
         fc["setitems"] = safe_setitems(node)
+        fc["looped"] = looped_changes(node)
     t = fn(params, outer_ret, at)
     b["type"] = t
     b["locals"] = scope
@@ -3076,9 +3080,42 @@ def _dropped(st, fc, x, t):
         return  # (x ?? None: a None is fine)
     if type(maybe_none(st, t)) != "NoneType" or _may_fail(st, fc, x):
         _fails(st, fc)
+    elif _calls_value(st, fc, x) and _nothing(t):
+        # (a function that is a value, whose type doesn't say whether it
+        # may fail: one that returns nothing may have)
+        _fails(st, fc, "it calls a function value that may fail")
     else:
         # (a type not known yet may turn out to be optional)
         watch(st, [t], "fails", _ctx(fc, x["pos"], "a statement's value"), d = fc["def"])
+
+def _calls_value(st, fc, x):
+    """Is x a call of a function that is a value (a parameter, a variable, a
+    struct's field, what an expression gives), not of a def by its name, a
+    builtin or a method?"""
+    if x["kind"] != "call":
+        return False
+    f = x["fn"]
+    if f["kind"] == "name":
+        b = _find(fc["scope"], f["id"])
+        if type(b) == "NoneType":
+            return False
+        d = b["to"] if b["kind"] == "alias" else b
+        return d["kind"] == "var"
+    if f["kind"] == "dot":
+        t = _typed_at(st, fc["mod"]["path"], f["x"])
+        if type(t) == "NoneType":
+            return False
+        h = resolve(t)
+        if is_con(h, "opt"):
+            h = resolve(h["args"][0])
+        return h["kind"] == "trec"  # (a struct's field)
+    return f["kind"] != "lambda"
+
+def _nothing(t):
+    """Is t, the type of a call's result, None, or not known: a function
+    that may fail gives no sign of it?"""
+    r = resolve(t)
+    return is_con(r, "None") or r["kind"] == "tvar" and r["sort"] == "type"
 
 def _may_fail(st, fc, x):
     """May the expression x, whose type has been inferred, be a None that
@@ -3099,7 +3136,9 @@ def _may_fail(st, fc, x):
         return False
     f = x["fn"]
     if f["kind"] == "dot":
-        return f["name"] == "remove"  # (the others give a T | None)
+        # (the others give a T | None; but any that changes what is being
+        # iterated over fails: nones.looped_changes)
+        return f["name"] == "remove" or fc["looped"].get(x["pos"], False)
     if f["kind"] != "name":
         return False
     if f["id"] == "fail":
@@ -4528,7 +4567,7 @@ def _infer_reactive(st, fc, s):
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
         if type(s.get("of")) == "NoneType":
-            _note_value(st, fc, s["name"], "", s["value"], t)
+            _note_value(st, fc, s["name"], "", s["value"], t, type(s.get("on")) == "NoneType" or not _block(s["value"]))
         if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("of")) == "NoneType":
             t = _committed(st, s["value"], t)
         st["committed"].append(t)  # (_pin_committed)
@@ -4613,10 +4652,12 @@ def _pin(st, t, ctx, depth):
             if it["kind"] == "tf":
                 _pin(st, it["type"], ctx, depth + 1)
 
-def _note_value(st, fc, name, path, e, t):
+def _note_value(st, fc, name, path, e, t, check = True):
     """Note t, the type of e, a reactive definition (name) or a field of its
     block (path), before the Nones that it may not have are taken out
-    (_committed): definitions.ray says whether it may be one."""
+    (_committed): definitions.ray says whether it may be one. check: whether
+    its None is checked at the end of the module (_check_reactive_nones):
+    not in a block with triggers, whose fields keep their value."""
     if e["kind"] == "call" and _block(e):
         h = resolve(t)
         fields = {a["name"]: a["value"] for a in e["args"] if type(a["name"]) != "NoneType"}
@@ -4625,9 +4666,277 @@ def _note_value(st, fc, name, path, e, t):
                 continue
             l = resolve_label(it["label"])
             if l["kind"] == "tlit" and l["name"] in fields:
-                _note_value(st, fc, name, path + "." + l["name"] if path else l["name"], fields[l["name"]], it["type"])
+                _note_value(st, fc, name, path + "." + l["name"] if path else l["name"], fields[l["name"]], it["type"], check)
     elif not _marked_none(e):
         st["values"].append((name, path, t))
+        if check and not _meant(st, e):
+            _note(st, fc, e, t)
+            st["reactive_reads"].append((name, path, e, t, fc))  # (_check_reactive_nones)
+
+# ---- A None that a reactive definition reads. An update in which a
+# reactive variable (or a field of its block) would be None fails as a whole,
+# unless the definition allows it (_committed), and the checker takes the
+# None out of its type. A program refuses an update so, on purpose: with the
+# None of a fallible operation (`xs[0]`, `10 // n`) or one it asks for
+# (`COSTS.get(qty)`, a def whose result is optional, one that calls fail()),
+# or what an operation makes of those (EXTENSIONS.md, "Transactions"). But a
+# None that it reads from a value that the program lets be None (a variable
+# or field that ends in `?? None`, a global, data with a None in it), as it
+# is or through an operation (`stock + 1`, `sum(after)`), is one it didn't
+# handle: that is an error ("the value of order.total may be None ..."),
+# which asks for a default or `?? None`. Not a None that the runtime takes
+# as explicit: of a trigger that may not have fired, a relation that may have
+# no member (a lone variable's `order.item`), an input's field (which every
+# member read without ?? must have), previous(x), a lone variable that a
+# relation's block reads (its None is no event: compiler/ext/reactive.ray);
+# nor one that a conditional around it tested for (`stock + 1 if stock is not
+# None else 0`). (An Any says nothing of a None: issue 433's.)
+
+def _check_reactive_nones(st, stmts):
+    """At the end of the main module: each reactive definition noted by
+    _note_value, of st["reactive_reads"], whose value may be such a None (see
+    above) is an error."""
+    # ("fired": a variable with triggers, whose fields are None too until
+    # one fires; "member": a relation, whose fields are checked)
+    explicit = {"transaction": "fired"}
+    lone = {}  # (in a relation's block, a lone variable that is None is no event: compiler/ext/reactive.ray)
+    relations = {}
+    triggers = {}
+    for s in stmts:
+        if s["kind"] == "reactive" and not s.get("relation", False) and type(s.get("on")) == "NoneType" and type(s.get("of")) == "NoneType":
+            lone[s["name"]] = "member"
+        if s["kind"] == "reactive" and s.get("relation", False):
+            relations[s["name"]] = True
+        if s["kind"] == "reactive" and type(s.get("on")) != "NoneType":
+            triggers[s["name"]] = [tr["id"] for tr in s["on"]]
+    for s in stmts:
+        if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("of")) != "NoneType"):
+            explicit[s["name"]] = "fired"
+        elif s["kind"] == "reactive" and s.get("relation", False):
+            explicit[s["name"]] = "member"
+        if s["kind"] == "reactive":
+            explicit[s["name"] + "_error"] = "fired"  # (a relation of errors: its fields are the runtime's)
+    for n in st["matching"]["implicit"]:
+        # (input: a field that the definitions read, but before ??, is one
+        # that every member must have)
+        explicit[_str(n)] = "fired"
+        explicit[_str(n) + "_error"] = "fired"
+    # what each reactive variable, and each field of its block, may hold a
+    # None in: only where its definition allows it (_committed), whatever the
+    # type the checker found (`int(x)` of an x not known yet is `int | None`)
+    meant = {}
+    for s in stmts:
+        if s["kind"] != "reactive" or type(s.get("on")) != "NoneType" or type(s.get("of")) != "NoneType":
+            continue
+        v = s["value"]
+        fields = {"": _marked_none(v) or _meant(st, v)}
+        if v["kind"] == "call" and _block(v):
+            for a in v["args"]:
+                if type(a["name"]) != "NoneType":
+                    fields[a["name"]] = _marked_none(a["value"]) or _meant(st, a["value"])
+        meant[s["name"]] = fields
+    st["reactive_meant"] = meant
+    for name, path, e, t, fc in st["reactive_reads"]:
+        ex = dict(explicit)
+        if name in relations:
+            for n, how in lone.items():
+                ex[n] = how
+        for n in triggers.get(name, []) + list(fc["unfired"].keys()):
+            ex[n] = "fired"
+        mpath = _str(fc["mod"]["path"])
+        at = _read_none(st, mpath, e, ex, 0)
+        if type(at) == "NoneType":
+            continue
+        where = name + "." + path if path else name
+        report(st, _ctx(fc, at["pos"]), "the value of " + where + " may be None (it is " + show(t) + "): it reads a value that may be None here " +
+                                        "and doesn't handle its None, and an update in which it is None fails: give a default (x ?? default), " +
+                                        "or end it with ?? None to let it be None")
+    st["reactive_reads"] = []
+    st["reactive_meant"] = {}
+
+def _read_none(st, path, e, explicit, depth):
+    """Where e, (part of) a reactive definition's value, may be a None read
+    from a value that the program lets be None (see above): the read to
+    point at, or None."""
+    if depth > 64 or not _maybe_read(st, path, e) or _explicit_none(st, path, e, explicit, depth + 1):
+        return None
+    k = e["kind"]
+    if k == "name":
+        # (a reactive variable holds a None only where it allows one)
+        m = st["reactive_meant"].get(e["id"])
+        return e if type(m) == "NoneType" or m.get("", False) else None
+    if k == "dot":
+        if _field_optional(st, path, e):
+            return e
+        return _read_none(st, path, e["x"], explicit, depth + 1)
+    if k == "index":
+        if _element_optional(st, path, e["x"]):
+            return e
+        looked = _typed_as(st, path, e["x"], ("dict", MAP))  # (a None is a key like any other)
+        return _first_read(st, path, [e["x"]] if looked else [e["x"], e["i"]], explicit, depth)
+    if k == "unop" or k == "slice":
+        return _read_none(st, path, e["x"], explicit, depth + 1)
+    if k == "binop":
+        if e["op"] == "??":
+            return _read_none(st, path, e["y"], explicit, depth + 1)
+        if e["op"] == "and" or e["op"] == "or":
+            # (the right operand where the left is true, for and; false, for or)
+            at = _read_none(st, path, e["x"], explicit, depth + 1)
+            return at if type(at) != "NoneType" else _read_none(st, path, e["y"], _not_nones(e["x"], e["op"] == "and", explicit), depth + 1)
+        return _first_read(st, path, [e["x"], e["y"]], explicit, depth)
+    if k == "cond":
+        at = _read_none(st, path, e["test"], explicit, depth + 1)
+        if type(at) != "NoneType":
+            return at
+        at = _read_none(st, path, e["then"], _not_nones(e["test"], True, explicit), depth + 1)
+        return at if type(at) != "NoneType" else _read_none(st, path, e["else_"], _not_nones(e["test"], False, explicit), depth + 1)
+    if k == "call":
+        return _call_reads_none(st, path, e, explicit, depth)
+    return None
+
+def _maybe_read(st, path, e):
+    """May e be None, as a T | None says? (Not an Any, which says nothing of
+    a None; nor text made of a None, which is "None": _text_of.)"""
+    t = _typed_at(st, path, e)
+    return type(t) != "NoneType" and is_con(resolve(t), "opt") and not _text_of(st, path, e)
+
+def _first_read(st, path, xs, explicit, depth):
+    """_read_none of the first of xs that has such a read."""
+    for x in xs:
+        at = _read_none(st, path, x, explicit, depth + 1)
+        if type(at) != "NoneType":
+            return at
+    return None
+
+def _path_key(e):
+    """"x" or "x.f.g" for a name, or a field of one (of a field...), else
+    None."""
+    if e["kind"] == "name":
+        return e["id"]
+    if e["kind"] == "dot":
+        k = _path_key(e["x"])
+        return k + "." + e["name"] if type(k) != "NoneType" else None
+    return None
+
+def _not_nones(test, yes, explicit):
+    """explicit, with what test (a conditional's) shows isn't None where it
+    is true (yes) or false: `x is not None` (and `x is not None and ...`),
+    `x is None` where it is false. (The checker narrows a variable so, but
+    not a field of a block, which a block's definitions read as x.f.)"""
+    out = dict(explicit)
+    tests = [test]
+    for _ in range(64):
+        if not tests:
+            break
+        t = tests.pop()
+        if t["kind"] == "binop" and t["op"] == ("and" if yes else "or"):
+            tests += [t["x"], t["y"]]
+        elif t["kind"] == "binop" and t["op"] == ("is not" if yes else "is") and _is_none(t["y"]):
+            k = _path_key(t["x"])
+            if type(k) != "NoneType":
+                out["=" + k] = "tested"
+        elif t["kind"] == "unop" and t["op"] == "not":
+            for k, v in _not_nones(t["x"], not yes, {}).items():
+                out[k] = v
+    return out
+
+def _tested_not_none(e, explicit):
+    """Is e one that a conditional around it showed isn't None (_not_nones)?"""
+    k = _path_key(e)
+    return type(k) != "NoneType" and "=" + k in explicit
+
+def _explicit_none(st, path, e, explicit, depth):
+    """Is e's None one the runtime takes as explicit: a trigger's, a
+    relation's, previous(x)'s, or what an operation makes of those? (Or
+    one a conditional around it showed isn't there: _tested_not_none.)"""
+    if depth > 64:
+        return False
+    if _tested_not_none(e, explicit):
+        return True
+    k = e["kind"]
+    if k == "name":
+        return _is_none(e) or e["id"] in explicit or previous_of(e["id"]) != ""  # (previous(x), as the compiler names it)
+    if k == "dot":
+        if e["x"]["kind"] == "name" and explicit.get(e["x"]["id"], "") == "fired":
+            return True
+        return _explicit_none(st, path, e["x"], explicit, depth + 1) and not _field_optional(st, path, e)
+    if k == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] == "previous":
+        return True
+    return False
+
+def _record_of(st, path, x):
+    """The type of x (where it isn't None), resolved."""
+    t = _typed_at(st, path, x)
+    if type(t) == "NoneType":
+        return None
+    h = resolve(t)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    return h
+
+def _field_optional(st, path, e):
+    """Is dot expression e (x.f) a field that may be None of its own, in the
+    struct that x is, where x isn't None?"""
+    x = e["x"]
+    m = st["reactive_meant"].get(x["id"]) if x["kind"] == "name" else None
+    if type(m) != "NoneType" and e["name"] in m:
+        if not m[e["name"]]:
+            return False  # (a field of a block, which holds a None only where it allows one)
+    h = _record_of(st, path, x)
+    if type(h) == "NoneType" or h["kind"] != "trec":
+        return False
+    for it in flatten(h["row"]):
+        if it["kind"] == "tf" and resolve_label(it["label"])["kind"] == "tlit" and label_name(it["label"]) == e["name"]:
+            return is_con(resolve(it["type"]), "opt")
+    return False
+
+def _element_optional(st, path, x):
+    """Are the elements of x (a list or tuple's, a dict's values) optional?"""
+    h = _record_of(st, path, x)
+    if type(h) == "NoneType" or h["kind"] != "tcon":
+        return False
+    if h["name"] == "list" or h["name"] == "dict":
+        return is_con(resolve(h["args"][0 if h["name"] == "list" else 1]), "opt")
+    return False
+
+def _call_reads_none(st, path, e, explicit, depth):
+    """_read_none of call e."""
+    f = e["fn"]
+    values = [a["value"] for a in e["args"]]
+    positional = [a["value"] for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""]
+    if f["kind"] == "dot":
+        at = _read_none(st, path, f["x"], explicit, depth + 1)
+        if type(at) != "NoneType":
+            return at
+        if f["name"] in ("get", "setdefault", "pop") and len(positional) >= 2:
+            return _read_none(st, path, positional[1], explicit, depth + 1)  # (the default)
+        if f["name"] in ("get", "setdefault", "pop"):
+            return None  # (d.get(k): a None asked for)
+        return _first_read(st, path, values, explicit, depth)
+    if f["kind"] != "name":
+        return _first_read(st, path, [f] + values, explicit, depth)
+    b = st["binds_at"].get(_at_key(path, f))
+    if type(b) != "NoneType" and _str(b["kind"]) == "fn":
+        # (a def's own None is asked for; one passed in comes back out)
+        if st["own_none_at"].get(_at_key(path, e), False):
+            return None
+        return _first_read(st, path, values, explicit, depth)
+    at = _first_read(st, path, values, explicit, depth)
+    if type(at) != "NoneType" or (type(b) != "NoneType" and _str(b["kind"]) != "builtin"):
+        return at  # (a function that is a value: what it is given)
+    # a builtin that looks inside data with a None in it (sum, sorted,
+    # min...); else the None of its own failing
+    for x in values:
+        t = _typed_at(st, path, x)
+        if type(t) != "NoneType" and _optional_inside(t):
+            return x
+    return None
+
+def _optional_inside(t):
+    """Does t have a T | None inside it (an element, a value, a field)?"""
+    parts = []
+    _contents(resolve(t), parts)
+    return len([p for p in parts if is_con(p, "opt")]) > 0
 
 def _committed(st, e, t):
     """With contagious None: t, the type of reactive definition e, as the
@@ -4899,7 +5208,14 @@ def infer_expr(st, fc, e):
         _unfired_read(st, fc, e["x"])
         xt = infer_expr(st, fc, e["x"])
         _note(st, fc, e["x"], xt)
-        return attr_type(st, xt, e["name"], _ctx(fc, pos, "." + e["name"] + " is used here"), fc["scope"]["level"])
+        t = attr_type(st, xt, e["name"], _ctx(fc, pos, "." + e["name"] + " is used here"), fc["scope"]["level"])
+        if _fallible(st) and _module_call(fc, e, "math", MATH_FALLIBLE):
+            # (math.sqrt as a value, not called here: called, it may give
+            # None, whatever it is given, _fallible_math)
+            r = resolve(t)
+            if r["kind"] == "tfn":
+                return fn(r["params"], mk_opt(r["ret"]), r["at"])
+        return t
     if k == "comp":
         return _infer_comp(st, fc, e)
     if k == "lambda":
@@ -5450,7 +5766,9 @@ def _infer_binop_rest(st, fc, e):
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
     if _fallible(st) and (_fallible_op(st, fc, op, e["x"], e["y"], a) or pct):
         st["fallible_at"][_at_key(fc["mod"]["path"], e)] = True  # (what leaves: _unhandled)
-        return _failed_any(t) if _is_duration(fc, e["x"]) else mk_opt(t)
+        # (a duration divided: time.second / n, or d / n of a d that is
+        # only ever a value of module time, an Any, marked as failed)
+        return _failed_any(t) if _is_duration(fc, e["x"]) or _of_time(st, _str(fc["mod"]["path"]), e["x"]) else mk_opt(t)
     if op == "%" and is_con(resolve(a), "str") and type(sa) == "NoneType":
         st["text_at"][_at_key(fc["mod"]["path"], e)] = True
     if maybe:
@@ -6901,6 +7219,10 @@ def _builtin_module(fc, name):
     b = _find(fc["scope"], name)
     return type(b) != "NoneType" and b["pos"] == (0, 0)  # (builtins are at no place)
 
+# the functions of module math that have no value for some numbers
+# (_fallible_math)
+MATH_FALLIBLE = ("sqrt", "log", "gamma", "acos", "asin", "atanh", "acosh", "mod", "remainder", "pow")
+
 def _fallible_math(st, fc, e):
     """Can call e, of a function of module math, be of numbers for which it
     has no value (math.sqrt(-1), math.log(0)), going by what is known of
@@ -6948,18 +7270,35 @@ def _is_duration(fc, e):
 
 def _fallible_time(fc, e):
     """Does call e give a function of module time, or a time's
-    .in_location, a text that it may not be able to read (one that isn't written out)?"""
+    .in_location, a text that it may not be able to read? It can read what
+    times.ray is sure of: a duration written out, a time written out in the
+    default layout (RFC 3339, with no layout given), and the zones every host
+    has ("UTC", "Local"). Any other text may fail, one written out too."""
     f = e["fn"]
-    texts = []
-    if _module_call(fc, f, "time", ("parse_time", "parse_duration")):
-        texts = [a["value"] for a in e["args"]]
-        if f["name"] == "parse_duration" and len(texts) == 1 and _is_duration(fc, texts[0]):
+    named = {a["name"]: a["value"] for a in e["args"] if type(a["name"]) != "NoneType"}
+    positional = [a["value"] for a in e["args"] if type(a["name"]) == "NoneType"]
+    if len([a for a in e["args"] if a["star"] != ""]) > 0:
+        return _module_call(fc, f, "time", ("parse_time", "parse_duration", "time")) or f["kind"] == "dot" and f["name"] == "in_location"
+    if _module_call(fc, f, "time", ("parse_duration",)):
+        texts = positional + list(named.values())
+        if len(texts) == 1 and _is_duration(fc, texts[0]):
             return False
-    elif _module_call(fc, f, "time", ("time",)):
-        texts = [a["value"] for a in e["args"] if type(a["name"]) != "NoneType" and a["name"] == "location"]
+        return len([x for x in texts if not (x["kind"] == "string" and reads_duration(x["val"]))]) > 0
+    if _module_call(fc, f, "time", ("parse_time",)):
+        # (x, format, location: a text alone, in the default layout, and UTC)
+        x = positional[0] if positional else named.get("x")
+        if type(x) == "NoneType" or len(positional) > 1 or "format" in named:
+            return True
+        if not (x["kind"] == "string" and reads_time(x["val"])):
+            return True
+        loc = named.get("location")
+        return type(loc) != "NoneType" and not (loc["kind"] == "string" and loc["val"] == "UTC")
+    texts = []
+    if _module_call(fc, f, "time", ("time",)):
+        texts = [v for n, v in named.items() if n == "location"]
     elif f["kind"] == "dot" and f["name"] == "in_location":
-        texts = [a["value"] for a in e["args"]]
-    return len([x for x in texts if x["kind"] != "string"]) > 0
+        texts = positional + list(named.values())
+    return len([x for x in texts if not (x["kind"] == "string" and x["val"] in ZONES)]) > 0
 
 def _fallible_call(st, fc, e, args, later):
     """Can call e (args: its arguments' types) fail on arguments of the

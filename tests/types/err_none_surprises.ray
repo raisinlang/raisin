@@ -1,0 +1,45 @@
+# What NONE_SURPRISES.md had as too lax, refused (none_surprises.ray: what
+# goes through).
+take a request
+
+STOCK = {"pen": 5}
+
+def plus(m): return [s.n + 1 for s in m.values()]
+
+# an operation on what may fail (as 1.5 was): a text that time can't read,
+# written out; a duration in a variable divided; math.sqrt as a value
+def unread():
+    return time.parse_duration("1") + time.second
+
+def per(n):
+    d = time.second
+    return d / n + time.second
+
+def bad_day():
+    return time.parse_time("2021-02-29T00:00:00Z").year + 1
+
+def zone():
+    return time.from_timestamp(0).in_location("Mars/Base").year + 1
+
+def side(a):
+    f = math.sqrt
+    return f(a) + 1.0
+
+an order:
+    id id: request.id
+    stock: STOCK.get(request.item) ?? None
+    after: plus({1: struct(n = stock)})     # list[int | None]
+    # a None read from what the program lets be None (as 1.8 was)
+    total: sum(after)
+    more: stock + 1
+    same: stock
+    first: after[0]
+    x: unread() ?? None
+    y: per(request.n) ?? None
+    z: bad_day() ?? None
+    w: zone() ?? None
+    v: side(request.area ?? 1.0) ?? None
+
+NOTHING = None
+take closed : False
+copy : NOTHING if not closed else 1

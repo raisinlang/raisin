@@ -129,6 +129,8 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "unbound": {},
         "receivers": {},
         "committed": [],
+        "reactive_reads": [],
+        "reactive_meant": {},  # {reactive variable: {field ("": itself): whether its definition allows None}} (infer.ray, _check_reactive_nones)  # [(reactive variable, field, its definition, its type, its context)] (infer.ray, _check_reactive_nones)
         "values": [],  # [(reactive variable, field ("a.b"; "": the whole), its type)] (definitions.ray)
         "optional_fields": [],
         "needed_fields": [],
@@ -2139,6 +2141,10 @@ def _rigid_pred(st, v, p, ctx):
             unify_report(st, pa[i], q["args"][i], p["ctx"])
         return
     name = _shown_name(v)
+    if v["sort"] == "row":
+        _pred_error(st, p, ctx, "row parameter '**" + name + "' stands for any fields, but they must be " + describe_pred(p) +
+                                " here: give it the bound (**" + name + ": Hashable)")
+        return
     _pred_error(st, p, ctx, "type parameter '" + name + "' stands for any type, but must be " + describe_pred(p) +
                             " here (give it a bound, or a more specific type)")
 
@@ -2647,12 +2653,12 @@ def _dispatch(st, s, p, ctx):
                 add_pred(st, pred("hashable", x, [], pctx), ctx)
         elif name == "trec" or name == "trow":
             # (the fields of a struct, and of what its row variable turns
-            # out to stand for: the constraint waits on it; not on a rigid
-            # one, an annotation's, which can't be given the bound)
+            # out to stand for: the constraint waits on it; a rigid one, an
+            # annotation's, must have the bound: **R: Hashable)
             for it in flatten(s["row"] if s["kind"] == "trec" else s):
                 if it["kind"] == "tf":
                     add_pred(st, pred("hashable", it["type"], [], pctx), ctx)
-                elif it["kind"] == "tvar" and not it["rigid"]:
+                elif it["kind"] == "tvar":
                     add_pred(st, pred("hashable", it, [], pctx), ctx)
     elif k == "contains":
         if name == "list" or name == "set" or name == "vtuple" or name == "dict":

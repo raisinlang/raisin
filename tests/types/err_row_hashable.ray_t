@@ -1,0 +1,2 @@
+def keyed[T: Hashable, **R: Hashable](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
+def loose[T: Hashable, **R](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]

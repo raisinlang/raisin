@@ -12,7 +12,7 @@
 #   body    = "..." | "pass" | NEWLINE INDENT { decl } DEDENT
 #             (the declarations of the def's locals and nested defs)
 #   tparams = "[" tparam { "," tparam } "]"
-#   tparam  = NAME [":" bounds] | "**" NAME
+#   tparam  = NAME [":" bounds] | "**" NAME [":" "Hashable"]
 #   bounds  = "str"                                          a field name
 #           | bound { "&" bound }
 #   bound   = NAME ["[" (STRING | type) { "," type } "]"]    Iterable[T], ...
@@ -246,7 +246,19 @@ def _parse_tparams(p):
         if _tok(p) == "**":
             _advance(p)
             nt = _want(p, "name")
-            out.append({"name": nt["val"], "sort": "row", "bounds": [], "pos": _pos(nt)})
+            rbounds = []
+            if _tok(p) == ":":
+                # (**R: Hashable, the one bound a row parameter takes: what
+                # it stands for are fields a dict key or set element has)
+                _advance(p)
+                bt = _want(p, "name")
+                if bt["val"] != "Hashable":
+                    _error(p, bt, "a row parameter's bound is Hashable (the fields it stands for can be hashed), not " + bt["val"])
+                b = ann("proto", _pos(bt))
+                b["name"] = bt["val"]
+                b["args"] = []
+                rbounds.append(b)
+            out.append({"name": nt["val"], "sort": "row", "bounds": rbounds, "pos": _pos(nt)})
             continue
         nt = _want(p, "name")
         sort = "type"

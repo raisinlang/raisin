@@ -1,0 +1,10 @@
+tests/types/err_row_hashable.ray:10:13: error: row parameter '**R' stands for any fields, but they must be hashable (a dict key, a set element) here: give it the bound (**R: Hashable)
+   10 |     return {s: s.a}
+      |             ^
+tests/types/err_row_hashable.ray:15:19: error: argument 's' of keyed(): list[_] is not hashable: it can't be a dict key or a set element
+   15 |     by_qty: keyed(struct(a = qty, sizes = [qty]))
+      |                   ^
+tests/types/err_row_hashable.ray_t:1:29: note: required here (bound of R)
+    1 | def keyed[T: Hashable, **R: Hashable](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
+      |                             ^
+2 type errors in tests/types/err_row_hashable.ray
