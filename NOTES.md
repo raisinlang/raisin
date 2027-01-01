@@ -2643,15 +2643,15 @@ Until it is ready an edit is made in a process of its own, as before. ms from a 
 
 | | cold | warm |
 | --- | --- | --- |
-| examples/order | 1,350 | 450 |
-| the exchange | BASEX | 1,090 |
-| examples/order, `--journal=none` | 1,900 | 230 |
-| the exchange, `--journal=none` | BASEXN | 780 |
+| examples/order | 1,370 | 460 |
+| the exchange | 2,050 | 1,040 |
+| examples/order, `--journal=none` | 990 | 220 |
+| the exchange, `--journal=none` | 1,550 | 730 |
 
 - It takes 17 s to be ready (12 without a journal), on one core, and then has some 700 MB, which its copies share.
 - With 5 versions an upgrade took 0.8 s, with 12 to 50 0.45 to 0.5: with few, each copy has V8 optimize the same functions again. More room for new objects gained 5%.
 - What it is warmed with matters: after a program with forms alone, the exchange (gRPC, a descriptor set) took 0.4 s longer.
-- Of the 450 ms, about 20 are until the edit is noticed, 20 waiting for an editor to write its other files, 15 starting the copy, 110 checking and compiling (the program, and what serve.ray derives from it), 60 what both versions define, 60 running the two
+- Of the 460 ms, about 20 are until the edit is noticed, 20 waiting for an editor to write its other files, 15 starting the copy, 110 checking and compiling (the program, and what serve.ray derives from it), 60 what both versions define, 60 running the two
   on the state. Reading what an old version defines again could be saved by keeping it with the release.
 - The server goes on once the switch is made (release/upgrade.ray says "done"): what a release says and writes down as it begins, 70 ms, comes after that. So every upgrade's pause is shorter, 0.1 s for examples/order, not 0.2. Not a native server's: it
   becomes the new program, and says the rest itself.
