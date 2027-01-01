@@ -128,8 +128,12 @@ that the entry `o["n"]` may be None. Then `return o["n"]` is fine: it only passe
 on, and the caller has to handle it. `[o["n"]]` and `return o["n"] + 1` need a `??`. If `o`
 itself may be None, `o["n"]` is an operation on it, and `return o["n"]` needs one too.
 
-One thing isn’t refused: `boxed(o["n"])`, for the `boxed` above. The checker can’t know that the
-entry may be None, and nothing could be written to say that it isn’t.
+So is a function that is given one: `boxed(o["n"])` and `size(o["n"])` are refused, for the
+`boxed` and `size` above. To say that an entry is never None, name its type with `cast`:
+
+- `boxed(cast(o["n"], int))` is fine. If the entry is None after all, or a string, the cast
+  fails at run time.
+- `cast(o["n"], int) ?? 0` is 0 for a None, and `cast(o["n"], int) ?? None` keeps it.
 
 ## Expressions
 

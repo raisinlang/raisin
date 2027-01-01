@@ -67,3 +67,14 @@ print(sizes(lists.get(2)) ?? [])
 def counted(x): return [cast(x, int), 1]
 def counted_or(x): return [cast(x, int) ?? 0]
 print(counted(d.get(2)) ?? [], counted_or(d.get(2)))
+
+# an Any may be None: a default, a cast and a test say that it isn't
+def boxed(n): return [n * 2]
+def entries(text):
+    o = cast(unrepr(text), dict)
+    n = o["n"]
+    if n is not None:
+        return boxed(n)
+    a = boxed(o["n"] ?? 0) + boxed(cast(o["m"], int))
+    return a + [size(o["l"]) ?? 0, size(cast(o["l"], list)), (double(o["n"]) + 1) ?? 0]
+print(entries("{'n': None, 'm': 3, 'l': [1]}"))

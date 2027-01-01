@@ -4259,8 +4259,10 @@ types (but see None below, and "infinity") and no classes; types are structural.
   checked in the def itself instead. Where the None can't be followed (into
   a nested def, a function value, a struct's method, or a def that calls
   itself), the parameter's bound decides, as at any other call. So it does
-  for an `Any`, whose None isn't refused for being stored, and in a reactive
-  definition outside `??`, whose value may not be None.
+  in a reactive definition outside `??`, whose value may not be None.
+  An `Any` that may be None is held to the same: where its None would stop
+  the def or get into data, the call says what it is, `f(cast(x, int))`, or
+  gives a default.
   Tests: tests/types/given_none.ray, err_given_none.ray.
 - **Facts about numbers** (with contagious None): what the checker knows of
   a number's value says when `/`, `//` and `%` can't fail, nor `math.sqrt(x)`, nor an index. A

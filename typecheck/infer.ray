@@ -6406,14 +6406,15 @@ def _given_none(st, fc, name, args, outer):
             continue
         if fc["reactive"] and outer != "absorb" and type(g["data"]) == "NoneType":
             continue  # (its value may not be None, so it is checked here: _lift)
-        if anything and (type(g["data"]) != "NoneType" or not _refuses_none(st, pt) or outer != "absorb"):
-            continue  # (its None isn't known of, and its def may ask for its type in a way that isn't followed)
+        if anything and type(g["data"]) == "NoneType" and type(g["stops"]) == "NoneType" and (not _refuses_none(st, pt) or outer != "absorb"):
+            continue  # (an operation on it is given back: as an Any that may be None, the call's own type says so)
         data = g["data"]
         stops = g["stops"]
+        how = "(x ?? default" + (", or cast(x, int) if it never is" if anything else "") + ")"
         if type(data) != "NoneType":
             path, at = data
             has = "an element of the value" if inside else "the value"
-            report(st, _ctx(fc, a["pos"], what), what + ": " + has + " may be None (it is " + show(t) + "), and " + name + "() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default)", [{"file": path, "pos": at, "msg": "here"}])
+            report(st, _ctx(fc, a["pos"], what), what + ": " + has + " may be None (it is " + show(t) + "), and " + name + "() stores what an operation on it gives, or gives it to an option: give a value that isn't None " + how, [{"file": path, "pos": at, "msg": "here"}])
             a["type"] = _fresh(st, fc)
             continue
         if type(s) == "NoneType":
@@ -6426,7 +6427,7 @@ def _given_none(st, fc, name, args, outer):
             continue  # (its type says that what is stored isn't None)
         if type(stops) != "NoneType" and outer != "absorb":
             path, at = stops
-            report(st, _ctx(fc, a["pos"], what), what + ": the value may be None (it is " + show(t) + "), and a statement of " + name + "() needs one that isn't: give a default for the call (" + name + "(...) ?? default), or a value that isn't None (x ?? default)", [{"file": path, "pos": at, "msg": "here"}])
+            report(st, _ctx(fc, a["pos"], what), what + ": the value may be None (it is " + show(t) + "), and a statement of " + name + "() needs one that isn't: give a default for the call (" + name + "(...) ?? default), or a value that isn't None " + how, [{"file": path, "pos": at, "msg": "here"}])
             a["type"] = s
             continue
         a["type"] = s
