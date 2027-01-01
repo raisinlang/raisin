@@ -27,6 +27,7 @@ Still working on resaonable documentation:
 
 * [INTRODUCTION](INTRODUCTION.md)
 * [SPECIFICATION](SPECIFICATION.md): raisin's differences from Starlark
+* [CHARTS](https://raisinlang.github.io/raisin/CHARTS.md): charts to play with in your browser
 * [OPERATIONS](OPERATIONS.md): installing, starting, upgrading, rolling back and backing up
 * The [design docs](design/README.md) show some negotiatation of larger features with Claude
 

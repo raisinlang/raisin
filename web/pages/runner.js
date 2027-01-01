@@ -54,7 +54,7 @@ export class Runner {
     if (!text) return;
     this.term.hidden = false;
     this.out.append(el("span", { className: cls, textContent: text }));
-    this.term.scrollTop = this.term.scrollHeight;
+    this.out.scrollTop = this.out.scrollHeight;
   }
   busy(what) {
     this.status.textContent = what;

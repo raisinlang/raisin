@@ -6,8 +6,8 @@ file of this repository, to read, run and change:
 - [README.md](https://raisinlang.github.io/raisin/README.md),
   [ON.md](https://raisinlang.github.io/raisin/ON.md): Markdown is rendered,
   with each block of code in a text box, which **Run** (or Ctrl+Enter) runs.
-  The shapes that it gives are drawn
-  ([Drawing in the web REPL](https://raisinlang.github.io/raisin/EXTENSIONS.md#drawing-in-the-web-repl)).
+  The shapes and charts that it gives are drawn: [CHARTS.md](https://raisinlang.github.io/raisin/CHARTS.md)
+  has charts to try.
   It then has a prompt to go on from, as in the REPL. All code is taken for
   Raisin, but for blocks marked `text`. **source** shows the file as text.
 - [tests/cast_test.ray](https://raisinlang.github.io/raisin/tests/cast_test.ray):
