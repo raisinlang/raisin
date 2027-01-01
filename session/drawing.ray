@@ -1,7 +1,8 @@
 # drawing.ray — the shapes that a web REPL's session gives (`give a circle:`),
 # as an SVG document, which the page draws with ThorVG (web/drawing.js).
 
-load("../typecheck/shapes.ray", "SHAPES")
+load("../typecheck/shapes.ray", "CHART", "SHAPES")
+load("chart.ray", "spec")
 load("text.ray", "depth_of", "reactive_defs", "tokens", "words")
 load("updates.ray", "block_fields", "name_of")
 
@@ -118,20 +119,28 @@ def _element(shape, member):
             attrs.append(" %s=\"%s\"" % (f.replace("_", "-"), _escaped(str(value))))
     return "<%s%s/>" % (shape, "".join(attrs))
 
-def svg(shapes, values):
-    """The SVG of the shapes (shapes_given's), values being what the
-    program's variables hold, lines "x = <value>"; "" if there is nothing to
-    draw. (Its size is ThorVG's to work out.)"""
+def _members(shapes, values):
+    """Each thing that shapes (as svg has them) hold, a struct: (its shape, it)."""
     held = {}
     for l in values:
         name = name_of(l)
         if name in shapes:
             held[name] = unrepr(l[len(name) + 3:])
-    elements = []
+    out = []
     for name, shape in shapes.items():
         value = held.get(name) ?? None
-        members = value if type(value) == "list" else [value]
-        elements += [_element(shape, m) for m in members if type(m) == "struct"]
+        out += [(shape, m) for m in (value if type(value) == "list" else [value]) if type(m) == "struct"]
+    return out
+
+def charts(shapes, values):
+    """The charts of shapes, as svg has them: Vega-Lite's specifications."""
+    return [spec(m) for shape, m in _members(shapes, values) if shape == CHART]
+
+def svg(shapes, values):
+    """The SVG of the shapes (shapes_given's), values being what the
+    program's variables hold, lines "x = <value>"; "" if there is nothing to
+    draw. (Its size is ThorVG's to work out.)"""
+    elements = [_element(shape, m) for shape, m in _members(shapes, values) if shape != CHART]
     if not elements:
         return ""
     return "<svg xmlns=\"http://www.w3.org/2000/svg\">" + "".join(elements) + "</svg>"

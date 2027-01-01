@@ -7,6 +7,7 @@ type Field = dict[name: str, label: int, type: int, type_name: str, containing: 
 type Msg = dict[full: str, name: str, fields: list[Field], by_name: dict[str, Field], members: dict[str, tuple[str, str]],
                 exts: list[Field], map_entry: bool, required: bool, oneofs: list[str], oneof_fields: dict[str, Field]]
 
+def _literal(arg) -> str | None
 def _message(st, full: str) -> Msg | None
 # (x: any part of a syntax tree. Declared, as its kinds would else mix with the nodes' that main.ray reads)
 def _fields_read(x: Any | None, out: dict[str, bool]) -> None

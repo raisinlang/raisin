@@ -36,6 +36,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           and the sites of `raisin serve` run by the browser
                           (web/serve_sw.js, a service worker)
     web/drawing.js        the shapes that a session gives, drawn by ThorVG
+    web/charts.js         the charts that a session gives, drawn by VegaFusion and Vega
                           (EXTENSIONS.md, "Drawing in the web REPL")
     web/pages/            the repository's files as pages, at their paths on
                           that site: Markdown whose code runs, and tests,
@@ -102,7 +103,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           warning for fields that silently keep their value;
                           gives.ray, whether `give` definitions fit the pages
                           and the messages that name them, or the shapes
-                          that the web REPL draws (shapes.ray)
+                          that the web REPL draws (shapes.ray, chart.ray)
     host/zig/typecheck.zig  runs it: raisin check prog.ray. (A program with reactive
                           variables is checked before it runs, too: tools.zig)
     host/zig/stay.zig     raisin stay: a warm compiler and checker for the commands of

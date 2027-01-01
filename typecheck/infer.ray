@@ -58,7 +58,7 @@ load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "page_reads", "server_fields")
 load("gives.ray", "check_gives", "components_of", "gives_of")
-load("shapes.ray", "POINTER", "POINTER_FIELDS", "SHAPES")
+load("shapes.ray", "POINTER", "POINTER_FIELDS", "CHART", "SHAPES")
 load("takes.ray", "check_takes")
 load(
     "stubs.ray",
@@ -8374,7 +8374,7 @@ def _pointer_inputs(st, scope, stmts, path):
     """Before inference: in a program that gives a shape that a page draws,
     `take a click` has members with exactly what the page sends (shapes.ray)."""
     defined = {s["name"]: s for s in stmts if s["kind"] == "reactive"}
-    if len([n for n, s in defined.items() if n in SHAPES and "give" in s]) == 0:
+    if len([n for n, s in defined.items() if n in SHAPES and n != CHART and "give" in s]) == 0:
         return
     for name, s in takes(stmts).items():
         b = scope["vars"].get(name)

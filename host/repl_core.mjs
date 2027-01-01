@@ -93,8 +93,9 @@ export class Session {
   journal() { return this.call("journal"); }
   /** The state of its program (compiler/ext/reactive.ray, "snapshots"). */
   state() { return this.call("state"); }
-  /** What it gives to draw (web pages only): an SVG document, or "" (session/drawing.ray). */
-  drawing() { return this.call("drawing"); }
+  /** What it gives to draw (web pages only): {svg, an SVG document, or "" (session/drawing.ray), charts, Vega-Lite's specifications (session/chart.ray)}. */
+  drawn() { return this.call("drawing"); }
+  drawing() { return this.drawn().svg; }
   /** What of the pointer on the drawing it takes: "click", "move". */
   events() { return this.call("events"); }
   /** A click or a move (name) at x, y of the drawing (integers), an input as if typed; whether it was accepted. */

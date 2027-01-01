@@ -152,6 +152,29 @@ assert.equal(free.drawing(), svg('<circle r="9"/>'));
 const other = start();
 assert.equal(type(other, 'give path : "a/b"'), "");
 assert.equal(other.drawing(), "");
+// charts, as Vega-Lite's specifications (session/chart.ray)
+const SALES = 'sales = [struct(k = "a", v = 3), struct(k = "b", v = 4.5)]\n';
+const CHART = 'give a chart:\n    data: sales\n    mark: "bar"\n    x: "k"\n    y: "sum(v)"\n    color:\n        field: "v:O"\n        bin: True\n    title: "Sales"\n';
+const chart = start();
+assert.equal(type(chart, SALES) + type(chart, CHART), "");
+assert.deepEqual(chart.drawn(), { svg: "", charts: [{
+  data: { values: [{ k: "a", v: 3 }, { k: "b", v: 4.5 }] }, mark: { type: "bar", tooltip: true }, title: "Sales", height: 200,
+  encoding: { x: { field: "k", type: "nominal" }, y: { aggregate: "sum", field: "v", type: "quantitative" }, color: { field: "v", type: "ordinal", bin: true } },
+}] });
+type(chart, "take a click\n");
+assert.deepEqual(chart.events(), []); // (the pointer is on a drawing only)
+const uncharted = (was, is, message) => {
+  const s = start();
+  assert.match(type(s, SALES + CHART.replace(was, is)), message);
+  assert.deepEqual(s.drawn().charts, []);
+};
+uncharted("title", "titel", /<input 2>:9:5: error: chart\.titel isn't drawn: .*'title'/);
+uncharted('"bar"', '"barr"', /:3:5: error: chart\.mark: there is no mark 'barr' \(did you mean 'bar'\?\)/);
+uncharted('"k"', '"kk"', /:4:5: error: chart\.x: the data has no field 'kk'.*; it has 'k', 'v'/);
+uncharted("sum", "summ", /:5:5: error: chart\.y: there is no aggregate 'summ'/);
+uncharted("v:O", "v:Z", /:7:9: error: chart\.color\.field: there is no type 'Z'/);
+uncharted("bin", "binn", /:8:9: error: chart\.color\.binn isn't read: .*'bin'/);
+uncharted("data: sales", "data: 3", /:2:5: error: chart\.data is int, and a chart's is a list of structs/);
 // completion
 assert.deepEqual(start().complete("give a ci").items.map((i) => i.name), ["circle"]);
 assert.deepEqual(start().complete("take a cl").items.map((i) => i.name), ["click"]);

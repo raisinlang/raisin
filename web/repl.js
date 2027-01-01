@@ -24,6 +24,7 @@
 // Signed in to GitHub (web/github/), the session is a file's, in a pull
 // request: it is saved there as it changes, and may start by running it.
 import * as github from "./github/github.js";
+import { Charts } from "./charts.js";
 import { Drawing } from "./drawing.js";
 import { text as typing } from "./session_text.js";
 import { codeBox, Completion, typeText } from "./text_field.js";
@@ -84,7 +85,8 @@ const drawing = new Drawing((m) => {
   }
   worker.postMessage(m);
 });
-$("main").before(drawing.element);
+const charts = new Charts(); // (and the charts: charts.js)
+$("main").before(drawing.element, charts.element);
 
 let worker = null;
 let pending = 0; // lines sent, not yet answered with a prompt
@@ -298,6 +300,7 @@ function flags() {
 function start(note) {
   if (worker) worker.terminate();
   drawing.show("");
+  charts.show([]);
   closeEditor();
   pending = 0;
   resetting = false;
@@ -345,6 +348,7 @@ function start(note) {
       github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
     else if (m.type === "draw") drawing.show(m.svg, m.events);
+    else if (m.type === "charts") charts.show(m.charts);
     else if (m.type === "moved") drawing.moved();
     else if (m.type === "completions") completion.answered(m);
     else if (m.type === "checked") {

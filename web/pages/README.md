@@ -139,5 +139,5 @@ this page has a token: DOMPurify lets only harmless HTML through.
                      browser_test.mjs: the built site in Chromium, with a
                      fake GitHub (needs Playwright; test.sh doesn't run it)
 
-Shared with the REPL: `web/text_field.js` (typing, completion), `web/drawing.js` (shapes),
+Shared with the REPL: `web/text_field.js` (typing, completion), `web/drawing.js` (shapes), `web/charts.js` (charts),
 `web/theme.css`, `web/repl_worker.js` and all of `web/github/`.

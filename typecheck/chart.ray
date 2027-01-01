@@ -1,0 +1,50 @@
+# typecheck/chart.ray — what `give a chart:` may hold in the web REPL, which
+# draws it with Vega and VegaFusion, as Vega-Altair's charts (EXTENSIONS.md,
+# "Charts in the web REPL").
+#
+# The marks, the channels and their fields are some of Vega-Lite's (its
+# schema, build/vega-lite-schema.json of vega-lite 6.6.0: Mark, FacetedEncoding,
+# PositionFieldDef), which Altair's are generated from; the shorthand
+# of a channel, `y: "sum(price):Q"`, is Altair's. The type checker
+# (gives.ray) and the session (session/chart.ray) share this.
+
+MARKS = ("arc", "area", "bar", "boxplot", "circle", "errorband", "errorbar", "line", "point", "rect", "rule", "square", "text", "tick", "trail")
+
+CHANNELS = ("x", "y", "x2", "y2", "color", "size", "shape", "opacity", "theta", "radius", "text", "tooltip", "detail", "row", "column")
+
+# what a channel's block may have: {field: the types it may have}
+CHANNEL_FIELDS = {
+    "field": ["str"],
+    "aggregate": ["str"],
+    "type": ["str"],
+    "bin": ["bool"],
+    "stack": ["bool"],
+    "sort": ["str"],
+    "timeUnit": ["str"],
+    "title": ["str"],
+}
+
+AGGREGATES = ("average", "count", "distinct", "max", "mean", "median", "min", "product", "q1", "q3", "stderr", "stdev", "stdevp", "sum", "valid", "variance", "variancep")
+
+# (and by their first letters, in a shorthand)
+TYPES = ("quantitative", "nominal", "ordinal", "temporal")
+
+def shorthand(s):
+    """What Altair's shorthand s says, `price`, `price:Q`, `sum(price)` or
+    `count()`: struct(aggregate, field, type, error), each "" if it says none;
+    error: what is wrong with it."""
+    name, colon, kind = s.rpartition(":")
+    if colon == "":
+        name = s
+    types = [t for t in TYPES if kind == t or kind == t[0].upper()]
+    error = "there is no type '" + kind + "': Q, N, O or T" if colon != "" and not types else ""
+    aggregate = ""
+    field = name
+    if name.endswith(")") and "(" in name:
+        aggregate, _, rest = name.partition("(")
+        field = rest[:-1]
+        if aggregate not in AGGREGATES:
+            error = "there is no aggregate '" + aggregate + "': " + ", ".join(AGGREGATES)
+    if field == "" and aggregate != "count":
+        error = "it names no field"
+    return struct(aggregate = aggregate, field = field, type = types[0] if types else "", error = error)
