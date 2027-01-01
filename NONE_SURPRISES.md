@@ -124,17 +124,22 @@ def limit(o): return str(o.limit)      # -> str
 print(limit(struct(limit = {}.get("a") ?? None)))   # None
 ```
 
-### 1.7 A None that isn't followed
+### 1.7 The None of an operation that gets into data unasked
 
-- A def that calls itself (`--recursion`) with a None that it was given:
+An operation's None needs a `?? None` to be put into data, but some defs put
+one there without it. The type of the data says so in each case
+(`list[int | None]`), so what reads it is checked:
+
+- a def that is given a dict or a struct with a None in it:
 
   ```python
-  def rec(n, k): return [n * 2] if k == 0 else rec(n, k - 1)
-  print(rec({}.get("a"), 1))       # [None], typed list[int]
+  def plus(s): return [s.n + 1]
+  print(plus(struct(n = {"a": 1}.get("b") ?? None)))   # [None]
   ```
 
-- A None among the elements of a list that is given to a function value or read
-  in a nested def (one that is given the None itself is refused).
+- a def that is given a list with a None among its elements, and gives the
+  elements to a function value or reads them in a nested def;
+- a def that calls itself (`--recursion`) with a None that it was given.
 
 ---
 
