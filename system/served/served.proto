@@ -1,0 +1,38 @@
+// The messages of served.ray. After a change:
+//   python3 -m grpc_tools.protoc --include_imports -I system/served --descriptor_set_out=system/served/served.binpb served.proto
+syntax = "proto3";
+
+package served;
+
+import "google/protobuf/empty.proto";
+
+service Desk {
+  rpc Enter(NewOrder) returns (google.protobuf.Empty);
+  rpc Reports(Who) returns (stream Report);
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+message Who {
+  string name = 1;
+}
+
+message NewOrder {
+  string name = 1;
+  string symbol = 2;
+  Side side = 3;
+  int64 qty = 4;
+  double price = 5;
+}
+
+message Report {
+  string symbol = 1;
+  Side side = 2;
+  int64 qty = 3;
+  double price = 4;
+  int64 left = 5;
+}

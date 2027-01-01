@@ -7,7 +7,8 @@ type Row = tuple[list[str], str]
 type Apart = struct[status: int, ended: bool, part: int, n: int, why: str, rows: list[Row], counts: list[int], state: str | None,
                     writes: list[tuple[str, str, str]], reads: list[list[str | None]], clock: list[str], out: str]
 type Upgrade = dict[path: str, run: Run, cur: Release, segment: int, size: int, state: str, how: str, plan: str, defaults: dict[str, str], said: list[str], counts: list[str],
-                    next: str, writes: dict[str, str], reads: Files | None, upto: int]
+                    next: str, writes: dict[str, str], reads: Files | None, upto: int,
+                    before: Release | None]
 
 def refused(text: str) -> None
 def _plan(up: Upgrade) -> str
@@ -20,6 +21,7 @@ def _carry(up: Upgrade) -> None
 def _replay(up: Upgrade) -> int
 def _check(up: Upgrade) -> None
 def _finish(up: Upgrade, into: str | None) -> Release
+def _announce(up: Upgrade, rel: Release, path: str) -> None
 def _settle(up: Upgrade, rel: Release) -> None
 def _write_files(up: Upgrade, rel: Release) -> None
 def _tell(up: Upgrade) -> None

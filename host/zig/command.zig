@@ -484,7 +484,7 @@ pub const Command = struct {
             const path = o.journal orelse return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
             if (file != null) return c.wrong("--rollback needs a journal (--journal=FILE), and no program", .{});
             const k = try c.own();
-            if (o.live) k.disk.server = askServer;
+            if (o.live) k.disk.server = asks;
             const fine = k.askRelease(bool, a, print, "roll_back", .{ path, how, o.live, o.into, o.of }) catch |e| return c.failed("can't roll back {s}: {s}", .{ path, c.reason(e) });
             return if (fine) 0 else 1;
         }
@@ -738,7 +738,7 @@ pub const Command = struct {
             try say(c.a, "{s} (or what it loads, or its pages) isn't the same on {s}, which leads, as on {s}: put the new version there too\n", .{ site, must.leads, must.asked });
             return 1;
         };
-        k.disk.server = askServer;
+        k.disk.server = asks;
         _ = k.askRelease(Value, c.a, print, "upgrade", .{ x, o.upgrade == .check, o.into }) catch |e| return c.refused(e);
         return 0;
     }
@@ -776,8 +776,11 @@ fn print(text: []const u8) void {
     files.put(1, text);
 }
 
+/// What is asked so: another for upgrades that only warm a process that stays (stay.zig).
+pub var asks: *const fn (what: []const u8) anyerror!void = askServer;
+
 // What runs the program, for --live: it pauses or stops it, and says when it did.
-fn askServer(what: []const u8) anyerror!void {
+pub fn askServer(what: []const u8) anyerror!void {
     files.put(3, what);
     files.put(3, "\n");
     var b: [1]u8 = undefined;

@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Orders</title>
+<p>Total $total</p>
+<table>
+  <tr $for="order"><td>$order.symbol</td><td>$order.qty</td><td><time>$order.lastupdate</time></td><td><a href="/edit?order=$order.id">Edit</a></td></tr>
+</table>
+<form>
+  <label>Name <input name="name" value="$query.name"></label>
+  <button>Show</button>
+</form>
+<ul>
+  <li $for="orders_of(query.name).open">$orders_of.open.symbol: $orders_of.open.left at $orders_of.open.price</li>
+</ul>

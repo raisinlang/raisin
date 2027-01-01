@@ -77,7 +77,7 @@ else
 // (as question.zig's ask says it)
 const NO_PROMPT = "{\"error\": \"this server can't answer: a question is compiled, and a server that raisin build made has no compiler. `raisin serve` has\"}";
 
-const MAKE = "--%upgrade";
+pub const MAKE = "--%upgrade";
 pub const AT = "--%at=";
 const WITH = "--%with="; // ... and an option for raisin, which it runs for that
 const MANY = 1 << 20; // about the most bytes that one answer of the program's holds
@@ -307,6 +307,16 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         s.end();
         return 1;
     };
+}
+
+/// A server without a journal, from its start to its end, with a few pages asked for, all in this thread: for a process that stays to be
+/// warm for that (stay.zig). What went wrong, or null.
+pub fn warms(a: Allocator, options: []const []const u8, program: []const u8) !?[]const u8 {
+    const s = try gpa.create(Serve);
+    s.* = .{ .a = a, .o = .{ .program = program }, .shared = undefined };
+    for (options) |x| std.debug.assert(try s.o.take(a, x));
+    s.warm(a) catch |e| return s.reason(e);
+    return null;
 }
 
 /// What a native server is served from: a part of its own file. null: this isn't one.
@@ -1177,7 +1187,7 @@ pub const Serve = struct {
             break :blk null;
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
-        s.shared.tools.rests();
+        if (command.warm == null) s.shared.tools.rests(); // (else they are another process's too)
         files.unread();
         const status = @max(s.work(), @intFromBool(s.is_full));
         if (s.ledger) |l| l.close() else s.meter.say();
@@ -1545,6 +1555,25 @@ pub const Serve = struct {
         var it = std.mem.tokenizeScalar(u8, s.o.related, ',');
         while (it.next()) |x| if (eql(u8, x, method)) return 1;
         return 0;
+    }
+
+    fn warm(s: *Serve, a: Allocator) !void {
+        s.shared = try .init(a);
+        try s.o.run.append(a, try with(a, "--forms=", s.o.templates));
+        try s.check("not serving");
+        s.signer = try .init(a, "", &s.why);
+        try s.startRay();
+        try s.startGrpc(false, true);
+        try s.begin(try s.prepare(.given));
+        defer s.end();
+        for ([_]web.Request{
+            .{ .method = "GET", .path = "/", .query = "", .headers = &.{}, .body = "" },
+            .{ .method = "POST", .path = "/order_request", .query = "next=/", .headers = &.{.{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" }}, .body = "symbol=A&qty=3&price=1.5" },
+            .{ .method = "GET", .path = "/edit", .query = "order=1", .headers = &.{}, .body = "" },
+        }) |r| {
+            const got = try s.call("handle", .{try pageRequest(a, &r, false, "")});
+            if ((try std.json.parseFromSliceLeaky(struct { status: u32 }, a, got, .{ .ignore_unknown_fields = true })).status >= 400) return s.failed("{s}: {s}", .{ r.path, s.ray.body });
+        }
     }
 
     // How busy the program is: it was given that, which took so many ns.

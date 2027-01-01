@@ -110,6 +110,7 @@ pub const Tools = struct {
     checker: ?*engine.Module = null,
     checker_bytes: []const u8 = "",
     checker_id: []const u8 = "",
+    kept: ?*std.StringHashMapUnmanaged(*engine.Module) = null, // what system gave, for one that stays (stay.zig)
     why: []const u8 = "", // of error.Failed: all that is to be said
 
     pub fn failed(t: *Tools, comptime f: []const u8, args: anytype) error{ Failed, OutOfMemory } {
@@ -187,9 +188,11 @@ pub const Tools = struct {
     }
 
     /// The files that the compiler, the base and the checker are made of, as they are now, or were before they were made.
-    pub fn madeOf(t: *Tools) ![]const Stamp {
+    /// serves: also what makes a server's program of one.
+    pub fn madeOf(t: *Tools, serves: bool) ![]const Stamp {
         var out: std.ArrayList(Stamp) = .empty;
-        for ([_][]const u8{ "compiler", "lib", "typecheck" }) |d| try t.sources(try std.fmt.allocPrint(t.a, "{s}/{s}", .{ t.root, d }), &out);
+        const all = [_][]const u8{ "compiler", "lib", "typecheck", "serve", "system", "journal", "release" };
+        for (all[0..if (serves) all.len else 3]) |d| try t.sources(try std.fmt.allocPrint(t.a, "{s}/{s}", .{ t.root, d }), &out);
         try out.append(t.a, .of(try std.fmt.allocPrint(t.a, "{s}/" ++ STORED, .{t.root})));
         return out.items;
     }
@@ -251,7 +254,10 @@ pub const Tools = struct {
     /// (system/host.ray). In raisin's own dialect, with --test for
     /// test_catch, which gives them.
     pub fn system(t: *Tools, dir: []const u8) !*engine.Module {
-        return t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/main.ray", .{ t.root, dir }), &.{ "--test", "--recursion" }));
+        if (t.kept) |k| if (k.get(dir)) |m| return m;
+        const m = try t.load(try t.compile(try std.fmt.allocPrint(t.a, "{s}/{s}/main.ray", .{ t.root, dir }), &.{ "--test", "--recursion" }));
+        if (t.kept) |k| try k.put(std.heap.c_allocator, try std.heap.c_allocator.dupe(u8, dir), m);
+        return m;
     }
 
     /// The one of the journal's programs with reactive variables that has this name.

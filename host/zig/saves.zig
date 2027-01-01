@@ -25,7 +25,7 @@ const USAGE =
     \\       raisin watch serve [the options of raisin serve] <program.ray>
     \\
 ;
-const EVERY = 50; // ms, that files are looked at
+const EVERY = 20; // ms, that files are looked at
 
 var stopped: std.atomic.Value(bool) = .init(false);
 
@@ -59,13 +59,15 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     const on = c.Sigaction{ .handler = .{ .handler = noted }, .mask = std.posix.sigemptyset(), .flags = 0 };
     for ([_]c.SIG{ .INT, .TERM, .HUP }) |s| _ = c.sigaction(s, &on, null);
 
-    // (the first time without the one that stays, which takes longer to be warm)
+    // (the first time without the one that stays, which takes longer to be warm. A server is told of it now: it starts what makes its
+    // next program)
+    const stays = stay.able and files.env("RAISIN_STAY") == null;
+    const socket = try std.fmt.allocPrint(a, "{s}/stay", .{w.dir});
+    if (stays) try w.env.put("RAISIN_STAY", socket);
     try w.start();
     var keeper: ?Child = null;
-    if (stay.able and files.env("RAISIN_STAY") == null) {
-        const socket = try std.fmt.allocPrint(a, "{s}/stay", .{w.dir});
-        try w.env.put("RAISIN_STAY", socket);
-        keeper = try std.process.spawn(files.io, .{ .argv = &.{ w.own, stay.STAY, socket }, .stdin = .ignore });
+    if (stays) {
+        keeper = try std.process.spawn(files.io, .{ .argv = if (w.serves) &.{ w.own, stay.STAY, (if (w.journal.len > 0) stay.Serves.upgrades else stay.Serves.anew).option(), socket } else &.{ w.own, stay.STAY, socket }, .stdin = .ignore });
     }
     defer if (keeper) |*k| k.kill(files.io);
     defer w.stop();

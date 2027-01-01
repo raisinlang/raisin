@@ -30,6 +30,8 @@ async function until(test, seconds = 40) {
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+const childrenOf = (pid) => readdirSync("/proc").filter((p) => /^\d+$/.test(p) && (() => { try { return readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")[1] === String(pid); } catch { return false; } })());
+
 // ---- the process that stays
 
 async function staying() {
@@ -58,12 +60,17 @@ async function staying() {
   let said = "";
   asker.stdout.on("data", (d) => (said += d));
   await until(() => said.includes("%y = 2"));
-  const copies = () => readdirSync("/proc").filter((p) => /^\d+$/.test(p) && (() => { try { return readFileSync(`/proc/${p}/stat`, "utf8").split(") ")[1].split(" ")[1] === String(stay.pid); } catch { return false; } })());
+  const copies = () => childrenOf(stay.pid);
   const [copy] = copies();
   asker.stdin.write("x : 7\n");
   check("a copy that waits for input", copy !== undefined && (await until(() => said.includes("%y = 8"), 5)), said);
   asker.kill("SIGKILL");
   check("it ends with who asked", await until(() => copies().length === 0, 5));
+  const busy = spawn(RAISIN, [program("busy.ray", "for i in range(1 << 40):\n    pass\n")], { cwd: dir, env, stdio: "ignore" });
+  const works = await until(() => copies().length === 1, 5);
+  await sleep(300);
+  busy.kill("SIGKILL");
+  check("also if it reads nothing", works && (await until(() => copies().length === 0, 5)));
   stay.kill();
   await until(() => !alive(stay.pid));
   both("without it, though it is named", ["sum.ray"]);
@@ -125,11 +132,24 @@ async function server(journal) {
   check(`${name}: a page is saved`, await until(async () => (await page()).includes("Saved orders")), w.text);
   if (journal) await w.says(`${name}: which is a release too`, "The server goes on");
   else await sleep(1000);
+  // (until here it did all itself. What comes now is for the one that stays, once that listens)
+  let copy = () => true;
+  if (process.platform === "linux") {
+    const at = readdirSync(tmpdir()).find((d) => d.startsWith(`raisin-watch-${w.child.pid}-`));
+    check(`${name}: the one that stays is warm`, await until(() => existsSync(join(tmpdir(), at, "stay")), 120), w.text);
+    const stay = childrenOf(w.child.pid).find((p) => readFileSync(`/proc/${p}/cmdline`, "utf8").includes("\0stay\0"));
+    copy = () => childrenOf(stay).length > 0;
+  }
+  let copied = false;
+  const looks = setInterval(() => (copied ||= copy()), 5);
+  w.text = "";
   const began = performance.now();
   save(join(at, "order.ray"), (t) => t.replace("symbol: order_request.symbol", 'symbol: order_request.symbol + "!"'));
   if (journal) await w.says(`${name}: the program is saved`, "The server goes on");
-  else check(`${name}: the program is saved`, await until(async () => { const p = await page(); return p && !p.includes("BEFORE"); }), w.text);
+  else check(`${name}: the program is saved`, await until(async () => w.text.includes("raisin: http://") && (await page()) !== ""), w.text);
   if (process.argv.includes("--times")) console.log(`watch: ${name}: it runs the program ${Math.round(performance.now() - began)} ms after it was saved`);
+  clearInterval(looks);
+  check(`${name}: by a copy of the one that stays`, copied);
   await order("AFTER");
   check(`${name}: it runs what was saved${journal ? ", with its state" : ""}`, (await page()).includes("AFTER!") && (await page()).includes("BEFORE") === !!journal, await page());
   w.text = "";

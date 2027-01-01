@@ -124,5 +124,6 @@ def say(text):
 
 def tell_server(what):
     """Has what runs the journal's program "pause" or "stop"; returns when it
-    did."""
+    did. "done": it may go on, with the release that is current now, though this
+    process has more to do."""
     ask_files("server", {"what": what})
