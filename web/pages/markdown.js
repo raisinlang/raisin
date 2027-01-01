@@ -7,16 +7,30 @@ import { el } from "./dom.js";
 
 const FENCE = /^[\s>]*(?:[-*+]\s+|\d+[.)]\s+)*(```|~~~)/;
 
+const CLOSING = /^([\s>]*)(```|~~~)/;
+
 /**
- * Where a block's code is in the file's lines, from line `from` on: {start,
- * count, prefix}: its lines' numbers (from 0), and what comes before the
- * code on each (indentation, a quote's ">"); null if it can't be told.
+ * Where a block's code is in the file's lines, for a block that starts (with
+ * its fence, if fenced) at line `from` or later: {start, count, prefix}: its
+ * lines' numbers (from 0), and what comes before the code on each
+ * (indentation, a quote's ">"); null if it can't be told. An empty block's
+ * count can be 0.
  */
 export function locate(lines, code, fenced, from) {
   const want = code.split("\n");
   const first = want.findIndex((l) => l.trim() !== "");
-  if (first < 0) return null;
-  for (let start = from; start + want.length <= lines.length; start++) {
+  if (first < 0) {
+    // (nothing to look for but the fences, with only blank lines between)
+    for (let start = from + 1; fenced && start < lines.length; start++) {
+      if (!FENCE.test(lines[start - 1])) continue;
+      let end = start;
+      while (end < lines.length && /^[\s>]*$/.test(lines[end])) end++;
+      const closing = CLOSING.exec(lines[end] ?? "");
+      if (closing) return { start, count: end - start, prefix: closing[1] };
+    }
+    return null;
+  }
+  for (let start = from + (fenced ? 1 : 0); start + want.length <= lines.length; start++) {
     const line = lines[start + first];
     if (!line.endsWith(want[first])) continue;
     const prefix = line.slice(0, line.length - want[first].length);
@@ -28,11 +42,13 @@ export function locate(lines, code, fenced, from) {
 
 // (an instance of its own: the code goes in `blocks` as it is rendered)
 const md = new Marked();
-let blocks = null;
+let blocks = null, line = 0; // (line: where the part of the file being rendered starts)
 md.use({
   renderer: {
     code({ text, lang, codeBlockStyle }) {
-      blocks.push({ lang: lang ?? "", code: text, fenced: codeBlockStyle !== "indented" });
+      const fenced = codeBlockStyle !== "indented";
+      // (marked adds a newline to a fenced block's text that ends in a blank line)
+      blocks.push({ lang: lang ?? "", code: fenced ? text.replace(/\n$/, "") : text, fenced, line });
       return `<div data-code="${blocks.length - 1}"></div>`;
     },
   },
@@ -81,6 +97,7 @@ export function render(text, { link, image }) {
           i += item.raw.length;
         }
       }
+      line = lineAt(at) - 1;
       html += md.parser([t]);
     }
     at += t.raw.length;
@@ -102,8 +119,8 @@ export function render(text, { link, image }) {
   let from = 0;
   const found = blocks;
   found.forEach((b, i) => {
-    b.at = locate(lines, b.code, b.fenced, from);
-    if (b.at) from = b.at.start + b.at.count;
+    b.at = locate(lines, b.code, b.fenced, Math.max(from, b.line));
+    if (b.at) from = b.at.start + b.at.count + (b.fenced ? 1 : 0);
     b.element = element.querySelector(`[data-code="${i}"]`);
   });
   const used = new Map();
