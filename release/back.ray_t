@@ -2,7 +2,7 @@
 type Release = dict[Any, Any | None]
 type Part = dict[str, Any]
 type Event = struct[line: str, segment: int, offset: int]
-type Events = struct[before: list[Part], events: list[Event], last: int]
+type Events = struct[before: list[Part], events: list[Event], last: int, size: int]
 type Row = tuple[list[str], str]
 type Records = list[tuple[int, str, str]]
 type Step = struct[event: int, line: bool, given: str, keys: dict[str, str], repeated: str, sent: dict[str, list[int]]]
@@ -21,7 +21,7 @@ type Got = struct[r: Result, notes: list[str], writes: list[tuple[str, str]], as
 def _events_of(path: str, rel: Release) -> Events
 def _events_now(path: str, rel: Release) -> Events | None
 def _last(path: str, through: int) -> int
-def _sent_by(path: str, rel: Release, events: list[Event], upto: int) -> Records
+def _sent_by(path: str, rel: Release, got: Events, upto: int) -> Records
 def _is_by(e: Event, segment: int, offset: int) -> bool
 def _run_steps(path: str, rel: Release, before: list[Part], steps: list[list[str]], own: bool) -> Ran
 def _variables(rows: list[Row]) -> dict[str, str]
