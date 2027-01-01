@@ -99,6 +99,32 @@ type(events, "take a spot\ngive a circle for x in spot.xs:\n    cx: x\n    r: 1\
 type(events, "spot: struct(id = 1, xs = [3, 4])");
 assert.equal(events.drawing(), svg('<circle cx="3" r="1"/>', '<circle cx="4" r="1"/>'));
 
+// the pointer: clicks and moves are events, kept as inputs
+const SPOTS = "give a circle:\n    cx: click.x\n    cy: click.y\n    r: 9\n";
+const pointer = start();
+type(pointer, "take a click\n");
+assert.deepEqual(pointer.events(), []); // (nothing is drawn)
+type(pointer, SPOTS);
+assert.deepEqual([pointer.events(), pointer.drawing()], [["click"], ""]);
+assert.equal(pointer.point("move", 1, 1), false);
+type(pointer, "take move : struct(x = 0, y = 0)\ngive rect:\n    x: move.x\n    width: 4\n    height: 4\n");
+assert.deepEqual(pointer.events(), ["click", "move"]);
+said = "";
+assert.equal(pointer.point("click", 20, 30), true);
+assert.match(said, /^circle = struct\(cx = 20, cy = 30, /);
+said = "";
+for (const x of [5, 6, 7]) assert.equal(pointer.point("move", x, 1), true);
+assert.equal(pointer.point("click", 40, 30), true);
+assert.match(said, /^circle = .*\n$/); // (nothing of the moves)
+const CLICKED = svg('<rect x="7" width="4" height="4"/>', '<circle cx="20" cy="30" r="9"/>', '<circle cx="40" cy="30" r="9"/>');
+const sorted = (s) => s.replace(/<rect.*?>/, "") + s.match(/<rect.*?>/);
+assert.equal(sorted(pointer.drawing()), sorted(CLICKED));
+assert.equal(type(pointer, "n = 1\n"), ""); // (replayed: nothing is printed again)
+assert.equal(sorted(pointer.drawing()), sorted(CLICKED));
+const pointerAgain = start();
+assert.equal(pointerAgain.restore(JSON.parse(JSON.stringify(pointer.journal()))), null);
+assert.equal(pointerAgain.drawing(), pointer.drawing());
+
 // what doesn't check
 const refused = (text, message) => {
   const s = start();
@@ -110,6 +136,7 @@ refused(CIRCLE.replace("45", '"45"'), /circle\.r is str, and a circle's is a num
 refused(CIRCLE.replace('"red"', "3"), /circle\.fill is int, and a circle's is a str/);
 refused(LIST.replace("fill", "fil"), /<input 1>:8:5: error: circle\.fil isn't drawn/);
 refused("give a circle:\n    cx: 3\n", /circle leaves out r, without which a circle isn't seen/);
+refused("take a click\n" + SPOTS.replace("click.x", "click.xx"), /<input 2>:2:14: error: struct has no field 'xx'; it has 'id', 'x', 'y'/);
 // a second one is only for --globalreassign, and is checked by itself
 const twice = start();
 type(twice, CIRCLE);
@@ -127,6 +154,7 @@ assert.equal(type(other, 'give path : "a/b"'), "");
 assert.equal(other.drawing(), "");
 // completion
 assert.deepEqual(start().complete("give a ci").items.map((i) => i.name), ["circle"]);
+assert.deepEqual(start().complete("take a cl").items.map((i) => i.name), ["click"]);
 // nothing of it in a terminal
 const terminal = start(false);
 assert.equal(type(terminal, CIRCLE.replace("fill", "fil")), "");

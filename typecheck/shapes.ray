@@ -54,3 +54,8 @@ NEEDED = {
     "polygon": ["points"],
     "path": ["d"],
 }
+
+# What the page gives a program that draws and takes it, `take a click`: the
+# pointer's place on the drawing, struct(x = 20, y = 50), in its pixels.
+POINTER = ("click", "move")
+POINTER_FIELDS = ("x", "y")

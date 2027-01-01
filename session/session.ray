@@ -24,7 +24,7 @@ load("../system/host.ray", "ask")
 load("complete.ray", "complete", "diagnose")
 load("feed.ray", "shown_values")
 load("help.ray", "help_text")
-load("program.ray", "checked", "close", "draws", "drawing", "dump", "entry", "forms", "loaded", "mapped_error", "reactive_names", "run", "saved", "send", "shown_source", "statement", "typecheck", "typed_as")
+load("program.ray", "checked", "close", "draws", "drawing", "dump", "entry", "forms", "loaded", "mapped_error", "pointed", "reactive_names", "run", "saved", "send", "shown_source", "statement", "typecheck", "typed_as")
 load("text.ray", "defines_function", "is_blank", "is_command", "is_name", "needs_more", "reactive_defs")
 load("updates.ray", "name_of", "update_line")
 
@@ -100,8 +100,10 @@ def _attempt(s, candidates, before, after, num, src, split = False):
             return r, []
     fail("no form of input %d to try" % num)
 
-def submit(s, src):
-    """Runs one complete input (src: its lines joined by "\\n")."""
+def submit(s, src, event = "", quiet = False):
+    """Runs one complete input (src: its lines joined by "\\n"). event: the
+    name that it gives a value, if it is known to be one; quiet: show only
+    what is wrong with it."""
     # (nothing but blank lines and comments: as an empty line, nothing to
     # run; as an expression it would be `()`)
     if is_blank(src):
@@ -109,12 +111,12 @@ def submit(s, src):
     s["input_num"] += 1
     num = s["input_num"]
     history = s["history"]
-    updated = _updated(src, history)
+    updated = event if event != "" else _updated(src, history)
     if updated != "" and s["live"]:
         # the program is waiting for input: just send it the line
         c = entry("update", num, update_line(src)[0].s, typed = src)
         sent = send(s, s["live"][0], c.src, history + [c])
-        _out(sent.out)
+        _out(sent.out if not quiet else "")
         if sent.lives and sent.err == "":
             history.append(c)
             s["outs"].append(sent.out)
@@ -140,7 +142,7 @@ def submit(s, src):
     printed = "".join(s["outs"])
     same = r.out.startswith(printed)
     new = r.out[len(printed):] if same else r.out
-    _out(new)
+    _out(new if not quiet else "")
     if not accepted:
         _err(r.error)
         return
@@ -368,6 +370,20 @@ def drawn(s):
         return ""
     _revive(s)
     return drawing(s["live"][0], s["history"]) if s["live"] else ""
+
+def events(s):
+    """What of the pointer on the drawing the session takes: "click", "move"."""
+    return pointed(s, s["history"])
+
+def point(s, name, x, y):
+    """The pointer's click or move (name) at x, y of the drawing: an input as
+    if typed, `click: struct(x = 20, y = 50)`, a move's without what it
+    prints. Was it accepted?"""
+    if name not in events(s) or _revive(s) != "":
+        return False
+    n = len(s["history"])
+    submit(s, "%s: struct(x = %d, y = %d)" % (name, x, y), name, name == "move")
+    return len(s["history"]) > n
 
 # ---- commands
 

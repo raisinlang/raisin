@@ -95,6 +95,10 @@ export class Session {
   state() { return this.call("state"); }
   /** What it gives to draw (web pages only): an SVG document, or "" (session/drawing.ray). */
   drawing() { return this.call("drawing"); }
+  /** What of the pointer on the drawing it takes: "click", "move". */
+  events() { return this.call("events"); }
+  /** A click or a move (name) at x, y of the drawing (integers), an input as if typed; whether it was accepted. */
+  point(name, x, y) { return this.call("point", name, x, y); }
   diagnose(line) { return this.call("diagnose", line); }
   /** Completions at cursor: {from, to, items: [{name, detail}]}, each to replace text[from:to]. */
   complete(text, cursor = text.length, at = null) {

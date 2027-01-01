@@ -30,7 +30,11 @@ export class Runner {
     this.input = el("input", { spellcheck: false, autocomplete: "off", ariaLabel: "type here as in the REPL", placeholder: "type here as in the REPL" });
     this.input.setAttribute("autocapitalize", "off");
     this.line = el("div", { className: "line", hidden: true }, this.prompt, this.input);
-    this.drawing = new Drawing(); // (the shapes that it gives)
+    this.drawing = new Drawing((m) => {
+      if (!this.worker) return;
+      if (m.type === "click") this.pending++;
+      this.worker.postMessage(m);
+    }); // (the shapes that it gives)
     this.term = el("div", { className: "term", hidden: true }, this.drawing.element, this.out, this.line);
     this.completion = new Completion((req) => this.worker?.postMessage({ type: "complete", ...req }));
     this.input.addEventListener("keydown", (e) => this.key(e));
@@ -119,8 +123,9 @@ export class Runner {
   answered(m, where) {
     if (m.type === "draw") {
       this.term.hidden = false;
-      this.drawing.show(m.svg);
-    } else if (m.type === "out") this.write(m.text);
+      this.drawing.show(m.svg, m.events);
+    } else if (m.type === "moved") this.drawing.moved();
+    else if (m.type === "out") this.write(m.text);
     else if (m.type === "err" || m.type === "fatal") this.write(where(m.text), "err");
     else if (m.type === "echo") this.write(m.text, "echo");
     else if (m.type === "completions") this.completion.answered(m);

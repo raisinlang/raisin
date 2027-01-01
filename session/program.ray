@@ -2,9 +2,10 @@
 # compiled as, its compilation, its runs and its type check.
 
 load("../system/programs.ray", "run_program", "send_lines", "start_program", "stop_program")
+load("../typecheck/shapes.ray", "POINTER")
 load("drawing.ray", "listed_shapes", "shapes_given", "still_shapes", "svg")
 load("feed.ray", "END", "WHY", "new_feed", "read_events", "why_comment")
-load("text.ray", "fields_read_of", "globals_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "tokens", "words")
+load("text.ray", "fields_read_of", "globals_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "takes_of", "tokens", "words")
 load("updates.ray", "map_positions", "map_values", "name_of", "update_line")
 
 # ---- the inputs
@@ -108,6 +109,7 @@ def statement(src, num, before, why, draws = False):
         names = {}
         for c in [e.code for e in before] + [code]:
             names.update(globals_of(c))
+            known.update([(n, True) for n in takes_of(c)])
         code = listed_shapes(code, known, names)
     echoed = _echoed_names(before)
     added = []
@@ -291,6 +293,14 @@ def draws(s, entries):
     """Does the session of entries give a shape to draw? (Only a web page
     draws.)"""
     return s["web"] and len(shapes_given([e.code for e in entries if e.kind == "code"])) > 0
+
+def pointed(s, entries):
+    """The events of the pointer that the session of entries takes (shapes.ray's
+    POINTER), if it gives a shape to draw."""
+    if not draws(s, entries):
+        return []
+    taken = [n for e in entries if e.kind == "code" for n in takes_of(e.code)]
+    return [n for n in POINTER if n in taken]
 
 def mapped_error(s, err, entries):
     return _mapped(s, err, entries)
