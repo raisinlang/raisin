@@ -122,6 +122,8 @@ const Event = union(enum) {
 
 /// How many plans this process has had, of any group.
 var plans: std.atomic.Value(u64) = .init(0);
+/// The hash of the last: it is worked out again after each drop of the log, and is mostly the same.
+var plan_hash: u64 = 0;
 
 const Role = enum { follower, candidate, leader };
 
@@ -259,11 +261,12 @@ pub const Copies = struct {
     // What the log's last plan is, after a change of the log (with mutex).
     fn planned(x: *Copies) void {
         x.replanned = true;
-        defer _ = plans.fetchAdd(1, .release);
         var i = x.log.entries.items.len;
         x.plan = while (i > 0) : (i -= 1) {
             if (x.log.entries.items[i - 1].kind == .members) break x.log.entries.items[i - 1].text;
         } else x.log.base.members;
+        const h = std.hash.Wyhash.hash(0, x.plan);
+        if (@atomicRmw(u64, &plan_hash, .Xchg, h, .acq_rel) != h) _ = plans.fetchAdd(1, .release);
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const plan = std.json.parseFromSliceLeaky(Plan, arena.allocator(), x.plan, .{}) catch return;
