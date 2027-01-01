@@ -4769,8 +4769,20 @@ draw the shapes that a program gives, with [ThorVG](https://www.thorvg.org):
       #>>> spot: struct(id = 2, x = 60)
       #>>> spot: struct(id = 1, x = 90)
 
-  One that reads no reactive variable is drawn as it is written, though as a
-  relation it has no members (`circle` is `[]`). `give circle:`, a lone
+- `for` gives several of one kind ("Several from one", in "Reactive variables"),
+  from an event's list or from one that is written out:
+
+      give a circle for x, color in [(20, "red"), (60, "blue"), (100, "green")]:
+          cx: x
+          cy: 50
+          r: 15
+          fill: color
+
+- A shape that reads no reactive variable is drawn from the start. With `for`,
+  `circle` is then the list of them; without, it is one shape, though as a
+  relation it has no members (`circle` is `[]`). (The list may be a global, `dots =
+  [20, 60]`; with a reactive variable, `dots: [20, 60]`, the shapes are drawn
+  when it changes.) `give circle:`, a lone
   variable, is one circle, drawn from the start and again when what it reads changes.
 - The shapes are drawn in the order of their definitions, each over those
   before. The canvas is as large as what they cover.

@@ -2,9 +2,9 @@
 # compiled as, its compilation, its runs and its type check.
 
 load("../system/programs.ray", "run_program", "send_lines", "start_program", "stop_program")
-load("drawing.ray", "shapes_given", "still_shapes", "svg")
+load("drawing.ray", "listed_shapes", "shapes_given", "still_shapes", "svg")
 load("feed.ray", "END", "WHY", "new_feed", "read_events", "why_comment")
-load("text.ray", "fields_read_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "tokens", "words")
+load("text.ray", "fields_read_of", "globals_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "tokens", "words")
 load("updates.ray", "map_positions", "map_values", "name_of", "update_line")
 
 # ---- the inputs
@@ -100,10 +100,15 @@ def statement(src, num, before, why, draws = False):
     each member it gets ("x = <member>"), and so for its errors, x_error,
     with (why) where the member's None started: a hidden definition
     `_why<num>_x`, whose value says it ("<key>\\t<x.field>\\t<the
-    provenance entry>"). draws: a shape that reads no reactive variable is
-    added as a lone block, for drawing (drawing.ray)."""
+    provenance entry>"). draws: a shape that reads no reactive variable is made
+    ready for drawing (drawing.ray)."""
     code = src.rstrip()
     known = reactive_names(before)
+    if draws:
+        names = {}
+        for c in [e.code for e in before] + [code]:
+            names.update(globals_of(c))
+        code = listed_shapes(code, known, names)
     echoed = _echoed_names(before)
     added = []
     for d in reactive_defs(code):

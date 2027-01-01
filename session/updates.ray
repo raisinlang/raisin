@@ -66,15 +66,38 @@ def update_line(src):
         return []
     if "\n" not in m.s:
         return [m] if m.s[colon + 1:colon + 2] != "=" and strip_comment(m.s[colon + 1:]) != "" else []
+    lines = _coded(m)
+    if len(lines[0].s) != colon + 1:
+        return []
+    body = _block(lines[1:])
+    return [_joined([_slice(lines[0], 0, len(name)), _added(" : ", (1, len(name) + 1)), body[0]])] if body else []
+
+def block_fields(text):
+    """The fields of a struct block's body, text, as written: [(name, value)],
+    each value on one line, or [] if it isn't one."""
+    made = _block(_coded(_mapped(text)))
+    if not made:
+        return []
+    call = made[0].s
+    out = []
+    depth = 0
+    start = len("struct(")
+    for t in tokens(call):
+        if depth == 1 and t.start >= start and t.kind == ",":
+            out.append(call[start:t.start])
+            start = t.start + 1
+        depth += 1 if is_open(t.kind) else -1 if is_close(t.kind) else 0
+    out.append(call[start:-1])
+    return [(f.partition(" = ")[0].strip(), f.partition(" = ")[2]) for f in out]
+
+def _coded(m):
+    """The lines of m that hold code, without comments."""
     lines = []
     for l in _lines(m):
         code = strip_comment(l.s)
         if code != "":
             lines.append(_slice(l, 0, len(code)))
-    if len(lines[0].s) != colon + 1:
-        return []
-    body = _block(lines[1:])
-    return [_joined([_slice(lines[0], 0, len(name)), _added(" : ", (1, len(name) + 1)), body[0]])] if body else []
+    return lines
 
 def _block(lines):
     """[`struct(field = value, ...)`] for the lines (without comments, none
