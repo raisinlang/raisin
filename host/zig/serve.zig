@@ -433,6 +433,21 @@ const Job = struct {
     done: std.Io.Event = .unset,
 };
 
+/// (native) How many ms the thread that runs the program waits for work before it collects garbage: RAISIN_GC_IDLE
+/// (default 5; 0 or "off": it doesn't).
+fn idleWait() ?i64 {
+    const S = struct {
+        var ms: ?i64 = null;
+        var read = false;
+    };
+    if (!S.read) {
+        S.read = true;
+        const v = files.env("RAISIN_GC_IDLE") orelse "5";
+        S.ms = if (std.fmt.parseInt(i64, v, 10)) |n| (if (n > 0) n else null) else |_| null;
+    }
+    return S.ms;
+}
+
 pub const Serve = struct {
     handler: web.Handler = .{ .answer = answerPage },
     asked: Raisin.Asked = .{ .answer = answerQuestion, .leaves = leaves, .print = print },
@@ -1812,6 +1827,16 @@ pub const Serve = struct {
     fn next(s: *Serve) *Job {
         s.mutex.lockUncancelable(files.io);
         defer s.mutex.unlock(files.io);
+        // (native) Once there was nothing to do for a while, garbage is collected, if the next collection would
+        // take long or is near (engine_native.zig's idle): so that it comes less often while the program is busy.
+        if (native and s.jobs.items.len == 0) if (idleWait()) |ms| {
+            s.more.waitTimeout(files.io, &s.mutex, .{ .duration = .{ .raw = .fromMilliseconds(ms), .clock = .awake } }) catch {};
+            if (s.jobs.items.len == 0) {
+                s.mutex.unlock(files.io);
+                _ = engines.own.idle();
+                s.mutex.lockUncancelable(files.io);
+            }
+        };
         while (s.jobs.items.len == 0) s.more.waitUncancelable(files.io, &s.mutex);
         const j = s.jobs.orderedRemove(0);
         if (j.kind == .tick) s.ticks = false;

@@ -107,8 +107,9 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
   told of references stored in old ones, which the translator knows. Its source is downloaded once, and checked against a
   hash (host/zig/native/build.sh). Its pauses are 1 ms
   usually, but up to 50 ms where 40,000 orders are kept, when it moves
-  objects together. V8's are 6.5 there. That is the main thing to improve: such a collection could be
-  made while a server has nothing to do.
+  objects together. V8's are 6.5 there. That is the main thing to improve. A server that has had nothing to do for
+  5 ms (`RAISIN_GC_IDLE=MS`, 0: not) makes such a collection then, if it is due, or one of new objects if half their room is taken
+  (host/zig/native/collector.c). `RAISIN_GC_LOG=FILE` writes a line for each collection, with its parts (NOTES.md, "Collections while a native server waits").
 - **Where an error happened**: around each call in a function that tracebacks show are two marks, which put no
   instruction in the code, but an entry in a table: this address, and the call's place in the source. An error walks the
   stack by its frame pointers and looks each return address up. Nothing is spent on it while there is no

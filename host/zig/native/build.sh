@@ -77,14 +77,14 @@ fi
 cpu=$(grep -m1 "^flags\|^Features" /proc/cpuinfo 2>/dev/null || uname -m)
 
 # The collector: compiled again when what connects it changes.
-own=$( (echo "$cpu"; cat native/build.sh native/raisin-embedder.h native/whippet.c) | cksum | tr -d ' ')
+own=$( (echo "$cpu"; cat native/build.sh native/raisin-embedder.h native/whippet.c native/collector.c) | cksum | tr -d ' ')
 lib="$cache/whippet-$own"
 if [ ! -d "$lib" ]; then
   mkdir "$temp"
   pids=
-  for f in gc-platform-gnu-linux gc-stack gc-options gc-tracepoint gc-ephemeron gc-finalizer mmc whippet; do
+  for f in gc-platform-gnu-linux gc-stack gc-options gc-tracepoint gc-ephemeron gc-finalizer collector whippet; do
     c="$whippet/src/$f.c"
-    [ $f != whippet ] || c=native/whippet.c
+    [ $f != whippet ] && [ $f != collector ] || c=native/$f.c # (collector.c is mmc.c, and more)
     $ZIG cc -c "$c" -o "$temp/$f.o" -O2 -DNDEBUG -fno-sanitize=undefined -fno-strict-aliasing -Wno-everything \
       -DGC_CONSERVATIVE_ROOTS=1 -DGC_GENERATIONAL=1 -DGC_PARALLEL=1 -I"$whippet/api" -I"$whippet/src" \
       "-DGC_ATTRS=\"$whippet/api/mmc-attrs.h\"" "-DGC_EMBEDDER=\"$PWD/native/raisin-embedder.h\"" &
