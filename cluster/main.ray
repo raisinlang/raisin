@@ -63,7 +63,9 @@ def _arrange(state, r, now):
         if what == "leaves":
             state["leaving"][text] = now + LEAVES
         elif what == "ready":
-            state["ready"][text] = True
+            # (one that is to keep the journal only hasn't heard that yet)
+            if text not in plan["keeps"] or text == r["me"]:
+                state["ready"][text] = True
         elif what == "lead":
             state["lead"] = text
             state["lead_by"] = now + LEAVES

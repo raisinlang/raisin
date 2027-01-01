@@ -46,7 +46,7 @@ def _events_of(path, rel):
     """The journal's lines since the release began: struct(before: the parts
     that give the state it began with, events: [struct(line, segment,
     offset)], where each ends (as _sent_by counts), last: the journal's last
-    segment)."""
+    segment, size: how much of what came after that was read)."""
     for _ in range(1000):
         got = _events_now(path, rel)
         if got is not None:
@@ -65,6 +65,7 @@ def _events_now(path, rel):
         before.append(restore({"file": file, "start": s["start"], "end": s["end"]}))
     events = []
     last = _last(path, through)
+    at = 0
     for k in range(through + 1, last + 2):
         file = "%s.%d" % (path, k) if k <= last else path
         if k <= segment:
@@ -86,20 +87,23 @@ def _events_now(path, rel):
         if k == segment + 1 and offset > 0:
             before.append(lines_of({"file": file, "start": 0, "end": offset}, quiet = True))
     # (a program that runs took a snapshot meanwhile: FILE isn't what it was)
-    return struct(before = before, events = events, last = last) if _last(path, through) == last else None
+    return struct(before = before, events = events, last = last, size = at) if _last(path, through) == last else None
 
 def _last(path, through):
     return max(through, last_segment(path))
 
-def _sent_by(path, rel, events, upto):
-    """What was sent for the events up to upto: [(the last event that it can
-    be of, name, value as text)]."""
+def _sent_by(path, rel, got, upto):
+    """What was sent for got's events (_events_of) up to upto: [(the last event
+    that it can be of, name, value as text)]."""
+    events = got.events
     text = read(dir_of_release(path, rel) + "/sent") ?? ""
     out = []
     i = -1
     for l in text.split("\n")[:-1]:  # (without one cut short by a crash)
         r = record(l)
         segment, offset = int_of(r["segment"]), int_of(r["offset"])
+        if segment > got.last and (segment > got.last + 1 or offset > 0) or segment == got.last and offset > got.size:
+            break  # (of an event that came since got was read, as the program runs)
         for _ in range(len(events) + 1):
             if i < 0 or _is_by(events[i], segment, offset):
                 break
@@ -246,7 +250,7 @@ def _take(w, got, start, end):
         w["dead"] = ended >= 0
         w["now"], w["now_end"] = now.state ?? "", now.end
         w["now_writes"].update(now.writes)
-    sent = _sent_by(path, cur, got.events, end)
+    sent = _sent_by(path, cur, got, end)
     known = len(fresh) if ended < 0 else ended
     rows = [(e.line, k < known and errors[k] != "", said[k] if k < known else []) for k, e in enumerate(fresh)]
     steps = took(r, rows, ended, why, sent)
