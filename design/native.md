@@ -7,12 +7,38 @@ programs through Zig", "V8 in a Zig program", "Native servers", "Quick native bu
 
 ```mermaid
 flowchart TB
-    p["a program's WebAssembly<br>(from Raisin's compiler)"]
-    p --> v["V8<br>(while developing)"]
-    p -- "translated to Zig" --> n["native code, and Whippet<br>for its garbage<br>(released programs)"]
-    v <--> h["the host functions, journal,<br>pages, gRPC: Zig and Raisin"]
-    n <--> h
+    sources["compiler/*.ray, lib/*.ray"]
+    stored["compiler/stored.wasm"]
+    compiler["the compiler, as WebAssembly"]
+    src["prog.ray"]
+    wasm["prog's WebAssembly"]
+    zig["prog as Zig"]
+    quick["prog as Zig, in the quick form"]
+    program["PROGRAM: one native file"]
+    qprogram["PROGRAM, built quick"]
+
+    sources --> s1(["stored.wasm, run by V8 in bin/raisin,<br>when they changed"])
+    stored --> s1
+    s1 --> compiler
+    sources -.->|"or, with no V8"| s2(["starlark-go"]) -.-> compiler
+    src --> c1(["the compiler, run by V8: bin/raisin,<br>or a browser (the REPL)"]) --> wasm
+    compiler --> c1
+    src --> c2(["compiler/native.ray: the compiler and its translator<br>(lib/zig.ray), run by V8: bin/raisin build,<br>after typecheck/main.ray checks a reactive program"]) --> zig
+    compiler --> c2
+    zig --> z1(["Zig with LLVM, optimized<br>(host/zig/native/build.sh)"]) --> program
+    src --> c3(["the same in V8 that stays:<br>bin/raisin build --quick"]) --> quick
+    compiler --> c3
+    quick --> z2(["Zig's own compiler, which stays<br>(Linux on x86-64)"]) --> qprogram
+
+    wasm -.- runsv["runs with: bin/raisin (the host, in Zig, with V8 in it: 48 MB),<br>the base's WebAssembly (lib/base.ray), and raisin's directory,<br>whose own programs (journal/, release/, serve/, cluster/) it compiles when needed"]
+    program -.- runsn["runs with: nothing but its file, on Linux on x86-64. It has the host,<br>the base, Whippet for its garbage, those of raisin's own programs that it needs<br>(a server's: serve/, cluster/, and nghttp2), and a server's pages"]
+    qprogram -.- runsq["runs with: the same, but its own code isn't optimized: for tests"]
+    z1 -.- builds["needs: Zig 0.17.1; Whippet's and nghttp2's source, got once;<br>the base, the host and raisin's own programs, compiled once<br>and kept in ~/.cache/raisin"]
+    classDef note fill:none,stroke-dasharray:4 3
+    class runsv,runsn,runsq,builds note
 ```
+
+Boxes are files, rounded boxes what makes the next file from them, and dashed boxes what a file needs to run, or a step to work.
 
 ## What stays, and what goes
 
