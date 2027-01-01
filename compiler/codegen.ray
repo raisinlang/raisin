@@ -654,7 +654,7 @@ def gen(mc, fc, e):
     if type(code) != "NoneType":
         return code
     if k == "int":
-        return vi(e["val"])
+        return vi(cast(e["val"], int))
     if k == "string":
         return S(m, e["val"])
     if k == "bytes":

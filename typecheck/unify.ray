@@ -308,7 +308,7 @@ def unify_report(st, a, b, ctx):
     """Unify; report a failure at ctx. Returns whether it worked."""
     err = unify(st, a, b, ctx)
     if type(err) != "NoneType":
-        msg, notes = describe_failure(st, ctx, a, b, err, False)
+        msg, notes = describe_failure(st, ctx, cast(a, dict), cast(b, dict), err, False)
         report(st, ctx, msg, notes)
         return False
     return True
@@ -630,7 +630,7 @@ def _marked(t, out, seen):
             out.append(t)
         for p in t["preds"]:
             for a in p["args"]:
-                _marked(resolve(a), out, seen)
+                _marked(resolve(cast(a, dict)), out, seen)
     elif k == "tcon":
         for a in t["args"]:
             _marked(resolve(a), out, seen)
@@ -929,7 +929,7 @@ def _any_to_soft(st, a0, b0, ctx):
                 soften(st, sv, x, y, ctx)
 
 def unify(st, a0, b0, ctx):
-    if _to_soft(st, a0, b0, ctx):
+    if _to_soft(st, cast(a0, dict), b0, ctx):
         return None
     _any_to_soft(st, a0, b0, ctx)
     err = _unify(st, a0, b0, ctx)
@@ -2200,7 +2200,7 @@ def dispatch(st, s, p, ctx):
         st["errors"] = st["errors"][:n]
         sv["by_use"] = False
         soften(st, sv, sv, sv, ctx)
-        _dispatch(st, resolve(p["subj"]), p, ctx)
+        _dispatch(st, resolve(cast(p["subj"], dict)), p, ctx)
 
 # ---------------------------------------------------------------- families
 #
@@ -2681,7 +2681,7 @@ def _dispatch(st, s, p, ctx):
             _pred_error(st, p, ctx, "expected " + " or ".join(p["names"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else "") +
                                     ("" if name in ("opt", "None") else _number_hint(p)))
     elif k == "hasattr":
-        t = attr_type(st, s, _name(p["op"]), pctx, _level_of(args[0]))
+        t = attr_type(st, s, _name(p["op"]), pctx, _level_of(cast(args[0], dict)))
         _check(st, p, ctx, args[0], t, None, False)
     elif k == "setattr":
         fname = _name(p["op"])
@@ -2689,7 +2689,7 @@ def _dispatch(st, s, p, ctx):
         if _is_msg(st, s) and type(pool) != "NoneType":
             pf = pb_field(pool, s, fname)
             if type(pf) != "NoneType":
-                _check(st, p, ctx, args[0], mk_opt(setter(st, pb_field_type(pool, pf), _level_of(args[0]), pctx)), "assignment to ." + fname + " of " + name, True)
+                _check(st, p, ctx, args[0], mk_opt(setter(st, pb_field_type(pool, pf), _level_of(cast(args[0], dict)), pctx)), "assignment to ." + fname + " of " + name, True)
             else:
                 _pred_error(st, p, ctx, name + " has no ." + fname + " field" + pb_hint(fname, [x["name"] for x in pb_all_fields(pool["msgs"][name])]))
         elif name == "trec":
@@ -3027,7 +3027,7 @@ def _default_watch(st, p, level):
         # call where it may be makes the call None (apply_contagious)
         parts = []
         for t in p["args"]:
-            _parts(t, p["deep"], parts)
+            _parts(cast(t, dict), p["deep"], parts)
         for r in parts:
             if r["kind"] == "tvar" and r["sort"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
                 mark_contagious(st, r, p["ctx"], _of_elements(p))
@@ -3094,7 +3094,7 @@ def default_pending(st, level):
         st["pending"] = []
         keep = []
         for p in todo:
-            s = resolve(p["subj"])
+            s = resolve(cast(p["subj"], dict))
             if s["kind"] != "tvar":
                 continue  # solved since
             if s["rigid"] or not _waits_on(s, p):
@@ -3361,7 +3361,7 @@ def attr_type(st, t, name, ctx, level):
         if type(ms) != "NoneType" and name in ms:
             return method_type(st, s, n, name, ctx, level)
         if type(ms) != "NoneType":
-            report(st, ctx, show(s) + " has no method '" + name + "'" + hint(name, ms.keys()))
+            report(st, ctx, show(s) + " has no method '" + name + "'" + hint(name, (ms.keys() ?? [])))
             return T_ANY
     report(st, ctx, show(s) + " has no field or method '" + name + "'", _origin_note(ctx, t, "comes from here", show(s)))
     return T_ANY
@@ -3509,7 +3509,7 @@ def _merge_flows(st, t, level):
             fail("typecheck: a " + v["kind"] + " among a def's variables")
         for i, p in enumerate(v["preds"]):
             if p["kind"] == "flows":
-                e = resolve(p["args"][0])
+                e = resolve(cast(p["args"][0], dict))
                 if e["kind"] == "tvar" and e.get("soft", False) and e["level"] > level:
                     sources.setdefault(e["id"], []).append((v, i, e))
     done = {}
@@ -3570,13 +3570,13 @@ def _settle_opt_flows(st, t, level):
             continue
         v["preds"] = [p for p in v["preds"] if not p.get("pass", False)]
         if not v["preds"] and (v.get("param", False) or v.get("read", False)):  # (a def's parameter itself, or an entry read of one, not a part of one's type)
-            bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
+            bind(st, v, resolve(cast(flows[0]["args"][0], dict)), flows[0]["ctx"])
             flows = flows[1:]
         for p in flows:
             # (its T, unless the T | None it flowed to is Any by now: a soft
             # variable's, softened since, _soften_failed)
             target = p["args"][0]
-            want = resolve(target)
+            want = resolve(cast(target, dict))
             if resolve(v)["kind"] == "tvar" and want["kind"] == "tcon" and want["name"] == "opt":
                 target = want["args"][0]
             flow(st, v, target, p["ctx"])
@@ -3591,7 +3591,7 @@ def _def_vars(t, level, seen, out):
         out.append(t)
         for p in t["preds"]:
             for x in _pred_types(p):
-                _def_vars(resolve(x), level, seen, out)
+                _def_vars(resolve(cast(x, dict)), level, seen, out)
     elif k == "tcon":
         for a in t["args"]:
             _def_vars(resolve(a), level, seen, out)
@@ -3623,12 +3623,12 @@ def _generalize(st, t, level, ctx):
         for p in t["preds"]:
             if p["kind"] == "rows":
                 nm = new_namer(False)
-                report(st, p["ctx"], "cannot decide whether " + show(p["args"][0], nm) + " and " + show(p["args"][1], nm) +
+                report(st, p["ctx"], "cannot decide whether " + show(cast(p["args"][0], dict), nm) + " and " + show(cast(p["args"][1], dict), nm) +
                                      " are the same struct type: it depends on fields that are not known here")
                 continue
             keep.append(p)
             for x in _pred_types(p):
-                _generalize(st, resolve(x), level, ctx)
+                _generalize(st, resolve(cast(x, dict)), level, ctx)
         t["preds"] = keep
     elif k == "tcon":
         if t["name"] == "fam":
@@ -3768,7 +3768,7 @@ def _inst(st, t, level, memo):
             q = dict(p)
             q["id"] = next_id(st)
             q["subj"] = _inst(st, resolve(p["subj"]), level, memo) ?? None
-            q["args"] = [_inst(st, resolve(x), level, memo) ?? None for x in p["args"]]
+            q["args"] = [_inst(st, resolve(cast(x, dict)), level, memo) ?? None for x in p["args"]]
             q["inst"] = True  # (a bound of a def, where it is used)
             if p["kind"] in ("lbinop", "rbinop"):
                 q["l"] = _inst(st, resolve(p["l"]), level, memo) ?? None

@@ -586,7 +586,7 @@ def _guard(cg, mc, fc, e, keys, takes = [], unless = None):
             temps.append(t)
         elif type(unless) != "NoneType":
             exempt.append(t)
-        changes[key] = _code(t, e[key])
+        changes[key] = _code(t, cast(e[key], dict))
     strict = e["kind"] == "binop" and STRICT.get(e["op"], False)
     spread = _spread(mc, _op_name(e), _op_pos(e))
     code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, **changes)), strict = strict)
