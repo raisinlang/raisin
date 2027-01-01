@@ -30,8 +30,11 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
 // The site's files: published path -> contents.
 const files = new Map();
-for (const f of ["index.html", "theme.css", "repl.js", "text_field.js", "repl_worker.js", "session_text.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
+for (const f of ["index.html", "theme.css", "repl.js", "drawing.js", "text_field.js", "repl_worker.js", "session_text.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
 for (const f of ["wasmhost.mjs", "system.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs", "warnings.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
+
+// (ThorVG, as published on npm: web/drawing.js)
+for (const f of ["webcanvas.esm.js", "thorvg.wasm", "LICENSE"]) files.set(`vendor/thorvg/${f}`, readFileSync(join(ROOT, "web/vendor/thorvg", f)));
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
 const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "review.js", "saver.js", "site_files.js", "viewer.js"];
@@ -126,6 +129,9 @@ const refs = [ // [file, the reference in it, exactly]
   ["session_text.js", 'from "./host/wasmhost.mjs"'],
   ["session_text.js", 'new URL("session.wasm"'],
   ["session_text.js", 'new URL("base.wasm"'],
+  ["repl.js", 'from "./drawing.js"'],
+  ["drawing.js", 'import("./vendor/thorvg/webcanvas.esm.js")'],
+  ["drawing.js", 'new URL("./vendor/thorvg/thorvg.wasm"'],
   ["repl.js", 'from "./text_field.js"'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./session_text.js"'],

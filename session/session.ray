@@ -24,7 +24,7 @@ load("../system/host.ray", "ask")
 load("complete.ray", "complete", "diagnose")
 load("feed.ray", "shown_values")
 load("help.ray", "help_text")
-load("program.ray", "checked", "close", "dump", "entry", "forms", "loaded", "mapped_error", "reactive_names", "run", "saved", "send", "shown_source", "statement", "typecheck", "typed_as")
+load("program.ray", "checked", "close", "draws", "drawing", "dump", "entry", "forms", "loaded", "mapped_error", "reactive_names", "run", "saved", "send", "shown_source", "statement", "typecheck", "typed_as")
 load("text.ray", "defines_function", "is_blank", "is_command", "is_name", "needs_more", "reactive_defs")
 load("updates.ray", "name_of", "update_line")
 
@@ -272,8 +272,17 @@ def start(s, inputs):
     web/github/file.js splits it: {src} (code), {src, update: True} (a new
     value for a reactive variable) or a snapshot {snapshot, lines, names},
     numbered from 1; one run of all of them. The code runs as it is, as
-    statements of a program. Returns {ok: True, transcript}, or {ok: False,
+    statements of a program, type checked if it gives shapes to draw. Returns {ok: True, transcript}, or {ok: False,
     error}: s stays empty."""
+    r = _start(s, inputs, s["web"])
+    if not r["ok"] and s["web"]:
+        # (a shape taken for a still one that isn't: statement's draws)
+        r = _start(s, inputs, False)
+    return r
+
+def _start(s, inputs, still):
+    """start; still: add the shapes that read no reactive variable, for
+    drawing (statement's draws)."""
     history = []
     for i, c in enumerate(inputs):
         num = i + 1
@@ -285,8 +294,13 @@ def start(s, inputs):
                 return _failed("<input %d>: not a new value for a reactive variable: %s\n" % (num, c["src"]))
             history.append(entry("update", num, line[0].s, typed = c["src"]))
         else:
-            history.append(statement(c["src"], num, history, "--starlarkcompat" not in s["flags"]))
+            history.append(statement(c["src"], num, history, "--starlarkcompat" not in s["flags"], still))
     if history:
+        if draws(s, history):
+            # (a misspelled field would just not be drawn)
+            t = typecheck(s, history)
+            if not t.ok:
+                return _failed(t.error)
         r = run(s, history, split = True)
         if not r.ok:
             return _failed(r.error)
@@ -335,12 +349,25 @@ def snapshot(s):
 
 def state(s):
     """The state of the session's program (dump's), which is run if it isn't alive."""
+    error = _revive(s)
     if not s["live"]:
-        r = run(s, s["history"])
-        s["live"] = r.live
-        if not r.live:
-            return struct(lives = False, state = "", values = [], err = r.error)
+        return struct(lives = False, state = "", values = [], err = error)
     return dump(s["live"][0])
+
+def _revive(s):
+    """Runs the session's program if it isn't alive; the error, or ""."""
+    if s["live"]:
+        return ""
+    r = run(s, s["history"])
+    s["live"] = r.live
+    return r.error
+
+def drawn(s):
+    """What the session's program gives to draw, an SVG document, or ""."""
+    if not draws(s, s["history"]):
+        return ""
+    _revive(s)
+    return drawing(s["live"][0], s["history"]) if s["live"] else ""
 
 # ---- commands
 

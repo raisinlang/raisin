@@ -4724,6 +4724,64 @@ of different types from one input to the next.
   as `typecheck.wasm` (the browser; web/build.mjs puts it in the site).
   Test: tests/repl/types.in, with both REPLs.
 
+### Drawing in the web REPL
+
+The REPL in the browser, and **Run** on the pages of the repository's files,
+draw the shapes that a program gives, with [ThorVG](https://www.thorvg.org):
+
+    give a circle:
+        r: 45
+        cx: 50
+        cy: 50
+        fill: "red"
+
+- The shapes are seven of SVG Tiny's, with SVG's coordinates (pixels from the
+  top left, y down) and defaults:
+
+  | Shape | Its fields (those in bold are needed) |
+  |---|---|
+  | `circle` | `cx`, `cy`, **`r`** |
+  | `ellipse` | `cx`, `cy`, **`rx`**, **`ry`** |
+  | `rect` | `x`, `y`, **`width`**, **`height`**, `rx`, `ry` |
+  | `line` | `x1`, `y1`, `x2`, `y2` (and a `stroke`, to be seen) |
+  | `polyline`, `polygon` | **`points`**: `"0,0 50,80 100,0"` |
+  | `path` | **`d`**: `"M0 0 L50 80 Z"` |
+
+  Each may have `fill`, `fill_opacity`, `fill_rule`, `stroke`, `stroke_width`,
+  `stroke_opacity`, `stroke_linecap`, `stroke_linejoin`, `stroke_miterlimit`,
+  `stroke_dasharray`, `stroke_dashoffset`, `opacity` and `transform`: SVG's
+  attributes, with `_` for `-`.
+- The type checker knows these fields and their types (numbers, or a `str`), as
+  what ThorVG reads: "circle.fil isn't drawn: a circle has no such field (did you mean
+  'fill'?), and nothing reads it". What a `str` holds (`fill: "rde"`) isn't checked.
+- `give a circle` draws a circle for each member, so events add shapes, and
+  one with the same id fields moves one (the last three lines are what is typed
+  at the prompt):
+
+      take a spot
+      give a circle:
+          id spot_id: spot.id
+          cx: spot.x
+          cy: 50
+          r: 10
+
+      #>>> spot: struct(id = 1, x = 20)
+      #>>> spot: struct(id = 2, x = 60)
+      #>>> spot: struct(id = 1, x = 90)
+
+  One that reads no reactive variable is drawn as it is written, though as a
+  relation it has no members (`circle` is `[]`). `give circle:`, a lone
+  variable, is one circle, drawn from the start and again when what it reads changes.
+- The shapes are drawn in the order of their definitions, each over those
+  before. The canvas is as large as what they cover.
+- Only the browser draws: bin/raisin refuses a relation that no page or gRPC method
+  reads ("Names that something outside refers to").
+- Code: typecheck/shapes.ray (the shapes and their fields), `_check_shape` in
+  typecheck/gives.ray (the checker's `--shapes`), session/drawing.ray (the
+  shapes as an SVG document), web/drawing.js, and web/vendor/thorvg/
+  (@thorvg/webcanvas 1.1.4, MIT, as published on npm). Tests: tests/repl/drawing.mjs,
+  web/github/test/browser_test.mjs.
+
 ### How it is made
 
 All of it is Starlark, in `typecheck/`, compiled by

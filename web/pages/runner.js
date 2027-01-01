@@ -3,6 +3,7 @@
 // given values, or anything typed as in the REPL (whose worker runs it:
 // web/repl_worker.js).
 import { inFile, splitFile } from "../github/file.js";
+import { Drawing } from "../drawing.js";
 import { ready, text as typing } from "../session_text.js";
 import { Completion } from "../text_field.js";
 import { button, el } from "./dom.js";
@@ -29,7 +30,8 @@ export class Runner {
     this.input = el("input", { spellcheck: false, autocomplete: "off", ariaLabel: "type here as in the REPL", placeholder: "type here as in the REPL" });
     this.input.setAttribute("autocapitalize", "off");
     this.line = el("div", { className: "line", hidden: true }, this.prompt, this.input);
-    this.term = el("div", { className: "term", hidden: true }, this.out, this.line);
+    this.drawing = new Drawing(); // (the shapes that it gives)
+    this.term = el("div", { className: "term", hidden: true }, this.drawing.element, this.out, this.line);
     this.completion = new Completion((req) => this.worker?.postMessage({ type: "complete", ...req }));
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.input.addEventListener("paste", (e) => {
@@ -72,6 +74,7 @@ export class Runner {
     this.stop();
     const run = (this.running = {}); // (not another's, started meanwhile)
     this.out.textContent = "";
+    this.drawing.show("");
     this.line.hidden = true;
     let inputs = [], gaps = [];
     this.busy("starting…");
@@ -114,7 +117,10 @@ export class Runner {
 
   // What the worker says once the program has run (web/repl_worker.js).
   answered(m, where) {
-    if (m.type === "out") this.write(m.text);
+    if (m.type === "draw") {
+      this.term.hidden = false;
+      this.drawing.show(m.svg);
+    } else if (m.type === "out") this.write(m.text);
     else if (m.type === "err" || m.type === "fatal") this.write(where(m.text), "err");
     else if (m.type === "echo") this.write(m.text, "echo");
     else if (m.type === "completions") this.completion.answered(m);

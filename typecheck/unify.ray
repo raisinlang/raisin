@@ -100,6 +100,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "pb": pool,
         "forms": None,
         "templates": None,  # [(name, text)] (gives.ray)
+        "shapes": False,  # does a page draw the shapes given (shapes.ray)?
         "pages": {},  # {name: True} of what the templates read (main.ray; compiler/ext/files.ray)
         "widen": dict(widen),
         "repl": repl,

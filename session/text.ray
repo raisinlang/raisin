@@ -333,8 +333,8 @@ def reactive_defs(s):
     :` / `a name on expr :`, a relation; or `name on expr :`), with or
     without a `give` or a `take` before it (`take qty : 3`), starting a
     statement at the top level (at column 0, outside brackets and strings):
-    struct(name, rest, relation), rest being the definition's text after its
-    name."""
+    struct(name, rest, relation, give), rest being the definition's text after
+    its name."""
     starts = []
     toks = tokens(s)
     depth = 0
@@ -346,7 +346,8 @@ def reactive_defs(s):
     for n, k in enumerate(starts):
         end = starts[n + 1] if n + 1 < len(starts) else len(toks)
         stmt = toks[k:end]
-        if _word(s, stmt, 0) == "give" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) == ":"):
+        give = _word(s, stmt, 0) == "give" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) == ":")
+        if give:
             stmt = stmt[1:]  # (`give an order:`: compiler/parser.ray, `_starts_give`)
         if _word(s, stmt, 0) == "take" and _word(s, stmt, 1) != "" and (_word(s, stmt, 1) != "on" or _kind(stmt, 2) in ("", "newline")):
             stmt = stmt[1:]  # (`take qty : 3`, `take a price on held symbol:`: compiler/parser.ray, `_starts_take`)
@@ -354,7 +355,7 @@ def reactive_defs(s):
         if d < 0 or _word(s, stmt, d) in _NOT_NAMES:
             continue
         stop = toks[end].start if end < len(toks) else len(s)
-        out.append(struct(name = _word(s, stmt, d), rest = s[stmt[d].end:stop], relation = d == 1))
+        out.append(struct(name = _word(s, stmt, d), rest = s[stmt[d].end:stop], relation = d == 1, give = give))
     return out
 
 def words(s):

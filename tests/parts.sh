@@ -147,6 +147,8 @@ repl() {
   else
     echo "repl types: MISMATCH"; fail=1
   fi
+  # The shapes that the browser REPL draws (Session.drawing).
+  passes "repl drawing" node tests/repl/drawing.mjs out/stage2.wasm
   # Tab completion (the browser REPL's; Session.complete).
   same "repl completion" tests/repl/complete.out out/repl_complete.out node tests/repl/complete.mjs out/stage2.wasm
   # Protocol buffers in the REPL (--descriptor_set): run, and typed from the

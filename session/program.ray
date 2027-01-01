@@ -2,6 +2,7 @@
 # compiled as, its compilation, its runs and its type check.
 
 load("../system/programs.ray", "run_program", "send_lines", "start_program", "stop_program")
+load("drawing.ray", "shapes_given", "still_shapes", "svg")
 load("feed.ray", "END", "WHY", "new_feed", "read_events", "why_comment")
 load("text.ray", "fields_read_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "tokens", "words")
 load("updates.ray", "map_positions", "map_values", "name_of", "update_line")
@@ -89,7 +90,7 @@ def _echoed_names(entries):
 
 # ---- the code of an input
 
-def statement(src, num, before, why):
+def statement(src, num, before, why, draws = False):
     """The entry of an input src that is compiled as it is, number num, after
     the inputs before. After each definition of a reactive variable computed
     from others (b : a + 10), a marker `_shown<num>_b = []` says that the
@@ -99,7 +100,8 @@ def statement(src, num, before, why):
     each member it gets ("x = <member>"), and so for its errors, x_error,
     with (why) where the member's None started: a hidden definition
     `_why<num>_x`, whose value says it ("<key>\\t<x.field>\\t<the
-    provenance entry>")."""
+    provenance entry>"). draws: a shape that reads no reactive variable is
+    added as a lone block, for drawing (drawing.ray)."""
     code = src.rstrip()
     known = reactive_names(before)
     echoed = _echoed_names(before)
@@ -124,6 +126,8 @@ def statement(src, num, before, why):
             if n != d.name and why:
                 added.append(("_why%s_%s : (str(%s.id) + \"\\t\" + (\"%s.\" + %s.field if %s.field else \"%s\") + " +
                               "\"\\t\" + repr(provenance(%s.value)[0])) if provenance(%s.value) else None") % (num, d.name, n, d.name, n, n, d.name, n, n))
+    if draws:
+        added += still_shapes(code, num, known)
     return entry("code", num, src, code = "\n".join([code] + added))
 
 def print_code(src):
@@ -149,7 +153,10 @@ def forms(s, src, num, before, as_update):
         update = entry("update", num, update_line(src)[0].s, typed = src)
         return [update] + ([statement(src, num, before, why)] if "--globalreassign" in s["flags"] else [])
     if looks_like_statement(src) or reactive_defs(src) or is_effect(src):
-        return [statement(src, num, before, why)]
+        plain = statement(src, num, before, why)
+        drawn = statement(src, num, before, why, s["web"])
+        # (a shape that reads what nothing defines yet, `spot.x`: not a still one)
+        return [drawn, plain] if drawn.code != plain.code else [plain]
     if is_mutation(src):
         # evaluated into `_`, and its repr printed unless None (a conditional
         # expression: no `if` at top level in the default dialect)
@@ -269,6 +276,17 @@ def dump(p):
     did = read_events(p["feed"], lines, r.events)
     return struct(lives = r.id != 0, state = did.state, values = did.values, err = r.err)
 
+def drawing(p, entries):
+    """What the program p, of entries, gives to draw: an SVG document, or ""."""
+    line = "\0changes"
+    r = send_lines(p["id"], [line])
+    return svg(shapes_given([e.code for e in entries if e.kind == "code"]), read_events(p["feed"], [line], r.events).values)
+
+def draws(s, entries):
+    """Does the session of entries give a shape to draw? (Only a web page
+    draws.)"""
+    return s["web"] and len(shapes_given([e.code for e in entries if e.kind == "code"])) > 0
+
 def mapped_error(s, err, entries):
     return _mapped(s, err, entries)
 
@@ -301,7 +319,8 @@ def typecheck(s, entries, args = [], extra = []):
     # (the dialect's None: the checker types for contagious None unless
     # --starlarkcompat, as the compiler compiles)
     compat = [f for f in s["flags"] if f == "--starlarkcompat"]
-    r = run_program("checker", ["--repl", "--print", "--start=*"] + compat + s["schema"] + args + [path],
+    shapes = ["--shapes"] if s["web"] else []
+    r = run_program("checker", ["--repl", "--print", "--start=*"] + compat + shapes + s["schema"] + args + [path],
                     files = {path: "\n".join([c.code for c in typed]) + "\n"}, optional = [".ray_t"])
     if r.status == -1:
         return struct(ok = False, out = "", error = "the type checker is not available here\n" if r.err == "" else "can't load the type checker: " + r.err + "\n", warning = "")

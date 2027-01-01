@@ -24,6 +24,7 @@
 // Signed in to GitHub (web/github/), the session is a file's, in a pull
 // request: it is saved there as it changes, and may start by running it.
 import * as github from "./github/github.js";
+import { Drawing } from "./drawing.js";
 import { text as typing } from "./session_text.js";
 import { codeBox, Completion, typeText } from "./text_field.js";
 
@@ -73,6 +74,10 @@ addEventListener("pagehide", () => {
   clearTimeout(saveTimer);
   saveScreen();
 });
+
+// (the shapes that the session gives: drawing.js)
+const drawing = new Drawing();
+$("main").before(drawing.element);
 
 let worker = null;
 let pending = 0; // lines sent, not yet answered with a prompt
@@ -285,6 +290,7 @@ function flags() {
 
 function start(note) {
   if (worker) worker.terminate();
+  drawing.show("");
   closeEditor();
   pending = 0;
   resetting = false;
@@ -331,6 +337,7 @@ function start(note) {
       entered = m.journal.history;
       github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
+    else if (m.type === "draw") drawing.show(m.svg);
     else if (m.type === "completions") completion.answered(m);
     else if (m.type === "checked") {
       // (not if the line changed since, or was entered)

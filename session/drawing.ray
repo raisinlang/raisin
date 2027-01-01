@@ -1,0 +1,70 @@
+# drawing.ray — the shapes that a web REPL's session gives (`give a circle:`),
+# as an SVG document, which the page draws with ThorVG (web/drawing.js).
+
+load("../typecheck/shapes.ray", "SHAPES")
+load("text.ray", "reactive_defs", "words")
+load("updates.ray", "name_of")
+
+# The name of the lone variable that a session adds for a shape that reads no
+# reactive variable: _shown<input's number>_drawn_<shape>. (As a relation it
+# would have no member: only an update makes one. compiler/ext/dir.ray hides
+# names that begin so from dir().)
+_DRAWN = "_drawn_"
+
+def still_shapes(code, num, known):
+    """The definitions to add to code, input number num: a lone block for each
+    shape in it that reads none of the reactive variables known, `give a
+    circle:` with constants."""
+    return ["_shown%s%s%s%s" % (num, _DRAWN, d.name, d.rest.rstrip())
+            for d in reactive_defs(code)
+            if d.give and d.relation and d.name in SHAPES and d.rest.lstrip()[:1] == ":" and
+            not [w for w in words(d.rest) if w == "del" or w in known and w != d.name]]
+
+def shape_of_still(name):
+    """The shape that a name still_shapes made is for, or ""."""
+    return name.partition(_DRAWN)[2] if name.startswith("_shown") else ""
+
+def shapes_given(codes):
+    """The shapes that the inputs codes give, in the order that they are drawn
+    in: {the reactive variable that holds it: the shape}. (Of several
+    definitions of one, with --globalreassign, the last.)"""
+    last = {}
+    for code in codes:
+        for d in reactive_defs(code):
+            shape = d.name if d.give else shape_of_still(d.name)
+            if shape not in SHAPES:
+                continue
+            if shape in last:
+                last.pop(shape)
+            last[shape] = d.name
+    return {name: shape for shape, name in last.items()}
+
+def _escaped(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+def _element(shape, member):
+    there = dir(member)
+    attrs = []
+    for f in SHAPES[shape]:
+        value = getattr(member, f) if f in there else None
+        if value is not None:
+            attrs.append(" %s=\"%s\"" % (f.replace("_", "-"), _escaped(str(value))))
+    return "<%s%s/>" % (shape, "".join(attrs))
+
+def svg(shapes, values):
+    """The SVG of the shapes (shapes_given's), values being what the
+    program's variables hold, lines "x = <value>"; "" if there is nothing to
+    draw. (Its size is ThorVG's to work out.)"""
+    held = {}
+    for l in values:
+        name = name_of(l)
+        if name in shapes:
+            held[name] = unrepr(l[len(name) + 3:])
+    elements = []
+    for name, shape in shapes.items():
+        value = held.get(name) ?? None
+        members = value if type(value) == "list" else [value]
+        elements += [_element(shape, m) for m in members if type(m) == "struct"]
+    if not elements:
+        return ""
+    return "<svg xmlns=\"http://www.w3.org/2000/svg\">" + "".join(elements) + "</svg>"

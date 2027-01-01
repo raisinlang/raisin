@@ -375,6 +375,20 @@ async function testReset() {
   await eve.waitForFunction(() => /total = 35\n$/.test(document.getElementById("out").textContent));
   assert.equal(await eve.$$eval("#out .err", (es) => es.length), 0);
   step("the reset button");
+
+  // a shape, drawn by ThorVG (web/drawing.js): its color in the middle, none in the corner
+  await reset();
+  await eve.click("text=a drawing");
+  await eve.waitForSelector(".drawing canvas");
+  const [size, middle, corner] = await eve.$eval(".drawing canvas", (c) => {
+    const at = (x) => [...c.getContext("2d").getImageData(x * c.width / c.clientWidth, x * c.height / c.clientHeight, 1, 1).data];
+    return [c.style.width, at(50), at(3)];
+  });
+  assert.deepEqual([size, middle, corner], ["100px", [255, 0, 0, 255], [0, 0, 0, 0]]);
+  await shot(eve, "drawing");
+  await reset();
+  await eve.waitForFunction(() => document.querySelector(".drawing").hidden);
+  step("a drawing");
 }
 
 await Promise.all([testAnn(), testBob(), testLink(), testFollow(), testReset()]);
