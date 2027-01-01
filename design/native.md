@@ -1,9 +1,9 @@
 # Zig and Raisin alone on the server
 
-**Status: built, but for groups ([clusters.md](clusters.md)).** Everything
+**Status: built**, groups too ([clusters.md](clusters.md)). Everything
 is one program written in Zig, `raisin`, which runs Raisin programs in V8, or has
 one built in as native code. What was measured is in [NOTES.md](../NOTES.md), "Native
-programs through Zig" and "V8 in a Zig program".
+programs through Zig", "V8 in a Zig program", "Native servers", "Quick native builds" and "Collections while a native server waits".
 
 ```mermaid
 flowchart TB
@@ -25,7 +25,8 @@ flowchart TB
 - **Node is gone too.** JavaScript stays where it runs in a browser (web/, host/*.mjs), and scripts that
   test and build the site are still run by Node (tests/, tools/, web/build.mjs).
 - **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
-  what it loads from compiler/host.ray, so that the stock `starlark` command can check that file: `node tools/stored_compiler.mjs --check STARLARK`.
+  what it loads from compiler/host.ray, so that the stock `starlark` command can check that file: `node tools/stored_compiler.mjs --check STARLARK` makes the compiler
+  from its sources alone. So V8 isn't needed to start from the sources, only to run the compiler made so, which is WebAssembly.
 
 ## One host for both engines
 
@@ -108,8 +109,8 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
 - **The collector is Whippet**, a C library: it collects new objects by themselves, and needs to be
   told of references stored in old ones, which the translator knows. Its source is downloaded once, and checked against a
   hash (host/zig/native/build.sh). Its pauses are 1 ms
-  usually, but up to 50 ms where 40,000 orders are kept, when it moves
-  objects together. V8's are 6.5 there. That is the main thing to improve. A server that has had nothing to do for
+  usually, but 45 ms, up to 90, where 40,000 orders are kept (275 MB), when it moves
+  objects together, as it marks all that is kept each time. V8's longest was 6.5 ms there. That is the main thing to improve. A server that has had nothing to do for
   5 ms (`RAISIN_GC_IDLE=MS`, 0: not) makes such a collection then, if it is due, or one of new objects if half their room is taken
   (host/zig/native/collector.c). `RAISIN_GC_LOG=FILE` writes a line for each collection, with its parts (NOTES.md, "Collections while a native server waits").
 - **Where an error happened**: around each call in a function that tracebacks show are two marks, which put no
@@ -125,21 +126,22 @@ it is for Linux on x86-64 alone (exceptions and marks, below, are assembly code)
   each has a share of the large functions, and all small ones that it calls, so that those can be built into their callers.
   No part has more than 12 MB of source, which takes about 1 GB of memory to compile.
 
-tests/native.sh builds a few of the other tests' programs, or each Nth of them all, and compares what
+tests/native.sh builds a few of the other tests' programs with LLVM, or each Nth of them all, and all of them quick (below), and compares what
 they print. tests/native_releases.sh tests what native programs do with releases,
 and tests/native_serving.sh native servers. The tests of any server run with native ones by tests/native_serve.sh, and those of
 several servers and of groups by tests/native_cluster.sh.
 
 ### Quick builds
 
-`bin/raisin build --quick` builds one program after another in 0.04 to 0.4 s each, and a server in a few seconds, so that tests can run what we ship
+`bin/raisin build --quick` builds one program after another in 0.02 to 0.4 s each, and a server in a few seconds, so that tests can run what we ship
 natively without waiting for LLVM ([issue 358](https://github.com/raisinlang/raisin/issues/358)). It is for tests and tools:
 
 - **`bin/raisin build --quick SOCKET`** stays, and whoever has `RAISIN_QUICK=SOCKET` in its environment has it do `bin/raisin build`, with or without
   `--serve`, unknowingly (as `RAISIN_STAY` has commands done, whose way of asking it is). It builds one at a time. tests/native_quick.sh runs the tests of journals,
   releases and servers so, in the usual test run (RAISIN=tests/native_run.sh, RAISIN_SERVE=tests/native_serve.sh): 25 of them in under two minutes.
 - **Without a socket**, each line of its input asks for a program, as JSON (host/zig/quick.zig). `node tests/quick.mjs [N]` runs the other tests' programs, or
-  every Nth, so, and with `--fresh=K` builds every Kth again with a Zig that starts anew, to compare (tests/native.sh 1 does that, before a release say).
+  every Nth, so, and with `--fresh=K` builds every Kth again with a Zig that starts anew, to compare. tests/native.sh builds all of them so, and `tests/native.sh N`
+  every Nth, and every 20th of those again anew (`tests/native.sh 1` before a release, say).
 - **The same units as `raisin build`** are linked (the journal's and a server's own programs, compiled by LLVM once and kept), with the host of the same kind, as a Zig
   that stays for each kind: plain programs, those with a journal, servers. What the program says of itself (about.zig) is added to the file, as there.
 - **A program built twice isn't the same file twice**, as Zig patches the last one, and a server started with another file makes a release of it. So the tests keep what
@@ -164,8 +166,9 @@ How:
 - **Where an error happened**: Zig's own assembler knows no sections. So two instructions that do nothing follow each call, `cmpl $NUMBER, %esp`, and their numbers say which function
   it is in and which place there. An error reads them from the code after each return address (`quick` in host/zig/engine_native.zig).
 
-V8 in a process that stays (NOTES.md, "A process that stays") builds and runs a program faster than this, as there is no Zig: the difference is what testing
-without V8 would cost. What was measured is in [NOTES.md](../NOTES.md), "Quick native builds".
+V8 in a process that stays (NOTES.md, "A process that stays") builds and runs one program faster than this, as there is no Zig. With a process for each core,
+the small programs are built and run natively in less time than tests/compile.sh, extensions.sh and frp.sh take in V8. What was measured is in
+[NOTES.md](../NOTES.md), "Quick native builds", and "Without V8" there.
 
 ### Native servers
 
