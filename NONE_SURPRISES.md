@@ -220,27 +220,22 @@ an order:
 
 ### 1.7 The None of an operation that gets into data unasked
 
-**Too lax**: the None stays in the data, and the update that reads it
-fails.
+**Too strict**: the None is in the data's type, so what reads it must
+handle it, and `x ?? 0` on its elements is refused.
 
-An operation's None needs a `?? None` to be put into data, but some defs put
-one there without it. The type of the data says so in each case
-(`list[int | None]`), so what reads it is checked:
+An operation's None needs a `?? None` to be put into data, and a def that
+puts one there is refused where it is called, except in these cases:
 
 - a def that is given structs with a None in a field inside a dict, a tuple or
-  another struct (one that is given such a struct itself, or a list of them, is
-  refused):
-
-  ```python
-  def plus(m): return [s.n + 1 for s in m.values()]
-  print(plus({1: struct(n = {"a": 1}.get("b") ?? None)}))   # [None]
-  ```
-
+  another struct (`[s.n + 1 for s in m.values()]`);
 - a def that is given a list with a None among its elements, and gives the
   elements to a function value or reads them in a nested def;
 - a def that calls itself (`--recursion`) with a None that it was given.
 
-The data is kept; what reads it is undone:
+The call is let through, but the data's type says that it may hold a None
+(`list[int | None]`), so what reads it is checked. The handling it needs is a
+test for None; `sum([x ?? 0 for x in after])` is refused ("expected int, got
+int | None"):
 
 ```python
 take a request
@@ -252,15 +247,16 @@ def plus(m): return [s.n + 1 for s in m.values()]
 an order:
     id id: request.id
     stock: STOCK.get(request.item) ?? None
-    after: plus({1: struct(n = stock)})     # list[int | None]
-    total: sum(after)
+    after: plus({1: struct(n = stock)})             # list[int | None]
+    total: sum([x for x in after if x is not None])   # int
 
 # in:  request : struct(id = 1, item = "ink")
-#      update not applied: order.total would be None (after a change of request)
-#      %order_error + struct(field = "total", id = 1, order_id = 1, trigger = "request", value = None)
+#      %order + struct(after = [None], id = 1, stock = None, total = 0)
 ```
 
-Without `total`, the request stands, and its member holds `after = [None]`.
+With `total: sum(after)` instead, the checker asks for nothing; `total` is
+`int | None`, and the update fails and is undone, as any reactive definition
+that gives None does.
 
 ---
 
