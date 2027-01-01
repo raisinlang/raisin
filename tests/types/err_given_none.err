@@ -67,4 +67,40 @@ tests/types/err_given_none.ray:50:15: error: argument 'l' of size(): the value m
 tests/types/err_given_none.ray:9:14: note: here
     9 |     for _ in l:
       |              ^
-12 type errors in tests/types/err_given_none.ray
+tests/types/err_given_none.ray:65:27: error: argument 'x' of apply(): the value may be None (it is Any), and apply() gives it to a function that is a value, where a None isn't followed: give a value that isn't None (x ?? default, or cast(x, int) if it never is)
+   65 |     return apply(double, o["n"])
+      |                           ^
+tests/types/err_given_none.ray:54:25: note: here
+   54 | def apply(f, x): return f(x)
+      |                         ^
+tests/types/err_given_none.ray:66:22: error: argument 'x' of apply(): the value may be None (it is int | None), and apply() gives it to a function that is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   66 | print(apply(double, d.get(2)))
+      |                      ^
+tests/types/err_given_none.ray:54:25: note: here
+   54 | def apply(f, x): return f(x)
+      |                         ^
+tests/types/err_given_none.ray:67:16: error: argument 'x' of through(): the value may be None (it is int | None), and through() gives it to a function that is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   67 | print(through(d.get(2)))
+      |                ^
+tests/types/err_given_none.ray:54:25: note: here
+   54 | def apply(f, x): return f(x)
+      |                         ^
+tests/types/err_given_none.ray:68:14: error: argument 'x' of outer(): the value may be None (it is int | None), and outer() reads it in a nested function, where a None isn't followed: give a value that isn't None (x ?? default)
+   68 | print(outer(d.get(2)))
+      |              ^
+tests/types/err_given_none.ray:57:5: note: here
+   57 |     def inner(): return [x * 2]
+      |     ^
+tests/types/err_given_none.ray:69:10: error: argument 1 of f(): the value may be None (it is int | None), and the function is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   69 | print(f(d.get(2)))
+      |          ^
+tests/types/err_given_none.ray:70:20: error: argument 1 of the function: the value may be None (it is None), and the function is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   70 | print(fs["double"](None))
+      |                    ^
+tests/types/err_given_none.ray:71:12: error: argument 1 of .f(): the value may be None (it is int | None), and the function is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   71 | print(s.f(d.get(2)))
+      |            ^
+tests/types/err_given_none.ray:72:12: error: argument 1 of inc(): the value may be None (it is int | None), and the function is a value, where a None isn't followed: give a value that isn't None (x ?? default)
+   72 | print(inc(d.get(2)) ?? 0)
+      |            ^
+20 type errors in tests/types/err_given_none.ray

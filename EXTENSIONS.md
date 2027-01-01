@@ -4256,8 +4256,14 @@ types (but see None below, and "infinity") and no classes; types are structural.
   stores what an operation on it gives" where the None would get into data
   or an option, also for `[a == 1 for a in l]` with a None among l's
   elements. A parameter that is tested for None or has its type tested is
-  checked in the def itself instead. Where the None can't be followed (into
-  a nested def, a function value, a struct's method, or a def that calls
+  checked in the def itself instead. Into a function that is a value (a
+  parameter, an entry of a dict, a struct's field, a lambda in a variable)
+  and a nested def the None isn't followed: a def that gives its parameter
+  to one, or reads it in one, may not be given a None, nor may a function
+  value that is called ("where a None isn't followed"), unless the
+  parameter's type says `| None`. This leaves out a function that is an
+  `Any`, whose result says nothing of a None, and a list with a None among
+  its elements. Where else it can't be told (a `match`, a def that calls
   itself), the parameter's bound decides, as at any other call. So it does
   in a reactive definition outside `??`, whose value may not be None.
   An `Any` that may be None is held to the same: where its None would stop

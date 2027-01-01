@@ -43,11 +43,11 @@ def apply(f, x):
     return f(x)
 
 def applied(d, k):
-    return (apply(double, d.get(k))) ?? None
+    return apply(double, d.get(k) ?? 0)
 
 inc = lambda x: x + 1
 
 def lambdas(d, k):
-    return (inc(d.get(k))) ?? None  # (x + 1 of a None)
+    return inc(d.get(k) ?? 0)       # (a None given to a function value isn't followed)
 
 tick : 1

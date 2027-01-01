@@ -57,14 +57,15 @@ def _join_env(a, b):
     return out
 
 def _new_effects():
-    return {"stops": None, "data": None, "kept": None, "ret": 0, "unknown": False}
+    return {"stops": None, "data": None, "kept": None, "ret": 0, "unknown": False, "hidden": None, "nested": None}
 
 def given(cx, b, name, state):
     """What def b does with parameter `name` of state `state` (RAW, or ELEMS):
     "stops": where a statement needs it, or None; "data": where the None of
     an operation on it is stored; "kept": where it is stored itself (each a
     (path, position)); "ret": the state of what the def gives; "unknown":
-    can't it be told?
+    can't it be told? "hidden", "nested": where it goes into a
+    function that isn't followed, one that is a value or a nested def.
 
     b and the like are numbers that infer.ray gives defs. cx: what it knows,
     as functions: node(b); path(b), of its module; callee(b, name), what a
@@ -94,6 +95,11 @@ def given(cx, b, name, state):
 def _set(cx, b, eff, what, e):
     if type(eff[what]) == "NoneType":
         eff[what] = (cx.path(b), e["pos"])
+
+def _hide(cx, b, eff, e):
+    """At e the None is given to a function that is a value."""
+    eff["unknown"] = True
+    _set(cx, b, eff, "hidden", e)
 
 def _leaves(cx, b, eff, s, e):
     """What has state s is stored, or leaves the def: e."""
@@ -188,7 +194,9 @@ def _stmt(cx, b, eff, s, env):
     if k == "break" or k == "continue":
         return None
     if k == "def":
-        _closed(eff, s, env)
+        if _reads(s, env):
+            eff["unknown"] = True
+            _set(cx, b, eff, "nested", s)
         env = dict(env)
         env[s["name"]] = 0
         return env
@@ -421,7 +429,7 @@ def _call(cx, b, eff, e, env, caught, dropped):
     if f["kind"] != "name" or f["id"] in env:
         g = _expr(cx, b, eff, f, env, caught)
         if any_arg != 0 or (g & ~NONES) != 0:
-            eff["unknown"] = True
+            _hide(cx, b, eff, e)
         return OP if _none(g) else 0
     if any_arg == 0:
         # (a def that reads the None from around it isn't followed: _closed)
@@ -431,7 +439,10 @@ def _call(cx, b, eff, e, env, caught, dropped):
     if kind == "def":
         return _def_call(cx, b, eff, d, args, caught)
     if kind != "builtin":
-        eff["unknown"] = True
+        if name.startswith("%"):
+            eff["unknown"] = True  # (a part of a match)
+        else:
+            _hide(cx, b, eff, e)
         return 0
     if name == "type" and _none(any_arg):
         eff["unknown"] = True  # (as after `is`)
@@ -505,6 +516,10 @@ def _def_call(cx, b, eff, d, args, caught):
         g = given(cx, d, p, RAW if _none(s) else ELEMS)
         if g["unknown"]:
             eff["unknown"] = True
+        if type(g["hidden"]) != "NoneType" and type(eff["hidden"]) == "NoneType":
+            eff["hidden"] = g["hidden"]
+        if type(g["nested"]) != "NoneType" and type(eff["nested"]) == "NoneType":
+            eff["nested"] = g["nested"]
         if type(g["data"]) != "NoneType" and type(eff["data"]) == "NoneType":
             eff["data"] = g["data"]
         if type(g["kept"]) != "NoneType" and type(eff["kept"]) == "NoneType":
@@ -529,7 +544,12 @@ def _method(cx, b, eff, e, f, args, any_arg, env, caught, dropped):
     if not cx.method(name):
         # (a def that is a struct's field)
         if any_arg != 0:
-            eff["unknown"] = True
+            if cx.kind_of(b, f["x"]) in (cx.module, "Any"):
+                # (a function of a module, proto.unmarshal, or one that gives
+                # an Any, which says nothing of a None)
+                eff["unknown"] = True
+            else:
+                _hide(cx, b, eff, e)
         return (_elem(x) & ~RAW) | (OP if (_elem(x) & RAW) != 0 else 0)
     out = OP if _none(x) else 0
     changes = name in cx.mutators

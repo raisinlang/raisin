@@ -34,3 +34,10 @@ def entries(text: str) -> list[Any]:
     o: dict[Any | None, Any | None]
     n: Any | None
     a: list[Any]
+def apply[T, U](f: (T) -> U, x: T) -> U
+def outer[T: (int, float)](x: T) -> list[T]:
+    def inner() -> list[T]
+fs: dict[str, (n: int) -> list[int]]
+f: (n: int) -> list[int]
+def shown[T](x: T | None) -> str
+gs: list[(x: int | None) -> str]

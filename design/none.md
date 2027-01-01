@@ -115,9 +115,20 @@ A statement that needs a value can’t be carried out on a None. The function st
 so does one that called it, up to the `??`, which gives its default. What they changed before
 that stays changed.
 
-This holds for a function called by its name. A function that is a value or a struct’s field
-needs a `v` that isn’t None, unless it tests for one or only passes it on, and so does one that
-calls itself with it.
+This holds for a function called by its name. A None isn’t followed into a function that is a
+value, or into a nested one, so `v` may not be None there, unless the type of the parameter says
+that it may be (it is tested for None, for instance):
+
+```python
+def apply(f, x): return f(x)
+def outer(x):
+    def inner(): return [x * 2]
+    return inner()
+
+apply(boxed, v)                   # refused, and so are outer(v) and, with f = fs["boxed"], f(v)
+apply(boxed, v ?? 0)              # fine
+apply(boxed, cast(o["n"], int))   # fine, for an entry that is never None
+```
 
 ### Values of type `Any`
 
