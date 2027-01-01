@@ -1,12 +1,17 @@
-# served.ray — a small server's program. A process that stays for `raisin watch serve` (host/zig/stay.zig) makes upgrades
-# between versions of it before anything else, so that V8 has compiled what those take in raisin's own programs.
+# served.ray — a small server's program, with something of most that those have. A process that stays for `raisin watch serve`
+# (host/zig/stay.zig) makes upgrades between versions of it, or serves one after the other, before anything else, so that V8 has
+# compiled what that takes in raisin's own programs.
+
+served = proto.file("served.proto")
+
+# ---- orders that forms make and change
 
 take an order_request on held id
 take fee : 0.5
 
 def checked(qty, price):
     if qty * price > 1000000:
-        fail("too much")
+        fail("an order's value is at most 1,000,000")
     return qty
 
 give an order:
@@ -20,4 +25,57 @@ give an order:
     del: (order_request.cancel ?? "") == "yes"
 
 give total : sum([o.qty * o.price for o in order]) + fee
-by_symbol : {o.symbol: o.qty for o in order if o.qty > EDITION}
+by_symbol : {o.symbol: o.qty for o in order if o.qty > 100}  # (another number in each version)
+
+# ---- orders that come over gRPC, and meet
+
+take an Enter_request
+take a Reports_request
+
+def matches(new, others):
+    left = new.qty
+    fills = []
+    for o in others:
+        if o.symbol == new.symbol and o.side != new.side and left > 0:
+            qty = min(left, o.left)
+            left -= qty
+            fills.append(struct(resting_id = o.id, qty = qty, px = o.price))
+            fills.append(struct(resting_id = new.id, qty = qty, px = o.price))
+    return fills
+
+def side_of(new):
+    if new.side not in [.SIDE_BUY, .SIDE_SELL]:
+        fail("side must be SIDE_BUY or SIDE_SELL")
+    return new.side
+
+fill for f in matches(Enter_request, previous(book)): f
+
+a resting on new(Enter_request) or matching(fill):
+    id id: resting.id ?? Enter_request.id
+    name: resting.name ?? Enter_request.name
+    side: resting.side ?? side_of(Enter_request)
+    *f in symbol, qty, price: resting.f ?? Enter_request.f
+    done: resting.done + (fill.qty ?? 0)
+    left: resting.qty - resting.done
+
+book : sorted([o for o in resting if o.left > 0], key = lambda o: (-o.price, o.id))
+
+give def orders_of(name = ""):
+    return:
+        open: [o for o in book if name in ("", o.name)]
+
+give an Enter_response:
+    id Enter_request_id: Enter_request.id
+
+a reader:
+    id name: Reports_request.name
+    stream: Reports_request.id
+
+report from(Enter_request) or from(fill):
+    id: report.id + 1
+    stream: ([r.stream for r in reader if r.name == resting.name] + [0])[0]
+    *f in symbol, side, qty, price, left: resting.f
+
+give a Reports_response:
+    Reports_request_id: report.stream
+    *f: report.f

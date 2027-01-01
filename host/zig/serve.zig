@@ -311,9 +311,10 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
 
 /// A server without a journal, from its start to its end, with a few pages asked for, all in this thread: for a process that stays to be
 /// warm for that (stay.zig). What went wrong, or null.
-pub fn warms(a: Allocator, program: []const u8, templates: []const u8) !?[]const u8 {
+pub fn warms(a: Allocator, options: []const []const u8, program: []const u8) !?[]const u8 {
     const s = try gpa.create(Serve);
-    s.* = .{ .a = a, .o = .{ .program = program, .templates = templates }, .shared = undefined };
+    s.* = .{ .a = a, .o = .{ .program = program }, .shared = undefined };
+    for (options) |x| std.debug.assert(try s.o.take(a, x));
     s.warm(a) catch |e| return s.reason(e);
     return null;
 }
@@ -1562,6 +1563,7 @@ pub const Serve = struct {
         try s.check("not serving");
         s.signer = try .init(a, "", &s.why);
         try s.startRay();
+        try s.startGrpc(false, true);
         try s.begin(try s.prepare(.given));
         defer s.end();
         for ([_]web.Request{
@@ -1569,7 +1571,8 @@ pub const Serve = struct {
             .{ .method = "POST", .path = "/order_request", .query = "next=/", .headers = &.{.{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" }}, .body = "symbol=A&qty=3&price=1.5" },
             .{ .method = "GET", .path = "/edit", .query = "order=1", .headers = &.{}, .body = "" },
         }) |r| {
-            _ = try s.call("handle", .{try pageRequest(a, &r, false, "")});
+            const got = try s.call("handle", .{try pageRequest(a, &r, false, "")});
+            if ((try std.json.parseFromSliceLeaky(struct { status: u32 }, a, got, .{ .ignore_unknown_fields = true })).status >= 400) return s.failed("{s}: {s}", .{ r.path, s.ray.body });
         }
     }
 

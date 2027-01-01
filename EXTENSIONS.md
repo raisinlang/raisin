@@ -5000,7 +5000,8 @@ reads no other becomes a line of the program's standard input.
   annotations, its pages or its descriptor set. That is an upgrade as `bin/raisin serve --upgrade` does it: the state stays, each save is a
   release, and if there is something wrong with it, that is said and the server goes on as before. A change that can't go on from the state is
   refused so too; with `--mode=play` the new program is given all events again, on a copy of the journal. With `--journal=none` the
-  server starts again, without its state, once the program has no type errors. It takes 1 to 2 seconds.
+  server starts again, without its state, once the program has no type errors. It takes about half a second for a small program, and a second for one like the
+  exchange; in the first 20 seconds, and on other systems than Linux, 1 to 2.
   (`bin/raisin watch prog.ray` runs a program that isn't served, in about 0.1 s after a small one is saved. If it still runs, it is stopped first.)
 - Routes; nothing is named by convention but `/user`, `/login`,
   `/logout` (with users), `/admin` and `/api`, below:

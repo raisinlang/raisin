@@ -107,7 +107,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/zig/typecheck.zig  runs it: raisin check prog.ray. (A program with reactive
                           variables is checked before it runs, too: tools.zig)
     host/zig/stay.zig     raisin stay: a warm compiler and checker for the commands of
-                          others ("A process that stays"); system/warm.ray warms it
+                          others ("A process that stays"); system/warm.ray warms it, and
+                          system/served/ for raisin watch serve
     host/zig/saves.zig    raisin watch: a program, run again whenever it is saved
     host/warnings.mjs     the warnings in what it prints (web/pages/)
     template/             a template language in plain Starlark, independent
@@ -2624,14 +2625,37 @@ without being written for it, and one warm process is enough for all cores. It c
 - **V8 must have no other threads** (`--single-threaded`, and the platform for that), as a copy has only the one that forks. So its optimizing compiler runs in between, not beside. A function that is nearly
   worth optimizing when the copies are made is then optimized in *each* copy: with 4 rounds of warming, a small reactive program took 150 ms, with 1 or 12 rounds 60 to 70. So 12.
 - For the same reason (V8's collector has no other threads either) checking raisin's largest files takes 20 to 30% longer there on an idle machine: serve.ray 8 s, not 6.3. The small ones make up for it.
-- And a big program that isn't warm is slower there: what makes a server's next program (mostly serve.ray's work) took 2.2 s, and 1.2 in a process of its own. That isn't given to it.
+- And a big program that isn't warm is slower there: what makes a server's next program (mostly serve.ray's work) took 2.2 s, and 1.2 in a process of its own. One that isn't warm for it refuses it.
 - A lower budget before optimizing (`--wasm-tiering-budget`) made tests slower, optimizing everything at once (`--no-liftoff`) much slower. More room for new objects (`--min-semi-space-size=16`) saves 10 ms.
-- The copy ends with who asked for it: `F_SETOWN`, `F_SETSIG` and `O_ASYNC` on the connection. (SIGIO, the usual signal, is taken by Zig's `Io.Threaded`.)
+- The copy ends with who asked for it: `F_SETOWN`, `F_SETSIG` and `O_ASYNC` on the connection. (SIGIO, the usual signal, is taken by Zig's `Io.Threaded`. Zig 0.17.1's `std.c.F.SETOWN` is 9 on Linux, which is `F_GETOWN`:
+  until January 2027 a copy that didn't read its input went on after its asker was killed.)
 - A command with a journal isn't given to it: tests kill those with SIGKILL and start them again at once, and the copy would live a moment longer.
 - When raisin's own source or bin/raisin changes, it starts itself anew, still listening. The command that came then runs cold.
 
 `raisin watch` (host/zig/saves.zig) runs its commands by such a process. Each notes the files that it reads for the program in `$RAISIN_SEEN`, also those that aren't there. They are looked at every 50 ms. A small
-program runs 80 ms after it is saved. A server goes over to the new program in 1.3 s, 1.8 without a journal.
+program runs 80 ms after it is saved.
+
+### For servers (January 2027)
+
+What makes a server's next program took 1.3 s, nearly all of it V8 starting cold with serve/, journal/ and release/. So `raisin watch serve` has a process that stays which is warm for those too: before it listens, it takes
+system/served, a small program with forms and gRPC, through a dozen versions, without a server (`--serves=upgrades`), or serves each of them and asks for its pages, without a journal (`--serves=anew`).
+Until it is ready an edit is made in a process of its own, as before. ms from a save until the server has said that it goes on, or, without a journal, has answered (4 cores):
+
+| | cold | warm |
+| --- | --- | --- |
+| examples/order | 1,350 | 450 |
+| the exchange | BASEX | 1,090 |
+| examples/order, `--journal=none` | 1,900 | 230 |
+| the exchange, `--journal=none` | BASEXN | 780 |
+
+- It takes 17 s to be ready (12 without a journal), on one core, and then has some 700 MB, which its copies share.
+- With 5 versions an upgrade took 0.8 s, with 12 to 50 0.45 to 0.5: with few, each copy has V8 optimize the same functions again. More room for new objects gained 5%.
+- What it is warmed with matters: after a program with forms alone, the exchange (gRPC, a descriptor set) took 0.4 s longer.
+- Of the 450 ms, about 20 are until the edit is noticed, 20 waiting for an editor to write its other files, 15 starting the copy, 110 checking and compiling (the program, and what serve.ray derives from it), 60 what both versions define, 60 running the two
+  on the state. Reading what an old version defines again could be saved by keeping it with the release.
+- The server goes on once the switch is made (release/upgrade.ray says "done"): what a release says and writes down as it begins, 70 ms, comes after that. So every upgrade's pause is shorter, 0.1 s for examples/order, not 0.2. Not a native server's: it
+  becomes the new program, and says the rest itself.
+- A server that runs in a copy is told to end through its asker, which ends after it: the next one wants the same address.
 
 ## Quick native builds (December 2026)
 

@@ -6,7 +6,9 @@
 //! has the asker's directory, environment and standard input and output, and ends when the asker does. The tests run so
 //! (tests/stay.mjs), without knowing.
 //!
-//! An asker sends its three files, then a length and that many bytes: texts, each with a 0 after it (its own program, its directory, how
+//! `raisin watch serve` has one that is warm for a server's programs too (Serves).
+//!
+//! An asker sends its three files (and a fourth, by which a server is paused and stopped), then a length and that many bytes: texts, each with a 0 after it (its own program, its directory, how
 //! many arguments, those, the environment). The answer is one byte, the exit status; none at all if the copy was killed.
 const std = @import("std");
 const files = @import("files.zig");
@@ -210,15 +212,18 @@ pub const Warm = struct {
         const given = try at(a, "{s}/given", dir);
         try files.write(given, "fee : 1.5\n");
         const journal = try at(a, "--journal={s}/journal", dir);
+        const messages = try at(a, "--descriptor_set={s}/served.binpb", dir);
+        const pages = try at(a, "--templates={s}", dir);
+        const grpc = "--grpc=localhost:0"; // (nothing listens)
         const quiet = try Quiet.start(given, said);
         defer quiet.end();
         for (0..SERVED) |i| {
-            try files.write(file, try std.mem.replaceOwned(u8, a, program, "EDITION", try std.fmt.allocPrint(a, "{d}", .{i})));
+            try files.write(file, try std.mem.replaceOwned(u8, a, program, "qty > 100", try std.fmt.allocPrint(a, "qty > {d}", .{100 + i})));
             if (serves == .anew) {
-                if (try serve.warms(a, file, dir)) |why| return t.failed("raisin stay: {s} isn't served: {s}", .{ from, why });
+                if (try serve.warms(a, &.{ messages, pages, grpc }, file)) |why| return t.failed("raisin stay: {s} isn't served: {s}", .{ from, why });
                 continue;
             }
-            const args: []const [:0]const u8 = if (i == 0) &.{ journal, "--releases", try at(a, "--forms={s}", dir), file } else &.{ "serve", serve.MAKE, journal, try at(a, "--templates={s}", dir), file };
+            const args: []const [:0]const u8 = if (i == 0) &.{ journal, "--releases", messages, try at(a, "--forms={s}", dir), file } else &.{ "serve", serve.MAKE, journal, messages, pages, grpc, file };
             if (try command.run(args) != 0) return t.failed("raisin stay: {s} isn't served: {s}", .{ from, files.read(a, said) catch "" });
         }
     }
@@ -255,7 +260,7 @@ pub const Warm = struct {
 };
 
 const ROUNDS = 12; // (3 s; more gain nothing)
-const SERVED = 20; // (a third of a second each; with half of them, an upgrade takes 0.1 s longer)
+const SERVED = 12; // (1 s each, at first)
 
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     const serves: Serves = if (args.len > 1) Serves.of(args[0]) orelse .no else .no;
