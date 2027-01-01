@@ -6,22 +6,10 @@ without `| None`; and where the checker gives `Any`. What the checker does
 model is described in EXTENSIONS.md ("Fallible operations", "Input that
 doesn't fit"); this file lists only what it doesn't.
 
-**When a None appears.** Contagious None turns errors into None in two
-situations:
-
-- **Reactive programs**: on startup and while a line of input is
-  applied, *every* error becomes a None.
-- **Anywhere else**: in a non-reactive program (not compiled with
-  `--starlarkcompat`), only errors caused by a None, and Nones that are
-  passed along, are silent.
-
-An unhandled None (one that isn't explicit: EXTENSIONS.md, "Errors in a
-reactive program") that reaches a reactive definition makes the update
-fail, into `x_error`, or startup fail, so reactive variables stay as
-typed. The cases below are about the defs, locals and parameters that
-run along the way.
-
-**Too strict or too lax.** Each case says which way the checker is off:
+**We prefer too strict to too lax.** A checker that is too strict costs
+the programmer a `??`, a `cast()` or a declaration; one that is too lax
+lets a None or a failure through to run time. Each case says which way
+the checker is off:
 
 - **Too strict**: the value is never None (or the code can't fail),
   but the checker can't tell, so the programmer must say so, with a `??`
@@ -232,27 +220,22 @@ an order:
 
 ### 1.7 The None of an operation that gets into data unasked
 
-**Too lax**: the None stays in the data, and the update that reads it
-fails.
+**Too strict**: the None is in the data's type, so what reads it must
+handle it, and `x ?? 0` on its elements is refused.
 
-An operation's None needs a `?? None` to be put into data, but some defs put
-one there without it. The type of the data says so in each case
-(`list[int | None]`), so what reads it is checked:
+An operation's None needs a `?? None` to be put into data, and a def that
+puts one there is refused where it is called, except in these cases:
 
 - a def that is given structs with a None in a field inside a dict, a tuple or
-  another struct (one that is given such a struct itself, or a list of them, is
-  refused):
-
-  ```python
-  def plus(m): return [s.n + 1 for s in m.values()]
-  print(plus({1: struct(n = {"a": 1}.get("b") ?? None)}))   # [None]
-  ```
-
+  another struct (`[s.n + 1 for s in m.values()]`);
 - a def that is given a list with a None among its elements, and gives the
   elements to a function value or reads them in a nested def;
 - a def that calls itself (`--recursion`) with a None that it was given.
 
-The data is kept; what reads it is undone:
+The call is let through, but the data's type says that it may hold a None
+(`list[int | None]`), so what reads it is checked. The handling it needs is a
+test for None; `sum([x ?? 0 for x in after])` is refused ("expected int, got
+int | None"):
 
 ```python
 take a request
@@ -264,15 +247,16 @@ def plus(m): return [s.n + 1 for s in m.values()]
 an order:
     id id: request.id
     stock: STOCK.get(request.item) ?? None
-    after: plus({1: struct(n = stock)})     # list[int | None]
-    total: sum(after)
+    after: plus({1: struct(n = stock)})             # list[int | None]
+    total: sum([x for x in after if x is not None])   # int
 
 # in:  request : struct(id = 1, item = "ink")
-#      update not applied: order.total would be None (after a change of request)
-#      %order_error + struct(field = "total", id = 1, order_id = 1, trigger = "request", value = None)
+#      %order + struct(after = [None], id = 1, stock = None, total = 0)
 ```
 
-Without `total`, the request stands, and its member holds `after = [None]`.
+With `total: sum(after)` instead, the checker asks for nothing; `total` is
+`int | None`, and the update fails and is undone, as any reactive definition
+that gives None does.
 
 ---
 
