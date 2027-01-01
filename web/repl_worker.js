@@ -37,6 +37,7 @@
 // (Session.drawing; "": nothing), or what of the pointer on it it takes (Session.events):
 // {type: "click", x, y} is then answered as the line `click: struct(...)`,
 // and {type: "move", x, y}, which isn't shown, with {type: "moved"},
+// {type: "charts", charts} when the charts it gives change (Vega-Lite's specifications),
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
@@ -74,16 +75,21 @@ const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 let inRepo = null; // reads the repository's files (repo_reader.js), if a file is open
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
-let drawn = "", events = [];
+let drawn = "", charted = "[]", events = [];
 let deaf = false; // (a move was refused: no more of them until another input)
 function draw(moved = false) {
-  let svg = "", now = events;
+  let svg = "", charts = [], now = events;
   try {
-    svg = session?.drawing() ?? "";
+    if (session) ({ svg, charts } = session.drawn());
     if (!moved) now = session?.events() ?? [];
   } catch {}
   if (!moved) deaf = false;
   if (svg !== drawn || now.join() !== events.join()) post({ type: "draw", svg: (drawn = svg), events: (events = now) });
+  const text = JSON.stringify(charts);
+  if (text !== charted) {
+    charted = text;
+    post({ type: "charts", charts });
+  }
 }
 // (the journal is long after many moves: saved once they pause)
 let moving = false, saving = null;

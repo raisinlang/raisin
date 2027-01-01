@@ -4824,6 +4824,69 @@ draw the shapes that a program gives, with [ThorVG](https://www.thorvg.org):
   (@thorvg/webcanvas 1.1.4, MIT, as published on npm). Tests: tests/repl/drawing.mjs,
   web/github/test/browser_test.mjs.
 
+### Charts in the web REPL
+
+There too, a program may give charts, as [Vega-Altair](https://altair-viz.github.io)
+has them: data, a mark, and what of the data each channel shows.
+
+    sales = [
+        struct(region = "north", price = 3),
+        struct(region = "south", price = 5),
+        struct(region = "north", price = 4),
+    ]
+    give a chart:
+        data: sales
+        mark: "bar"
+        x: "region"
+        y: "sum(price)"
+
+- `data` is a list of structs. `title`, `width` and `height` are as Altair's
+  (`height` is 200 unless it says).
+- The marks: `arc`, `area`, `bar`, `boxplot`, `circle`, `errorband`, `errorbar`, `line`, `point`,
+  `rect`, `rule`, `square`, `text`, `tick`, `trail`.
+- The channels: `x`, `y`, `x2`, `y2`, `color`, `size`, `shape`, `opacity`, `theta`, `radius`,
+  `text`, `tooltip`, `detail`, `row`, `column`. Each is Altair's shorthand, a field of the data
+  with an aggregate (`mean(price)`, `count()`) and a type (`day:T`; `Q`, `N`, `O`), both
+  if wanted; numbers are `Q` otherwise, all else `N`. Or it is a block, for more than that:
+
+      prices = [3, 5, 4, 8, 4]
+      give a chart:
+          data: [struct(price = p) for p in prices]
+          mark: "bar"
+          x:
+              field: "price"
+              bin: True
+              title: "Price"
+          y: "count()"
+
+  with `field`, `aggregate`, `type`, `bin`, `stack`, `sort`, `timeUnit` and `title`.
+- All that is written out is checked: the fields of the chart and its channels, the
+  mark, the aggregates, and the fields of the data: "chart.y: the data has no field
+  'prise' (did you mean 'price'?)".
+- A chart of reactive variables is drawn again when they change, and `for` gives several,
+  as for the shapes above. A relation's members as data, here of the rows that events add:
+
+      take a sale
+      a row:
+          region: sale.region
+          price: sale.price
+      give chart:
+          data: [struct(region = r.region, price = r.price) for r in row]
+          mark: "bar"
+          x: "region"
+          y: "sum(price)"
+
+      #>>> sale: struct(region = "north", price = 3)
+      #>>> sale: struct(region = "south", price = 5)
+
+- No Python runs: the session makes Vega-Lite's specification, as Altair does.
+  VegaFusion, compiled to WebAssembly, computes the bins and aggregates, and Vega (JavaScript)
+  the picture. Where VegaFusion fails, Vega does both.
+- Code: typecheck/chart.ray (marks, channels, shorthand), `_check_chart` in
+  typecheck/gives.ray, session/chart.ray (the specification), web/charts.js,
+  web/vendor/vegafusion/host.js. web/build.mjs fetches the four packages from npm (19 MB, their
+  hashes checked). Tests: tests/repl/drawing.mjs, web/github/test/browser_test.mjs.
+
 ### How it is made
 
 All of it is Starlark, in `typecheck/`, compiled by

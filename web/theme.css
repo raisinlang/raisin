@@ -23,4 +23,9 @@ code { font: 13px ui-monospace, Menlo, Consolas, monospace; }
 /* the shapes that a program gives (web/drawing.js): on white, as SVG's default is black */
 .drawing { margin: 12px 16px 0; max-height: 45vh; overflow: auto; flex-shrink: 0; }
 .drawing canvas { display: block; background: #fff; border: 1px solid var(--line); border-radius: 6px; }
+/* the charts (web/charts.js), on white as well */
+.charts { margin: 12px 16px 0; max-height: 50vh; overflow: auto; flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 12px; }
+.charts[hidden] { display: none; }
+.charts > div { background: #fff; color: #000; border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+.term .charts { margin: 0 0 8px; max-height: none; }
 .term .drawing { margin: 0 0 8px; max-height: none; }

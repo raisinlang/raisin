@@ -364,12 +364,14 @@ def _revive(s):
     s["live"] = r.live
     return r.error
 
+_NOTHING = {"svg": "", "charts": []}
+
 def drawn(s):
-    """What the session's program gives to draw, an SVG document, or ""."""
+    """What the session's program gives to draw (program.ray's drawing)."""
     if not draws(s, s["history"]):
-        return ""
+        return _NOTHING
     _revive(s)
-    return drawing(s["live"][0], s["history"]) if s["live"] else ""
+    return drawing(s["live"][0], s["history"]) if s["live"] else _NOTHING
 
 def events(s):
     """What of the pointer on the drawing the session takes: "click", "move"."""
