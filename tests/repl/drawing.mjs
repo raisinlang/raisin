@@ -175,6 +175,13 @@ uncharted("sum", "summ", /:5:5: error: chart\.y: there is no aggregate 'summ'/);
 uncharted("v:O", "v:Z", /:7:9: error: chart\.color\.field: there is no type 'Z'/);
 uncharted("bin", "binn", /:8:9: error: chart\.color\.binn isn't read: .*'bin'/);
 uncharted("data: sales", "data: 3", /:2:5: error: chart\.data is int, and a chart's is a list of structs/);
+// those of CHARTS.md
+for (const [, code] of readFileSync(new URL("../../CHARTS.md", import.meta.url), "utf8").matchAll(/```raisin\n([^]*?)```/g)) {
+  const c = start();
+  assert.doesNotMatch(type(c, code.replace(/^#>>> /gm, "") + "\n"), /error/i, code);
+  if (code.includes("take a click")) c.point("click", 30, 40);
+  assert.ok(c.drawn().charts.length > 0 && c.drawn().charts.every((x) => x.data.values.length > 0), code);
+}
 // completion
 assert.deepEqual(start().complete("give a ci").items.map((i) => i.name), ["circle"]);
 assert.deepEqual(start().complete("take a cl").items.map((i) => i.name), ["click"]);

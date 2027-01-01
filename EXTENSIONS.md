@@ -4828,6 +4828,7 @@ draw the shapes that a program gives, with [ThorVG](https://www.thorvg.org):
 
 There too, a program may give charts, as [Vega-Altair](https://altair-viz.github.io)
 has them: data, a mark, and what of the data each channel shows.
+[CHARTS.md](CHARTS.md) has some to play with.
 
     sales = [
         struct(region = "north", price = 3),
