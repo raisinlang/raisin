@@ -90,7 +90,11 @@ fn ends(_: c.SIG) callconv(.c) void {
 /// Has the one that stays do it: the exit status. null: do it here.
 pub fn ask(a: Allocator, args: []const [:0]const u8) ?i32 {
     if (!able or !suits(args)) return null;
-    const path = files.env("RAISIN_STAY") orelse return null;
+    return askAt(a, files.env("RAISIN_STAY") orelse return null, args);
+}
+
+/// ... the one at path (or quick.zig's, which is asked the same).
+pub fn askAt(a: Allocator, path: []const u8, args: []const [:0]const u8) ?i32 {
     if (files.env("RAISIN_ROOT") != null or files.env("RAISIN_V8") != null) return null;
     const fd = @import("web.zig").reach(path) orelse return null;
     defer _ = c.close(fd);
@@ -122,14 +126,14 @@ pub fn ask(a: Allocator, args: []const [:0]const u8) ?i32 {
     return 137;
 }
 
-const TAKEN = 1;
-const Control = extern struct {
+pub const TAKEN = 1;
+pub const Control = extern struct {
     len: usize = size(4),
     level: c_int = c.SOL.SOCKET,
     type: c_int = 1, // (SCM_RIGHTS)
     fds: [4]c.fd_t,
 
-    fn size(n: usize) usize {
+    pub fn size(n: usize) usize {
         return 16 + n * @sizeOf(c.fd_t);
     }
 };
@@ -147,7 +151,7 @@ fn request(a: Allocator, args: []const [:0]const u8) ![]const u8 {
     return out.items;
 }
 
-fn whole(fd: c.fd_t, to: []u8) bool {
+pub fn whole(fd: c.fd_t, to: []u8) bool {
     var n: usize = 0;
     while (n < to.len) {
         const got = c.read(fd, to[n..].ptr, to.len - n);
@@ -308,7 +312,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     }
 }
 
-fn listen(path: []const u8) !c.fd_t {
+pub fn listen(path: []const u8) !c.fd_t {
     if (files.env(FD)) |x| return std.fmt.parseInt(c.fd_t, x, 10);
     var at: c.sockaddr.un = .{ .path = @splat(0) };
     if (path.len >= at.path.len) return error.NameTooLong;

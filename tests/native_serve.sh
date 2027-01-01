@@ -3,7 +3,8 @@
 # server first (raisin build --serve; without optimization, which takes longer):
 #   RAISIN_SERVE=tests/native_serve.sh tests/serve.sh
 # With NATIVE_KEEP=DIR, a program built before, with the same name and text (not what it loads),
-# templates and options, isn't built again.
+# templates and options, isn't built again. (Nor with other spaces between them: a program that is built again by
+# raisin build --quick isn't the same file, and a server that starts with another file makes a release of it.)
 root=$(cd "$(dirname "$0")/.." && pwd)
 build= file= templates= journal=
 for x in "$@"; do
@@ -22,7 +23,7 @@ done
 [ -n "$templates" ] || templates=$(dirname "$file")
 export OPT="${OPT:-Debug}" PARTS="${PARTS:-1}"
 keep=${NATIVE_KEEP:-$(mktemp -d "${TMPDIR:-/tmp}/native.XXXXXX")}
-kept=$keep/$({ echo "serve $build ${file##*/}" | sed 's/--templates=[^ ]*//'; cat "$file"; find "$templates" -maxdepth 1 \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -exec cat {} +; } | cksum | tr -d ' ')
+kept=$keep/$({ echo "serve $build ${file##*/}" | sed 's/ --templates=[^ ]*//'; cat "$file"; find "$templates" -maxdepth 1 \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -exec cat {} +; } | cksum | tr -d ' ')
 # (one at a time, as each takes much memory)
 exec 9> "${NATIVE_KEEP:-$keep}/lock"
 flock 9

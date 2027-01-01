@@ -909,7 +909,9 @@ def _quick_source(m):
         out.append("const %s = @extern(*const *%s, .{ .name = \"q g %s\" });\n" % (zname, _zt(t), gname))
         globals_[gname] = (zname + ".*.*", t)
     for g in m["globals"]:
-        globals_[g["name"]] = (named("g_", g["name"]), g["type"])
+        zname = named("g_", g["name"])
+        # (what is another for each run of the unit is in one place, vars, which the host swaps: native/common.zig's Unit)
+        globals_[g["name"]] = ("vars." + zname if g["mutable"] and not g["once"] else zname, g["type"])
     data = {}
     for i, (dname, bytes) in enumerate(m["data"]):
         data[dname] = "d%d" % i
@@ -919,6 +921,7 @@ def _quick_source(m):
             out.append("pub const %s = %s;\n" % (_word(cname), _string(bytes)))
     z = {"funcs": funcs, "globals": globals_, "data": data, "unit": "main", "quick": True}
     inits = [[]]
+    fields = []
     for g in m["globals"]:
         name, _ = globals_[g["name"]]
         init = instructions(g["init"])
@@ -930,7 +933,11 @@ def _quick_source(m):
                 inits.append([])
             inits[-1].extend(init)
             inits[-1].append(("global.set", g["name"], "", 0, _NONNULL, _NONNULL))
-        out.append("var %s: %s = %s;\n" % (name, _zt(g["type"]), start))
+        if name.startswith("vars."):
+            fields.append("    %s: %s = %s,\n" % (name[len("vars."):], _zt(g["type"]), start))
+        else:
+            out.append("var %s: %s = %s;\n" % (name, _zt(g["type"]), start))
+    out.append("pub var vars: extern struct {\n" + "".join(fields) + "} = .{};\n")
     for i, code in enumerate(inits):
         out.append(_function(z, lay, "init%d" % i, [], [], [], code, False, -1))
     frames = []

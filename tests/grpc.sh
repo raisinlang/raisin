@@ -28,9 +28,10 @@ $serve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localho
 caller=$!
 # (and wait for them to end: the next run listens on the same ports)
 trap 'kill $prices $shop $caller 2> /dev/null; wait $prices $shop $caller 2> /dev/null' EXIT
+# (all three: a native server may be built after the others, tests/native_quick.sh)
 up=0
 for _ in $(seq 150); do
-  curl -s -o /dev/null $u/ && { up=1; break; }
+  curl -s -o /dev/null $u/ && grep -q '^raisin[a-z]*: grpc://' out/grpc_prices.log && grep -q '^raisin[a-z]*: grpc://' out/grpc_shop.log && { up=1; break; }
   sleep 0.2
 done
 if [ $up = 0 ]; then

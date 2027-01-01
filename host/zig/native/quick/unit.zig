@@ -9,7 +9,8 @@ pub const std_options: @import("std").Options = .{ .signal_stack_size = null };
 fn init() callconv(.c) void {
     prog.init();
 }
-var none: [1]u8 = .{0};
+// (what is another for each run, which the host swaps when a unit runs twice at once: lib/zig.ray's vars)
+const vars: [*]u8 = @ptrCast(&prog.vars);
 
 export const raisin_unit_main: common.Unit = .{
     .init = &init,
@@ -25,6 +26,6 @@ export const raisin_unit_main: common.Unit = .{
     .marks = @ptrCast(@alignCast(&prog.frames)),
     .marks_end = @ptrCast(@alignCast(&prog.frames)),
     .frames = prog.frames.len,
-    .vars = &none,
-    .vars_end = &none,
+    .vars = vars,
+    .vars_end = vars + @sizeOf(@TypeOf(prog.vars)),
 };

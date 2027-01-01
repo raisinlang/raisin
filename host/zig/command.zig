@@ -326,7 +326,7 @@ pub fn run(args: []const [:0]const u8) !i32 {
         var shared = Shared{ .tools = .{ .a = a } };
         return runIn(a, &shared, args);
     }
-    if (args.len > 1 and eql(u8, args[0], "build") and eql(u8, args[1], "--quick")) return @import("quick.zig").run(a);
+    if (args.len > 1 and eql(u8, args[0], "build") and eql(u8, args[1], "--quick")) return @import("quick.zig").run(a, args[2..]);
     if (args.len > 0 and eql(u8, args[0], "build")) return build(a, args[1..]);
     if (args.len > 0 and eql(u8, args[0], "repl") or args.len == 0 and std.c.isatty(0) != 0) return @import("repl.zig").run(a, args[@min(args.len, 1)..]);
     if (args.len > 0 and eql(u8, args[0], "check")) return @import("typecheck.zig").run(a, args[1..]);
