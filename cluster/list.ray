@@ -75,9 +75,17 @@ def _halved(state, reports, d, lost):
             return _undivided(state, d, why)
         # (from here on it can't be called off: so its copies are to be there)
         there = len([s for s in state["servers"] if not s["leaving"] and s["address"] not in lost])
-        if what == "level" and not d["going"] and _is_quiet(state, reports, k) and len(g["copies"]) >= min(there, copies_wanted(state)) and _is_quiet(state, reports, d["of"] - 1):
+        if what == "level" and not d["going"] and _is_there(state, reports, k) and len(g["copies"]) >= min(there, copies_wanted(state)) and _is_there(state, reports, d["of"] - 1):
             return _with_division(state, dict(d, going = True))
     return None
+
+def _is_there(state, reports, k):
+    """Has a group its copies where they are to be, all of them there? Of the new half: have all of them caught up? (Which of them run
+    the program needn't be settled: on a busy server the one that is to run it may not catch up while events come, and then the one that
+    is only to keep the journal runs it too.)"""
+    g = state["groups"][k]
+    has = _of(reports, k)
+    return has[:1] == g["copies"][:1] and sorted(has) == sorted(g["copies"]) and not [s for s in g["copies"] if s not in reports]
 
 def copies_wanted(state):
     return max(1, min(len([s for s in state["servers"] if not s["leaving"]]), state["backups"] + 1))

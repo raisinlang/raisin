@@ -27,6 +27,8 @@ const HOLDING = 2000; // ms: how long a request waits for one that leads
 const ALONE = 2_500; // ms: until a server that is the only one that its file names begins by itself, though the file has a secret
 const READY = 5000; // ms: ... until another copy, that is to lead, has nearly all
 const NEXT = 10; // entries: a program that lacks no more than these may lead. Requests wait while it does them, on a busy machine 20 ms each
+const IN_STEP = 10; // the watch's rounds (100 ms): a program that has what was agreed this long ago is said to have nearly all. One on a busy machine is given
+// what came in a batch, while more comes: it may never lack as few as NEXT, and yet keep up
 const LEAP = 1 << 20; // terms, by which one that --failover has lead goes on (cluster/raft.ray)
 const EVERY = 1000; // backups: more than there are servers
 pub const REPLACE_AFTER = 300_000; // ms
@@ -1036,6 +1038,8 @@ pub const Cluster = struct {
     refresh_at: i64 = 0, // when it may get the journal's files again (the program's thread's)
     guest: std.atomic.Value(bool) = .init(false), // has it no copy (yet)?
     seeds: []const []const u8 = &.{}, // whom a guest asks
+    agreed_was: [IN_STEP]u64 = @splat(std.math.maxInt(u64)), // what was agreed in the watch's last rounds, the oldest at agreed_at (its thread's)
+    agreed_at: usize = 0,
     told_ready: [2]u64 = .{ 0, 0 }, // the term in which it said that its program is there, and how many plans there had been (its thread's)
     told: std.atomic.Value(bool) = .init(false), // that it may have been removed?
     gone: std.atomic.Value(bool) = .init(false), // is it none of the servers any more?
@@ -1644,7 +1648,11 @@ pub const Cluster = struct {
     fn tellsReady(k: *Cluster, now: Copies.Now) void {
         if (k.o.every) return;
         if (!k.runs.load(.acquire)) k.told_ready = .{ 0, 0 };
-        if (!k.runs.load(.acquire) or now.leader.len == 0 or std.meta.eql(k.told_ready, .{ now.term, now.plans }) or k.given.load(.acquire) + NEXT < now.agreed) return;
+        const was = k.agreed_was[k.agreed_at];
+        k.agreed_was[k.agreed_at] = now.agreed;
+        k.agreed_at = (k.agreed_at + 1) % IN_STEP;
+        const given = k.given.load(.acquire);
+        if (!k.runs.load(.acquire) or now.leader.len == 0 or std.meta.eql(k.told_ready, .{ now.term, now.plans }) or given + NEXT < now.agreed and given < was) return;
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const x = question(&k.pool, arena.allocator(), addressOf(now.leader), k.key, .{ .op = .ready, .name = k.name }) catch return;
