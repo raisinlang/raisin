@@ -70,3 +70,14 @@ print(f(d.get(2)))
 print(fs["double"](None))
 print(s.f(d.get(2)))
 print(inc(d.get(2)) ?? 0)
+
+# a struct, or a dict used as a record, with a None in a field
+def plus(s): return [s.n + 1, s.k + 1]
+def plus_entry(m): return [m["x"] + 1]
+def passes(s): return plus(s)
+rec = struct(n = d.get(2) ?? None, k = 1, other = d.get(2) ?? None)
+entry = {"x": d.get(2) ?? None, "y": 2}
+print(plus(rec))
+print(passes(rec))
+print(plus(struct(n = None, k = 1)))
+print(plus_entry(entry))
