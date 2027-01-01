@@ -431,7 +431,7 @@ def new_fc(name, fscope, has_env):
         "ntemp": 0,
         "scopes": [],  # active comprehension scopes, innermost last
         "loops": 0,
-        "iters": [],  # loop_setup infos of the enclosing for loops (for return)
+        "iters": [],  # loop_setup infos of the enclosing for loops and comprehensions (for return, and ext/none.ray)
         "depth": False,  # counts itself in call_depth (see gen_function)
     }
 
@@ -654,7 +654,7 @@ def gen(mc, fc, e):
     if type(code) != "NoneType":
         return code
     if k == "int":
-        return vi(e["val"])
+        return vi(cast(e["val"], int))
     if k == "string":
         return S(m, e["val"])
     if k == "bytes":
@@ -1644,7 +1644,7 @@ def as_i64(mc, fc, e, posn, param):
     if e["kind"] == "int" and _small_int(e["val"]):
         return i64(e["val"])
     if e["kind"] == "unop" and e["op"] == "-" and e["x"]["kind"] == "int" and _small_int(e["x"]["val"]):
-        return i64(-e["x"]["val"])
+        return i64(-cast(e["x"]["val"], int))
     return callbi(mc, posn, "range", "rt_range_arg", gen(mc, fc, e), i32(param))
 
 def loop_code(info, assign_code, body_code):
@@ -1711,7 +1711,10 @@ def gen_clauses(mc, fc, e, i, res):
         if type(w) != "NoneType" and w[0] == "scope_u":
             e["scope"]["wasm"][n] = ("scope", w[1])
     assign_code = gen_assign(mc, fc, c["target"], info["elem"], c["pos"])
-    return loop_code(info, assign_code, gen_clauses(mc, fc, e, i + 1, res))
+    fc["iters"].append(info)
+    rest = gen_clauses(mc, fc, e, i + 1, res)
+    fc["iters"].pop()
+    return loop_code(info, assign_code, rest)
 
 # ---------------------------------------------------------------- statements
 

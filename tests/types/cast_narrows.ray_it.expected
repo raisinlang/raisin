@@ -17,8 +17,9 @@ t2: struct[id: int, text: str]
 a: int
 b: tuple[int, int]
 c: int
-d: list[Any | None] | None
+d: list[Any | None]
 e: str
+f: int
 word_error: list[struct[id: int, word_id: int | None, trigger: str, field: str, value: None]]
 line_error: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
 t1_error: list[struct[id: int, t1_id: int | None, trigger: str, field: str, value: None]]

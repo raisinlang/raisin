@@ -42,3 +42,10 @@ def add(n):
 
 def handled(v): return add(v)
 x = handled(d.get(2))           # (an operation's None, kept in a global)
+
+# an Any may be None, as far as is known
+def entries(text):
+    o = cast(unrepr(text), dict)
+    a = double(o["n"])
+    b = size(o["l"])
+    return a, b

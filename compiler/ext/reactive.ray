@@ -895,10 +895,10 @@ def _clause_in_context(c):
     k = _text(c["kind"])
     if _is(k, "for"):
         it = _sub(c["iter"])
-        c["iter"] = _prelude_call("_r_iter", [_in_context(it)], it["pos"])
+        c["iter"] = _prelude_call("_r_iter", [_in_context(it)], cast(it["pos"], tuple))
     elif _is(k, "if"):
         t = _sub(c["test"])
-        c["test"] = _prelude_call("_r_truth", [_in_context(t)], t["pos"])
+        c["test"] = _prelude_call("_r_truth", [_in_context(t)], cast(t["pos"], tuple))
     else:
         fail("reactive: a comprehension clause that is neither for nor if: " + k)
 
@@ -1884,9 +1884,9 @@ def _froms_in(cx, x, rel, events):
         return
     if t != "dict":
         return
-    posn = x.get("pos") ?? None
     given = from_parts(x) if is_from(x) else None
     if type(given) != "NoneType":
+        posn = cast(x["pos"], tuple)
         a, b = given
         ours = type(rel) != "NoneType" and _name_of(a) == rel
         y = _name_of(b)
@@ -1906,9 +1906,10 @@ def _froms_in(cx, x, rel, events):
         return
     if type(rel) != "NoneType" and type(events) == "NoneType" and _kind(x) == "binop" and (_is(x["op"], "is") or _is(x["op"], "is not")) and \
        _name_of(x["x"]) == rel and _name_of(x["y"]) == "None":
-        new = _prelude_call("_r_making", [_name(STATE, posn)], posn)
+        at = cast(x["pos"], tuple)
+        new = _prelude_call("_r_making", [_name(STATE, at)], at)
         if _is(x["op"], "is not"):
-            new = {"kind": "unop", "op": "not", "x": new, "pos": posn}
+            new = {"kind": "unop", "op": "not", "x": new, "pos": at}
         x.clear()
         x.update(new)
         return
@@ -2070,8 +2071,8 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             any_self = True
             _in_context(v)
         if _flag(v, "block"):
-            p = v["pos"]
-            prev = _prelude_call("_r_sub", [_prelude_call("_r_rel_self", [_name(VALUES, p), _name(STATE, p), _str(name, p)], p), _str(f, p)], p)
+            at = cast(v["pos"], tuple)
+            prev = _prelude_call("_r_sub", [_prelude_call("_r_rel_self", [_name(VALUES, at), _name(STATE, at), _str(name, at)], at), _str(f, at)], at)
             _partial(v, name, True, prev, f)
             _no_del(v, main, "a nested block")
         fdeps = [d for d in fdeps if d != name]

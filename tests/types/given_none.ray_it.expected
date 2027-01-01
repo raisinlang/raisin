@@ -27,3 +27,10 @@ def guarded[T: Iterable[U], U](l: T) -> int
 def sizes[X: Sized & Iterable[T], T](l: X) -> list[int]:
     n: int
     _: T
+def counted[T](x: T) -> list[int]
+def counted_or[T](x: T) -> list[int]
+def boxed[T: (int, float)](n: T) -> list[T]
+def entries(text: str) -> list[Any]:
+    o: dict[Any | None, Any | None]
+    n: Any | None
+    a: list[Any]

@@ -146,7 +146,8 @@ def _telling(f):
                 if first is not None:
                     first()
                 state.pop("telling")
-                tell_all(server)
+                if server is not None:
+                    tell_all(server)
 
             state["later"], state["telling"] = later, True
         return out

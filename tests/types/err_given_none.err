@@ -55,4 +55,16 @@ tests/types/err_given_none.ray:26:28: note: here
 tests/types/err_given_none.ray:44:14: error: the value of global 'x' may be None (it is int | None) from an operation on a value that may be None, or one that may fail: give a default (x ?? default), or end it with ?? None to let it be None
    44 | x = handled(d.get(2))           # (an operation's None, kept in a global)
       |              ^
-10 type errors in tests/types/err_given_none.ray
+tests/types/err_given_none.ray:49:17: error: argument 'n' of double(): the value may be None (it is Any), and double() stores what an operation on it gives, or gives it to an option: give a value that isn't None (x ?? default, or cast(x, int) if it never is)
+   49 |     a = double(o["n"])
+      |                 ^
+tests/types/err_given_none.ray:22:23: note: here
+   22 | def double(n): return [n * 2]
+      |                       ^
+tests/types/err_given_none.ray:50:15: error: argument 'l' of size(): the value may be None (it is Any), and a statement of size() needs one that isn't: give a default for the call (size(...) ?? default), or a value that isn't None (x ?? default, or cast(x, int) if it never is)
+   50 |     b = size(o["l"])
+      |               ^
+tests/types/err_given_none.ray:9:14: note: here
+    9 |     for _ in l:
+      |              ^
+12 type errors in tests/types/err_given_none.ray

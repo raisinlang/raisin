@@ -1,0 +1,5 @@
+# status: 1
+# A None is of none of cast's types (but cast(x, t) ?? None keeps it:
+# cast.ray).
+v = unrepr("[None]")
+print(cast(cast(v, list)[0], int))

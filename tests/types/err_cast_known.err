@@ -46,13 +46,10 @@ tests/types/err_cast_known.ray:35:10: error: this cast isn't needed: the value i
 tests/types/err_cast_known.ray:36:10: error: this cast isn't needed: the value is known to be an int already (its type is int)
    36 | k = cast(1, int)
       |          ^
-tests/types/err_cast_known.ray:39:18: error: this cast does nothing: the value's type is int | None, and a cast keeps a None: replace the None (x ?? default), or test for it (x is not None)
-   39 | l = cast({"a": 1}.get("a"), int)
-      |                  ^
-tests/types/err_cast_known.ray:40:10: error: this cast does nothing: the value's type is None, and a cast keeps a None: replace the None (x ?? default), or test for it (x is not None)
-   40 | m = cast(None, str)
+tests/types/err_cast_known.ray:39:10: error: this cast can't succeed: the value's type is None, which is never a str
+   39 | l = cast(None, str)
       |          ^
-tests/types/err_cast_known.ray:43:10: error: a cast only narrows a type, and float says less than int: convert the value with float(x)
-   43 | n = cast(3, float)
+tests/types/err_cast_known.ray:42:10: error: a cast only narrows a type, and float says less than int: convert the value with float(x)
+   42 | n = cast(3, float)
       |          ^
-19 type errors in tests/types/err_cast_known.ray
+18 type errors in tests/types/err_cast_known.ray

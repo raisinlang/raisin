@@ -7,7 +7,7 @@ def total(text: str) -> int:
     n: int
     x: Any | None
 def name(text: str) -> str:
-    s: Any | None
+    s: Any
 def known[T](xs: T) -> tuple[Any | None, ...]
 n: int
 who: str
