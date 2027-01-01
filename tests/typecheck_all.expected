@@ -1353,7 +1353,7 @@ tests/types/err_forgotten_loaded.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 11 type errors
 tests/types/err_give.ray: 25 type errors
-tests/types/err_given_none.ray: 24 type errors
+tests/types/err_given_none.ray: 29 type errors
 tests/types/err_grpc.ray: 12 type errors
 tests/types/err_grpc_effects.ray: 6 type errors
 tests/types/err_infinity.ray: 22 type errors

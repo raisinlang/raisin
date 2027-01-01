@@ -81,3 +81,20 @@ print(plus(rec))
 print(passes(rec))
 print(plus(struct(n = None, k = 1)))
 print(plus_entry(entry))
+
+# a list of such structs
+def pluses(l): return [s.n + 1 for s in l]
+def looped(l):
+    out = []
+    for s in sorted(l, key = lambda s: s.k):
+        out.append(s.n + 1)
+    return out
+def first_of(l): return [l[0].n + 1]
+def each_of(l): return [plus(s) for s in l]
+def rest(l): return pluses(l[1:])
+recs = [rec]
+print(pluses(recs))
+print(looped(recs))
+print(first_of(recs))
+print(each_of(recs))
+print(rest(recs))
