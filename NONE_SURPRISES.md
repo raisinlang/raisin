@@ -21,16 +21,32 @@ fail, into `x_error`, or startup fail, so reactive variables stay as
 typed. The cases below are about the defs, locals and parameters that
 run along the way.
 
+**Too strict or too lax.** Each case says which way the checker is off:
+
+- **a) Too strict**: the value is never None (or the code can't fail),
+  but the checker can't tell, so the programmer must say so, with a `??`
+  default, a `cast()`, or a declaration in a `.ray_t` file. The example
+  shows that extra handling.
+- **b) Too lax**: the checker gives a type without `| None`, or lets an
+  operation through, where at run time there may be a None or a failure.
+  Nothing asks for handling, so expect it: in an update the None
+  reaches a reactive definition, and the update fails and is undone (the
+  relation gets no member, `x_error` gets one, and `transaction.errors`
+  says why: EXTENSIONS.md, "Transactions"). The example shows such a
+  transaction, a request that is rolled back.
+
 Every case was seen in a run: the types are the checker's output
-(`bin/raisin --recursion typecheck/main.ray -- --print`), and the None is
-what `bin/raisin` printed, with an update on stdin where the case
-says "update".
+(`bin/raisin check --print prog.ray`), and the rest is what `printf '...'
+| bin/raisin --changes prog.ray` printed, for the lines of standard
+input after `# in:`.
 
 ---
 
 ## 1. In the checker
 
 ### 1.1 `Hashable` and declared open structs (update)
+
+**b) Too lax**: a value that isn't hashable is let through as a key.
 
 A struct used as a dict key or set element must be hashable, and so must
 the fields its row variable (`**R`) turns out to stand for. The checker
@@ -42,15 +58,27 @@ in one of those fields isn't seen:
 
 ```python
 # keyed.ray_t:  def keyed[T: Hashable, **R](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
+take a request
+
 def keyed(s):
     return {s: s.a}
 
-bad = keyed(struct(a = 1, b = [2]))   # in an update: "unhashable type: list" -> None
+an order:
+    id id: request.id
+    qty: request.qty
+    by_qty: keyed(struct(a = request.qty, sizes = [request.qty]))   # dict[struct[a: Data, sizes: list[Data]], Data]
+
+# in:  request : struct(id = 1, qty = 2)
+#      Error: unhashable type: list
+#      %order_error + struct(field = "by_qty", id = 1, order_id = 1, trigger = "request", value = None)
 ```
 
-Without the declaration, that call is a type error.
+The request is undone: order and request get no member. Without the
+declaration, that call is a type error.
 
 ### 1.2 A name bound by several defs (update)
+
+**b) Too lax**: a def that may fail is typed as if it couldn't.
 
 A def redefined (`--globalreassign`, the REPL) has one function type for
 all its definitions, compared exactly. Its defs don't get the marks that
@@ -59,16 +87,32 @@ an item assignment that may fail), since a fixed version (`-> int`) would
 then not match a failing one (`-> int | None`):
 
 ```python
+take a request
+
 def f(c):
     return 2
 
-def f(c):                  # f: (c: bool) -> int
+def f(c):                  # f: (c: Data) -> int
     if c:
         y = 1
-    return y               # f(False) in an update  ->  None
+    return y
+
+an order:
+    id id: request.id
+    rush: request.rush
+    n: f(request.rush)     # int
+
+# run with --globalreassign
+# in:  request : struct(id = 1, rush = True)
+#      %order + struct(id = 1, n = 1, rush = True)
+# in:  request : struct(id = 2, rush = False)
+#      Error: local variable y referenced before assignment
+#      %order_error + struct(field = "n", id = 1, order_id = 2, trigger = "request", value = None)
 ```
 
 ### 1.3 Numbers too large for a float (update)
+
+**b) Too lax**, on purpose: the conversion is typed as if it couldn't fail.
 
 `float(n)`, and `n` in arithmetic with floats (`n * 0.5`), fail for an int
 beyond about 1.8e308: "int too large to convert to float". The checker
@@ -79,7 +123,24 @@ types them as `float`. So does a result that is too large (`1e308 * 10`,
 A protobuf field of type `double` that holds an infinity or NaN also reads as
 None, and its type is `float`.
 
+```python
+take a request
+
+an order:
+    id id: request.id
+    shares: request.shares
+    half: shares * 0.5          # float
+
+# in:  request : struct(id = 1, shares = 10)
+#      %order + struct(half = 5.0, id = 1, shares = 10)
+# in:  request : struct(id = 2, shares = 1000...0)    (a 1 and 310 zeros)
+#      Error: int too large to convert to float
+#      %order_error + struct(field = "half", id = 1, order_id = 2, trigger = "request", value = None)
+```
+
 ### 1.4 A statement that calls a function value, or stores in what is looped over (update)
+
+**b) Too lax**: the def around the call is typed as if it couldn't fail.
 
 A call alone on a line that fails makes the def around it give None
 (EXTENSIONS.md, "Failed statements"). The checker sees that for a def
@@ -88,12 +149,23 @@ function that returns nothing may fail. Nor does it see a method such as
 `.append` failing on a list that is being looped over:
 
 ```python
+take a request
+
 def check(n):
     if n > 100: fail("too big")
 
 def each(xs, f):           # -> int
     for x in xs: f(x)
-    return len(xs)         # each([500], check) in an update  ->  None
+    return len(xs)
+
+an order:
+    id id: request.id
+    qty: cast(request.qty, int)
+    lines: each([qty], check)     # int
+
+# in:  request : struct(id = 1, qty = 500)
+#      Error in fail: fail: too big
+#      %order_error + struct(field = "lines", id = 1, order_id = 1, trigger = "request", value = None)
 ```
 
 A function value that returns something is fine: `each([500], price)` is
@@ -101,7 +173,7 @@ A function value that returns something is fine: `each([500], price)` is
 
 ### 1.5 Other operations that fail on some values (update)
 
-Each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
+**b) Too lax**: each is typed as if it couldn't fail (`(1 // n) ?? 0` needs its default; these
 don't ask for one):
 
 - `time.parse_time`, `time.parse_duration`, `.in_location` and `time.time`'s
@@ -113,18 +185,55 @@ don't ask for one):
 - An int beyond 64 bits as a count, an index of a slice, or the end of a
   `range`, and a string or list repeated so often that it doesn't fit.
 
+```python
+take a request
+
+def side(a):
+    f = math.sqrt          # def side[X: (int, float)](a: X) -> float
+    return f(a)            # math.sqrt(a) here would make it -> float | None
+
+an order:
+    id id: request.id
+    area: cast(request.area, float)
+    width: side(area)
+
+# in:  request : struct(id = 1, area = -1.0)
+#      Error in sqrt: not a finite number
+#      %order_error + struct(field = "width", id = 1, order_id = 1, trigger = "request", value = None)
+```
+
 ### 1.6 Text made of a field or an element of an unknown type
+
+**b) Too lax**, but nothing fails: the text is "None", not a None.
 
 `str(v)` is `str | None` where `v` may be None, and a def that returns the text
 of a parameter passes that on to its callers. The text of anything else whose
 type the def doesn't know is taken to be a `str`:
 
+`str(None)` is the text "None", so where the checker would have asked
+for the default that says how a None is shown (`str(x ?? "-")`), the
+text "None" is shown instead, and nothing is undone:
+
 ```python
+take a request
+
+LIMITS = {"pen": 5}
+
 def limit(o): return str(o.limit)      # -> str
-print(limit(struct(limit = {}.get("a") ?? None)))   # None
+
+an order:
+    id id: request.id
+    cap: LIMITS.get(request.item) ?? None
+    shown: "limit " + limit(struct(limit = cap))
+
+# in:  request : struct(id = 1, item = "ink")
+#      %order + struct(cap = None, id = 1, shown = "limit None")
 ```
 
 ### 1.7 The None of an operation that gets into data unasked
+
+**b) Too lax**: the None stays in the data, and the update that reads it
+fails.
 
 An operation's None needs a `?? None` to be put into data, but some defs put
 one there without it. The type of the data says so in each case
@@ -143,11 +252,35 @@ one there without it. The type of the data says so in each case
   elements to a function value or reads them in a nested def;
 - a def that calls itself (`--recursion`) with a None that it was given.
 
+The data is kept; what reads it is undone:
+
+```python
+take a request
+
+STOCK = {"pen": 5}
+
+def plus(m): return [s.n + 1 for s in m.values()]
+
+an order:
+    id id: request.id
+    stock: STOCK.get(request.item) ?? None
+    after: plus({1: struct(n = stock)})     # list[int | None]
+    total: sum(after)
+
+# in:  request : struct(id = 1, item = "ink")
+#      update not applied: order.total would be None (after a change of request)
+#      %order_error + struct(field = "total", id = 1, order_id = 1, trigger = "request", value = None)
+```
+
+Without `total`, the request stands, and its member holds `after = [None]`.
+
 ---
 
 ## 2. In reactive programs
 
 ### 2.1 Input checked against a value that says little (update)
+
+**b) Too lax**: input of the wrong type is taken.
 
 A value from standard input must be of the type of the value it replaces
 (EXTENSIONS.md, "Input that doesn't fit"). Where that value says nothing,
@@ -157,43 +290,95 @@ wrong type then makes what definitions and the defs they call do with it
 fail, which gives None:
 
 ```python
+take xs : [1]              # xs: list[int]
+
 def inc(v):                # def inc[T: (int, float)](v: T) -> T
     return v + 1
 
-xs : [1]                   # xs: list[int]
 incs : [inc(x) for x in xs]
+total : sum(incs)          # int
+
+# in:  xs : []
+#      %xs = []
+# in:  xs : ["a"]
+#      Error: unknown binary op: string + int
+#      %total_error + struct(field = "", id = 1, total_id = None, trigger = "incs", value = None)
+# in:  xs : [2]
+#      %xs = [2]
 ```
 
 On standard input, `xs : []` is accepted (a list), and then so is `xs :
-["a"]`: the empty list it replaces says nothing of the elements. `xs`, a
-`list[int]`, now holds a string, and `inc` (`-> int` here) gives None:
-incs is `[None]` (`%incs = [None]`, in the change feed). And the string is what the next value is
-checked against: `xs : [2]` is then rejected ("xs[0] should be a
-string, not an int like 2").
+["a"]`: the empty list it replaces says nothing of the elements. `inc`
+(`-> int` here) gives None for the string, and `total` fails, so that
+update is undone: xs stays `[]`, and `xs : [2]` is then accepted. Without
+`total`, it stands: `xs`, a `list[int]`, holds a string, incs is
+`[None]`, and the string is what the next value is checked against:
+`xs : [2]` is then rejected ("xs[0] should be a string, not an int like
+2").
 
 ### 2.2 Fields that only functions read (update)
+
+**b) Too lax**: a member without the field is taken.
 
 A member of an implicit relation must have the fields that the relations'
 definitions read (except before `??`). A field that only a function reads,
 given the members, may be missing, and reading it gives None:
 
 ```python
+take a req on held id
+
 def plus(rs):
     return [r.other + 1 for r in rs]
 
 an order:
     qty: req.qty
 
-plus_one : plus([r for r in req])   # req : struct(id = 1, qty = 2)  ->  %plus_one = [None]
+plus_one : plus([r for r in req])
+total : sum(plus_one)
+
+# in:  req : struct(id = 1, qty = 2, other = 5)
+#      %plus_one = [6]
+# in:  req : struct(id = 2, qty = 2)
+#      Error: struct has no .other attribute
+#      %total_error + struct(field = "", id = 1, total_id = None, trigger = "plus_one", value = None)
 ```
+
+Without `total`, the second req stands, and plus_one is `[6, None]`.
 
 ---
 
 ## 3. Where the checker gives `Any`
 
+**a) Too strict** about None, and **b) too lax** about the rest of the
+type.
+
 With contagious None, every `Any` the checker infers is `Any | None`, and
-treated as possibly None. These are the places
-it infers one:
+treated as possibly None, though most never are. So where its None would
+stop a def or get into data, the program must say what it is, with a
+`cast()` (or a `??` default, or a `.ray_t` declaration with a real type):
+
+```python
+take a request
+
+def size(o):
+    if o.qty > 10:
+        return "big"
+    return "small"
+
+an order:
+    id id: request.id
+    qty: cast(request.qty, int)
+    kind: size(struct(**{"qty": qty}))
+    # error: argument 'o' of size(): expected struct[qty: _, ...], got Any | None
+    # the handling it needs, though struct() is never None:
+    #   kind: size(cast(struct(**{"qty": qty}), struct))
+```
+
+What the cast says is only that it is a struct: its fields are still
+`Any`, so a `qty` that is text (`{"qty": str(qty)}`) passes the checker,
+and the update fails on `o.qty > 10`, as in 1.1.
+
+These are the places it infers one:
 
 | where | code |
 | --- | --- |
@@ -209,6 +394,27 @@ it infers one:
 
 An `Any` written in a `.ray_t` file (`dict[str, Any]`, and a bare `list`,
 `dict` or `tuple`) means a value that isn't None; `Any | None` one that
-may be. Either opts the value out of checking: it may be of any type at
-run time, and an operation it doesn't support fails, which in an update
-gives None where the checker gives a type without `| None`.
+may be. Either opts the value out of checking (**b) too lax**): it may be
+of any type at run time, and an operation it doesn't support fails, which
+in an update gives None where the checker gives a type without `| None`:
+
+```python
+# o.ray_t:  SIZES: dict[str, Any]
+take a request
+
+SIZES = {"pen": 12, "ink": "a lot"}
+
+def size(o):
+    if o.qty > 10:
+        return "big"
+    return "small"
+
+an order:
+    id id: request.id
+    item: cast(request.item, str)
+    kind: size(struct(qty = SIZES.get(item, 0)))     # str
+
+# in:  request : struct(id = 1, item = "ink")
+#      Error: if: the condition is None
+#      %order_error + struct(field = "kind", id = 1, order_id = 1, trigger = "request", value = None)
+```
