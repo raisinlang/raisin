@@ -2734,6 +2734,39 @@ Backups, readers and groups in native servers (design/native.md, "Native servers
   that it was first told of.
 - Disk: tests/groups_upgrade.mjs writes 5 GB of releases.
 
+## Collections while a native server waits (January 2027)
+
+Issue 359. `node tools/exchange_times.mjs --native=PROGRAM`, the exchange built with `bin/raisin build --serve`, against `bin/raisin serve`, with a journal, on 4 cores
+that the client shares. ms for an order that rests / one that trades, 2,000 of each, one right after another:
+
+| | 500 in the book: V8 | native | 40,000 in the book: V8 | native |
+| --- | --- | --- | --- | --- |
+| median | 2.08 / 3.16 | 1.74 / 2.72 | 8.5 / 15.7 | 5.1 / 10.0 |
+| 99% | 4.0 / 4.9 | 3.3 / 4.2 | 12.5 / 22.1 | 9.4 / 16.7 |
+| 99.9% | 8.1 / 13.1 | 17.0 / 20.5 | 20.7 / 35.4 | 16.3 / 125 |
+| longest | 11.3 / 22.1 | 20.9 / 24.8 | 21.9 / 73 | 19.2 / 154 |
+
+- With 40,000 in the book each order takes longer, in V8 too, and the book takes 4 minutes to fill. 400,000 would take hours, and wasn't measured.
+- `RAISIN_GC_LOG=FILE` has a native program write a line for each collection (host/zig/native/whippet.c). With 500 in the book: 86 of new objects (1 ms), 31 that
+  move objects together (6 ms, up to 19 with 55 MB kept), one of all. With 40,000: 45 ms, up to 90, with 275 MB kept. Of such a 19 ms, 18.5 are marking and moving
+  what is kept, 0.5 the roots with the stack, 0.3 the end. Some take 2 to 5 ms more at their start, to sweep what was left to sweep.
+- So moving less at a time wouldn't help much: Whippet already moves only the blocks with the fewest kept objects, as many as there is room for (nofl-space.h), and
+  marks all that is kept each time. What would shorten them is marking while the program runs.
+
+Now a native server that has had nothing to do for 5 ms (`RAISIN_GC_IDLE=MS`; 0: not) collects, if the next collection would be one of all or one that moves objects, or half
+the room for new objects is taken (host/zig/native/collector.c, which is Whippet's mmc.c with that). It doesn't once less than 1 MB was allocated since the last, and checks once
+each time it waits. The same, with so many ms between an order's answer and the next one (99.9%, two runs of native, one of V8; of 40,000, 1,000 of each, so that the longest):
+
+| | V8 | native | native, collecting while it waits |
+| --- | --- | --- | --- |
+| 500 in the book, 20 ms apart | 9.5 / 15.1 | 16.9 to 23.5 / 21.4 to 26.8 | 10.7 to 11.8 / 10.8 to 17.3 |
+| the same, 50 ms apart | 11.9 / 13.8 | 17.0 to 17.9 / 9.0 to 14.2 | 7.1 to 8.0 / 10.6 to 35.0 |
+| 40,000 in the book, 50 ms apart | 33.6 / 47.5 | 52 / 104 | 15.6 / 39.4 |
+
+- Medians, with 500: 2.5 to 2.9 / 3.7 to 4.2 before, 2.6 to 2.9 / 3.8 to 5.2 with it, V8 3.4 to 3.8 / 5.8 to 6.0; with 40,000: 9.4 / 13.1, 8.0 / 13.0, V8 17.3 / 22.4.
+- The longest still varies from run to run, in V8 too (up to 35 ms with 500): an order may come while it collects, and the journal is on a disk.
+- It helps only a server that waits now and then: one that is busy all the time collects as before, and so did these while the book was filled.
+
 ## VegaFusion for charts: tried and removed (January 2027)
 
 VegaFusion's WebAssembly (vegafusion-wasm 2.0.3) computed the bins and sums of charts, before

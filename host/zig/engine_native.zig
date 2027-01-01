@@ -18,7 +18,8 @@ const Host = host.Host(Program);
 /// on is a fault.)
 pub const STACK = 512 << 20;
 
-extern fn raisin_gc_init(stack: usize, options: ?[*:0]const u8, types: [*]const common.Type) void;
+extern fn raisin_gc_init(stack: usize, options: ?[*:0]const u8, types: [*]const common.Type, log: ?[*:0]const u8) void;
+extern fn raisin_gc_idle(mut: [*]usize) c_int;
 
 /// What ended a call of a program's, and is on its way to who made it.
 const Passing = union(enum) {
@@ -84,10 +85,17 @@ pub fn start() !void {
     base = try .of(unitOf("base").?);
     common.raisin_mem_len = base.unit.memory;
     const options = files.env("RAISIN_GC") orelse "heap-size-policy=growable";
-    raisin_gc_init(bottom, try gpa.dupeSentinel(u8, options, 0), base.unit.types.?);
+    const log: ?[*:0]const u8 = if (files.env("RAISIN_GC_LOG")) |f| try gpa.dupeSentinel(u8, f, 0) else null; // (native/whippet.c)
+    raisin_gc_init(bottom, try gpa.dupeSentinel(u8, options, 0), base.unit.types.?, log);
     mine = true;
     base.init();
     try faults();
+}
+
+/// By the thread that runs programs, while it waits for work: collects now, if the next collection
+/// would take long, or is near (native/collector.c). Did it?
+pub fn idle() bool {
+    return raisin_gc_idle(common.raisin_mut) != 0;
 }
 
 /// Is this the thread that runs programs?

@@ -65,6 +65,12 @@ has "1 refused, and stays so" check
 has "0 different, 0 extra, 0 missing" check
 has "Check passed." check
 sums | cmp -s - before || bad "a check changed something"
+# a check of a program that runs reads what was sent after the events: for more of them, by then
+cp j whole.txt; : > j
+back =check > out.txt || bad "the check of a program that goes on fails"
+has "2 events since then" "going on"
+hasnt "Pay_call 5" "going on"
+cp whole.txt j
 back > out.txt || bad "the rollback fails"
 has "Rolled back: release 3" rollback
 has "new.txt, which only release 2 wrote, stays" rollback
