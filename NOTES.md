@@ -2729,8 +2729,9 @@ builds quick (ms, the best of three, 4 cores):
 | `print(1)` | | 8 / 8 |
 
 About 8 ms of each native one is its start, which one that stays wouldn't have. So the checker would be a third faster, and the translator about as fast as in V8. That isn't worth a
-native program that stays, kept and built again (over a minute) whenever the compiler changes. And V8 is needed anyway: the compiler compiles itself from compiler/stored.wasm,
-serve.ray makes a server's program in it, and browsers run the compiler. So they stay in V8.
+native program that stays, kept and built again (over a minute) whenever the compiler changes. So they stay in V8, which also runs serve.ray's making of a server's program,
+and the compiler made from compiler/stored.wasm. (A start without V8 is possible: starlark-go runs the compiler's sources, as `node tools/stored_compiler.mjs --check` does, and
+could run compiler/native.ray on them for a native compiler. That wasn't tried.)
 
 Where Zig's time goes (`RAISIN_ZIG_TIMES=1 bin/raisin build --quick`, Zig's own account, ms): for c04_pump.ray (1.4 MB of Zig) built again unchanged, 9 to read the file and 36 to
 make its first form (AstGen), of 57; another program after it, 181: 133 of it analysis (Sema), 52 code, 33 linking. So it is most of all the code that there is, whatever its shape:

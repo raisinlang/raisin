@@ -20,8 +20,8 @@ flowchart TB
   code is translated from it. There is one compiler, and one runtime (lib/runtime.ray).
 - **V8 stays, for programs that aren't built yet.** An optimized native build takes 5 to 10 seconds, and V8 runs a program at once. Quick
   builds (below) can take its place in tests. Raisin's compiler, translator and checker still run in V8: built natively (`bin/raisin build --recursion
-  --starlarkcompat compiler/native.ray`, and typecheck/main.ray), they are only about as fast as in V8 that stays (NOTES.md, "Without V8"), and the compiler that
-  compiles itself (compiler/stored.wasm) and serve.ray's making of a server's program need V8 anyway.
+  --starlarkcompat compiler/native.ray`, and typecheck/main.ray), they are only about as fast as in V8 that stays (NOTES.md, "Without V8"). serve.ray's making of a
+  server's program needs V8 too.
 - **Node is gone too.** JavaScript stays where it runs in a browser (web/, host/*.mjs), and scripts that
   test and build the site are still run by Node (tests/, tools/, web/build.mjs).
 - **Go is gone.** The compiler is kept compiled (compiler/stored.wasm), as OCaml keeps its own, and compiles itself from there. It is still plain Starlark but for
