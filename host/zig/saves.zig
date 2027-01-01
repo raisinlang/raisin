@@ -25,7 +25,7 @@ const USAGE =
     \\       raisin watch serve [the options of raisin serve] <program.ray>
     \\
 ;
-const EVERY = 50; // ms, that files are looked at
+const EVERY = 20; // ms, that files are looked at
 
 var stopped: std.atomic.Value(bool) = .init(false);
 
@@ -67,7 +67,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     try w.start();
     var keeper: ?Child = null;
     if (stays) {
-        keeper = try std.process.spawn(files.io, .{ .argv = if (w.serves) &.{ w.own, stay.STAY, stay.SERVES, socket } else &.{ w.own, stay.STAY, socket }, .stdin = .ignore });
+        keeper = try std.process.spawn(files.io, .{ .argv = if (w.serves) &.{ w.own, stay.STAY, (if (w.journal.len > 0) stay.Serves.upgrades else stay.Serves.anew).option(), socket } else &.{ w.own, stay.STAY, socket }, .stdin = .ignore });
     }
     defer if (keeper) |*k| k.kill(files.io);
     defer w.stop();

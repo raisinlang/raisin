@@ -38,7 +38,7 @@ load("again.ray", "dump", "end_state", "lines_before", "lines_from", "ran_whole"
 load("compare.ray", "compare")
 load("file.ray", "definitions_in", "definitions_of", "located", "names_of")
 load("program.ray", "program")
-load("record.ray", "announce", "begin", "new_record", "switch_to")
+load("record.ray", "announce", "begin", "is_native", "new_record", "switch_to")
 
 _HELD_BACK = 100  # lines: few enough to be left for the pause
 
@@ -85,6 +85,7 @@ def _upgrade_of(run, cur):
         # the new program's: the state's hash, what it wrote (path -> hash) and
         # read, as run_apart's, None until it ran; and how much of the journal it had
         "next": "", "writes": {}, "reads": None, "upto": 0,
+        "before": None,  # the release that the switch took the place of, if that isn't announced yet (_announce)
     }
     if same:
         up["how"] = "go on"
@@ -232,10 +233,16 @@ def _finish(up, into = None):
         if there and (have ?? "") != key:
             writes.append((p, key))
     rel, why = switch_to(path, cur, new_record(run, reads, []) | {"upgraded": True}, str_of(run["bytes"]), segment, up["next"], up["state"], writes, write = into is None)
-    announce(path, run, cur, rel)
+    up["before"] = cur
     if why is not None:
         say("Files not written: " + why)
     return rel
+
+def _announce(up, rel, path):
+    """What a release says and writes as it begins, which the program needn't
+    wait for."""
+    if up["before"] is not None:
+        announce(path, up["run"], up["before"], rel)
 
 def _settle(up, rel):
     """What a start would do of itself. What fails now costs its start a
@@ -325,6 +332,9 @@ def upgrade(run, checking, into):
     why = _alone(path, switch) if into is None else test_catch(switch)
     if why is not None:
         fail(why.removeprefix("fail: "))
+    if into is None and not is_native(run):  # (a native one becomes the new program, and says the rest itself)
+        tell_server("done")
+    _announce(up, done, into ?? path)
     _tell(up)
     say("Upgraded: release %d takes the place of release %d.%s" % (int_of(done["number"]), n, "" if is_sharded(cur) else " --rollback goes back to it."))
 
@@ -358,6 +368,7 @@ def at_start(run, cur):
         _step(up)
         _check(up)
         rel = _finish(up)
+        _announce(up, rel, path)
         _tell(up)
         n = int_of(cur["number"])
         say("Release %d goes on from %s.%s" % (int_of(rel["number"]), "the state of release %d" % n if up["how"] == "carry" else "all the events",

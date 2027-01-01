@@ -303,6 +303,7 @@ pub const Switch = struct {
     done: std.Io.Event = .unset,
     status: i32 = 0,
     stopped: bool = false,
+    switched: bool = false, // and the process goes on: it has more to write and to say, which needs nobody to wait
     gone: std.atomic.Value(bool) = .init(false),
 
     fn run(s: *Switch) !i32 {
@@ -336,14 +337,20 @@ pub const Switch = struct {
             s.server.pause(s.server, s);
             s.done.waitUncancelable(files.io);
             s.server.waits(s.server, false);
-            tell(a, s.to, "The server goes on; it was paused for {d:.1} s.\n", .{since(s.held_at.?)});
+            const paused = since(s.held_at.?);
+            if (s.switched) {
+                const was = s.status;
+                s.finish();
+                s.status = @max(s.status, was);
+            }
+            tell(a, s.to, "The server goes on; it was paused for {d:.1} s.\n", .{paused});
         }
         s.gone.store(true, .release);
         if (watching) |t| t.join();
         return s.status;
     }
 
-    /// Where the program doesn't run: until the process has made the switch.
+    /// Where the program doesn't run: until the process has made the switch (it says "done", or ends).
     /// error: there is nothing to serve any more.
     pub fn held(s: *Switch) !void {
         defer s.done.set(files.io);
@@ -361,8 +368,12 @@ pub const Switch = struct {
                 }
             }
             files.put(s.answers, "\n");
+            if (s.stopped and eql(u8, what, "done")) {
+                s.switched = true;
+                break;
+            }
         }
-        s.finish();
+        if (!s.switched) s.finish();
         if (!s.stopped) return;
         s.server.again(s.server, s.a, s, s.status == 0) catch |e| {
             tell(s.a, s.to, "raisin: {s}\n", .{if (e == error.Failed) s.server.why else files.why(e)});

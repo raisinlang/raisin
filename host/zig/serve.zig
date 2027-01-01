@@ -309,6 +309,15 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
     };
 }
 
+/// A server without a journal, from its start to its end, with a few pages asked for, all in this thread: for a process that stays to be
+/// warm for that (stay.zig). What went wrong, or null.
+pub fn warms(a: Allocator, program: []const u8, templates: []const u8) !?[]const u8 {
+    const s = try gpa.create(Serve);
+    s.* = .{ .a = a, .o = .{ .program = program, .templates = templates }, .shared = undefined };
+    s.warm(a) catch |e| return s.reason(e);
+    return null;
+}
+
 /// What a native server is served from: a part of its own file. null: this isn't one.
 pub fn siteOf(a: Allocator, o: *Options) !?*const sites.Site {
     if (!native) return null;
@@ -1177,7 +1186,7 @@ pub const Serve = struct {
             break :blk null;
         };
         if (o.on) |on| if (on.to) |fd| live.toldBy(a, fd, on.held_at, on.status);
-        s.shared.tools.rests();
+        if (command.warm == null) s.shared.tools.rests(); // (else they are another process's too)
         files.unread();
         const status = @max(s.work(), @intFromBool(s.is_full));
         if (s.ledger) |l| l.close() else s.meter.say();
@@ -1545,6 +1554,23 @@ pub const Serve = struct {
         var it = std.mem.tokenizeScalar(u8, s.o.related, ',');
         while (it.next()) |x| if (eql(u8, x, method)) return 1;
         return 0;
+    }
+
+    fn warm(s: *Serve, a: Allocator) !void {
+        s.shared = try .init(a);
+        try s.o.run.append(a, try with(a, "--forms=", s.o.templates));
+        try s.check("not serving");
+        s.signer = try .init(a, "", &s.why);
+        try s.startRay();
+        try s.begin(try s.prepare(.given));
+        defer s.end();
+        for ([_]web.Request{
+            .{ .method = "GET", .path = "/", .query = "", .headers = &.{}, .body = "" },
+            .{ .method = "POST", .path = "/order_request", .query = "next=/", .headers = &.{.{ .name = "Content-Type", .value = "application/x-www-form-urlencoded" }}, .body = "symbol=A&qty=3&price=1.5" },
+            .{ .method = "GET", .path = "/edit", .query = "order=1", .headers = &.{}, .body = "" },
+        }) |r| {
+            _ = try s.call("handle", .{try pageRequest(a, &r, false, "")});
+        }
     }
 
     // How busy the program is: it was given that, which took so many ns.

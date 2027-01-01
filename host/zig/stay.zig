@@ -24,7 +24,20 @@ const starts = std.mem.startsWith;
 /// (Elsewhere, V8's code doesn't live through a fork, or that isn't tried.)
 pub const able = @import("builtin").os.tag == .linux;
 pub const STAY = "stay";
-pub const SERVES = "--serves";
+/// For `raisin watch serve`: warm for that too.
+pub const Serves = enum {
+    no,
+    upgrades, // what makes a server's next program
+    anew, // a server that keeps nothing, and so is started again
+
+    pub fn option(x: Serves) [:0]const u8 {
+        return if (x == .upgrades) "--serves=upgrades" else "--serves=anew";
+    }
+    fn of(text: []const u8) ?Serves {
+        for ([_]Serves{ .upgrades, .anew }) |x| if (eql(u8, text, x.option())) return x;
+        return null;
+    }
+};
 const FD = "RAISIN_STAY_FD"; // for itself, when it starts anew
 
 /// What V8 needs to be copied: no threads but the one that runs programs. (And with more room for new objects from the
@@ -34,10 +47,10 @@ pub const FLAGS = "--single-threaded --min-semi-space-size=16";
 // ---- who asks
 
 // Not what stays itself, asks the user, or has a journal (whose keeper has threads, and may be killed and started again at once).
-// What makes a server's next program is for one that stays for that (Warm.serves).
+// What makes a server's next program, and a server without a journal, is for one that stays for that (Warm.serves).
 fn suits(args: []const [:0]const u8) bool {
     if (args.len == 0) return false;
-    if (makes(args)) return true;
+    if (makes(args) or isServer(args)) return true;
     for ([_][]const u8{ "repl", "serve", STAY, "watch" }) |x| if (eql(u8, args[0], x)) return false;
     if (starts(u8, args[0], "--%")) return false; // (one of its own: question.zig, called.zig)
     if (args.len > 1 and eql(u8, args[1], "--quick")) return false;
@@ -50,6 +63,26 @@ fn suits(args: []const [:0]const u8) bool {
 
 fn makes(args: []const [:0]const u8) bool {
     return args.len > 1 and eql(u8, args[0], "serve") and starts(u8, args[1], serve.MAKE);
+}
+
+// A server that keeps nothing, and is all there is of it: what `raisin watch serve --journal=none` starts anew for each change.
+fn isServer(args: []const [:0]const u8) bool {
+    if (args.len < 2 or !eql(u8, args[0], "serve")) return false;
+    var nothing = false;
+    for (args[1..]) |x| {
+        if (!starts(u8, x, "--")) continue;
+        if (eql(u8, x, "--journal=none")) nothing = true;
+        for ([_][]const u8{ "--journal=none", "--addr=", "--templates=", "--descriptor_set=", "--grpc", "--mode=", "--secret=", "--now=", "--proxy", "--calls", "--globalreassign", "--starlarkcompat" }) |y| {
+            if (starts(u8, x, y)) break;
+        } else return false;
+    }
+    return nothing;
+}
+
+var asked_at: c.fd_t = -1;
+
+fn ends(_: c.SIG) callconv(.c) void {
+    _ = c.shutdown(asked_at, c.SHUT.WR);
 }
 
 /// Has the one that stays do it: the exit status. null: do it here.
@@ -76,6 +109,12 @@ pub fn ask(a: Allocator, args: []const [:0]const u8) ?i32 {
     var answer: [2]u8 = undefined;
     if (!whole(fd, answer[0..1])) return null; // (it didn't take it)
     if (answer[0] != TAKEN) return null;
+    if (isServer(args)) {
+        // (a server answers what came before it ends, and another may want its address then: this process ends when it has)
+        asked_at = fd;
+        const on = c.Sigaction{ .handler = .{ .handler = ends }, .mask = std.posix.sigemptyset(), .flags = std.posix.SA.RESTART };
+        for ([_]c.SIG{ .TERM, .INT, .HUP }) |s| _ = c.sigaction(s, &on, null);
+    }
     if (whole(fd, answer[1..])) return answer[1];
     files.put(2, "raisin: killed\n");
     return 137;
@@ -122,12 +161,12 @@ fn whole(fd: c.fd_t, to: []u8) bool {
 /// The compiler and the checker, loaded and warm.
 pub const Warm = struct {
     tools: *Tools,
-    serves: bool, // also what makes a server's next program?
+    serves: Serves,
     of: []const files.Stamp, // what they were made of
 
-    pub fn init(t: *Tools, serves: bool) !Warm {
+    pub fn init(t: *Tools, serves: Serves) !Warm {
         const a = t.a;
-        const of = try t.madeOf(serves);
+        const of = try t.madeOf(serves != .no);
         // V8 first compiles each function quickly, and well once it has run for long. What it did here, a copy needn't:
         // with fewer rounds, each copy would have to do the slow part again.
         const file = try std.fmt.allocPrint(a, "{s}/system/warm.ray", .{t.root});
@@ -136,14 +175,14 @@ pub const Warm = struct {
             if (said.status != .fine) return t.failed("{s}", .{said.text});
             _ = try t.runHere(try t.makeWith(null, file, &.{}, "main"));
         }
-        if (serves) try warmUpgrades(t);
+        if (serves != .no) try warmServer(t, serves);
         t.engine.tidies();
         return .{ .tools = t, .serves = serves, .of = of };
     }
 
     // system/served, a small server's program, is upgraded from one version to the next, without a server: what would pause and stop that
-    // is told that it did.
-    fn warmUpgrades(t: *Tools) !void {
+    // is told that it did. Or each version is served, without anybody else to ask for its pages.
+    fn warmServer(t: *Tools, serves: Serves) !void {
         const a = t.a;
         t.kept = try a.create(std.meta.Child(std.meta.Child(@TypeOf(t.kept))));
         t.kept.?.* = .empty;
@@ -175,6 +214,10 @@ pub const Warm = struct {
         defer quiet.end();
         for (0..SERVED) |i| {
             try files.write(file, try std.mem.replaceOwned(u8, a, program, "EDITION", try std.fmt.allocPrint(a, "{d}", .{i})));
+            if (serves == .anew) {
+                if (try serve.warms(a, file, dir)) |why| return t.failed("raisin stay: {s} isn't served: {s}", .{ from, why });
+                continue;
+            }
             const args: []const [:0]const u8 = if (i == 0) &.{ journal, "--releases", try at(a, "--forms={s}", dir), file } else &.{ "serve", serve.MAKE, journal, try at(a, "--templates={s}", dir), file };
             if (try command.run(args) != 0) return t.failed("raisin stay: {s} isn't served: {s}", .{ from, files.read(a, said) catch "" });
         }
@@ -212,17 +255,17 @@ pub const Warm = struct {
 };
 
 const ROUNDS = 12; // (3 s; more gain nothing)
-const SERVED = 12;
+const SERVED = 20; // (a third of a second each; with half of them, an upgrade takes 0.1 s longer)
 
 pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
-    const serves = args.len > 1 and eql(u8, args[0], SERVES);
-    if (!able or args.len != @as(usize, if (serves) 2 else 1)) {
-        files.put(2, if (able) "usage: raisin stay [--serves] SOCKET\n" else "raisin: stay is for Linux\n");
+    const serves: Serves = if (args.len > 1) Serves.of(args[0]) orelse .no else .no;
+    if (!able or args.len != @as(usize, if (serves == .no) 1 else 2)) {
+        files.put(2, if (able) "usage: raisin stay [--serves=upgrades|anew] SOCKET\n" else "raisin: stay is for Linux\n");
         return 2;
     }
     const path = args[args.len - 1];
     // (to be warm for a server's programs takes longer: until then, whoever asks does it itself)
-    var fd: c.fd_t = if (serves) -1 else try listen(path);
+    var fd: c.fd_t = if (serves != .no) -1 else try listen(path);
     const own = try std.process.executablePathAlloc(files.io, a);
     const was = files.Stamp.of(own);
     var t = Tools{ .a = a, .root = try command.root(a), .engine = engine.Engine.init() };
@@ -231,7 +274,7 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         files.put(2, t.why);
         return 1;
     };
-    if (serves) fd = try listen(path);
+    if (serves != .no) fd = try listen(path);
     try copied(a);
     // (nobody waits for the copies)
     const none = c.Sigaction{ .handler = .{ .handler = c.SIG.IGN }, .mask = std.posix.sigemptyset(), .flags = 0 };
@@ -246,8 +289,8 @@ pub fn run(a: Allocator, args: []const [:0]const u8) !i32 {
         if (!warm.current() or files.Stamp.of(own).ms == null or files.Stamp.of(own).ms.? != was.ms.?) {
             // (raisin itself has changed. This one isn't answered, and does it itself)
             _ = c.close(from);
-            if (serves) _ = c.close(fd);
-            again(a, own, args, if (serves) null else fd);
+            if (serves != .no) _ = c.close(fd);
+            again(a, own, args, if (serves != .no) null else fd);
         }
         const pid = c.fork();
         if (pid == 0) {
@@ -315,7 +358,7 @@ fn copy(warm: *Warm, own: []const u8, from: c.fd_t) i32 {
     return status;
 }
 
-fn take(a: Allocator, own: []const u8, from: c.fd_t, serves: bool) ![]const [:0]const u8 {
+fn take(a: Allocator, own: []const u8, from: c.fd_t, serves: Serves) ![]const [:0]const u8 {
     var n: usize = 0;
     var v = [1]std.posix.iovec{.{ .base = @ptrCast(&n), .len = @sizeOf(usize) }};
     var control: Control = .{ .fds = @splat(-1) };
@@ -329,7 +372,7 @@ fn take(a: Allocator, own: []const u8, from: c.fd_t, serves: bool) ![]const [:0]
     if (c.chdir(@ptrCast(dir.ptr)) != 0) return error.FileNotFound;
     const args = try a.alloc([:0]const u8, try std.fmt.parseInt(usize, each.next() orelse return error.Closed, 10));
     for (args) |*x| x.* = @ptrCast(each.next() orelse return error.Closed);
-    if (makes(args) and !(serves and control.fds[3] >= 0)) return error.Another; // (not warm for it)
+    if (if (makes(args)) serves != .upgrades or control.fds[3] < 0 else isServer(args) and serves != .anew) return error.Another; // (not warm for it)
     var env: std.ArrayList(?[*:0]u8) = .empty;
     while (each.next()) |x| if (x.len > 0) try env.append(a, @ptrCast(@constCast(x.ptr)));
     const all = try env.toOwnedSliceSentinel(a, null);
@@ -352,8 +395,9 @@ fn take(a: Allocator, own: []const u8, from: c.fd_t, serves: bool) ![]const [:0]
     // When the asker is gone, this process gets a signal that ends it. (Not the usual one, SIGIO, which Zig's Io takes)
     const linux = std.os.linux;
     const SETSIG = 10;
+    const SETOWN = 8; // (Zig's c.F.SETOWN is another, which asks who it is)
     _ = c.fcntl(from, SETSIG, @as(c_int, @intFromEnum(c.SIG.TERM)));
-    _ = c.fcntl(from, c.F.SETOWN, c.getpid());
+    _ = c.fcntl(from, SETOWN, c.getpid());
     const flags = c.fcntl(from, c.F.GETFL, @as(c_int, 0));
     _ = c.fcntl(from, c.F.SETFL, flags | @as(c_int, @bitCast(linux.O{ .ASYNC = true })));
     _ = c.fcntl(from, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
