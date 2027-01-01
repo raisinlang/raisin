@@ -6224,6 +6224,8 @@ def infer_call(st, fc, e, lifted, outer):
             st["own_none_at"][_at_key(fc["mod"]["path"], e)] = True
     if st["contagious"] and f["kind"] == "name" and _given_none(st, fc, f["id"], args, outer):
         maybe = True
+    if st["contagious"] and not _followed(st, fc, f, ft, of):
+        _value_given_none(st, fc, f, ft, args)
     t = apply(st, fc, ft, args, pos, _callee_name(f))
     for v, deep in marked:
         r = resolve(v)
@@ -6369,6 +6371,7 @@ def _given_none(st, fc, name, args, outer):
         kind_of = lambda d, e: _kind_at(st, _str(st["given_defs"][d]["scope"]["mod"]["path"]), e),
         takes = lambda d, p: _takes_a_none(st, st["given_defs"][d], p),
         method = lambda m: m in st["owners"],
+        module = MODULE,
         mutators = MUTATORS,
         stored_args = STORED_ARGS,
         options = OPTIONS,
@@ -6405,6 +6408,18 @@ def _given_none(st, fc, name, args, outer):
                 continue  # (it handles them)
         g = given(cx, d, p, ELEMS if inside else RAW)
         what = "argument '" + p + "' of " + name + "()"
+        by_value = g["hidden"]
+        nested = g["nested"]
+        if inside:
+            pass  # (elements that may be None: they were said to be, `?? None`)
+        elif type(by_value) != "NoneType":
+            path, at = by_value
+            _not_followed(st, fc, a, _str(what), name + "() gives it to a function that is a value", anything, [{"file": path, "pos": at, "msg": "here"}])
+            continue
+        elif type(nested) != "NoneType":
+            path, at = nested
+            _not_followed(st, fc, a, _str(what), name + "() reads it in a nested function", anything, [{"file": path, "pos": at, "msg": "here"}])
+            continue
         if g["unknown"]:
             continue
         if fc["reactive"] and outer != "absorb" and type(g["data"]) == "NoneType":
@@ -6437,6 +6452,49 @@ def _given_none(st, fc, name, args, outer):
         if type(stops) != "NoneType" or g["ret"] != 0:
             maybe = True
     return maybe
+
+def _followed(st, fc, f, ft, of):
+    """Is what f (of type ft), which is called, does with a None known: is it a
+    def by its name, or a builtin (also a method of a value of type `of`)?"""
+    if f["kind"] == "dot":
+        return of != "" or _calls_builtin(fc, f, ft)
+    return _calls_builtin(fc, f, ft) or f["kind"] == "name" and (f["id"].startswith("%") or type(_def_called(fc, f["id"])) != "NoneType")
+
+def _not_followed(st, fc, a, what, why, anything, notes):
+    """Report argument a (what), which may be None, of a function in which a
+    None isn't followed. It then loses its None."""
+    t = a["type"]
+    how = "(x ?? default" + (", or cast(x, int) if it never is" if anything else "") + ")"
+    report(st, _ctx(fc, a["pos"], what), what + ": the value may be None (it is " + show(t) + "), and " + why + ", where a None isn't followed: give a value that isn't None " + how, notes)
+    a["type"] = maybe_none(st, t) ?? _fresh(st, fc)
+
+def _value_given_none(st, fc, f, ft, args):
+    """With contagious None, a call of f (of type ft), a function that is a
+    value, not a def by its name: what it does with a None isn't known, so
+    an argument may be None only if the parameter's type says so."""
+    h = head(st, ft)
+    if is_con(h, "Any"):
+        return  # (what it gives is an Any too, which says nothing of a None)
+    i = 0
+    for a in args:
+        if a["star"] != "":
+            continue
+        pt = None
+        if h["kind"] == "tfn":
+            n = 0
+            for p in h["params"]:
+                if p["star"] == "" and (n == i if type(a["name"]) == "NoneType" else type(p["name"]) == "string" and p["name"] == a["name"]):
+                    pt = p["type"]
+                n += 1
+        if type(a["name"]) == "NoneType":
+            i += 1
+        s = _fresh(st, fc) if _is_none(a["x"]) else maybe_none(st, a["type"])
+        if type(s) == "NoneType" or is_fam(resolve(s)):
+            continue
+        if type(pt) != "NoneType" and (type(maybe_none(st, pt)) != "NoneType" or maybe_any(st, resolve(pt))):
+            continue
+        what = "argument " + (str(i) if type(a["name"]) == "NoneType" else "'" + a["name"] + "'") + " of " + ("the function" if _callee_name(f) == "this" else _callee_name(f))
+        _not_followed(st, fc, a, what, "the function is a value", is_con(resolve(s), "Any"), [])
 
 def _kind_at(st, path, e):
     """The name of the builtin type of expression e of module path, or ""."""

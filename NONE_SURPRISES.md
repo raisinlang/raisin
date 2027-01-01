@@ -124,10 +124,17 @@ def limit(o): return str(o.limit)      # -> str
 print(limit(struct(limit = {}.get("a") ?? None)))   # None
 ```
 
-### 1.7 A None that a def passes on to a function value
+### 1.7 A None that isn't followed
 
-Where a def given a None passes it to a function value, a nested def or itself,
-it isn't followed there.
+- A def that calls itself (`--recursion`) with a None that it was given:
+
+  ```python
+  def rec(n, k): return [n * 2] if k == 0 else rec(n, k - 1)
+  print(rec({}.get("a"), 1))       # [None], typed list[int]
+  ```
+
+- A None among the elements of a list that is given to a function value or read
+  in a nested def (one that is given the None itself is refused).
 
 ---
 

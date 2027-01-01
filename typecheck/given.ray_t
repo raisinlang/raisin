@@ -3,7 +3,7 @@
 # what infer.ray gives.)
 
 type Place = tuple[str, tuple[int, int]]
-type Effects = dict[stops: Place | None, data: Place | None, kept: Place | None, ret: int, unknown: bool]
+type Effects = dict[stops: Place | None, data: Place | None, kept: Place | None, ret: int, unknown: bool, hidden: Place | None, nested: Place | None]
 type Env = dict[str, int]
 
 def given(cx, b: int, name: str, state: int) -> Effects

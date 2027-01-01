@@ -78,3 +78,18 @@ def entries(text):
     a = boxed(o["n"] ?? 0) + boxed(cast(o["m"], int))
     return a + [size(o["l"]) ?? 0, size(cast(o["l"], list)), (double(o["n"]) + 1) ?? 0]
 print(entries("{'n': None, 'm': 3, 'l': [1]}"))
+
+# a function that is a value, and a nested one: a None isn't followed there,
+# so what they are given has a value
+def apply(f, x): return f(x)
+def outer(x):
+    def inner(): return [x * 2]
+    return inner()
+fs = {"double": boxed}
+f = fs["double"]
+print(apply(boxed, d.get(2) ?? 0), apply(boxed, cast(d.get(1), int)), outer(d.get(2) ?? 1), f(d.get(1) ?? 0))
+
+# one that takes a None, by its type, may be given one
+def shown(x): return "none" if x is None else str(x)
+gs = [shown]
+print(gs[0](d.get(2)))
