@@ -32,23 +32,8 @@ out=out/native_quick
 rm -rf "$out"
 mkdir -p "$out/kept"
 export RAISIN=tests/native_run.sh RAISIN_SERVE=tests/native_serve.sh NATIVE_KEEP=$PWD/$out/kept
-# (a socket's name is short)
-export RAISIN_QUICK=${TMPDIR:-/tmp}/raisin-quick-$$.sock
-bin/raisin build --quick "$RAISIN_QUICK" > "$out/quick.txt" 2>&1 &
-quick=$!
-trap 'kill $quick 2> /dev/null' EXIT
-# (until it listens, whoever asks would build it with LLVM, which takes long)
-while [ ! -S "$RAISIN_QUICK" ]; do
-  kill -0 $quick 2> /dev/null || { echo "native_quick: raisin build --quick failed"; cat "$out/quick.txt"; exit 1; }
-  sleep 0.2
-done
-
-# (the first program of each kind takes Zig half a minute or more, and servers that a test starts together would not
-# wait that long for each other: one of each, first)
-for x in examples/hello.ray examples/total.ray "--serve examples/order/order.ray"; do
-  # shellcheck disable=SC2086
-  bin/raisin build $x -o "$out/first" >> "$out/quick.txt" 2>&1 || { echo "native_quick: raisin build $x failed"; cat "$out/quick.txt"; exit 1; }
-done
+. tests/quick_builder.sh
+quick_builder "$out" || exit 1
 
 # (each test builds what it needs itself, one at a time, in the one that stays: more would wait)
 JOBS=${JOBS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}

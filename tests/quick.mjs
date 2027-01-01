@@ -2,6 +2,8 @@
 // tests/compile, errors, extensions and frp print what those tests expect, and how long each step took.
 //   node tests/quick.mjs [N [FROM]]   every Nth program (1: all), from the FROMth
 //   node tests/quick.mjs N --v8       the same by V8, in such a process too: only the times
+//   node tests/quick.mjs 1 --fresh=K  all, and every Kth built again by a Zig that starts anew too, which must print the same: Zig's
+//                                     incremental compilation (0.17.1) is young. Before a release, say (tests/native.sh 1 does it).
 // Not here: programs that must not compile, those that need other options of the checker, and the warnings that it prints.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
@@ -12,6 +14,7 @@ process.env.TZ = "UTC";
 mkdirSync("out", { recursive: true }); // (some write there)
 const v8 = process.argv.includes("--v8");
 const [every = 1, from = 0] = process.argv.slice(2).filter((x) => !x.startsWith("--")).map(Number);
+const fresh = Number(process.argv.find((x) => x.startsWith("--fresh="))?.slice("--fresh=".length) ?? 0);
 const all = ["compile", "errors", "extensions", "frp"].flatMap((d) => readdirSync(`tests/${d}`).filter((f) => f.endsWith(".ray")).map((f) => `tests/${d}/${f}`));
 const child = spawn("bin/raisin", ["build", "--quick"], { stdio: ["pipe", "pipe", "inherit"] });
 const answers = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -25,24 +28,35 @@ function short(text) {
   return lines.map(([l, n]) => (n < 1000 ? l : `${l} [${n} times]`)).join("\n") + "\n";
 }
 
+// Builds it (as an edit of the last one, or anew) and runs it: {wrong} or what it printed {got}, and how long each step took.
+async function built(file, flags, plain, text, anew) {
+  child.stdin.write(JSON.stringify({ file, flags, check: !plain, v8, fresh: anew }) + "\n");
+  const { value, done } = await answers.next();
+  if (done) throw new Error("raisin build --quick ended");
+  const { error, made, out, copy, ...took } = JSON.parse(value);
+  if (error || v8) return { wrong: error, took };
+  const began = performance.now();
+  const args = file.startsWith("tests/frp/") || /^# option:changes/m.test(text) ? ["--changes"] : [];
+  const got = spawnSync(made, args, { input: read(file.slice(0, -4) + ".in"), encoding: "utf8", maxBuffer: 1 << 28, timeout: 60000 });
+  took.run = performance.now() - began;
+  return { got, took };
+}
+
 const times = {};
-let ok = 0, failed = 0;
+let ok = 0, failed = 0, n = 0;
 for (const file of all.filter((_, i) => i % every === from)) {
   const text = read(file), base = file.slice(0, -4), plain = /^tests\/(compile|errors)\//.test(file);
   if (!plain && /^# (error: |typecheck: |option:unchecked|option:forms)/m.test(text)) continue;
   const flags = ["globalreassign", "recursion", ...(plain ? [] : ["starlarkcompat"])].filter((o) => new RegExp(`^# option:${o}`, "m").test(text)).map((o) => "--" + o);
   if (plain) flags.push("--starlarkcompat", "--descriptor_set=tests/proto/test.binpb");
   for (const m of text.matchAll(/^# option:descriptor_set=(.*)$/gm)) flags.push("--descriptor_set=" + m[1]);
-  child.stdin.write(JSON.stringify({ file, flags, check: !plain, v8 }) + "\n");
-  const { value, done } = await answers.next();
-  if (done) throw new Error("raisin build --quick ended");
-  const { error, made, out, copy, ...took } = JSON.parse(value);
-  let wrong = error;
-  if (!v8 && !error) {
-    const began = performance.now();
-    const args = file.startsWith("tests/frp/") || /^# option:changes/m.test(text) ? ["--changes"] : [];
-    const got = spawnSync(made, args, { input: read(base + ".in"), encoding: "utf8", maxBuffer: 1 << 28, timeout: 60000 });
-    took.run = performance.now() - began;
+  let { wrong, got, took } = await built(file, flags, plain, text, false);
+  if (got && fresh && n++ % fresh === 0) {
+    const again = await built(file, flags, plain, text, true);
+    if (again.wrong) wrong = `built anew: ${again.wrong}`;
+    else if (again.got.status !== got.status || again.got.stdout !== got.stdout || again.got.stderr !== got.stderr) wrong = "built anew, it prints another thing";
+  }
+  if (!wrong && got) {
     const want = plain ? existsSync(base + ".err") : Number(/^# status: (.*)$/m.exec(text)?.[1] ?? 0);
     if ((plain ? got.status !== 0 : got.status) !== want) wrong = `exit status ${got.status}\n${got.stderr}`;
     else if (got.stdout !== read(base + ".out")) wrong = "other output";

@@ -12,6 +12,7 @@
 //!   many ms it took to {"check", "translate", "zig", "copy"}, and where Zig's file is ("made"), which can be run itself, until the
 //!   next is asked for, if no output is.
 //!   With "v8": true and no output, it is compiled and run by V8 here instead, to compare: {"check", "compile", "run", "out"}.
+//!   With "fresh": true, by a Zig started anew, which has nothing from before, to compare with an edit's (tests/quick.mjs --fresh).
 //!
 //! With a SOCKET, it builds for whoever asks there instead (ask), one after another: `raisin build`, with RAISIN_QUICK=SOCKET.
 const std = @import("std");
@@ -24,7 +25,7 @@ const Tools = @import("tools.zig").Tools;
 
 const c = std.c;
 
-const Ask = struct { file: []const u8 = "", args: ?[]const []const u8 = null, flags: []const []const u8 = &.{}, output: []const u8 = "", v8: bool = false, check: bool = true, forms: ?[]const u8 = null };
+const Ask = struct { file: []const u8 = "", args: ?[]const []const u8 = null, flags: []const []const u8 = &.{}, output: []const u8 = "", v8: bool = false, check: bool = true, forms: ?[]const u8 = null, fresh: bool = false };
 
 /// `raisin build --quick [SOCKET]`
 pub fn run(a: std.mem.Allocator, args: []const [:0]const u8) !i32 {
@@ -214,6 +215,7 @@ pub const Quick = struct {
         const source = try q.translate(t, asked.file, asked.flags);
         const translated = watch.ms();
         const z = try q.zigFor(t, "main", &.{});
+        if (asked.fresh) try z.again();
         if (try z.update(a, source)) |errors| return t.failed("{s}", .{errors});
         const zigs = watch.ms();
         if (asked.output.len > 0) try std.Io.Dir.cwd().copyFile(z.made, std.Io.Dir.cwd(), asked.output, files.io, .{});
@@ -269,8 +271,10 @@ fn nghttp2(t: *Tools) ![]const u8 {
 /// Zig's compiler, which stays (what it is told and says: lib/std/zig/Server.zig of its own).
 const Zig = struct {
     child: std.process.Child,
+    argv: []const []const u8,
     key: []const u8, // what it is for (Quick.zigFor)
     prog: []const u8, // the file that it compiles
+    cache: []const u8,
     made: []const u8 = "",
 
     fn start(a: std.mem.Allocator, root: []const u8, key: []const u8, objects: []const []const u8, dir: []const u8) !Zig {
@@ -280,18 +284,29 @@ const Zig = struct {
         try argv.appendSlice(a, &.{ "build-exe", "-OReleaseFast", "-fstrip", "-fno-llvm", "-fno-lld", "-fincremental", "-fno-omit-frame-pointer", "-lc", "--listen=-", "--name", "program", "--cache-dir", try std.fmt.allocPrint(a, "{s}/cache", .{dir}) });
         try argv.appendSlice(a, objects);
         try argv.appendSlice(a, &.{
-            "--dep",                                                                          "rt",
-            "--dep",                                                                          "prog",
+            "--dep",                                                                         "rt",
+            "--dep",                                                                         "prog",
             try std.fmt.allocPrint(a, "-Mroot={s}/host/zig/native/quick/unit.zig", .{root}), try std.fmt.allocPrint(a, "-Mrt={s}/host/zig/native/rt_quick.zig", .{root}),
-            "--dep",                                                                          "rt",
+            "--dep",                                                                         "rt",
             try std.fmt.allocPrint(a, "-Mprog={s}", .{prog}),
         });
+        const cache = try std.fmt.allocPrint(a, "{s}/cache", .{dir});
         return .{
             .child = try std.process.spawn(files.io, .{ .argv = argv.items, .stdin = .pipe, .stdout = .pipe }),
+            .argv = argv.items,
             .key = try a.dupe(u8, key),
             .prog = prog,
-            .made = try std.fmt.allocPrint(a, "{s}/cache", .{dir}),
+            .cache = cache,
+            .made = cache,
         };
+    }
+
+    // Started anew, with nothing of what it made before.
+    fn again(z: *Zig) !void {
+        z.child.kill(files.io);
+        try std.Io.Dir.cwd().deleteTree(files.io, z.cache);
+        z.child = try std.process.spawn(files.io, .{ .argv = z.argv, .stdin = .pipe, .stdout = .pipe });
+        z.made = z.cache;
     }
 
     // source, compiled: what is wrong with it, or null: it is at z.made.
@@ -306,7 +321,7 @@ const Zig = struct {
             if (head[0] != 1) continue;
             const extra = std.mem.readInt(u32, body[0..4], .little);
             if (extra > 0) return try std.mem.replaceOwned(u8, a, body[8 + 4 * @as(usize, extra) ..], "\x00", "\n");
-            if (std.mem.endsWith(u8, z.made, "/cache")) z.made = try std.fmt.allocPrint(std.heap.c_allocator, "{s}/o/{s}/program", .{ z.made, (try files.list(a, try std.fmt.allocPrint(a, "{s}/o", .{z.made})))[0].name });
+            if (std.mem.eql(u8, z.made, z.cache)) z.made = try std.fmt.allocPrint(std.heap.c_allocator, "{s}/o/{s}/program", .{ z.made, (try files.list(a, try std.fmt.allocPrint(a, "{s}/o", .{z.made})))[0].name });
             return null; // (an empty list of errors)
         }
     }
