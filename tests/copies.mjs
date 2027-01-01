@@ -101,9 +101,9 @@ class Copies {
   }
   // waits until the one leads that is to
   async ordered() {
-    const { first } = this.places();
-    await until(() => this.leads() === first, `${this.name}: ${first} leads`);
-    return this.places();
+    let at;
+    await until(() => (at = this.places()) && this.leads() === at.first, `${this.name}: the first leads`);
+    return at;
   }
   // waits until one leads, and another is ready to: which leads
   async whole() {
@@ -218,7 +218,7 @@ const numbers = (answers) => answers.map((l) => Number(l.slice(l.lastIndexOf(" "
 
 const until = async (what, name) => {
   for (const end = Date.now() + patience; Date.now() < end; ) {
-    if (what()) return;
+    if (await what()) return;
     await sleep(100);
   }
   bad(`${name}: it didn't happen in ${patience / 1000} s`);
@@ -609,7 +609,9 @@ give a Place_response:
   const back = (i, ...options) => c.ask(i, ...options);
   const pages = async (what, version, answers) => {
     // (each is asked while it leads, as the others pass it on)
-    const { status, text } = await c.page(await c.leader());
+    // (native copies go on as other processes, and until one of those leads the answer is 503: on a busy machine for a while)
+    let status, text;
+    await until(async () => ({ status, text } = await c.page(await c.leader())).status !== 503 || !native, `${name}: ${what}: a page`);
     if (status !== 200 || !text.includes(`<h1>${version}</h1>`)) bad(`${name}: ${what}: ${status} ${text.slice(0, 200)}`);
     const there = new Set([...text.matchAll(/<p>([^<]*)/g)].map((m) => m[1]));
     for (const l of answers) if (!there.has(l.split(":")[0])) return bad(`${name}: ${what}: an order that was answered is gone: ${l}`);

@@ -1036,7 +1036,7 @@ pub const Cluster = struct {
     refresh_at: i64 = 0, // when it may get the journal's files again (the program's thread's)
     guest: std.atomic.Value(bool) = .init(false), // has it no copy (yet)?
     seeds: []const []const u8 = &.{}, // whom a guest asks
-    told_ready: u64 = 0, // the term in which it said that its program is there (its thread's)
+    told_ready: [2]u64 = .{ 0, 0 }, // the term in which it said that its program is there, and how many plans there had been (its thread's)
     told: std.atomic.Value(bool) = .init(false), // that it may have been removed?
     gone: std.atomic.Value(bool) = .init(false), // is it none of the servers any more?
     mutex: std.Io.Mutex = .init,
@@ -1639,15 +1639,16 @@ pub const Cluster = struct {
         };
     }
 
-    // ... that its program is there, and has nearly all: each one that leads anew, and again if it was started again.
+    // ... that its program is there, and has nearly all: each one that leads anew, and again if it was started again,
+    // and after another plan: who leads forgets it of a copy that is only to keep the journal, which may be taken back before that one did.
     fn tellsReady(k: *Cluster, now: Copies.Now) void {
         if (k.o.every) return;
-        if (!k.runs.load(.acquire)) k.told_ready = 0;
-        if (!k.runs.load(.acquire) or now.leader.len == 0 or k.told_ready == now.term or k.given.load(.acquire) + NEXT < now.agreed) return;
+        if (!k.runs.load(.acquire)) k.told_ready = .{ 0, 0 };
+        if (!k.runs.load(.acquire) or now.leader.len == 0 or std.meta.eql(k.told_ready, .{ now.term, now.plans }) or k.given.load(.acquire) + NEXT < now.agreed) return;
         var arena: std.heap.ArenaAllocator = .init(gpa);
         defer arena.deinit();
         const x = question(&k.pool, arena.allocator(), addressOf(now.leader), k.key, .{ .op = .ready, .name = k.name }) catch return;
-        if (x.leads) k.told_ready = now.term;
+        if (x.leads) k.told_ready = .{ now.term, now.plans };
     }
 
     // Sees whether any copy leads, and, while none does as far as this one knows, whether it was removed.
