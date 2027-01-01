@@ -36,7 +36,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           and the sites of `raisin serve` run by the browser
                           (web/serve_sw.js, a service worker)
     web/drawing.js        the shapes that a session gives, drawn by ThorVG
-    web/charts.js         the charts that a session gives, drawn by Vega (and VegaFusion)
+    web/charts.js         the charts that a session gives, drawn by Vega
                           (EXTENSIONS.md, "Drawing in the web REPL")
     web/pages/            the repository's files as pages, at their paths on
                           that site: Markdown whose code runs, and tests,
@@ -2677,9 +2677,11 @@ Backups, readers and groups in native servers (design/native.md, "Native servers
   that it was first told of.
 - Disk: tests/groups_upgrade.mjs writes 5 GB of releases.
 
-## Charts (January 2027)
+## VegaFusion for charts: tried and removed (January 2027)
 
-Time to draw a chart in Chromium, in ms, the best of 2 or 3, once all is loaded (web/charts.js):
+VegaFusion's WebAssembly (vegafusion-wasm 2.0.3) computed the bins and sums of charts, before
+Vega drew them, as it can for Vega-Altair. Time to
+draw a chart in Chromium, in ms, the best of 2 or 3, once all was loaded:
 
 | rows | histogram: Vega / VegaFusion | median by group | scatter plot |
 |---|---|---|---|
@@ -2689,9 +2691,10 @@ Time to draw a chart in Chromium, in ms, the best of 2 or 3, once all is loaded 
 | 200,000 | 107 / 255 | 82 / 245 | 1393 / 1599 |
 | 1,000,000 | 649 / 1304 | 503 / 1228 | |
 
-So VegaFusion wasn't faster at any size. Writing the rows as JSON for it, which is how it
-takes data from a page, is about 260 ms of its time at 1,000,000 rows. It is used from 100,000
-rows on, where the download (4.8 MB, against Vega's 0.3) is least felt.
+So VegaFusion was slower, or at best even (scatter plots of 50,000). Writing the rows as JSON for it, which is how it
+takes data from a page, is about 260 ms of its time at 1,000,000 rows. It was 4.8 MB
+to download, against Vega's 0.3, and needed workarounds: a file that its package lacks, a made-up URL for the data, and a time limit, since it doesn't answer after a
+failure inside. So Vega does it all. The code is in pull requests 419 and 420.
 
 ## Known deviations / not yet done
 

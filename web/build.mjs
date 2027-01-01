@@ -36,13 +36,12 @@ for (const f of ["wasmhost.mjs", "system.mjs", "repl_core.mjs", "serve_web.mjs",
 // (ThorVG, as published on npm: web/drawing.js)
 for (const f of ["webcanvas.esm.js", "thorvg.wasm", "LICENSE"]) files.set(`vendor/thorvg/${f}`, readFileSync(join(ROOT, "web/vendor/thorvg", f)));
 
-// (Vega and VegaFusion, for web/charts.js, as published on npm: 19 MB, so they
-// aren't in the repository, but fetched here, by npm, once: out/npm/ keeps them)
+// (Vega, for web/charts.js, as published on npm: fetched here, by npm, once;
+// out/npm/ keeps it)
 const NPM = {
   "vega@6.5.0": "sha512-PUXDp+JTqx2XbskDKb5nElmHQV2crMFqX8nr8G1bpNkT+kJDc1T9HHOEALmn6Z7feTpYhCXk9Z78nAdQX+S2BA==",
   "vega-lite@6.6.0": "sha512-DxKaxBjoswcTcDK1Yq65VfJL3mrtzKfuZYlQg3julv27Bv5XsrcYycyFHFpdUp/Y/m4ibHAKslG9HxdZY7vWDA==",
   "vega-embed@7.5.0": "sha512-yMWESpohQ/l9UIRtjZSC73pMjQfaxJSxBc77TFfvWU5ppczdqclyidWK0+hM62uaY+hx4x8TDgFJbwG+MbyGUQ==",
-  "vegafusion-wasm@2.0.3": "sha512-hNAViyNtGOYFoCznu0sr/Otwk8FkqVBNF1poxRNKtomTM+6556pN72xSI+gtT2DLYenss2A1qXreA1rAEeYLwQ==",
 };
 function npm(name, path) {
   const dir = join(ROOT, "out/npm"), tgz = join(dir, `${name.replace("@", "-")}.tgz`);
@@ -55,21 +54,6 @@ function npm(name, path) {
 for (const [name, lib] of [["vega@6.5.0", "vega"], ["vega-lite@6.6.0", "vega-lite"], ["vega-embed@7.5.0", "vega-embed"]]) {
   files.set(`vendor/vega/${lib}.min.js`, npm(name, `build/${lib}.min.js`));
   files.set(`vendor/vega/LICENSE.${lib}`, npm(name, "LICENSE"));
-}
-files.set("vendor/vegafusion/vegafusion.wasm", npm("vegafusion-wasm@2.0.3", "vegafusion_wasm_bg.wasm"));
-files.set("vendor/vegafusion/host.js", readFileSync(join(ROOT, "web/vendor/vegafusion/host.js"), "utf8"));
-{
-  // (its module, which imports bare names, for a bundler, and a file that the package lacks)
-  let text = npm("vegafusion-wasm@2.0.3", "vegafusion_wasm_bg.js").toString();
-  for (const [was, is] of [
-    [/^import \{ (.*) \} from '\.\/snippets\/.*';$/m, 'import { $1, embed as default1, fetch } from "./host.js";'],
-    [/^import \{ default as default1 \} from 'vega-embed';$/m, ""],
-    [/arg0\.fetch\(arg1\)/, "fetch(arg1)"],
-  ]) {
-    if (!was.test(text)) throw new Error(`web/build.mjs: vegafusion_wasm_bg.js should have ${was}`);
-    text = text.replace(was, is);
-  }
-  files.set("vendor/vegafusion/vegafusion.js", text);
 }
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
@@ -169,8 +153,6 @@ const refs = [ // [file, the reference in it, exactly]
   ["drawing.js", 'import("./vendor/thorvg/webcanvas.esm.js")'],
   ["drawing.js", 'new URL("./vendor/thorvg/thorvg.wasm"'],
   ["repl.js", 'from "./charts.js"'],
-  ["charts.js", 'import("./vendor/vegafusion/vegafusion.js")'],
-  ["charts.js", 'new URL("./vendor/vegafusion/vegafusion.wasm"'],
   ["repl.js", 'from "./text_field.js"'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./session_text.js"'],
