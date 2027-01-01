@@ -62,3 +62,8 @@ def sizes(l):
         n += 1
     return [n, len(l)]
 print(sizes(lists.get(2)) ?? [])
+
+# a cast says that it has a value, as it does where the call is
+def counted(x): return [cast(x, int), 1]
+def counted_or(x): return [cast(x, int) ?? 0]
+print(counted(d.get(2)) ?? [], counted_or(d.get(2)))

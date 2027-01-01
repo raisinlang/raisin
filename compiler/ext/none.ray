@@ -65,6 +65,9 @@
 #    x ?? y is how a program replaces a None: y if x is None, else x (the
 #    operator is compiled here whether or not the extension is on).
 #
+#    cast(x, int) is such an error too, though it is an expression: it says
+#    that x isn't None. Under a ??, in its left operand, it ends that.
+#
 # 4. Failed statements. In a reactive program, an expression statement
 #    whose value is a None that came from an error (`check(n)`) fails with
 #    that error, as any other statement does (rt_none_pass): the call of
@@ -84,6 +87,10 @@
 #                              program or the REPL: a None from an error isn't dropped
 #   "%caught": True            a top level's value in a REPL session without
 #                              reactive variables: every error in it caught
+#   "%casts": True             a ?? with a cast in its left operand, which a
+#                              None that is cast ends
+#   "%keeps": True             a cast that is the left operand of ??: that of
+#                              a None is None
 #   "%core": True              already guarded: the hooks pass
 
 load(
@@ -409,6 +416,10 @@ def _mark(x, _):
     k = x.get("kind")
     if type(k) == "string" and k == "binop" and _entry_is(x, "op", "??"):
         _mark_stops(x["x"])
+        if _is_cast(x["x"]):
+            x["x"]["%keeps"] = True
+        elif _has_cast(x["x"]):
+            x["%casts"] = True
     for key in x:
         if type(key) == "string" and key != "scope" and key != "pos" and not key.startswith("%"):
             _mark(x[key], None)
@@ -436,6 +447,35 @@ def _mark_stops(x):
     for key in x:
         if type(key) == "string" and key != "scope" and key != "pos" and not key.startswith("%"):
             _mark_stops(x[key])
+
+def _cast_to(e):
+    """The name of the type that e, a call of cast, names."""
+    args = e["args"] if e["kind"] == "call" else []
+    t = args[1]["value"] if len(args) == 2 else e
+    return t["id"] if t["kind"] == "name" else "a value"
+
+def _is_cast(x):
+    return _entry_is(x, "kind", "call") and _entry_is(x["fn"], "kind", "name") and _entry_is(x["fn"], "id", "cast")
+
+def _has_cast(x):
+    """Is there a call of cast in x (but for a lambda's body, and what
+    another ?? in it ends)?"""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for y in x:
+            if _has_cast(y):
+                return True
+        return False
+    if t != "dict" or _entry_is(x, "kind", "lambda"):
+        return False
+    if _is_cast(x):
+        return True
+    if _entry_is(x, "op", "??"):
+        return _has_cast(x["y"])
+    for key in x:
+        if type(key) == "string" and key != "scope" and key != "pos" and not key.startswith("%") and _has_cast(x[key]):
+            return True
+    return False
 
 def _mark_fn(e):
     """_mark's part for a lambda or a comprehension e: its body, or its
@@ -696,6 +736,20 @@ def _is_test(cg, mc, fc, e):
     c = is_("NoneType", cg["gen"](mc, fc, e["x"]))
     return eqz(c) if e["op"] == "is not" else c
 
+def _ends_casts(cg, mc, fc, e):
+    """x ?? y, where a cast in x may be given a None: that ends x, which is
+    None then."""
+    x = e["x"]
+    r = cg["temp"](fc, V)
+    around = fc["iters"]
+    fc["iters"] = []  # (what a cast leaves are the loops in x: _leave_loops)
+    code = _protect(cg, mc, fc, cg["gen"](mc, fc, x), stops = True)
+    fc["iters"] = around
+    e2 = dict(e)
+    e2["%casts"] = False
+    e2["x"] = _code(r, x)
+    return seq(set(r, code), cg["gen"](mc, fc, e2))
+
 def _catching(cg, mc, fc, e):
     """e, marked "%caught", every error in it caught (catch_all)."""
     x = dict(e)
@@ -711,6 +765,8 @@ def expr(cg, mc, fc, e):
         return call("rt_bool", _is_test(cg, mc, fc, e))
     if k == "binop" and e["op"] == "??":
         # x ?? y: y if x is None, else x (in every module, on or off)
+        if e.get("%casts", False) and _active(mc):
+            return _ends_casts(cg, mc, fc, e)
         y = e["y"]
         if y["kind"] == "name" and y["id"] == "None" and cg["lookup"](mc, fc, "None", y["pos"])[0] == "const":
             # x ?? None is x, its None included (where it came from): it
@@ -1044,6 +1100,10 @@ def _call(cg, mc, fc, e):
         if builtin != "fail":
             code = _protect(cg, mc, fc, code, [t for _, t in pairs], stops = _flag(e, "%stops"), calls = True)
         code = _result(mc, e, builtin, code)
+        if builtin == "cast" and pairs and not _flag(e, "%keeps"):
+            # (it says that the value isn't None: where it is, the function
+            # stops, as at a statement that needs it)
+            return seq(setup, if_(_is_none(pairs[0][1]), _stop(cg, mc, fc, _op_pos(e), "cast: got None, want " + _cast_to(e))), code)
         return seq(setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e))))
 
     # through a value

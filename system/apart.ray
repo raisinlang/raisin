@@ -79,9 +79,9 @@ def run_apart(program, args, parts, text = "", reads = {}, disk = False, capture
         host, _, err = row.partition("\x01")
         rows.append((host.split("\n") if host != "" else [], err))
     return struct(status = cast(a["status"], int) ?? 3, ended = (a["ended"] ?? False) == True, part = cast(a["part"], int) ?? -1, n = cast(a["n"], int) ?? 0,
-                  why = cast(a["why"], str) ?? "", rows = rows, counts = [cast(n, int) ?? 0 for n in cast(a["counts"], list) ?? []], state = cast(a["state"], str),
+                  why = cast(a["why"], str) ?? "", rows = rows, counts = [cast(n, int) ?? 0 for n in cast(a["counts"], list) ?? []], state = cast(a["state"], str) ?? None,
                   writes = [(_str(p), _str(key), _str(when)) for p, key, when in [cast(w, list) ?? ["", "", ""] for w in cast(a["writes"], list) ?? []]],
-                  reads = [[_str(p), cast(key, str)] for p, key in [cast(r, list) ?? ["", None] for r in cast(a["reads"], list) ?? []]],
+                  reads = [[_str(p), cast(key, str) ?? None] for p, key in [cast(r, list) ?? ["", None] for r in cast(a["reads"], list) ?? []]],
                   clock = [_str(t) for t in cast(a["clock"], list) ?? []], out = rest[:size])
 
 def _str(x):

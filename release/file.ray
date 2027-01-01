@@ -37,7 +37,7 @@ def definitions_of(path, rel):
     """... that of release rel of the journal at path."""
     cwd = cwd_of(rel)
     sources = dict_of(rel["sources"])
-    known = cast(sources.get("definitions"), str)  # (a native program's, found when it was built)
+    known = cast(sources.get("definitions"), str) ?? None  # (a native program's, found when it was built)
     if known is not None:
         text = read(file_of(path, rel, known))
         if text is None:
@@ -54,7 +54,7 @@ def definitions_of(path, rel):
 
 def definitions_in(run):
     """... that of a program that is about to run (recording.ray's run)."""
-    known = cast(run.get("definitions"), str)
+    known = cast(run.get("definitions"), str) ?? None
     if known is not None:
         return dict_of(json_decode(known))
     sources = dict_of(run["sources"])
@@ -71,7 +71,7 @@ def located(file, m):
     """A message of compare's, with its place in file (as the program is
     written: serve/serve.ray adds to its end)."""
     own = file[:-len(".serve.ray")] + ".ray" if file.endswith(".serve.ray") else file
-    at = cast(m.at, list)
+    at = cast(m.at, list) ?? None
     return "%s%s: %s" % (own, "" if at is None else ":%d:%d" % (int_of(at[0]), int_of(at[1])), m.text)
 
 # ---- the file

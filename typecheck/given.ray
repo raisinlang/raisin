@@ -437,6 +437,12 @@ def _call(cx, b, eff, e, env, caught, dropped):
         eff["unknown"] = True  # (as after `is`)
     if name in TAKES:
         return 0
+    if name == "cast":
+        # (it says that it isn't None, whatever the def is given; if it is,
+        # that fails)
+        if not caught:
+            _has_value(env, args[0][3])
+        return args[0][2] & ~NONES
     if name == "struct" or name == "dict":
         r = 0
         for given_name, star, s, value in args:

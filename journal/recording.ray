@@ -123,7 +123,7 @@ def text_of(rel):
 
 def key_list(x):
     """[(path, hash or None)], of a record (as read, or as made here)."""
-    return [(str_of(p), cast(key, str)) for p, key in [list(f) ?? ["", None] for f in cast(x, list) ?? []]]
+    return [(str_of(p), cast(key, str) ?? None) for p, key in [list(f) ?? ["", None] for f in cast(x, list) ?? []]]
 
 def strings(x):
     return [str_of(s) for s in cast(x, list) ?? []]
@@ -417,7 +417,7 @@ def read_replaced(path, rel):
     None if there was none."""
     text = read(dir_of_release(path, rel) + "/replaced") ?? ""
     lines = [record(l) for l in text.split("\n")[:-1]]
-    return {str_of(r["path"]): cast(r["key"], str) for r in lines}
+    return {str_of(r["path"]): cast(r["key"], str) ?? None for r in lines}
 
 def close_recording(state):
     if "path" in state:

@@ -85,7 +85,7 @@ def _row(name, value):
     """The id and the row that value, its source text, is; a None if there is
     no file."""
     row = unrepr(value)
-    where, holds = cast(getattr(row, "name", None), str), getattr(row, "holds", None)
+    where, holds = cast(getattr(row, "name", None), str) ?? None, getattr(row, "holds", None)
     if where is None or holds is None:
         fail("%s has no name, or doesn't say what it holds: %s" % (name, value))
     return str(getattr(row, "id", "") ?? None), None if holds == gone() else struct(name = where, holds = holds)
