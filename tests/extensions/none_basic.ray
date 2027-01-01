@@ -154,6 +154,24 @@ def stops(v):
 
 print(stops(x))
 
+# what it stopped looping over may change again: lists of its own loops and
+# comprehensions, and of those around a call in it
+def looping(v, l):
+    for _ in l:
+        if v:
+            pass
+
+def around(v, l):
+    for _ in l:
+        a = [looping(v, l) for _ in l]
+
+def grown(f, l):
+    a = f(x, l) ?? "stopped"
+    l.append(len(l))
+    return a, l
+
+print(grown(looping, [0]), grown(around, [0]))
+
 # None written out, where it is no operand of an operation
 def written(v = None):
     a = None

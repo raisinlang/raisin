@@ -1,6 +1,6 @@
 # cast(x, t): x, if it is of type t, else an error (an extension:
-# EXTENSIONS.md, "cast()"). In raisin's dialect a None is a value, and
-# cast(None, t) is None, as any builtin of None is (contagious None).
+# EXTENSIONS.md, "cast()"). A None is of none of them: a cast of it fails,
+# or, in the left operand of ??, ends that.
 # (The values are read from literals, or given to a def: a cast of a value
 # whose type is known is a type error, tests/types/err_cast_known.ray.)
 print(cast(unrepr("'s'"), str), cast(unrepr("b'b'"), bytes), cast(unrepr("1"), int), cast(unrepr("1.5"), float), cast(unrepr("True"), bool))
@@ -10,4 +10,18 @@ v = unrepr("struct(xs = [1, 2], name = 'n')")
 s = cast(v, struct)
 print(cast(s.xs, list)[1] + 1, (cast(s.name, str) ?? "").upper())
 xs = unrepr("[None]")
-print(cast(cast(xs, list)[0], list))
+def ends(o):
+    """What a cast of a None ends: the left operand of the ?? around it, or
+    the function, up to the ?? around its call; and loops, whose lists may
+    change again."""
+    l = [o["n"] ?? None]
+    a = [cast(x, int) for x in l] ?? [1]
+    l.append(None)
+    f = lambda: cast(o["n"], int)
+    return a, len(l), cast(o["n"], int) ?? 2, (cast(o["n"], int) + 1) ?? 3, [cast(o["n"], int)] ?? [4], f() ?? 5, twice(o["n"]) ?? 6, [twice(cast(o["n"], int))] ?? [7], ((cast(o["n"], int) ?? 8) + cast(o["n"], int)) ?? 9
+
+def twice(x):
+    return cast(x, int) * 2
+
+print(ends(cast(unrepr("{'n': None}"), dict)))
+print(cast(cast(xs, list)[0], list) ?? None)

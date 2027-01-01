@@ -35,9 +35,8 @@ i = cast({"k": 1}, dict)
 j = cast(struct(a = 1), struct)
 k = cast(1, int)
 
-# a None stays
-l = cast({"a": 1}.get("a"), int)
-m = cast(None, str)
+# a None is none of them
+l = cast(None, str)
 
 # wider
 n = cast(3, float)

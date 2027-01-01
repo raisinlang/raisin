@@ -233,15 +233,14 @@ checker what a value is when it can't know, as a cast does in Java.
   | `int` | `str` | error: it can't succeed |
   | `str` | `str` | error: it isn't needed |
   | `list[Any]` | `list` | error: it isn't needed (it says nothing of the elements) |
-  | `str \| None` | `str` | error: a cast keeps the None (`??` replaces it) |
+  | `str \| None` | `str` | fine: it says that x isn't None |
   | `int` | `float` | error: it widens (`float(x)` converts) |
 
   In `def g(x): return cast(x, str)`, x may be anything, whatever g is
   called with. The types are those known once the whole program is
   inferred: in `def g(x): s = cast(x, str); return s + x.upper()`, x is
   a str, and the cast is an error. A cast in a component's body is needed
-  if one of the component's instances needs it. Without contagious None,
-  a cast from `str | None` to `str` is fine: it fails on a None.
+  if one of the component's instances needs it.
 - When the program runs, cast checks only the outer type, in constant
   time. The checker takes the result to be of type t. For a container,
   it takes the elements to be what x's elements are: `cast(unrepr(s),
@@ -251,15 +250,18 @@ checker what a value is when it can't know, as a cast does in Java.
   made from `[double]`, is still "an element of ops may hold a function"
   (tests/types/err_cast.ray), also where a def does the cast
   (`ops : as_list([double])`, tests/types/err_cast_def.ray).
-- With contagious None, a None is a value like any other: `cast(None,
-  t)` is None, as is any builtin of None, and the checker takes the
-  result to be `t | None` if x may be None (`cast(v, list) ?? []`).
-  Without it (`--starlarkcompat`), None is not of type t, and fails.
+- A None is not of type t: the cast of one fails ("cast: got None, want
+  int"), so the result is never None. As a statement that needs a value
+  does (below, "Contagious None"), it ends the function it is in, up to
+  the `??` around that one's call. A `??` around the cast itself is as
+  near as it goes: with v None, `cast(v, int) ?? 0` is 0, `(cast(v, int)
+  + 1) ?? 0` is 0 and `cast(v, int) ?? None` keeps the None. Code:
+  `_call` and `_ends_casts` in compiler/ext/none.ray.
 - A `type(x) == "list"` test narrows x the same way without failing
   (below, "Static types"); a cast says the other branch can't happen.
 - Code: `cast` in lib/prelude.ray; `_sp_cast` and `check_casts` in
   typecheck/infer.ray. Tests: tests/extensions/cast.ray,
-  cast_starlarkcompat.ray, cast_err.ray, tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
+  cast_starlarkcompat.ray, cast_err.ray, cast_none_err.ray, tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
   err_cast_known.ray, err_cast_starlarkcompat.ray.
 
 ## Functions called as methods
@@ -4257,8 +4259,10 @@ types (but see None below, and "infinity") and no classes; types are structural.
   checked in the def itself instead. Where the None can't be followed (into
   a nested def, a function value, a struct's method, or a def that calls
   itself), the parameter's bound decides, as at any other call. So it does
-  for an `Any`, whose None isn't refused for being stored, and in a reactive
-  definition outside `??`, whose value may not be None.
+  in a reactive definition outside `??`, whose value may not be None.
+  An `Any` that may be None is held to the same: where its None would stop
+  the def or get into data, the call says what it is, `f(cast(x, int))`, or
+  gives a default.
   Tests: tests/types/given_none.ray, err_given_none.ray.
 - **Facts about numbers** (with contagious None): what the checker knows of
   a number's value says when `/`, `//` and `%` can't fail, nor `math.sqrt(x)`, nor an index. A
